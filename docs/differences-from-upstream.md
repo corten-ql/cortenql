@@ -75,6 +75,7 @@ Builders of generated types collect the first error and report it from `build()`
 - If a node resolver sets another ID than the requested one, that node is an error. Upstream answers with the requested ID and the data of the other object.
 - The ID of a node of another type is refused for an argument or a field with `@idOf`. Upstream passes it to the resolver, whose `internalID` is then that of the other object.
 - An object or an enum value that the schema of the client does not have is an error in the response. Upstream answers with it, since it only checks the query against that schema.
+- A fragment on an interface or a union only applies to the types that have it in the schema of the client. Upstream decides that with the full schema, so a client gets hidden fields if a type implements the interface in another scope.
 - `__schema` and `__type` answer from the schema of the client at any depth. The ported code used the full schema below a field that returns `Query`.
 - Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.
 - A result that is still pending is a future, which makes progress while something waits for it. Upstream has a `Deferred` with callbacks. Work that has to go on by itself is a task of the `RequestScope`.

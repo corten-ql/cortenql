@@ -322,6 +322,7 @@ fn root_parameters(
     let attribution = ExecutionAttribution::from_operation(operation_name.as_deref());
     let registry = request.dispatcher_registry.clone();
     let plan_parameters = Parameters {
+        client_schema: request.scoped_schema.clone(),
         dispatcher_registry: registry.clone(),
         ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
     };

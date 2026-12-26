@@ -212,3 +212,50 @@ async fn refused_requests_have_no_data() {
     assert!(error.message.starts_with("Invalid syntax"), "{}", error.message);
     assert_eq!(json!("InvalidSyntax"), result.to_specification()["errors"][0]["extensions"]["classification"]);
 }
+
+#[tokio::test]
+async fn a_fragment_applies_only_where_the_client_sees_the_interface() {
+    let sdl = r#"
+        interface Person @scope(to: ["PUBLIC", "ADMIN"]) { name: String }
+        interface Noted @scope(to: ["PUBLIC", "ADMIN"]) { note: String }
+        type Employee implements Person & Noted @scope(to: ["PUBLIC", "ADMIN"]) { name: String note: String }
+        type Customer implements Person @scope(to: ["PUBLIC", "ADMIN"]) { name: String }
+        extend type Customer implements Noted @scope(to: ["ADMIN"]) { note: String }
+        union Contact @scope(to: ["PUBLIC", "ADMIN"]) = Employee | Customer
+        extend type Query @scope(to: ["PUBLIC", "ADMIN"]) {
+            customer: Customer person: Person contacts: [Contact]
+        }"#;
+    let scopes = [scoped("PUBLIC"), scoped("ADMIN")];
+    let [public, admin] = scopes.each_ref().map(ScopeConfig::schema_id);
+    let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes(scopes);
+    let object = |context: &Arc<dyn EngineExecutionContext>, name: &str| {
+        let mut object =
+            EngineObjectDataBuilder::from(context.full_schema().schema().get_object(name).unwrap().clone());
+        object.put("name", json!("Ann"));
+        object.put("note", json!(format!("note of {name}")));
+        EngineValue::Object(object.build())
+    };
+    let module = Module::new("test")
+        .field("Query.customer", move |_, context| async move { Ok(object(&context, "Customer")) })
+        .field("Query.person", move |_, context| async move { Ok(object(&context, "Customer")) })
+        .field("Query.contacts", move |_, context| async move {
+            Ok(EngineValue::List(["Employee", "Customer"].map(|name| object(&context, name)).into()))
+        });
+    let cortenql = module.builder("").with_schema_configuration(configuration).build().await.unwrap();
+
+    let inline = "{ customer { name ... on Person { ... on Noted { note } } }
+        person { ... on Noted { note } } contacts { ... on Noted { note } } }";
+    let spread = "{ customer { name ... on Person { ...Note } } person { ...Note } contacts { ...Note } }
+        fragment Note on Noted { note }";
+    let employee = json!({ "note": "note of Employee" });
+    let customer = json!({ "note": "note of Customer" });
+    let everything = json!({ "customer": { "name": "Ann", "note": "note of Customer" }, "person": customer,
+        "contacts": [employee, customer] });
+    let visible = json!({ "customer": { "name": "Ann" }, "person": {}, "contacts": [employee, {}] });
+    // Both clients use the same cache of plans. The one that sees more comes first and last.
+    for query in [inline, spread] {
+        for (id, expected) in [(&admin, &everything), (&public, &visible), (&admin, &everything)] {
+            assert_eq!(data(expected.clone()), run_for(&cortenql, id, query).await, "{id}");
+        }
+    }
+}
