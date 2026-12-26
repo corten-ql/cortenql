@@ -140,6 +140,8 @@ pub struct PlanParameters {
     pub query_plan: Arc<QueryPlan>,
     /// Finds the plans of required selection sets by id, for this plan and those it came from.
     pub query_plan_index: QueryPlanIndex,
+    /// Whether the client wrote what this plan selects. A resolver or an access check asks for the rest.
+    pub is_from_client: bool,
     /// The variables of the plan. A child plan has its own.
     pub coerced_variables: Arc<JsonMap>,
     /// The results of the query type, for required selections on it.
@@ -485,6 +487,7 @@ impl ExecutionParameters {
             plan: Arc::new(PlanParameters {
                 query_plan: plan.clone(),
                 query_plan_index: self.plan.query_plan_index.merge(&plan.index()),
+                is_from_client: false,
                 coerced_variables: variables,
                 query_engine_result: query,
                 error_accumulator: Arc::default(),

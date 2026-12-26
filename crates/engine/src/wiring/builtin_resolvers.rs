@@ -19,6 +19,7 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::JsonMap;
+use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_resolver::FailedItem;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 
@@ -129,7 +130,8 @@ impl BuiltinResolver {
 /// A reference to the node with this global ID. Nothing is loaded yet.
 ///
 /// Fails if the ID is not a string, cannot be decoded, or names a type that is not an object type
-/// that implements `Node`.
+/// that implements `Node`. If the client asks for the node, a type that it does not see is like one that does not
+/// exist: its resolver does not run, and the error does not tell that there is such a type.
 fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionContext>) -> Result<EngineValue, Throwable> {
     let failure = |message: String| Throwable::from(IllegalArgumentException(message));
     let Some(JsonValue::String(id)) = id else {
@@ -140,9 +142,15 @@ fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionConte
     let decoded = codec.deserialize(id)?;
     let type_name = decoded.type_name;
     let found = format!("Expected GlobalId \"{id}\" with type name '{type_name}' to match a named object type");
-    let object_type = context.full_schema().schema().get_object(&type_name);
-    let object_type = object_type.ok_or_else(|| failure(format!("{found} in the schema")))?;
-    if !object_type.implements_interfaces.iter().any(|interface| interface.name == "Node") {
+    let not_found = || failure(format!("{found} in the schema"));
+    let object_type = context.full_schema().schema().get_object(&type_name).ok_or_else(not_found)?;
+    let execution = EngineExecutionContextImpl::of(context)?.execution.as_ref();
+    let is_from_client = execution.is_some_and(|execution| execution.plan.is_from_client);
+    let visible_type = match is_from_client {
+        true => context.scoped_schema().schema().get_object(&type_name).ok_or_else(not_found)?,
+        false => object_type,
+    };
+    if !visible_type.implements_interfaces.iter().any(|interface| interface.name == "Node") {
         return Err(failure(format!("{found} that extends the Node interface")));
     }
     // An ID can be spelled in several ways. The node is loaded once for all of them, and clients that remember objects
