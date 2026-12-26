@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-26
+
+Subscriptions, partial results with `@defer`, one word for a module, and many fixes. If you use 0.1.0, update: the changes under Security are not in it. The API has breaking changes, which are under Changed. A service whose modules use `module!` and `#[resolver]` needs few changes.
+
 ### Security
 - A text with many syntax errors in `ctx.query` or in required selections only reports the first one. Before, 20 KB took 20 seconds and 800 MB, because each error showed the text around it.
 - The errors about an invalid query are not much longer than the query. Before, each error could repeat all of a long name in it, and conflicting fields below a long name also took memory for each conflict before the first one was reported: a query of 1 MB could take several hundred megabytes. Now validation stops when its messages have 256 KB together. The places in the query that an error names count too.
@@ -45,7 +49,6 @@
 - With `with_meter_registry`, only the first 500 names of operations have metrics of their own, and all others share the name `(other)`. Clients choose these names, so one that sent a new name with each request could fill the memory of the process.
 - A query of a kilobyte can no longer keep the server busy for minutes. If it selected a field on an interface and on a type that implements it, the engine wrote everything below twice for a selective resolver, at each level again. Now it is written once, and a resolver that would be told about more than 50,000 fields gives an error.
 - A resolver that reads a field gets an error if another resolver left the field out of its object, or set it to a null that the schema does not allow, both in what it requires and in what it queries with `ctx.query`. Before, it read `null`, so its answer could be wrong, and so could an access check that requires that answer. If a service has a resolver that relied on such a `null`, the other resolver has to set the field, and it can set it to null if its type allows that. The client still gets `null` for a field that it selects itself.
-
 - A `BigInteger` with an exponent, such as `1e20`, can have at most 500 zeros added to it. Before, it was 10,000, so a list of 100,000 short numbers took 4.4 GB. Longer numbers can still be sent with all their digits.
 - A service made with `cortenql new` answers only requests for `localhost` and `127.0.0.1`. A website could let its own name point to the computer of a developer, and then send queries to the service that runs there. `src/server.rs` has the list of names.
 
