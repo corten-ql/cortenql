@@ -324,11 +324,11 @@ fn variable_definitions_combine_usages() {
 /// Not covered upstream: every type fits in a literal for a scalar, so it does not matter for the definition.
 #[test]
 fn variable_definitions_ignore_json_literals() {
-    let schema = schema("scalar JSON type Query { f(id: ID!, json: JSON!): String }");
-    in_document("{ f(id: $a, json: { a: $a, b: [$a, $b] }) }", |document, fragments| {
+    let schema = schema("scalar JSON type Query { f(id: ID!, json: JSON!, list: [JSON!]!): String }");
+    in_document("{ f(id: $a, json: { a: $a, b: [$a, $b] }, list: [{ c: $c }]) }", |document, fragments| {
         let definitions = collect_variable_definitions(document, &schema, "Query", fragments).unwrap();
         let described: Vec<String> = definitions.iter().map(|d| format!("{}: {}", d.name, d.ty)).collect();
-        assert_eq!(described, ["a: ID!", "b: JSON!"]);
+        assert_eq!(described, ["a: ID!", "b: JSON", "c: JSON"]);
     });
     in_document("{ f(id: $a, json: $a) }", |document, fragments| {
         assert!(collect_variable_definitions(document, &schema, "Query", fragments).is_err());
