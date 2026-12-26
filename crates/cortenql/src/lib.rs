@@ -26,6 +26,8 @@
 //! - [`FieldContext`](prelude::FieldContext) and [`NodeContext`](prelude::NodeContext): what a resolver gets. It returns
 //!   a [`FieldResult`](prelude::FieldResult) or a [`NodeResult`](prelude::NodeResult). For a batch, each of the four has
 //!   `Batch` in front of its name, and [`Batch`](prelude::Batch) makes the results.
+//! - [`SubscriptionContext`](prelude::SubscriptionContext) and [`SubscriptionResult`](prelude::SubscriptionResult): the
+//!   same for a subscription, whose resolver returns a stream of events.
 //! - [`GlobalID`](prelude::GlobalID) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
 //!   lists with pages.
 //! - [`Throwable`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
