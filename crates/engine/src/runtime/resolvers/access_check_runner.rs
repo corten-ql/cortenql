@@ -159,7 +159,7 @@ pub fn combine_with_type_check(
 fn execute(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
-    checker: &Arc<dyn CheckerDispatcher>,
+    checker: &Arc<CheckerDispatcher>,
     object: &ObjectEngineResult,
     arguments: Arc<JsonMap>,
     resolved: &Arc<ResolvedVariables>,

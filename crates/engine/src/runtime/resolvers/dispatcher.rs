@@ -9,7 +9,7 @@ use std::sync::Arc;
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::exceptions::result_of_module_call_async;
 use cortenql_errors::throwable::Throwable;
-use futures_util::future::{try_join_all, BoxFuture, FutureExt};
+use futures_util::future::{try_join_all, BoxFuture};
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::CheckerResult;
@@ -70,60 +70,39 @@ pub trait NodeResolverDispatcher: Send + Sync {
     ) -> BoxFuture<'a, Result<Arc<dyn EngineObjectData>, Throwable>>;
 }
 
-/// Runs the access check of a field or a type.
-pub trait CheckerDispatcher: Send + Sync {
-    /// The checker that this dispatcher runs.
-    fn executor(&self) -> &Arc<dyn CheckerExecutor>;
-    /// The selections that the checker requires, by the key that it reads them under.
-    fn required_selection_sets(&self) -> &CheckerSelectionSets {
-        self.executor().required_selection_sets()
-    }
-    /// Runs the check. `Err` is a failure to run it, not a denial: a denial is in the `CheckerResult`.
-    ///
-    /// `object_data` has the same keys as the required selection sets.
-    fn execute<'a>(
-        &'a self,
-        arguments: &'a JsonMap,
-        object_data: &'a IndexMap<String, Arc<dyn EngineObjectDataFactory>>,
-        context: &'a Arc<dyn EngineExecutionContext>,
-        checker_type: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>>;
-}
-
-/// Runs a checker directly: it creates all required data at once, and then calls the executor. A panic of the executor
-/// is a failed check, so it denies access to what it guards and not the whole request.
-pub struct CheckerDispatcherImpl {
+/// Runs the access check of a field or a type: it creates all required data at once, and then calls the executor. A panic
+/// of the executor is a failed check, so it denies access to what it guards and not the whole request.
+pub struct CheckerDispatcher {
     executor: Arc<dyn CheckerExecutor>,
 }
-impl CheckerDispatcherImpl {
+impl CheckerDispatcher {
     /// Wraps `executor`.
     pub fn new(executor: Arc<dyn CheckerExecutor>) -> Self {
         Self { executor }
     }
-}
-impl CheckerDispatcher for CheckerDispatcherImpl {
-    fn executor(&self) -> &Arc<dyn CheckerExecutor> {
-        &self.executor
+    /// The selections that the checker requires, by the key that it reads them under.
+    pub fn required_selection_sets(&self) -> &CheckerSelectionSets {
+        self.executor.required_selection_sets()
     }
-    fn execute<'a>(
-        &'a self,
-        arguments: &'a JsonMap,
-        object_data: &'a IndexMap<String, Arc<dyn EngineObjectDataFactory>>,
-        context: &'a Arc<dyn EngineExecutionContext>,
+    /// Runs the check. `Err` is a failure to run it, not a denial: a denial is in the `CheckerResult`.
+    ///
+    /// `object_data` has the same keys as the required selection sets.
+    pub async fn execute(
+        &self,
+        arguments: &JsonMap,
+        object_data: &IndexMap<String, Arc<dyn EngineObjectDataFactory>>,
+        context: &Arc<dyn EngineExecutionContext>,
         checker_type: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
-        async move {
-            let create = object_data
-                .iter()
-                .map(|(key, factory)| async move { Ok::<_, Throwable>((key.clone(), factory.create().await?)) });
-            let object_data = try_join_all(create).await?.into_iter().collect();
-            // The inner block also covers a checker that panics before it returns its future.
-            result_of_module_call_async(async {
-                self.executor.execute(arguments, &object_data, context, checker_type).await
-            })
-            .await
-        }
-        .boxed()
+    ) -> Result<CheckerResult, Throwable> {
+        let create = object_data
+            .iter()
+            .map(|(key, factory)| async move { Ok::<_, Throwable>((key.clone(), factory.create().await?)) });
+        let object_data = try_join_all(create).await?.into_iter().collect();
+        // The inner block also covers a checker that panics before it returns its future.
+        result_of_module_call_async(async {
+            self.executor.execute(arguments, &object_data, context, checker_type).await
+        })
+        .await
     }
 }
 
@@ -184,9 +163,9 @@ pub struct DispatcherRegistry {
     /// Node resolvers by the name of their node type.
     pub node_resolvers: HashMap<String, Arc<dyn NodeResolverDispatcher>>,
     /// Checkers by the coordinate of the field that they guard.
-    pub field_checkers: ByCoordinate<Arc<dyn CheckerDispatcher>>,
+    pub field_checkers: ByCoordinate<Arc<CheckerDispatcher>>,
     /// Checkers by the name of the type that they guard.
-    pub type_checkers: HashMap<String, Arc<dyn CheckerDispatcher>>,
+    pub type_checkers: HashMap<String, Arc<CheckerDispatcher>>,
 }
 impl DispatcherRegistry {
     /// The resolver of the field, if it has one.
@@ -194,7 +173,7 @@ impl DispatcherRegistry {
         self.field_resolvers.get(type_name, field_name)
     }
     /// The checker of the field, if it has one.
-    pub fn field_checker(&self, type_name: &str, field_name: &str) -> Option<&Arc<dyn CheckerDispatcher>> {
+    pub fn field_checker(&self, type_name: &str, field_name: &str) -> Option<&Arc<CheckerDispatcher>> {
         self.field_checkers.get(type_name, field_name)
     }
     /// The node resolver of the type, if it has one.
@@ -202,7 +181,7 @@ impl DispatcherRegistry {
         self.node_resolvers.get(type_name)
     }
     /// The checker of the type, if it has one.
-    pub fn type_checker(&self, type_name: &str) -> Option<&Arc<dyn CheckerDispatcher>> {
+    pub fn type_checker(&self, type_name: &str) -> Option<&Arc<CheckerDispatcher>> {
         self.type_checkers.get(type_name)
     }
     /// Whether there is no resolver and no checker at all.
@@ -214,7 +193,7 @@ impl DispatcherRegistry {
     }
 }
 /// All selection sets of a checker, without the entries that have none.
-fn required_by_checker(checker: Option<&Arc<dyn CheckerDispatcher>>) -> RequiredSelections {
+fn required_by_checker(checker: Option<&Arc<CheckerDispatcher>>) -> RequiredSelections {
     checker.into_iter().flat_map(|checker| checker.required_selection_sets().values().flatten()).cloned().collect()
 }
 impl RequiredSelectionSetRegistry for DispatcherRegistry {
