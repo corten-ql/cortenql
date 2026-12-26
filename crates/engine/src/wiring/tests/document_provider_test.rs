@@ -206,12 +206,16 @@ async fn queries_that_ask_for_too_much_are_refused() {
         }"
     .to_owned()
         + &format!("fragment TypeRef on __Type {{ {} kind name {} }}", "kind name ofType {".repeat(9), "}".repeat(9));
+    let deferred =
+        |count: usize| format!("{{ {} }}", "...F ".repeat(count)) + " fragment F on Query { ... @defer { a } }";
     let nested_introspection = "{ nested { query { __schema { types { name } } } } }";
-    let cases: [(fn(&mut QueryLimits), &str, Option<&str>); 9] = [
+    let cases: [(fn(&mut QueryLimits), &str, Option<&str>); 11] = [
         (by_default, &fragments, Some("only 10000 are allowed. A fragment counts wherever it is used")),
         (by_default, below_itself, Some("cannot select 'fields' below 'fields'")),
         (by_default, &format!("{{ {schema_often} }}"), Some("selects 600 fields about the schema, and only 500")),
         (by_default, &graphiql, None),
+        (by_default, &deferred(100), None),
+        (by_default, &deferred(101), Some("defers 101 fragments, and only 100 are allowed")),
         (|limits| limits.max_fields = 2, "{ a b: a }", None),
         (|limits| limits.max_fields = 2, "{ a b: a c: a }", Some("selects 3 fields, and only 2 are allowed")),
         (|limits| limits.max_depth = 1, "{ nested { __typename } }", Some("nests 2 fields, and only 1 are allowed")),

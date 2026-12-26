@@ -5,6 +5,8 @@ use apollo_compiler::ast::Selection;
 use apollo_compiler::Name;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 
+use crate::runtime::select::SelectionDirectives;
+
 /// The size of some selections. Too large numbers become `usize::MAX`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct QuerySize {
@@ -12,6 +14,8 @@ pub(crate) struct QuerySize {
     pub fields: usize,
     /// The fields of `fields` that ask about the schema: `__schema`, `__type`, and everything below them.
     pub introspection_fields: usize,
+    /// The fragments with `@defer`, also if it is turned off.
+    pub deferred_fragments: usize,
     /// How many fields are nested in each other.
     pub depth: usize,
 }
@@ -38,11 +42,14 @@ impl<'a> Measure<'a> {
                     let fields = below.fields.saturating_add(1);
                     let introspection_fields =
                         if is_introspection(&field.name) { fields } else { below.introspection_fields };
-                    QuerySize { fields, introspection_fields, depth: below.depth + 1 }
+                    QuerySize { fields, introspection_fields, depth: below.depth + 1, ..below }
                 }
                 Selection::InlineFragment(fragment) => self.selections(&fragment.selection_set),
                 Selection::FragmentSpread(spread) => self.fragment(&spread.fragment_name),
             };
+            let is_deferred = !matches!(selection, Selection::Field(_)) && selection.directives().has("defer");
+            size.deferred_fragments =
+                size.deferred_fragments.saturating_add(part.deferred_fragments).saturating_add(is_deferred.into());
             size.fields = size.fields.saturating_add(part.fields);
             size.introspection_fields = size.introspection_fields.saturating_add(part.introspection_fields);
             size.depth = size.depth.max(part.depth);
