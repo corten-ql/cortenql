@@ -5,9 +5,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use apollo_compiler::ast::{Argument, Selection};
+use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
-use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
@@ -39,10 +38,6 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     fn type_name(&self) -> &str;
     /// The schema that the selections are for.
     fn schema(&self) -> &EngineSchema;
-    /// The text of [`to_fragment`](Self::to_fragment).
-    fn document(&self) -> Result<String, Throwable> {
-        Ok(self.to_fragment()?.document())
-    }
     /// The values of the variables that the selections use.
     fn variables(&self) -> Result<JsonMap, Throwable> {
         Ok(self.to_fragment()?.variables().clone())
@@ -70,13 +65,6 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
     /// These selections as a fragment on [`type_name`](Self::type_name), with their variables.
     fn to_fragment(&self) -> Result<Fragment, Throwable>;
-    /// Wraps these selections in the field `node_field_name` of the query type. Fails if the type
-    /// is neither `Node` nor an implementation of it.
-    fn to_nodelike_selection_set(
-        &self,
-        node_field_name: &str,
-        arguments: &[Node<Argument>],
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
     /// These selections as one inline fragment, such as `... on Foo { id @skip(if:$var) }`, for use
     /// in the text of a larger selection set. That one must provide the variables.
     fn print_as_field_set(&self) -> Result<String, Throwable>;

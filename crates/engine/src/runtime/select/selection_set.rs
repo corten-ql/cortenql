@@ -10,9 +10,7 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use apollo_compiler::ast::{
-    Argument, Directive, Field, FieldDefinition, FragmentDefinition, InlineFragment, Selection, Type,
-};
+use apollo_compiler::ast::{Directive, Field, FieldDefinition, FragmentDefinition, InlineFragment, Selection, Type};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
@@ -92,23 +90,6 @@ impl Context {
         let mut all = (*self.variables).clone();
         all.extend(variables.clone());
         Ok(all)
-    }
-    /// The query type, for a field that gives a node of this type. Fails for types that are no nodes.
-    pub(crate) fn query_type_for_node(&self, type_name: &Name) -> Result<Name, Throwable> {
-        let schema = self.schema.schema();
-        let interfaces = match &schema.types[type_name] {
-            ExtendedType::Object(definition) => Some(&definition.implements_interfaces),
-            ExtendedType::Interface(definition) => Some(&definition.implements_interfaces),
-            _ => None,
-        };
-        let implements_node = interfaces.is_some_and(|names| names.iter().any(|interface| interface.name == "Node"));
-        if *type_name != "Node" && !implements_node {
-            return Err(illegal(format!(
-                "Cannot call toNodelikeSelectionSet for a type that does not implement Node: {type_name}"
-            )));
-        }
-        let query = schema.schema_definition.query.as_ref().map(|query| query.name.clone());
-        query.ok_or_else(|| illegal("The schema has no query type".into()))
     }
     /// The innermost type, if it can have selections.
     pub(crate) fn composite_output<'a>(&self, ty: &'a Type) -> Option<&'a Name> {
@@ -638,33 +619,6 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
 
     fn to_fragment(&self) -> Result<Fragment, Throwable> {
         Ok(Fragment::new(to_document(self)?, (*self.0.ctx.variables).clone()))
-    }
-
-    fn to_nodelike_selection_set(
-        &self,
-        node_field_name: &str,
-        arguments: &[Node<Argument>],
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
-        let query = self.0.ctx.query_type_for_node(&self.0.type_name)?;
-        let selection_set = self.to_selection_set()?;
-        let mut selections = Vec::new();
-        if !selection_set.is_empty() {
-            let field = Field {
-                alias: None,
-                name: Name::new(node_field_name).map_err(Throwable::from_error)?,
-                arguments: arguments.to_vec(),
-                directives: Default::default(),
-                selection_set,
-            };
-            let constraints = Constraints::Unconstrained;
-            selections.push(FieldSelection { field: Node::new(field), type_condition: query.clone(), constraints });
-        }
-        Ok(Arc::new(Self(Arc::new(Inner {
-            type_name: query,
-            selections,
-            constraints: Constraints::Unconstrained,
-            ..(*self.0).clone()
-        }))))
     }
 
     fn print_as_field_set(&self) -> Result<String, Throwable> {

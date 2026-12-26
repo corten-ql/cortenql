@@ -5,9 +5,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use apollo_compiler::ast::{Argument, Selection};
+use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
-use apollo_compiler::{Name, Node};
+use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 
 use super::field_selection_directives::FieldSelectionDirectives;
@@ -91,13 +91,6 @@ impl EngineSelectionSet for ProjectedEngineSelectionSet {
     }
     fn to_fragment(&self) -> Result<Fragment, Throwable> {
         self.source.to_fragment()
-    }
-    fn to_nodelike_selection_set(
-        &self,
-        node_field_name: &str,
-        arguments: &[Node<Argument>],
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
-        self.source.to_nodelike_selection_set(node_field_name, arguments)
     }
     fn print_as_field_set(&self) -> Result<String, Throwable> {
         self.source.print_as_field_set()
