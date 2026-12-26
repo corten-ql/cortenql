@@ -1,5 +1,4 @@
 mod connection_rules_test;
-mod cortenql_reverse_schema_test;
 mod cortenql_schema_test;
 mod default_schema_validator_test;
 mod inaccessible_fields_rule_test;

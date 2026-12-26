@@ -1,8 +1,7 @@
 //! Rules for fields with `@parent`, which return the object that the current one is below.
 use std::collections::BTreeMap;
 
-use super::{SchemaLocation, ValidationContext, ValidationRule};
-use crate::schema::cortenql_reverse_schema::CortenQLReverseSchema;
+use super::{FieldsByType, SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::cortenql_schema::{Definition, Field, TypeDef};
 
 /// The field is in an object, not from an interface, and returns a composite type without a list. It
@@ -17,7 +16,7 @@ impl ValidationRule for ParentFieldConstraintsRule {
         let target = field.base_type();
         let target_name = target.name();
         let start = format!("Field {} is marked @parent", field.coordinate());
-        let reverse = context.reverse_schema();
+        let fields_by_type = context.fields_by_type();
         let mut report = |code, rest: &str| {
             context.report_error(code, format!("{start}{rest}"), SchemaLocation::of_field(field));
         };
@@ -57,14 +56,15 @@ impl ValidationRule for ParentFieldConstraintsRule {
         }
         let producers: BTreeMap<_, _> = with_possible_objects(child)
             .into_iter()
-            .flat_map(|def| producers_of(&reverse, def))
+            .flat_map(|def| producers_of(&fields_by_type, def))
             .map(|field| (field.coordinate(), field))
             .collect();
         let targets = target.possible_object_types();
         let fits = |def: TypeDef<'_>| def.possible_object_types().iter().all(|it| targets.contains(it));
         // A field can also lead to the object through an interface or a union, and then to other objects too.
         let can_fit = |def: TypeDef<'_>| def.possible_object_types().iter().any(|it| targets.contains(it));
-        let abstract_producers = child.supers().chain(child.unions()).flat_map(|def| producers_of(&reverse, def));
+        let abstract_producers =
+            child.supers().chain(child.unions()).flat_map(|def| producers_of(&fields_by_type, def));
         let abstract_producers: Vec<_> = abstract_producers.collect();
         if producers.is_empty() && abstract_producers.iter().any(|producer| can_fit(producer.containing_def())) {
             return;
@@ -91,8 +91,8 @@ fn with_possible_objects(def: TypeDef<'_>) -> Vec<TypeDef<'_>> {
     std::iter::once(def).chain(others).collect()
 }
 /// The output fields without `@parent` that return the type.
-fn producers_of<'s>(reverse: &CortenQLReverseSchema<'s>, def: TypeDef<'s>) -> Vec<Field<'s>> {
-    let mut fields = reverse.inbound_fields(def).expect("the type is in this schema");
+fn producers_of<'s>(fields_by_type: &FieldsByType<'s>, def: TypeDef<'s>) -> Vec<Field<'s>> {
+    let mut fields = fields_by_type.get(def.name()).cloned().unwrap_or_default();
     fields.retain(|it| !it.has_applied_directive("parent") && it.containing_def().kind().is_output_record());
     fields
 }

@@ -10,11 +10,10 @@ pub mod namespace_type_constraints_rule;
 pub mod parent_field_constraints_rule;
 pub mod type_rules;
 
-use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
-use crate::schema::cortenql_reverse_schema::CortenQLReverseSchema;
 use crate::schema::cortenql_schema::{Arg, CortenQLSchema, Definition, Field, TypeDef, TypeDefKind};
 
 /// Something a [`ValidationRule`] found wrong with a schema.
@@ -85,24 +84,31 @@ pub trait ValidationRule: Send + Sync {
     fn visit_field_arg<'s>(&self, _context: &mut ValidationContext<'s>, _field: Field<'s>, _arg: Arg<'s>) {}
 }
 
+/// The fields of a schema by the name of the type that they return, without lists.
+pub type FieldsByType<'s> = HashMap<&'s str, Vec<Field<'s>>>;
+
 /// The schema, and the errors found so far.
 pub struct ValidationContext<'s> {
     schema: &'s CortenQLSchema,
-    reverse_schema: OnceCell<Rc<CortenQLReverseSchema<'s>>>,
+    fields_by_type: Rc<FieldsByType<'s>>,
     errors: Vec<SchemaValidationError>,
 }
 impl<'s> ValidationContext<'s> {
     /// A context for `schema` without errors.
     fn new(schema: &'s CortenQLSchema) -> Self {
-        Self { schema, reverse_schema: OnceCell::new(), errors: vec![] }
+        let mut fields_by_type = FieldsByType::new();
+        for field in schema.types().flat_map(|def| def.fields()) {
+            fields_by_type.entry(field.base_type().name()).or_default().push(field);
+        }
+        Self { schema, fields_by_type: Rc::new(fields_by_type), errors: vec![] }
     }
     /// The schema being validated.
     pub fn schema(&self) -> &'s CortenQLSchema {
         self.schema
     }
-    /// Made when a rule first needs it.
-    pub fn reverse_schema(&self) -> Rc<CortenQLReverseSchema<'s>> {
-        self.reverse_schema.get_or_init(|| Rc::new(CortenQLReverseSchema::new(self.schema))).clone()
+    /// Which fields lead to a type.
+    pub fn fields_by_type(&self) -> Rc<FieldsByType<'s>> {
+        self.fields_by_type.clone()
     }
     /// Reports a problem. Nothing is deduplicated.
     pub fn report_error(&mut self, code: &'static str, message: impl Into<String>, location: SchemaLocation) {

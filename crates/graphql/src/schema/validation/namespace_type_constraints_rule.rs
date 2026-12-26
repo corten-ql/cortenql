@@ -70,7 +70,9 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
             let location = SchemaLocation::of_type(object);
             context.report_error("NAMESPACE_TYPE_HAS_CONFLICTING_DIRECTIVE", message, location);
         }
-        let users = context.reverse_schema().inbound_fields(object).expect("the type is in this schema");
+        let fields_by_type = context.fields_by_type();
+        let users_of = |def: TypeDef<'s>| fields_by_type.get(def.name()).map_or(&[][..], Vec::as_slice);
+        let users = users_of(object);
         if users.len() != 1 {
             let start = format!("@namespaceType type '{name}' must be referenced by exactly one field, but is");
             let message = if users.is_empty() {
@@ -83,7 +85,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
         }
         // Up through the only parent of each namespace. Where one does not have a single parent is reported there.
         let (mut current, mut path) = (object, vec![]);
-        while let [field] = context.reverse_schema().inbound_fields(current).expect("the type is in this schema")[..] {
+        while let [field] = users_of(current) {
             current = field.containing_def();
             path.push(field.coordinate());
             if current == object {
