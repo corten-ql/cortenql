@@ -1,8 +1,7 @@
 //! Implementations of the contracts that panic when a test uses more than it should.
 use std::sync::Arc;
 
-use apollo_compiler::ast::{Argument, Selection};
-use apollo_compiler::Node;
+use apollo_compiler::ast::Selection;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
@@ -121,9 +120,6 @@ impl EngineSelectionSet for StubSelections {
         unimplemented!()
     }
     fn to_fragment(&self) -> Result<Fragment, Throwable> {
-        unimplemented!()
-    }
-    fn to_nodelike_selection_set(&self, _: &str, _: &[Node<Argument>]) -> SelectionSetResult {
         unimplemented!()
     }
     fn print_as_field_set(&self) -> Result<String, Throwable> {
