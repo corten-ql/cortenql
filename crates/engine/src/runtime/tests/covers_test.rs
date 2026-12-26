@@ -1,4 +1,6 @@
 // Ported from CoversTest.kt.
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
 use serde_json::json;
 
 use super::{schema, select};
@@ -10,7 +12,7 @@ fn assert_covers(expected: bool, sdl: &str, selected: (&str, &str), required: (&
     let schema = schema(sdl);
     let selected = select(&schema, selected.0, selected.1, json!({}));
     let required = select(&schema, required.0, required.1, json!({}));
-    assert_eq!(expected, covers(&selected, &required, &[], &[]).unwrap());
+    assert_eq!(expected, covers(&selected, &required, &[], &[], &AtomicUsize::new(0)).unwrap());
 }
 
 const FOO: &str = "type Test { foo: Foo bar: String } type Foo { a: String b: String }";
@@ -34,6 +36,18 @@ fn deep_selections_on_interfaces_end() {
     for (levels, expected) in [(5, true), (40, false)] {
         assert_covers(expected, ITEMS, ("Test", &nested(levels)), ("Test", &nested(levels)));
     }
+}
+
+/// The aliases of one node are compared with each other, so all comparisons of a request count together.
+#[test]
+fn comparisons_count_together() {
+    let schema = schema(FOO);
+    let [selected, required] = [(); 2].map(|()| select(&schema, "Test", "foo { a b } bar", json!({})));
+    let comparisons = AtomicUsize::new(0);
+    let shared = || covers(&selected, &required, &[], &[], &comparisons).unwrap();
+    assert!(shared());
+    comparisons.store(1_000_000, Relaxed);
+    assert!(!shared());
 }
 
 #[test]
@@ -96,8 +110,8 @@ fn projected() {
     let entity = select(&schema, "Entity", "id ... on Test { foo { a } }", json!({}));
     let projected = entity.selection_set_for_type("Test").unwrap();
     let required = select(&schema, "Test", "foo { a }", json!({}));
-    assert!(covers(&*projected, &required, &[], &[]).unwrap());
-    assert!(covers(&required, &required, &[], &[]).unwrap());
+    assert!(covers(&*projected, &required, &[], &[], &AtomicUsize::new(0)).unwrap());
+    assert!(covers(&required, &required, &[], &[], &AtomicUsize::new(0)).unwrap());
 }
 
 /// Not in upstream's tests.
@@ -106,7 +120,8 @@ fn implicit_fields() {
     let schema = schema(FOO);
     let selected = select(&schema, "Test", "foo { a }", json!({}));
     let check = |required, implicit: &[&str], top_level: &[&str]| {
-        covers(&selected, &select(&schema, "Test", required, json!({})), implicit, top_level).unwrap()
+        covers(&selected, &select(&schema, "Test", required, json!({})), implicit, top_level, &AtomicUsize::new(0))
+            .unwrap()
     };
     assert!(!check("bar", &[], &[]));
     assert!(check("bar", &["bar"], &[]));
@@ -132,6 +147,10 @@ fn fields_that_are_always_known() {
         (false, "foo { key: id }"),
     ] {
         let selections = select(&schema, "Test", required, json!({}));
-        assert_eq!(expected, covers(&selected, &selections, &["__typename"], &["id"]).unwrap(), "{required}");
+        assert_eq!(
+            expected,
+            covers(&selected, &selections, &["__typename"], &["id"], &AtomicUsize::new(0)).unwrap(),
+            "{required}"
+        );
     }
 }
