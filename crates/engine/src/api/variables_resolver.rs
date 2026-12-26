@@ -179,6 +179,10 @@ impl FromField {
     pub fn path(&self) -> &[String] {
         self.reader.path()
     }
+    /// The selections that the value comes from.
+    pub fn source(&self) -> &ParsedSelections {
+        self.required_selection_set.selections()
+    }
     /// Reads the value. Fails if it is not an input value, such as an object.
     fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<JsonMap, Throwable> {
         let value = self.reader.read(data)?;
