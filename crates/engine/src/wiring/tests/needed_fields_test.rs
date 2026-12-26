@@ -312,6 +312,21 @@ async fn defaults_of_arguments_that_depend_on_the_type() {
     let engine = module(sdl).field("Query.item", item).field("Book.price", price.object(needed)).engine();
     engine.assert_data("{ item { price } }", json!({ "item": { "price": 107 } })).await;
     assert_told(&told, &["price } ... on Book { amount tax"]);
+
+    // The same for what it needs of the query.
+    let sdl = "extend type Query { item: Priced rates: Rates } type Rates { base: Int, tax: Int }
+        interface Priced { price(withTax: Boolean! = false): Int }
+        type Book implements Priced { price(withTax: Boolean! = true): Int }";
+    let (rates, told) = giving_told("Rates", json!({ "base": 100, "tax": 7 }));
+    let price = Resolver::new(|call| async move {
+        let rates = child(&call.query, "rates")?;
+        Ok(json!(rates.int("base")? + rates.int("tax")?))
+    });
+    let needed = required("Query", "rates { base tax @include(if: $t) }").argument("t", "withTax");
+    let module = module(sdl).field("Query.rates", rates).object("Query.item", json!({ "__typename": "Book" }));
+    let engine = module.field("Book.price", price.query(needed)).engine();
+    engine.assert_data("{ item { price } }", json!({ "item": { "price": 107 } })).await;
+    assert_told(&told, &["base tax"]);
 }
 
 /// The same required selections include other fields if their variables have other values.

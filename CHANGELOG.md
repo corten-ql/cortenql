@@ -9,6 +9,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A selective resolver is told every required field if a field is selected through an interface whose argument has another default value than the type. Before, this only worked for required fields of the same object, and others failed with "A required value could not be read".
 - A reference to a root field that several places share is resolved for each of them if the resolver of the field has `isSelective: true`. Before, the resolver was told only what the first place selects, so a field of another place was null without an error.
 - If a resolver gives up on a `ctx.query` that was resolving a shared reference to a root field, another place resolves the field. Before, all places got a `CancellationException`.
 - `selected_object_from_json` and `selected_object_to_json` stay fast if a client selects fields under thousands of names. Before, each name was looked for among all others, so 100 objects took more than 30 seconds for a query of 113 KB, and now about 2.
