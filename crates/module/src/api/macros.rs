@@ -207,7 +207,7 @@ macro_rules! graphql_input {
         impl $crate::api::input::Arguments for $name {
             fn from_data(
                 context: &$crate::api::context::Context,
-                data: &$crate::api::reexports::JsonMap,
+                data: ::std::sync::Arc<$crate::api::reexports::JsonMap>,
             ) -> $crate::api::Result<Self> {
                 $crate::api::input::from_data(context, data)
             }

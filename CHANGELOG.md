@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- The objects of a list share the arguments of a field. Before, each object had its own copy, so a query of 15 KB with a variable of 3 KB that it repeats in an argument took 2.3 GB for a list of 50 objects. Now it takes 24 MB. `Arguments::from_data` and `FieldSelector` have the arguments in an `Arc`, which only matters for code that calls them itself.
 - A batch resolver that groups its items by what they select no longer hangs on a query that repeats a field under other names at several levels. Each level multiplied the work, so a query of a few hundred bytes could keep a processor busy for minutes.
 - The validation of a query with fragments on thousands of types of the same interface takes milliseconds. Before, it looked up all types of the interface again for each fragment, which took more than a second for 5,000 types.
 - The validation of a query takes little memory if the query selects many fields on an interface and also on the types that implement it. Before, it copied all these fields for each type before it counted its steps, so 150 KB took 1.4 GB in a schema with 300 types.

@@ -2,8 +2,9 @@
 //!
 //! `ExecutionParameters` hold one `ExecutionStepInfo`, and replace it when the execution goes to a
 //! field, a list item or the object of a field. The steps link back to their parents up to the root.
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::{Field, FieldDefinition, Type};
 use apollo_compiler::{Name, Node};
@@ -61,6 +62,24 @@ struct LazyArguments {
     values: OnceLock<Result<Arc<JsonMap>, Throwable>>,
 }
 
+/// The arguments of the fields that a plan selects. All objects of a type share those of a field: a list can have
+/// thousands of objects, and a request can have megabytes of arguments.
+#[derive(Default)]
+pub struct SharedArguments(Mutex<HashMap<(usize, Name), Arc<LazyArguments>>>);
+impl SharedArguments {
+    fn get_or_insert(
+        &self,
+        selected: &Node<Field>,
+        type_name: &Name,
+        new: impl FnOnce() -> LazyArguments,
+    ) -> Arc<LazyArguments> {
+        // The arguments keep the selection, so no other one can get its address.
+        let key = (std::ptr::from_ref::<Field>(selected).addr(), type_name.clone());
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.entry(key).or_insert_with(|| Arc::new(new())).clone()
+    }
+}
+
 impl ExecutionStepInfo {
     /// The root of an operation or of a plan on the query type: the empty path, with no field.
     pub fn root(object_type: &Name) -> Arc<Self> {
@@ -80,13 +99,15 @@ impl ExecutionStepInfo {
             definition.map_err(|_| Throwable::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
         // Most fields of a response have no arguments, so this is worth a check.
         let arguments = (!definition.arguments.is_empty()).then(|| {
-            Arc::new(LazyArguments {
-                field: field.field().field.clone(),
+            let selected = &field.field().field;
+            let new = || LazyArguments {
+                field: selected.clone(),
                 schema: parameters.schema().clone(),
                 scoped_schema: parameters.request.scoped_schema.clone(),
                 variables: parameters.plan.coerced_variables.clone(),
                 values: OnceLock::new(),
-            })
+            };
+            parameters.plan.arguments.get_or_insert(selected, type_name, new)
         });
         Ok(Arc::new(Self {
             ty: definition.ty.clone(),

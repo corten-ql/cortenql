@@ -272,7 +272,7 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
     }
     fn resolve<'a>(
         &'a self,
-        arguments: JsonMap,
+        arguments: Arc<JsonMap>,
         object_value: Arc<dyn EngineObjectDataFactory>,
         query_value: Arc<dyn EngineObjectDataFactory>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
