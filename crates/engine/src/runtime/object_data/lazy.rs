@@ -308,6 +308,7 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
         &'a self,
         field_name: &'a str,
         arguments: &'a JsonMap,
+        key: &'a str,
     ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
         if field_name == "id" {
             return ready(Ok(Some(EngineValue::Scalar(self.id.as_str().into())))).boxed();
@@ -315,7 +316,7 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
         async move {
             let mut unset = None;
             for data in self.materialized().await? {
-                match data.fetch_field(field_name, arguments).await {
+                match data.fetch_field(field_name, arguments, key).await {
                     Ok(None) => {}
                     // The next one can have it.
                     Err(failure) if failure.is::<UnsetFieldException>() => unset = unset.or(Some(failure)),
@@ -490,10 +491,11 @@ impl EngineObjectData for ObjectRootFieldReference {
         &'a self,
         field_name: &'a str,
         arguments: &'a JsonMap,
+        key: &'a str,
     ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
         async move {
             match self.object().await? {
-                Some(data) => data.fetch_field(field_name, arguments).await,
+                Some(data) => data.fetch_field(field_name, arguments, key).await,
                 None => Ok(Some(EngineValue::Null)),
             }
         }

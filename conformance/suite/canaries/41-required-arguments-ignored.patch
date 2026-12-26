@@ -4,7 +4,7 @@ Required data is looked up without the arguments of its fields.
 +++ b/crates/engine/src/runtime/object_data/sync.rs
 @@ -221,7 +221,7 @@
                  let (name, field_name) = (name.clone(), resolved.field_name.to_string());
-                 renamed.push(RenamedSelection { name, field_name, arguments: arguments.clone() });
+                 renamed.push(RenamedSelection { name, field_name, arguments: Some(arguments.clone()) });
              }
 -            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
 +            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), { drop(arguments); crate::api::JsonMap::default() });

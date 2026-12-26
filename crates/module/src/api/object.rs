@@ -130,6 +130,10 @@ impl ObjectBase {
                     )
                 }
                 EngineObjectRef::Data(data) => match data.as_sync() {
+                    // Objects from JSON can have the aliases of a client, which must not decide what a resolver reads.
+                    Some(data) if data.is_other_field(selection, field_name) => {
+                        return unset("the selection with this name is another field")
+                    }
                     Some(data) => data.get(selection)?,
                     None => {
                         let message = format!("Expected resolved data for {type_name}.{field_name}");
