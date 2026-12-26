@@ -8,7 +8,7 @@ use serde_json::json;
 use super::{at, registry, Variables};
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
-use crate::api::variables_resolver::{constant, from_selection_set_variables, validated, FromArgument};
+use crate::api::variables_resolver::{constant, from_selection_set_variables, FromArgument, VariablesResolver};
 use crate::runtime::module_loading::executor_validator::RequiredSelectionsValidationCtx;
 use crate::runtime::module_loading::validator::Validator;
 use crate::runtime::module_loading::variable_validators::{
@@ -25,15 +25,9 @@ fn invalid(result: Result<(), Throwable>) -> InvalidVariableException {
 
 /// Validates a checker on the field. The variables are given with the path of their argument.
 fn check_arguments(sdl: &str, field: &str, selections: &str, variables: &[(&str, &str)]) -> Result<(), Throwable> {
-    let variable = |&(name, path): &(&str, &str)| {
+    let variable = |&(name, path): &(&str, &str)| -> Arc<dyn VariablesResolver> {
         let path = path.split('.').map(str::to_owned).collect();
-        // One of them validates, which must not make a difference.
-        let resolver = Arc::new(FromArgument::new(name, path).unwrap());
-        if name == "validated" {
-            validated(resolver)
-        } else {
-            resolver
-        }
+        Arc::new(FromArgument::new(name, path).unwrap())
     };
     let variables = variables.iter().map(variable).collect();
     let mock = MockRegistry::default().field_checker(field, selections, variables);
@@ -62,7 +56,6 @@ fn valid_variables_from_arguments() {
     let cases: &[ArgumentCase] = &[
         (simple, "Query.foo", "bar(y: $x)", &[("x", "x")]),
         (simple, "Query.foo", "bar(y: $myVar)", &[("myVar", "x")]),
-        (simple, "Query.foo", "bar(y: $validated)", &[("validated", "x")]),
         (nested, "Query.foo", "bar(name: $userName)", &[("userName", "input.user.name")]),
         (
             nested,
@@ -473,8 +466,11 @@ fn conditions_on_other_variables() {
     validate(same_name).unwrap();
 
     let text = "y @skip(if: $v), z";
-    let wrapped = variables(text, field()).into_iter().map(validated).collect();
-    assert_eq!("v", invalid(validate(MockRegistry::default().field_resolver("Query.x", text, wrapped))).variable_name);
+    assert_eq!(
+        "v",
+        invalid(validate(MockRegistry::default().field_resolver("Query.x", text, variables(text, field()))))
+            .variable_name
+    );
     let error = invalid(validate(MockRegistry::default().field_checker("Query.x", text, variables(text, field()))));
     assert!(error.reason.contains("found in checker required selections"), "{error}");
 }

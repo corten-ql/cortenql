@@ -1,21 +1,18 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use apollo_compiler::collections::IndexSet;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
-use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::{json, Value};
 
 use super::stubs::context;
 use super::{failure, map, object_data, query_type};
-use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{
-    check_disjoint, constant, from_selection_set_variables, resolve_all, validated, variable_names, Empty,
-    ResolveContext, VariableCycleException, VariablesResolver,
+    check_disjoint, constant, from_selection_set_variables, resolve_all, variable_names, Empty, ResolveContext,
+    VariableCycleException, VariablesResolver,
 };
 use crate::api::JsonMap;
 
@@ -38,39 +35,11 @@ fn is_empty_resolver(resolver: &Arc<dyn VariablesResolver>) -> bool {
     (&**resolver as &dyn Any).is::<Empty>()
 }
 
-/// Declares `a`, but returns other variables.
-struct Wrong(Value);
-impl VariablesResolver for Wrong {
-    fn variable_names(&self) -> IndexSet<String> {
-        IndexSet::from_iter(["a".to_owned()])
-    }
-    fn resolve<'a>(
-        &'a self,
-        _: &'a ResolveContext,
-        _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
-        ready(Ok(map(self.0.clone()))).boxed()
-    }
-}
-
 #[test]
 fn constants() {
     assert!(is_empty_resolver(&constant(JsonMap::new())));
     assert!(!is_empty_resolver(&constant(map(json!({ "a": 1 })))));
 }
-#[tokio::test]
-async fn validation() {
-    assert!(is_empty_resolver(&validated(Arc::new(Empty))));
-
-    let wrong: Arc<dyn VariablesResolver> = Arc::new(Wrong(json!({ "b": 1 })));
-    assert_eq!(Ok(map(json!({ "b": 1 }))), resolve(std::slice::from_ref(&wrong), json!({})).await);
-    let error = failure::<IllegalStateException>(resolve(&[validated(wrong)], json!({})).await);
-    assert!(error.to_string().ends_with("invalid variables. Extra keys: b Missing keys: a"), "{error}");
-
-    let null = map(json!({ "a": null }));
-    assert_eq!(Ok(null.clone()), resolve(&[validated(constant(null))], json!({})).await);
-}
-
 #[tokio::test]
 async fn from_arguments() {
     assert!(build("", Some(""), &[]).unwrap().is_empty());
