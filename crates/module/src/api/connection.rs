@@ -58,7 +58,8 @@ fn invalid(message: String) -> Throwable {
 ///
 /// The functions that take items leave out those for which `build_node` gives `None`. The other
 /// items keep the cursor of their position. If a page has only such items, the page info has the cursors of the first and
-/// last one, so that the client can go on to the next page. None of the methods fails: as with other builders, an error is
+/// last one, so that the client can go on to the next page. A page without any items has no cursors, so it says that there
+/// is no next or previous page. None of the methods fails: as with other builders, an error is
 /// kept and `build()` returns it.
 ///
 /// ```ignore
@@ -169,7 +170,10 @@ pub trait ConnectionBuilder: Sized {
         };
         match build_edges() {
             Ok((edges, left_out)) if edges.is_empty() => {
-                put_page(self.object_builder(), edges, has_next_page, offset > 0, left_out);
+                // Without a cursor, the client could not ask for the other pages.
+                let has_cursors = left_out[0].is_some();
+                let (has_next_page, has_previous_page) = (has_cursors && has_next_page, has_cursors && offset > 0);
+                put_page(self.object_builder(), edges, has_next_page, has_previous_page, left_out);
                 self
             }
             Ok((edges, _)) => self.from_edges(edges, has_next_page, offset > 0),
