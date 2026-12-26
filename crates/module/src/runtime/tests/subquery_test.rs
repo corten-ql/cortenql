@@ -69,6 +69,44 @@ async fn variables_must_have_values_of_their_types() {
     }
 }
 
+/// A misspelled variable used to leave out its argument, so a list for one user became the list for all.
+#[tokio::test]
+async fn variables_must_have_values() {
+    let limit = |name: &'static str, value: JsonValue| Some((name, value));
+    let declared = "query ($n: Int!) { film(id: \"1\") { characters(limit: $n) { name } } }";
+    let fields = "film(id: \"1\") { characters(limit: $n) { name } }";
+    for (query, variable, expected) in [
+        (declared, None, "There is no value for $n, which the operation declares as Int!"),
+        (declared, limit("m", json!(1)), "There is a value for $m, but the operation does not declare it"),
+        (fields, None, "There is no value for $n. To leave it out on purpose, declare it with a nullable type"),
+        (fields, limit("m", json!(1)), "There is no value for $n."),
+        ("heroes { name }", limit("m", json!(1)), "There is a value for $m, but the operation does not use it"),
+        (fields, limit("n", json!("abc")), "A value for ctx.query is wrong: InvalidVariableException: Variable 'n'"),
+        ("search(filter: $n) { __typename }", limit("n", json!({ "episode": "PREQUEL" })), "PREQUEL"),
+    ] {
+        let module = with_summary(move |ctx| {
+            let variables = variable.clone().into_iter();
+            let variables = variables.fold(Variables::new(), |all, (name, value)| all.with(name, value));
+            async move {
+                ctx.query::<Query>(query, variables).await?;
+                Ok(None)
+            }
+        });
+        let errors = run(module, &summary()).await.errors;
+        assert!(errors.len() == 1 && errors[0].contains(expected), "{query}: {errors:?}");
+    }
+}
+
+#[tokio::test]
+async fn fields_without_an_operation_can_use_variables() {
+    let module = with_summary(|ctx| async move {
+        let variables = Variables::new().with("id", ctx.global_id_for::<Film>("7"));
+        let query: Query = ctx.query("film(id: $id) { title }", variables).await?;
+        query.film()?.map(|film| film.title_or_throw()).transpose()
+    });
+    assert_eq!(json!({ "film": { "summary": "7" } }), data(module, &summary()).await);
+}
+
 #[tokio::test]
 async fn named_fragments_can_be_used_in_queries() {
     let module = with_summary(|ctx| async move {

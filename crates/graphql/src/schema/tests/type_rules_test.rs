@@ -117,6 +117,15 @@ fn the_class_of_backing_data_is_a_rust_type() {
         ("crate::Cast>", false),
         ("crate::", false),
         ("crate.films.Cast", false),
+        ("crate::Page<(i32, crate::Cast,)>::Item", true),
+        ("fn", false),
+        ("crate", false),
+        ("crate::type::Cast", false),
+        ("<crate::Cast>", false),
+        ("crate::Cast<>", false),
+        ("crate::Cast(i32)", false),
+        ("(crate::Cast", false),
+        ("Vec<crate::Cast> i32", false),
     ] {
         let sdl = format!(
             "scalar BackingData  directive @backingData(class: String!) on FIELD_DEFINITION
