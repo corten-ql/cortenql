@@ -19,10 +19,14 @@ pub fn owner_of_query_field(app: &Path, field: &str) -> Result<Option<String>> {
     }
     while let Some(folder) = folders.pop() {
         for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+            // The files that CortenQL reads. A Mac can leave some that start with a dot and are not text.
+            if file.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
             let file = file.path();
             if file.is_dir() {
                 folders.push(file);
-            } else if file.extension().is_some_and(|ending| ending == "graphqls")
+            } else if file.extension().is_some_and(|ending| ending == "graphqls" || ending == "graphql")
                 && query_fields(&read(&file)?).iter().any(|name| name == field)
             {
                 return Ok(Some(file.display().to_string()));
