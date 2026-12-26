@@ -61,7 +61,7 @@ Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by o
 
 ## Coverage
 
-Each property in `tests/spec.rs` names the features that its cases must have exercised, with a percentage. Run with `--nocapture` to see all counts. On 2026-12-20 the tests of this package alone ran 73% of the lines of `cortenql_engine` and 93%, 91% and 98% of `validation.rs`, `scalars.rs` and `values_resolver.rs`. What they never run in the engine is mostly instrumentation, the start with modules of tenants, and the builders of selections.
+Each property in `tests/spec.rs` names the features that its cases must have exercised, with a percentage. Run with `--nocapture` to see all counts. On 2026-12-20 the tests of this package alone ran 73% of the lines of `cortenql_engine` and 93%, 91% and 98% of `validation.rs`, `scalars.rs` and `values_resolver.rs`. What they never run in the engine is mostly instrumentation, the start with the modules of a service, and the builders of selections.
 
 ## Every night
 
