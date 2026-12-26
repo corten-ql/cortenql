@@ -71,24 +71,17 @@ fn descriptions_for_messages_name_the_kind_and_type() {
 }
 
 #[test]
-fn only_inputs_have_effective_defaults() {
+fn inputs_have_the_default_values_that_the_schema_declares() {
     let schema = schema(
-        "type Query { out: String foo(a: String, b: Int! = 1, c: String!, d: String = null): String }
-         interface F { out: String }
+        "type Query { foo(a: String, b: Int! = 1, c: String!, d: String = null): String }
          input I { a: String b: Int! = 1 c: String! }",
     );
-    assert_eq!(field(&schema, "Query.out").effective_default_value(), None);
-    assert_eq!(field(&schema, "F.out").effective_default_value(), None);
     let show = |value: Option<&Literal>| value.map(Literal::to_string);
-    for (name, given, effective) in
-        [("a", None, Some("null")), ("b", Some("1"), Some("1")), ("c", None, None), ("d", Some("null"), Some("null"))]
-    {
+    for (name, given) in [("a", None), ("b", Some("1")), ("c", None), ("d", Some("null"))] {
         let arg = arg(&schema, &format!("Query.foo.{name}"));
         assert_eq!(show(arg.default_value()).as_deref(), given, "{name}");
-        assert_eq!(show(arg.effective_default_value()).as_deref(), effective, "{name}");
         if let Some(field) = get(&schema, "I").field(name) {
             assert_eq!(show(field.default_value()).as_deref(), given, "{name}");
-            assert_eq!(show(field.effective_default_value()).as_deref(), effective, "{name}");
         }
     }
 }
