@@ -17,7 +17,7 @@ fail() {
 profile() {
   case "${SHELL:-}" in
     */zsh) echo "~/.zshrc" ;;
-    */bash) if [ -f "$HOME/.bash_profile" ]; then echo "~/.bash_profile"; else echo "~/.profile"; fi ;;
+    */bash) if [ -f "${HOME:-}/.bash_profile" ]; then echo "~/.bash_profile"; else echo "~/.profile"; fi ;;
     *) echo "~/.profile" ;;
   esac
 }
@@ -84,11 +84,17 @@ main() {
       [ "$found" = "$bin/cortenql" ] || echo "But \`cortenql\` is still $found, which comes first in your PATH. Remove it."
       ;;
     *)
-      case "${SHELL:-}" in
-        */fish) add="fish_add_path '$bin'" ;;
-        *) add="echo 'export PATH=\"$bin:\$PATH\"' >> $(profile)" ;;
+      # Quotes or a `$` in the folder would mean something else in a command.
+      case "$bin" in
+        *[\'\"\`\$\\]*) add= ;;
+        *)
+          case "${SHELL:-}" in
+            */fish) add="fish_add_path '$bin'" ;;
+            *) add="echo 'export PATH=\"$bin:\$PATH\"' >> $(profile)" ;;
+          esac
+          ;;
       esac
-      echo "Add $bin to your PATH, for example with: $add"
+      echo "Add $bin to your PATH${add:+, for example with: $add}"
       ;;
   esac
   command -v cargo >/dev/null || echo "To run a service you also need Rust: https://rustup.rs"
