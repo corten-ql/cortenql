@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- `ctx.query` and `ctx.mutation` accept a text with one fragment that uses a `#[fragment]` of the module, as the required selections of a resolver do. Before, the fragment had to be called `Main`.
 - A schema file that starts with a comment and whose lines end with a single `\r` is read. Before, it was skipped as if it had only comments.
 
 ## 0.2.0 - 2026-12-26
