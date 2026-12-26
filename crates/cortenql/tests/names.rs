@@ -34,3 +34,21 @@ async fn types_can_have_the_names_of_the_standard_library() {
     let expected = json!({"result": {"_": 1, "clone": "copy"}, "pages": {"edges": [{"node": {"_": 1}}]}});
     assert_eq!(json!({ "data": expected }), json!(result.to_specification()));
 }
+
+/// A crate of a service, which `main.rs` can call as `resolvers::module()` next to the prelude.
+mod crates {
+    pub mod resolvers {
+        pub fn module() -> &'static str {
+            "the crate"
+        }
+    }
+}
+
+#[test]
+fn the_prelude_does_not_hide_a_module_called_resolvers() {
+    use cortenql::prelude::*;
+    // Two globs with the same name would be an error here.
+    use crates::*;
+    assert_eq!("the crate", resolvers::module());
+    let _ = resolvers!("macro");
+}

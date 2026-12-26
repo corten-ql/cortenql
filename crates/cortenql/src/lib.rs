@@ -93,9 +93,11 @@ pub mod prelude {
     };
     pub use cortenql_module::api::scalars::BackingData;
     pub use cortenql_module::api::variables::Variables;
+    // Only the macro. `crate::resolvers` is a module too, which would hide a crate of the service with this name.
+    pub use cortenql_module::resolvers;
 
     pub use crate::{
-        compose, fragment, load_modules, provide, resolver, resolvers, AccessChecks, CortenQL, CortenQLBuilder,
-        ExecutionInput, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Throwable,
+        compose, fragment, load_modules, provide, resolver, AccessChecks, CortenQL, CortenQLBuilder, ExecutionInput,
+        Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Throwable,
     };
 }
