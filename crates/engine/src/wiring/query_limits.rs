@@ -20,7 +20,8 @@ pub struct QueryLimits {
     /// How many fields an operation can select, with every fragment written out where it is spread. The items of lists
     /// do not matter.
     pub max_fields: usize,
-    /// How many bytes the arguments of an operation can take together. A variable counts wherever it is used.
+    /// How many bytes the arguments of an operation can take together. A variable counts wherever it is used. Whatever
+    /// the limit is, they can take at most 1 MiB and 8 bytes for each byte that the client sent.
     pub max_argument_bytes: usize,
     /// Whether clients can ask about the schema. `__typename` is always allowed.
     pub allows_introspection: bool,

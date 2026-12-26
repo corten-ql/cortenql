@@ -31,7 +31,7 @@ pub(crate) struct ArgumentSize<'a> {
 impl<'a> ArgumentSize<'a> {
     /// `variables` are the coerced values, with their default values.
     pub fn new(schema: &'a Schema, fragments: &'a FragmentDefinitions, variables: &'a JsonMap) -> Self {
-        let variables = variables.iter().map(|(name, value)| (name.as_str(), json_bytes(value))).collect();
+        let variables = variables.iter().map(|(name, value)| (name.as_str(), value_bytes(value))).collect();
         Self { schema, fragments, variables, known: HashMap::new(), defaults: HashMap::new() }
     }
 
@@ -61,7 +61,7 @@ impl<'a> ArgumentSize<'a> {
                     sum([ENTRY, field.name.len(), value])
                 }))
             }
-            _ => return json_bytes(value),
+            _ => return value_bytes(value),
         };
         sum([size_of::<JsonValue>(), content])
     }
@@ -150,14 +150,16 @@ fn written<'v>(arguments: &'v [Node<Argument>], name: &Name) -> Option<&'v Value
     arguments.iter().find(|argument| argument.name == *name).map(|argument| &*argument.value)
 }
 
-fn json_bytes(value: &JsonValue) -> usize {
+/// The bytes that the entries of a JSON object take.
+pub(crate) fn json_bytes(fields: &JsonMap) -> usize {
+    sum(fields.iter().map(|(name, value)| sum([ENTRY, name.len(), value_bytes(value)])))
+}
+fn value_bytes(value: &JsonValue) -> usize {
     let content = match value {
         JsonValue::String(text) => text.len(),
         JsonValue::Number(number) => number.as_str().len(),
-        JsonValue::Array(items) => sum(items.iter().map(json_bytes)),
-        JsonValue::Object(fields) => {
-            sum(fields.iter().map(|(name, value)| sum([ENTRY, name.len(), json_bytes(value)])))
-        }
+        JsonValue::Array(items) => sum(items.iter().map(value_bytes)),
+        JsonValue::Object(fields) => json_bytes(fields),
         JsonValue::Null | JsonValue::Bool(_) => 0,
     };
     sum([size_of::<JsonValue>(), content])
