@@ -104,7 +104,9 @@ fn valid_variables_from_arguments() {
         (lists, "Query.foo", "list(items: $item)", &[("item", "single")]),
         (lists, "Query.foo", "nullableList(items: $item)", &[("item", "single")]),
         (lists, "Query.foo", "nestedList(items: $item)", &[("item", "strings")]),
-        (lists, "Query.foo", "nullableItems(items: $item)", &[("item", "nullable")]),
+        (lists, "Query.foo", "nullableItems(items: $item)", &[("item", "single")]),
+        // A null is the whole list and not an item of it.
+        (lists, "Query.foo", "nullableList(items: $item)", &[("item", "nullable")]),
         (
             lists,
             "Query.foo",
@@ -125,6 +127,7 @@ fn invalid_variables_from_arguments() {
         foo(nullable: String, strings: [String!]!, flags: [Boolean!]): String
         acceptFlags(items: [Boolean!]!): String
         list(items: [String!]!): String
+        nullableItems(items: [String]!): String
         single(item: String!): String
     }";
     let mismatch = "Type mismatch: variable";
@@ -180,6 +183,7 @@ fn invalid_variables_from_arguments() {
         ),
         ((lists, "Query.foo", "acceptFlags(items: $flags)", &[("flags", "flags")]), mismatch),
         ((lists, "Query.foo", "list(items: $item)", &[("item", "nullable")]), mismatch),
+        ((lists, "Query.foo", "nullableItems(items: $item)", &[("item", "nullable")]), mismatch),
         ((lists, "Query.foo", "single(item: $items)", &[("items", "strings")]), mismatch),
         (
             (
@@ -262,7 +266,7 @@ fn valid_variables_from_fields() {
         ("type Query { x: Int, y(a: Int!): Int, z: Query!, w: Int! }", "y(a: $var), myz: z { myw: w }", "myz.myw"),
         ("type Query { x: Int, y(inp: Inp!): Int, z: Int! } input Inp { w: Int! }", "y(inp: { w: $var }), z", "z"),
         ("type Query { x: Int, y(a: Int): Int, z: Int! }", "y(a: $var), z", "z"),
-        ("type Query { x: Int, y(a: Int! = 0): Int, z: Int }", "y(a: $var), z", "z"),
+        ("type Query { x: Int, y(a: Int = 0): Int, z: Int }", "y(a: $var), z", "z"),
         // Only one field of the input is set, so null is fine as long as the engine checks it later.
         ("type Query { y(inp: Inp!): Int, z: Int } input Inp @oneOf { x: Int }", "y(inp: { x: $var }), z", "z"),
         ("type Query { y(inp: Inp!): Int, z: Int! } input Inp @oneOf { x: Int }", "y(inp: { x: $var }), z", "z"),
@@ -308,6 +312,9 @@ fn invalid_variables_from_fields() {
         ("type Query { y(a: Int): Int, z: Obj } type Obj { x: Int }", "y(a: $var), z { x }", "z", "must terminate"),
         ("type Query { y(a: [Int]): Int, z: [Obj] } type Obj { x: Int }", "y(a: $var), z { x }", "z", "must terminate"),
         ("type Query { y(a: Int!): Int, z: Int }", "y(a: $var), z", "z", incompatible),
+        // A null does not become the default value.
+        ("type Query { y(a: Int! = 0): Int, z: Int }", "y(a: $var), z", "z", incompatible),
+        ("type Query { y(a: [Int]!): Int, z: Int }", "y(a: $var), z", "z", incompatible),
         // A null on the way makes the value null.
         ("type Query { y(a: Int!): Int, z: Query, w: Int! }", "y(a: $var), z { w }", "z.w", incompatible),
         (
