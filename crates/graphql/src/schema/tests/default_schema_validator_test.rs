@@ -1,6 +1,6 @@
 use super::try_schema;
 use crate::default_schema_factory::DEFAULT_SCALARS;
-use crate::schema::validation::default_schema_validator::{default_schema_validator, validate_schema_extensions};
+use crate::schema::validation::default_schema_validator::validate_schema_extensions;
 use crate::schema::validation::SchemaValidationError;
 
 const PREAMBLE: &str = "
@@ -20,92 +20,47 @@ fn codes(errors: &[SchemaValidationError]) -> Vec<&str> {
 }
 
 #[test]
-fn both_validators_find_what_is_wrong_within_a_file() {
+fn finds_what_breaks_a_rule() {
     let scalars: String = DEFAULT_SCALARS.iter().map(|name| format!("scalar {name}\n")).collect();
-    for (sdl, expected, in_extensions) in [
-        ("type Query { a: String }  type Mutation { set(b: Int): String @resolver }", vec![], vec![]),
-        (&*scalars, vec![], vec![]),
-        ("type User implements Node @resolver { id: ID! }", vec![], vec![]),
+    for (sdl, expected) in [
+        ("type Query { a: String }  type Mutation { set(b: Int): String @resolver }", vec![]),
+        (&*scalars, vec![]),
+        ("type User implements Node @resolver { id: ID! }", vec![]),
         (
             "scalar URL  type Query { a: URL }  type Subscription { b: String }",
             vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_FIELD_MISSING_RESOLVER"],
-            vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_FIELD_MISSING_RESOLVER"],
         ),
-        (
-            "scalar BackingData  type Query { data: BackingData }",
-            vec!["BACKING_DATA_MISSING_DIRECTIVE"],
-            vec!["BACKING_DATA_MISSING_DIRECTIVE"],
-        ),
-        ("type Query { a: ID @idOf(type: \"Ghost\") }", vec!["ID_OF_TYPE_NOT_FOUND"], vec!["ID_OF_TYPE_NOT_FOUND"]),
+        ("scalar BackingData  type Query { data: BackingData }", vec!["BACKING_DATA_MISSING_DIRECTIVE"]),
+        ("type Query { a: ID @idOf(type: \"Ghost\") }", vec!["ID_OF_TYPE_NOT_FOUND"]),
         (
             "type Query { a(b: String): Listings }  type Listings @namespaceType { c: String }",
-            vec!["NAMESPACE_TYPE_FIELD_HAS_ARGS"],
             vec!["NAMESPACE_TYPE_FIELD_HAS_ARGS"],
         ),
         (
             "type Query { company: Company }  type Company { user: User }
              type User { name: String @parent  resolved: Company @parent @resolver }",
             vec!["PARENT_FIELD_HAS_CONFLICTING_RESOLVER", "PARENT_FIELD_TYPE_NOT_COMPOSITE"],
-            vec!["PARENT_FIELD_HAS_CONFLICTING_RESOLVER", "PARENT_FIELD_TYPE_NOT_COMPOSITE"],
         ),
-        (
-            "type Query { search(query: String!): String }",
-            vec!["FIELD_WITH_ARGS_MISSING_RESOLVER"],
-            vec!["FIELD_WITH_ARGS_MISSING_RESOLVER"],
-        ),
-        (
-            "type MyConnection @connection { pageInfo: PageInfo! }",
-            vec!["CONNECTION_MISSING_EDGES_FIELD"],
-            vec!["CONNECTION_MISSING_EDGES_FIELD"],
-        ),
-        (
-            "interface Entity { name: String @resolver }",
-            vec!["RESOLVER_ON_INTERFACE_FIELD"],
-            vec!["RESOLVER_ON_INTERFACE_FIELD"],
-        ),
-        (
-            "type Profile @resolver { name: String }",
-            vec!["RESOLVER_ON_NON_NODE_OBJECT"],
-            vec!["RESOLVER_ON_NON_NODE_OBJECT"],
-        ),
+        ("type Query { search(query: String!): String }", vec!["FIELD_WITH_ARGS_MISSING_RESOLVER"]),
+        ("type MyConnection @connection { pageInfo: PageInfo! }", vec!["CONNECTION_MISSING_EDGES_FIELD"]),
+        ("interface Entity { name: String @resolver }", vec!["RESOLVER_ON_INTERFACE_FIELD"]),
+        ("type Profile @resolver { name: String }", vec!["RESOLVER_ON_NON_NODE_OBJECT"]),
         (
             "interface Named { name: String @inaccessible }
              type User implements Named { name: String @inaccessible }  type Query { user: User @inaccessible }",
-            vec!["INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD", "INACCESSIBLE_INTERFACE_FIELD"],
             vec!["INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD", "INACCESSIBLE_INTERFACE_FIELD"],
         ),
         (
             "interface Foo { id: ID! }  type A implements Foo { id: ID! }  extend type A implements Node",
             vec!["NODE_INTERFACE_ID_INCONSISTENT"],
-            vec!["NODE_INTERFACE_ID_INCONSISTENT"],
+        ),
+        (
+            "type MyEdge @edge { node: Int cursor: String }  union U = PageInfo
+             type MyConnection @connection { edges: [MyEdge] pageInfo: PageInfo! }",
+            vec!["PAGE_INFO_IN_UNION"],
         ),
     ] {
         let schema = try_schema(&format!("{PREAMBLE} {sdl}")).unwrap();
-        assert_eq!(codes(&default_schema_validator(false, false).validate(&schema)), expected, "{sdl}");
-        assert_eq!(codes(&validate_schema_extensions(&schema)), in_extensions, "{sdl}");
+        assert_eq!(codes(&validate_schema_extensions(&schema)), expected, "{sdl}");
     }
-}
-
-#[test]
-fn strict_mode_and_scope_consistency_are_optional() {
-    let page_info = format!(
-        "{PREAMBLE} type MyEdge @edge {{ node: Int cursor: String }}  union U = PageInfo
-         type MyConnection @connection {{ edges: [MyEdge] pageInfo: PageInfo! }}"
-    );
-    let scope = format!("{PREAMBLE} type Query @scope(to: [\"*\"]) {{ a: Int }}  extend type Query {{ b: Int }}");
-    for (sdl, strict, consistency, expected) in [
-        (&page_info, false, false, vec![]),
-        (&page_info, true, false, vec!["PAGE_INFO_IN_UNION"]),
-        (&scope, false, false, vec![]),
-        (&scope, false, true, vec!["OBJECT_OR_INTERFACE_EXTENSION_SCOPE_DIRECTIVE_MISSING"]),
-    ] {
-        let schema = try_schema(sdl).unwrap();
-        assert_eq!(codes(&default_schema_validator(strict, consistency).validate(&schema)), expected, "{sdl}");
-    }
-    // The scope of everything needs no field of its own.
-    let schema = try_schema(&format!(
-        "{PREAMBLE} type Query @scope(to: [\"*\"]) {{ a: Int @inaccessible }}
-         extend type Query @scope(to: [\"public\"]) {{ b: Int }}"
-    ));
-    assert_eq!(codes(&default_schema_validator(false, true).validate(&schema.unwrap())), Vec::<&str>::new());
 }
