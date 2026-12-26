@@ -121,3 +121,20 @@ async fn parent_fields_are_not_fetched() {
         assert!(!names.contains(&"User.parent".to_owned()), "{names:?}");
     }
 }
+
+/// An object that was not reached through its parent does not have it. What is above it is another object.
+#[tokio::test]
+async fn an_object_of_another_type_is_not_the_parent() {
+    let sdl = "extend type Query { company: Company other: Other } type Company { secret: String user: User }
+        type Other { secret: String user: User } type User { parent: Company @parent }";
+    let runner = module(sdl)
+        .object("Query.company", json!({"secret": "of a company"}))
+        .object("Query.other", json!({"secret": "of the other"}))
+        .object("Company.user", json!({}))
+        .object("Other.user", json!({}))
+        .engine();
+    let query = "{ company { user { parent { secret } } } other { user { parent { secret } } } }";
+    let parent = json!({"secret": "of a company"});
+    let expected = json!({"company": {"user": {"parent": parent}}, "other": {"user": {"parent": null}}});
+    runner.assert_data(query, expected).await;
+}

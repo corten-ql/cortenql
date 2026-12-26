@@ -633,7 +633,8 @@ pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
 
 /// A `@parent` field is the object that contains the current one.
 ///
-/// No data fetcher runs: the value refers to the parameters of that object, or is null at the root.
+/// No data fetcher runs: the value refers to the parameters of that object. It is null at the root, and if that object
+/// has another type than the field.
 /// The access check of the field still runs.
 fn fetch_parent_field(
     parameters: &Arc<ExecutionParameters>,
@@ -641,11 +642,17 @@ fn fetch_parent_field(
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<(FieldResult, CheckValue)> {
     let check = start_field_check(parameters, field, environment)?;
-    let value = match parameters.nearest_object_ancestor()? {
+    let field_type = parameters.step_info.unwrapped_non_null_type();
+    let schema = parameters.schema().schema();
+    let is_parent = |ancestor: &Arc<ExecutionParameters>| {
+        let (expected, found) =
+            (field_type.inner_named_type(), &ancestor.current_object_engine_result.object_type().name);
+        expected == found || schema.is_subtype(expected, found)
+    };
+    let value = match parameters.nearest_object_ancestor()?.filter(is_parent) {
         None => EngineValue::Null,
         Some(ancestor) => EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor })),
     };
-    let field_type = parameters.step_info.unwrapped_non_null_type();
     let fetched = Value::Ready(to_fetched_value(value));
     Ok((resolution_result(parameters, field, &field_type, fetched)?, check))
 }
