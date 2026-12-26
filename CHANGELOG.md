@@ -125,6 +125,7 @@
 - The same goes for a `class` such as `"fn"`, `"crate::Cast<>"` or `"crate::Cast(i32)"`, which still gave an error in generated code.
 - More mistakes in a schema name the file, the line and the column: two types with one name, a default value of the wrong type, which is shown as it is in the schema, `type Query` without `extend`, a type that CortenQL defines itself, and a query in a schema file. For two types with one name, the message has both places. The rules of CortenQL name at least the file, also for a `@namespaceType` type that no field returns.
 - With `schema { query: Q }`, types can implement `Node`. The fields `node` and `nodes` are in `Q` then. Before, they were always added to a type called `Query`.
+- The same goes for `extend schema { query: Q }`.
 - A `@oneOf` input with a required field or a default value is an error, as the GraphQL specification says. Before, the service started, and then refused every request that chose another field.
 - A schema file can have only comments.
 - Links in a `schema` folder that go in a circle are left out. Before, a file was there 41 times, or the build did not end.
