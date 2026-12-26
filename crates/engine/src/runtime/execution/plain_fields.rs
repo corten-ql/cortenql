@@ -28,7 +28,7 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-use crate::runtime::execution::collect_fields::{CollectFields, CollectedField};
+use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::collect_context;
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};

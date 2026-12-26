@@ -5,9 +5,10 @@
 //! groups the remaining fields by response key in a `Collected`. It also notes the `@defer` that each field is
 //! in, for `runtime::incremental`.
 //!
-//! `CollectFields` works on the selections of a plan and `CollectSubfields` on those below a field. Fetching
-//! and completing an object both ask for its fields, and so does every item of a list, so the engine uses the
-//! cached implementations. `field_helpers::collect_fields` is the entry point for the current object.
+//! `collect_selections` works on the selections of a plan and `collect_subfields` on those below a field. Fetching
+//! and completing an object both ask for its fields, and so does every item of a list, so the engine calls them
+//! through `CachedCollectFields` and `CachedCollectSubfields`. `field_helpers::collect_fields` is the entry point for
+//! the current object.
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -231,87 +232,71 @@ pub struct CollectContext {
     pub incremental_execution_enabled: bool,
 }
 
-/// Collects the fields of a selection set for an object of a type.
-pub trait CollectFields: Send + Sync {
-    /// Collects the fields that `selection_set` selects on an object of type `object_type`.
-    ///
-    /// Selections that `@skip`, `@include` or a type condition exclude are dropped. The fields start out in
-    /// `defer_usage`, if any, and a `@defer` on a fragment below puts its fields in a new usage. Fails if a
-    /// spread names an unknown fragment, or if a constraint cannot be decided.
-    fn collect(
-        &self,
-        ctx: &CollectContext,
-        selection_set: &Arc<SelectionSet>,
-        object_type: &Name,
-        defer_usage: Option<&Arc<DeferUsage>>,
-    ) -> Result<Arc<Collected>, Throwable>;
-}
+/// Collects the fields that `selection_set` selects on an object of type `object_type`.
+///
+/// Selections that `@skip`, `@include` or a type condition exclude are dropped. The fields start out in
+/// `defer_usage`, if any, and a `@defer` on a fragment below puts its fields in a new usage. Fails if a
+/// spread names an unknown fragment, or if a constraint cannot be decided.
+pub fn collect_selections(
+    ctx: &CollectContext,
+    selection_set: &Arc<SelectionSet>,
+    object_type: &Name,
+    defer_usage: Option<&Arc<DeferUsage>>,
+) -> Result<Arc<Collected>, Throwable> {
+    let parent_types = MaskedSet::new([object_type.clone()]);
+    let known = Ctx { variables: Some(&ctx.variables), parent_types: Some(&parent_types) };
+    let mut visited: HashMap<&Name, HashSet<Option<Defer>>> = HashMap::new();
+    let mut occurrences: IndexMap<Name, Vec<FieldDetails>> = IndexMap::default();
+    let mut new_usages = Vec::new();
+    let mut enabled_defer = None;
 
-/// Collects without remembering anything.
-pub struct DefaultCollectFields;
-impl CollectFields for DefaultCollectFields {
-    fn collect(
-        &self,
-        ctx: &CollectContext,
-        selection_set: &Arc<SelectionSet>,
-        object_type: &Name,
-        defer_usage: Option<&Arc<DeferUsage>>,
-    ) -> Result<Arc<Collected>, Throwable> {
-        let parent_types = MaskedSet::new([object_type.clone()]);
-        let known = Ctx { variables: Some(&ctx.variables), parent_types: Some(&parent_types) };
-        let mut visited: HashMap<&Name, HashSet<Option<Defer>>> = HashMap::new();
-        let mut occurrences: IndexMap<Name, Vec<FieldDetails>> = IndexMap::default();
-        let mut new_usages = Vec::new();
-        let mut enabled_defer = None;
-
-        let initial_usage = defer_usage.filter(|_| ctx.incremental_execution_enabled).cloned();
-        // A stack, so the selections are in reverse.
-        let mut pending: Vec<(&Selection, Option<Arc<DeferUsage>>)> = Vec::new();
-        pending.extend(selection_set.selections.iter().rev().map(|selection| (selection, initial_usage.clone())));
-        while let Some((selection, usage)) = pending.pop() {
-            match selection.constraints().solve(known) {
-                Resolution::Drop => continue,
-                Resolution::Collect => {}
-                Resolution::Unsolved => {
-                    let message = format!("Could not collect selection: {}", describe(selection));
-                    return Err(IllegalStateException(message).into());
-                }
+    let initial_usage = defer_usage.filter(|_| ctx.incremental_execution_enabled).cloned();
+    // A stack, so the selections are in reverse.
+    let mut pending: Vec<(&Selection, Option<Arc<DeferUsage>>)> = Vec::new();
+    pending.extend(selection_set.selections.iter().rev().map(|selection| (selection, initial_usage.clone())));
+    while let Some((selection, usage)) = pending.pop() {
+        match selection.constraints().solve(known) {
+            Resolution::Drop => continue,
+            Resolution::Collect => {}
+            Resolution::Unsolved => {
+                let message = format!("Could not collect selection: {}", describe(selection));
+                return Err(IllegalStateException(message).into());
             }
-            let is_enabled = |directive: &&Node<Directive>| {
-                argument_value(directive, "if", &ctx.variables) != Some(JsonValue::Bool(false))
-            };
-            let directive = selection.defer_directive().filter(is_enabled);
-            // Subscriptions need to know about this even if the fragment was visited before.
-            enabled_defer = enabled_defer.or_else(|| directive.cloned());
-            let new_usage = directive.filter(|_| ctx.incremental_execution_enabled).map(|directive| {
-                let label = argument_value(directive, "label", &ctx.variables);
-                let label = label.and_then(|label| label.as_str().map(str::to_owned));
-                DeferUsage::new(Defer::new(label, directive.clone()), usage.clone())
-            });
-            let selections = match selection {
-                Selection::Field(field) => {
-                    let details = FieldDetails { field: collected(field, object_type, ctx), defer_usage: usage };
-                    occurrences.entry(field.result_key.clone()).or_default().push(details);
+        }
+        let is_enabled = |directive: &&Node<Directive>| {
+            argument_value(directive, "if", &ctx.variables) != Some(JsonValue::Bool(false))
+        };
+        let directive = selection.defer_directive().filter(is_enabled);
+        // Subscriptions need to know about this even if the fragment was visited before.
+        enabled_defer = enabled_defer.or_else(|| directive.cloned());
+        let new_usage = directive.filter(|_| ctx.incremental_execution_enabled).map(|directive| {
+            let label = argument_value(directive, "label", &ctx.variables);
+            let label = label.and_then(|label| label.as_str().map(str::to_owned));
+            DeferUsage::new(Defer::new(label, directive.clone()), usage.clone())
+        });
+        let selections = match selection {
+            Selection::Field(field) => {
+                let details = FieldDetails { field: collected(field, object_type, ctx), defer_usage: usage };
+                occurrences.entry(field.result_key.clone()).or_default().push(details);
+                continue;
+            }
+            Selection::InlineFragment(fragment) => &fragment.selection_set.selections,
+            Selection::FragmentSpread(spread) => {
+                let definition = fragment(&ctx.fragments, &spread.name)?;
+                let defers = visited.entry(&spread.name).or_default();
+                let defer = new_usage.as_ref().or(usage.as_ref()).map(|usage| usage.defer.clone());
+                // The same `@defer` is only visited once, even if the one around it differs.
+                if defers.contains(&None) || !defers.insert(defer) {
                     continue;
                 }
-                Selection::InlineFragment(fragment) => &fragment.selection_set.selections,
-                Selection::FragmentSpread(spread) => {
-                    let definition = fragment(&ctx.fragments, &spread.name)?;
-                    let defers = visited.entry(&spread.name).or_default();
-                    let defer = new_usage.as_ref().or(usage.as_ref()).map(|usage| usage.defer.clone());
-                    // The same `@defer` is only visited once, even if the one around it differs.
-                    if defers.contains(&None) || !defers.insert(defer) {
-                        continue;
-                    }
-                    &definition.selection_set.selections
-                }
-            };
-            new_usages.extend(new_usage.clone());
-            let usage = new_usage.or(usage);
-            pending.extend(selections.iter().rev().map(|selection| (selection, usage.clone())));
-        }
-        Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))
+                &definition.selection_set.selections
+            }
+        };
+        new_usages.extend(new_usage.clone());
+        let usage = new_usage.or(usage);
+        pending.extend(selections.iter().rev().map(|selection| (selection, usage.clone())));
     }
+    Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))
 }
 
 /// The selection as it is written in a query, for error messages.
@@ -366,9 +351,8 @@ fn argument_value(directive: &Directive, name: &str, variables: &JsonMap) -> Opt
 ///
 /// Resolving and completing an object both need its fields, and so does every object in a list.
 /// Plans do not change, so they are compared by address, which is fast.
+#[derive(Default)]
 pub struct CachedCollectFields {
-    /// Does the collecting when there is no result yet.
-    underlying: Arc<dyn CollectFields>,
     /// The results so far.
     results: Mutex<HashMap<CollectKey, Arc<Collected>>>,
     /// The variables that the result for a selection set depends on.
@@ -408,17 +392,7 @@ impl<T> Hash for ByAddress<T> {
     }
 }
 
-impl Default for CachedCollectFields {
-    fn default() -> Self {
-        Self::new(Arc::new(DefaultCollectFields))
-    }
-}
 impl CachedCollectFields {
-    /// A cache in front of `underlying`.
-    pub fn new(underlying: Arc<dyn CollectFields>) -> Self {
-        Self { underlying, results: Mutex::default(), variable_names: Mutex::default() }
-    }
-
     /// The names of the variables that matter for these selections on this type. Found once per selection
     /// set, type and set of fragments.
     fn variable_names(
@@ -440,9 +414,9 @@ impl CachedCollectFields {
         known.insert(key, names.clone());
         Ok(names)
     }
-}
-impl CollectFields for CachedCollectFields {
-    fn collect(
+
+    /// The same as [`collect_selections`].
+    pub fn collect(
         &self,
         ctx: &CollectContext,
         selection_set: &Arc<SelectionSet>,
@@ -463,7 +437,7 @@ impl CollectFields for CachedCollectFields {
         if let Some(result) = results.get(&key) {
             return Ok(result.clone());
         }
-        let result = self.underlying.collect(ctx, selection_set, object_type, defer_usage)?;
+        let result = collect_selections(ctx, selection_set, object_type, defer_usage)?;
         results.insert(key, result.clone());
         Ok(result)
     }
@@ -515,56 +489,40 @@ fn find_variable_names(
     Ok(names)
 }
 
-/// Collects the fields below a field, for an object that it returned.
-pub trait CollectSubfields: Send + Sync {
-    /// The fields that `field` selects on an object of type `object_type`.
-    ///
-    /// The selections of each occurrence of the field are collected in the `@defer` of that occurrence.
-    /// A subfield that several occurrences reach through the same fragment is listed once.
-    fn collect(
-        &self,
-        ctx: &CollectContext,
-        object_type: &Name,
-        field: &Arc<CollectedField>,
-    ) -> Result<Arc<Collected>, Throwable>;
-}
-
-/// Collects the selections of each occurrence with the given `CollectFields` and puts the results together.
-pub struct DefaultCollectSubfields(pub Arc<dyn CollectFields>);
-impl CollectSubfields for DefaultCollectSubfields {
-    fn collect(
-        &self,
-        ctx: &CollectContext,
-        object_type: &Name,
-        field: &Arc<CollectedField>,
-    ) -> Result<Arc<Collected>, Throwable> {
-        let mut occurrences: IndexMap<Name, Vec<FieldDetails>> = IndexMap::default();
-        let mut new_usages = Vec::new();
-        let mut enabled_defer = None;
-        for FieldDetails { field, defer_usage } in field.occurrences() {
-            let Some(set) = field.selection_set.as_ref().filter(|set| !set.selections.is_empty()) else { continue };
-            let collected = self.0.collect(ctx, set, object_type, defer_usage.as_ref())?;
-            for (key, subfield) in &collected.fields {
-                let all = occurrences.entry(key.clone()).or_default();
-                // If two occurrences spread the same fragment, its fields are found twice.
-                for occurrence in subfield.occurrences() {
-                    if !all.contains(occurrence) {
-                        all.push(occurrence.clone());
-                    }
+/// Collects the fields that `field` selects on an object of type `object_type` that it returned.
+///
+/// The selections of each occurrence of the field are collected in the `@defer` of that occurrence.
+/// A subfield that several occurrences reach through the same fragment is listed once.
+pub fn collect_subfields(
+    ctx: &CollectContext,
+    object_type: &Name,
+    field: &Arc<CollectedField>,
+) -> Result<Arc<Collected>, Throwable> {
+    let mut occurrences: IndexMap<Name, Vec<FieldDetails>> = IndexMap::default();
+    let mut new_usages = Vec::new();
+    let mut enabled_defer = None;
+    for FieldDetails { field, defer_usage } in field.occurrences() {
+        let Some(set) = field.selection_set.as_ref().filter(|set| !set.selections.is_empty()) else { continue };
+        let collected = collect_selections(ctx, set, object_type, defer_usage.as_ref())?;
+        for (key, subfield) in &collected.fields {
+            let all = occurrences.entry(key.clone()).or_default();
+            // If two occurrences spread the same fragment, its fields are found twice.
+            for occurrence in subfield.occurrences() {
+                if !all.contains(occurrence) {
+                    all.push(occurrence.clone());
                 }
             }
-            new_usages.extend_from_slice(&collected.new_defer_usages);
-            enabled_defer = enabled_defer.or_else(|| collected.enabled_defer.clone());
         }
-        Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))
+        new_usages.extend_from_slice(&collected.new_defer_usages);
+        enabled_defer = enabled_defer.or_else(|| collected.enabled_defer.clone());
     }
+    Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))
 }
 
 /// Remembers results. The items of a list have the same field and variables, so those are compared
 /// by address.
+#[derive(Default)]
 pub struct CachedCollectSubfields {
-    /// Does the collecting when there is no result yet.
-    underlying: Arc<dyn CollectSubfields>,
     /// The results so far.
     results: Mutex<HashMap<SubfieldsKey, Arc<Collected>>>,
 }
@@ -578,19 +536,9 @@ struct SubfieldsKey {
     fragments: ByAddress<IndexMap<Name, Arc<FragmentDefinition>>>,
     incremental_execution_enabled: bool,
 }
-impl Default for CachedCollectSubfields {
-    fn default() -> Self {
-        Self::new(Arc::new(DefaultCollectSubfields(Arc::new(DefaultCollectFields))))
-    }
-}
 impl CachedCollectSubfields {
-    /// A cache in front of `underlying`.
-    pub fn new(underlying: Arc<dyn CollectSubfields>) -> Self {
-        Self { underlying, results: Mutex::default() }
-    }
-}
-impl CollectSubfields for CachedCollectSubfields {
-    fn collect(
+    /// The same as [`collect_subfields`].
+    pub fn collect(
         &self,
         ctx: &CollectContext,
         object_type: &Name,
@@ -608,7 +556,7 @@ impl CollectSubfields for CachedCollectSubfields {
         if let Some(result) = results.get(&key) {
             return Ok(result.clone());
         }
-        let result = self.underlying.collect(ctx, object_type, field)?;
+        let result = collect_subfields(ctx, object_type, field)?;
         results.insert(key, result.clone());
         Ok(result)
     }

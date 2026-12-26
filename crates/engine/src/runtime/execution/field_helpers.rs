@@ -19,9 +19,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::{ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
-use crate::runtime::execution::collect_fields::{
-    CollectContext, CollectFields, CollectSubfields, Collected, CollectedField, KnownFields,
-};
+use crate::runtime::execution::collect_fields::{CollectContext, Collected, CollectedField, KnownFields};
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_resolution_result::FetchedValue;
 use crate::runtime::execution::needed_fields::Told;
