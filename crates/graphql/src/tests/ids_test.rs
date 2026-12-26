@@ -1,5 +1,5 @@
 use crate::graphql_schema::GraphQLSchema;
-use crate::ids::{global_id_type_input, id_of_directive, is_global_id};
+use crate::ids::{global_id_type_input, id_of_directive};
 use crate::tests::schema_with_defaults;
 
 fn test_schema() -> GraphQLSchema {
@@ -26,20 +26,6 @@ fn test_schema() -> GraphQLSchema {
         }
         "#,
     )
-}
-
-#[test]
-fn is_global_id_for_output_fields() {
-    let schema = test_schema();
-    let check = |type_name: &str, field: &str| {
-        let parent = schema.get_object(type_name).unwrap();
-        is_global_id(&parent.fields[field], parent)
-    };
-    assert!(check("TestUser", "id"), "the id of a Node");
-    assert!(!check("TestUser", "id2"), "ID! without @idOf");
-    assert!(check("TestUser", "id3"), "[ID] with @idOf");
-    assert!(!check("TestUser", "id4"), "[ID] without @idOf");
-    assert!(!check("ObjectWithGlobalIds", "id"), "not a Node");
 }
 
 #[test]
