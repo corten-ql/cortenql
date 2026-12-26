@@ -64,6 +64,7 @@ Builders of generated types collect the first error and report it from `build()`
 - After each mutation field, nodes and required fields of the query type are loaded again, and `ctx.query` in the resolver of a mutation reads nodes again each time. Upstream loads them once for the whole request, so the second mutation of a request answers with the data from before it.
 - A resolver that waits for a node that waits for this resolver gets an error. Upstream waits forever.
 - A variable of required selections that comes from an argument has no value if the client leaves the argument out, so the default value of the required field applies. Upstream passes null.
+- A variable that takes its value from a field and can be null does not fit an argument like `Int! = 5`, and a single value that can be null does not fit `[Int]!`. Upstream accepts both, and a request fails if the value is null.
 - The declared type of a computed variable has to exist and to fit where the variable is used. Upstream only checks its form.
 - The operations of `ctx.query` and `ctx.mutation` are validated against the full schema before they run. Upstream only looks up their fields, so it accepts a field with two different arguments, a variable that is not declared, and a mutation in `ctx.query`.
 - A variable of `ctx.query` and `ctx.mutation` needs a value, unless its declared type is nullable or it has a default value. Upstream leaves out the argument, so a misspelled name can turn the list of one user into the list of all.
