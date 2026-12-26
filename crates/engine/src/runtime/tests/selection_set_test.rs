@@ -528,7 +528,7 @@ fn arguments_of_selection() {
     for (sdl, text, variables, expected) in cases {
         let selections = select(&schema(&sdl), "Query", text, variables);
         let arguments = selections.arguments_of_selection("Query", "x").unwrap();
-        assert_eq!(Some(map(expected)), arguments, "{text} with {sdl}");
+        assert_eq!(Some(map(expected).into()), arguments, "{text} with {sdl}");
         assert_eq!(None, selections.arguments_of_selection("Query", "missing").unwrap());
     }
 }
@@ -539,12 +539,12 @@ fn arguments_of_selection_on_interfaces() {
     let selections = mk_sdl("Iface", "a:x(z:1), ... on Foo { b:x(z:2), c:y(z:3) }", sdl);
     for (type_name, name, expected) in [("Iface", "a", 1), ("Foo", "a", 1), ("Foo", "b", 2), ("Foo", "c", 3)] {
         let arguments = selections.arguments_of_selection(type_name, name).unwrap();
-        assert_eq!(Some(map(json!({ "z": expected }))), arguments);
+        assert_eq!(Some(map(json!({ "z": expected })).into()), arguments);
     }
     let sdl = "interface Iface { x: Int } type Foo implements Iface { x(z: Int = 2): Int }";
     let selections = mk_sdl("Iface", "x", sdl);
-    assert_eq!(Some(map(json!({}))), selections.arguments_of_selection("Iface", "x").unwrap());
-    assert_eq!(Some(map(json!({ "z": 2 }))), selections.arguments_of_selection("Foo", "x").unwrap());
+    assert_eq!(Some(map(json!({})).into()), selections.arguments_of_selection("Iface", "x").unwrap());
+    assert_eq!(Some(map(json!({ "z": 2 })).into()), selections.arguments_of_selection("Foo", "x").unwrap());
 }
 
 #[test]

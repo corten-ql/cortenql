@@ -436,7 +436,7 @@ async fn a_resolver_sees_the_variables_of_its_own_object() {
     let x = Resolver::new(|call| async move { child(&call.object, "inner")?.json("y") });
     let inner = Resolver::new(|call| async move {
         let arguments = call.selections.unwrap().arguments_of_selection("Inner", "y")?;
-        Ok(json!({"y": arguments.map(Value::Object)}))
+        Ok(json!({"y": arguments.map(|arguments| Value::Object((*arguments).clone()))}))
     });
     let runner = module(sdl)
         .value("Query.items", json!([{"z": 1}, {"z": 2}, {"z": 3}]))

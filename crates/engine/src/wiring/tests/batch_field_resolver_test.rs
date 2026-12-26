@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use tokio::sync::Notify;
 
 use crate::api::field_resolver_executor::FieldSelector;
+use crate::api::selection_set_variable::SelectionSetVariable;
 
 use super::harness::*;
 
@@ -61,6 +62,30 @@ async fn the_items_of_a_batch_share_their_arguments() {
     let result = engine.run_with(query, json!({"id": 3})).await;
     let post = json!({"comments": 3, "other": 3});
     assert_eq!(json!({"posts": [post, post, post]}), data(&result));
+}
+
+#[tokio::test]
+async fn the_items_of_a_batch_share_what_follows_from_their_arguments() {
+    let shares = Arc::new(Mutex::new(0));
+    let seen = shares.clone();
+    let count = Resolver::batch(move |selectors, _| {
+        let first = &selectors[0].arguments;
+        *seen.lock().unwrap() = selectors.iter().filter(|it| Arc::ptr_eq(first, &it.arguments)).count();
+        async move { each(selectors, |it| Ok(json!(it.arguments["of"].as_array().unwrap().len()).into())) }
+    });
+    let comments = Resolver::new(|call| async move { call.object.json("count") });
+    let variable = SelectionSetVariable::from_argument("ids", "ids");
+    let comments = comments.selecting("Post", "count(of: $ids)", "", &[variable]).unwrap();
+    let posts = |call: Call| async move { Ok(vec![call.new_object("Post", json!({})); 3]) };
+    let engine =
+        module("extend type Query { posts: [Post] } type Post { comments(ids: [Int]): Int count(of: [Int]): Int }")
+            .field("Query.posts", Resolver::new(posts))
+            .field("Post.comments", comments)
+            .field("Post.count", count)
+            .engine();
+    let post = json!({"comments": 2});
+    engine.assert_data("{ posts { comments(ids: [1, 2]) } }", json!({"posts": [post, post, post]})).await;
+    assert_eq!(3, *shares.lock().unwrap());
 }
 
 #[tokio::test]

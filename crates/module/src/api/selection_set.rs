@@ -10,6 +10,10 @@ use cortenql_errors::throwable::Throwable;
 use crate::api::output_value::usage_error;
 use crate::api::reflect::{CompositeField, CompositeOutput, Field, GraphQLType};
 
+/// The most selections that a [`SelectionStructure`] can have. With fragments, a small query can have a tree of
+/// selections that doubles at each level.
+const MAX_STRUCTURE_SIZE: usize = 10_000;
+
 /// The type and the name of a field.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FieldCoordinate {
@@ -100,8 +104,16 @@ impl<T: CompositeOutput> SelectionSet<T> {
     }
     /// Selections that resolve the same fields have an equal structure. It does not include aliases
     /// and arguments.
+    ///
+    /// Fails for selections that have more than 10,000 fields with selections of their own, counted at each place where
+    /// a fragment is spread.
     pub fn structure(&self) -> Result<BTreeSet<SelectionStructure>, Throwable> {
-        self.members.iter().map(|member| structure(&**member)).collect()
+        self.members.iter().map(|member| structure(&**member, &mut 0)).collect()
+    }
+}
+impl<T> PartialEq for SelectionSet<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.members == other.members
     }
 }
 
@@ -114,8 +126,13 @@ pub struct SelectionStructure {
 }
 
 /// The structure of one selection set: its type, the types it has selections for, and its fields with the
-/// structure of their own selections.
-fn structure(selections: &dyn EngineSelectionSet) -> Result<SelectionStructure, Throwable> {
+/// structure of their own selections. `size` counts the selections so far.
+fn structure(selections: &dyn EngineSelectionSet, size: &mut usize) -> Result<SelectionStructure, Throwable> {
+    *size += 1;
+    if *size > MAX_STRUCTURE_SIZE {
+        let message = format!("The structure of the selections has more than {MAX_STRUCTURE_SIZE} parts");
+        return Err(usage_error(message));
+    }
     let type_name = selections.type_name();
     let schema = selections.schema();
     let mut requested_types = BTreeSet::new();
@@ -135,7 +152,7 @@ fn structure(selections: &dyn EngineSelectionSet) -> Result<SelectionStructure, 
         let is_traversable =
             traversable.iter().any(|it| (&it.type_condition, &it.field_name) == (&type_name, &field_name));
         let inner = if is_traversable {
-            Some(structure(&*selections.selection_set_for_field(&type_name, &field_name)?)?)
+            Some(structure(&*selections.selection_set_for_field(&type_name, &field_name)?, size)?)
         } else {
             None
         };

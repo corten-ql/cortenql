@@ -32,6 +32,10 @@ use crate::source_location::SourceLocation;
 /// graphql-java stops at this many errors. The last one says so.
 pub const MAX_VALIDATION_ERRORS: usize = 100;
 
+/// The messages of the errors of one document can be this long together, since each one can repeat a long name of the
+/// query. After that, validation stops as if there were [`MAX_VALIDATION_ERRORS`].
+const MAX_ERROR_BYTES: usize = 256 * 1024;
+
 /// How deeply selections can be nested, with fragments where they are spread.
 ///
 /// Upstream has no limit. On the JVM a query that is too deep fails with a `StackOverflowError`, but
@@ -270,10 +274,11 @@ type FieldsOfKey<'a> = IndexMap<usize, FieldAndType<'a>>;
 /// The fields of a merged selection set by response key.
 type FieldMap<'a> = IndexMap<&'a Name, FieldsOfKey<'a>>;
 
-/// Fields with the same response key that cannot be merged, and the message that says why.
+/// Fields with the same response key that cannot be merged, where they are, and why.
 struct Conflict<'a> {
     fields: Vec<&'a Node<Field>>,
-    message: String,
+    path: Vec<&'a Name>,
+    what: String,
 }
 
 /// The state of one validation run: the errors so far, where the traversal is, and what the rules that
@@ -283,6 +288,8 @@ struct Validator<'a> {
     document: &'a Document,
     fragments: IndexMap<&'a Name, &'a Node<FragmentDefinition>>,
     errors: Vec<ValidationError>,
+    /// How long the messages of the errors are together.
+    error_bytes: usize,
     /// The work so far.
     steps: usize,
 
@@ -330,6 +337,7 @@ impl<'a> Validator<'a> {
             document,
             fragments: fragments_by_name(document),
             errors: Vec::new(),
+            error_bytes: 0,
             steps: 0,
             output_types: Vec::new(),
             parent_types: Vec::new(),
@@ -382,7 +390,10 @@ impl<'a> Validator<'a> {
             locations: locations.collect(),
             query_path: self.names.iter().map(ToString::to_string).collect(),
         };
-        if self.errors.len() >= MAX_VALIDATION_ERRORS - 1 {
+        self.error_bytes += error.message.len();
+        // One error is always given, so that the client can see what is wrong.
+        let is_too_much = self.error_bytes > MAX_ERROR_BYTES && !self.errors.is_empty();
+        if self.errors.len() >= MAX_VALIDATION_ERRORS - 1 || is_too_much {
             let message =
                 format!("The maximum number of validation errors has been reached. ({MAX_VALIDATION_ERRORS})");
             self.errors.push(ValidationError::new(E::MaxValidationErrorsReached, message));
@@ -1102,15 +1113,21 @@ impl<'a> Validator<'a> {
         let mut conflicts = Vec::new();
         self.find_shape_conflicts(fields.clone(), &[], &mut conflicts)?;
         self.find_parent_conflicts(fields, &[], &mut conflicts)?;
-        for conflict in conflicts {
-            let mut key: Vec<usize> = conflict.fields.iter().map(|field| address(field)).collect();
-            key.sort_unstable();
-            if self.reported_conflicts.insert(key) {
-                let locations = conflict.fields.iter().map(|field| field.location());
-                self.error(E::FieldsConflict, locations, &conflict.message)?;
-            }
+        for Conflict { fields, path, what } in conflicts {
+            let path: Vec<&str> = path.iter().map(|name| name.as_str()).collect();
+            let locations = fields.iter().map(|field| field.location());
+            self.error(E::FieldsConflict, locations, &format!("'{}' : {what}", path.join("/")))?;
         }
         Ok(())
+    }
+    /// Remembers a conflict that was not reported before. Only as many as there can be errors, because a query of a
+    /// megabyte can have thousands, each with a path that is as long as the query.
+    fn add_conflict(&mut self, conflicts: &mut Vec<Conflict<'a>>, conflict: Conflict<'a>) {
+        let mut key: Vec<usize> = conflict.fields.iter().map(|field| address(field)).collect();
+        key.sort_unstable();
+        if conflicts.len() < MAX_VALIDATION_ERRORS && self.reported_conflicts.insert(key) {
+            conflicts.push(conflict);
+        }
     }
 
     /// Adds the fields of `selections` to `fields` by response key, looking through inline fragments and
@@ -1167,7 +1184,7 @@ impl<'a> Validator<'a> {
     fn find_shape_conflicts(
         &mut self,
         fields: FieldMap<'a>,
-        path: &[&Name],
+        path: &[&'a Name],
         conflicts: &mut Vec<Conflict<'a>>,
     ) -> Checked {
         if is_in_circle(path) {
@@ -1181,7 +1198,7 @@ impl<'a> Validator<'a> {
             let path = [path, &[key]].concat();
             match self.different_shapes(&same_key) {
                 Some((what, fields)) => {
-                    conflicts.push(Conflict { fields, message: conflict_message(&path, &what) });
+                    self.add_conflict(conflicts, Conflict { fields, path, what });
                 }
                 None => {
                     let below = self.merge_subselections(&same_key)?;
@@ -1229,7 +1246,7 @@ impl<'a> Validator<'a> {
     fn find_parent_conflicts(
         &mut self,
         fields: FieldMap<'a>,
-        path: &[&Name],
+        path: &[&'a Name],
         conflicts: &mut Vec<Conflict<'a>>,
     ) -> Checked {
         if is_in_circle(path) {
@@ -1248,7 +1265,7 @@ impl<'a> Validator<'a> {
                 }
                 match different_names_or_arguments(&group) {
                     Some((what, fields)) => {
-                        conflicts.push(Conflict { fields, message: conflict_message(&path, &what) });
+                        self.add_conflict(conflicts, Conflict { fields, path: path.clone(), what });
                     }
                     None => {
                         let below = self.merge_subselections(&group)?;
@@ -1297,11 +1314,6 @@ fn addresses(fields: &FieldsOfKey<'_>) -> Vec<usize> {
     let mut addresses: Vec<usize> = fields.keys().copied().collect();
     addresses.sort_unstable();
     addresses
-}
-
-fn conflict_message(path: &[&Name], what: &str) -> String {
-    let path: Vec<&str> = path.iter().map(|name| name.as_str()).collect();
-    format!("'{}' : {what}", path.join("/"))
 }
 
 /// The work of comparing the arguments of a field with those of another one.

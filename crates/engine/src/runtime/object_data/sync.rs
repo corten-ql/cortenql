@@ -46,7 +46,7 @@ struct RenamedSelection {
     /// The field that is selected.
     field_name: String,
     /// All arguments of the field, with the defaults.
-    arguments: JsonMap,
+    arguments: Arc<JsonMap>,
 }
 impl SyncProxyEngineObjectData {
     /// An object with these selections. `error_message` is the message for the read of a selection
@@ -112,7 +112,7 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
         let get = |selection: &str| self.get(selection).map(Some);
         let mut renamed = self.renamed.iter();
         if let Some(found) =
-            renamed.find(|selection| selection.field_name == field_name && selection.arguments == *arguments)
+            renamed.find(|selection| selection.field_name == field_name && *selection.arguments == *arguments)
         {
             return get(&found.name);
         }

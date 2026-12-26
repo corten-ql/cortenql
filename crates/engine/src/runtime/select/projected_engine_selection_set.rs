@@ -146,7 +146,7 @@ impl EngineSelectionSet for ProjectedEngineSelectionSet {
     fn is_transitively_empty(&self) -> Result<bool, Throwable> {
         self.source.is_transitively_empty()
     }
-    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<JsonMap>, Throwable> {
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Throwable> {
         self.source.arguments_of_selection(type_name, selection_name)
     }
     fn field_directives_of_selection(

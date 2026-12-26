@@ -22,6 +22,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
+use crate::api::selections_parser::parse_client_selections;
 use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
 use crate::runtime::execution::check_waits::Awaited;
@@ -378,7 +379,8 @@ impl EngineImpl {
         let alias = format!("_rfr_{}", sha256_hash(&selections));
         let text = format!("{alias}: {field_name}{argument_list} {{ {selections} }}");
         let owner_type = owner.object_type().clone();
-        let field = self.0.selection_set_factory.from_text(&owner_type.name, &text, variables)?;
+        let field = parse_client_selections(&owner_type.name, &text)?;
+        let field = self.0.selection_set_factory.from_parsed(field, variables)?;
 
         let target = ChildQueryPlanTarget::ExplicitObjectResult(owner);
         let object_parameters = self.parameters_for(&parent, &field, options.attribution, target)?;

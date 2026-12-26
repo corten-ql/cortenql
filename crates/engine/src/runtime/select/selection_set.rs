@@ -7,7 +7,8 @@
 //! they are asked for. `Context` holds what all levels share: variables, fragments and the schema.
 //! `ProjectedEngineSelectionSet` reuses the helpers of this file.
 use std::any::Any;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::ast::{
     Argument, Directive, Field, FieldDefinition, FragmentDefinition, InlineFragment, Selection, Type,
@@ -38,8 +39,13 @@ pub(crate) struct Context {
     pub(crate) fragments: FragmentDefinitions,
     /// The schema that the selections are on.
     pub(crate) schema: EngineSchema,
+    /// The arguments that were asked for, by the address of the field, which is kept, and the type that it is on.
+    arguments: Mutex<HashMap<(usize, Name), (Node<Field>, Arc<JsonMap>)>>,
 }
 impl Context {
+    fn new(variables: Arc<JsonMap>, fragments: FragmentDefinitions, schema: EngineSchema) -> Arc<Self> {
+        Arc::new(Self { variables, fragments, schema, arguments: Mutex::default() })
+    }
     /// For solving constraints with the variables only, whatever the type.
     pub(crate) fn constraints_ctx(&self) -> Ctx<'_> {
         Ctx { variables: Some(&self.variables), parent_types: None }
@@ -184,7 +190,7 @@ impl EngineSelectionSetImpl {
     /// Fails if the type has no selections, or if a fragment is missing or cyclic.
     pub fn create(selections: ParsedSelections, variables: JsonMap, schema: EngineSchema) -> Result<Self, Throwable> {
         let ParsedSelections { type_name, selections, fragments } = selections;
-        let ctx = Arc::new(Context { variables: Arc::new(variables), fragments, schema });
+        let ctx = Context::new(Arc::new(variables), fragments, schema);
         let Ok(type_name) = ctx.composite_type(&type_name).cloned() else {
             let found = ctx.schema.schema().types.get(type_name.as_str()).map_or("null", |_| type_name.as_str());
             return Err(illegal(format!(
@@ -235,7 +241,7 @@ impl EngineSelectionSetImpl {
     pub(crate) fn with_variables(&self, variables: &JsonMap) -> Result<Self, Throwable> {
         let Inner { ctx, selections, .. } = &*self.0;
         let all = Arc::new(ctx.add_variables(variables)?);
-        let ctx = Context { variables: all, fragments: ctx.fragments.clone(), schema: ctx.schema.clone() };
+        let ctx = Context::new(all, ctx.fragments.clone(), ctx.schema.clone());
 
         let mut excluded = self.0.excluded.clone();
         let mut kept = Vec::new();
@@ -247,7 +253,7 @@ impl EngineSelectionSetImpl {
                 kept.push(selection.clone());
             }
         }
-        Ok(Self(Arc::new(Inner { selections: kept, excluded, ctx: Arc::new(ctx), ..(*self.0).clone() })))
+        Ok(Self(Arc::new(Inner { selections: kept, excluded, ctx, ..(*self.0).clone() })))
     }
 
     /// Whether some object can have both types.
@@ -743,7 +749,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         Ok(true)
     }
 
-    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<JsonMap>, Throwable> {
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Throwable> {
         let Some(selection) = self.find_by_result_key(type_name, selection_name)? else { return Ok(None) };
         let ctx = &self.0.ctx;
         let field = &selection.field;
@@ -751,7 +757,19 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         let definition = ctx.field_definition(type_name, &field.name);
         let definition =
             definition.ok_or_else(|| illegal(format!("Field {type_name}.{} is not defined", field.name)))?;
-        argument_values(ctx.schema.schema(), &definition.arguments, &field.arguments, &ctx.variables).map(Some)
+        if definition.arguments.is_empty() {
+            return Ok(Some(Arc::default()));
+        }
+        // The objects of a list ask for the same ones, and they can be large.
+        let key = (std::ptr::from_ref::<Field>(field).addr(), ctx.composite_type(type_name)?.clone());
+        let mut known = ctx.arguments.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, arguments)) = known.get(&key) {
+            return Ok(Some(arguments.clone()));
+        }
+        let arguments = argument_values(ctx.schema.schema(), &definition.arguments, &field.arguments, &ctx.variables)?;
+        let arguments = Arc::new(arguments);
+        known.insert(key, (field.clone(), arguments.clone()));
+        Ok(Some(arguments))
     }
 
     fn field_directives_of_selection(
