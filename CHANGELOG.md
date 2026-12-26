@@ -28,6 +28,7 @@
 
 - The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB. The default values of arguments and of the fields of input objects count too, also if the query leaves them out: 29 KB with many `{}` could take 4 GB. Variables are measured before their default values are filled in.
 - A `BigInteger` with an exponent, such as `1e20`, can have at most 500 zeros added to it. Before, it was 10,000, so a list of 100,000 short numbers took 4.4 GB. Longer numbers can still be sent with all their digits.
+- A service made with `cortenql new` answers only requests for `localhost` and `127.0.0.1`. A website could let its own name point to the computer of a developer, and then send queries to the service that runs there. `src/server.rs` has the list of names.
 
 ### Added
 - `compose(modules)?.provide(database)` gives a service to all modules, before `build()`. It is used in place of what a module makes for the same type with `#[provide]`, so a test can give a fake.

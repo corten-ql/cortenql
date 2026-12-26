@@ -96,8 +96,10 @@ answer=$(curl -sS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0
   { cat "$work/out.log"; echo "FAIL: the created service does not answer"; exit 1; }
 [[ $answer == '{"data":{"greet":"Hello, Ferris!","userAccounts":"Hello from user-accounts!"}}' ]] ||
   { echo "FAIL: the created service answered: $answer"; exit 1; }
+refused=$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/graphiql" -H 'Host: evil.example')
+[[ $refused == 403 ]] || { echo "FAIL: the created service answered for another host: $refused"; exit 1; }
 kill "$server"
-echo "ok: the created service answers for both modules"
+echo "ok: the created service answers for both modules, and only on this computer"
 restore
 # The next step needs a build that knows only the first schema file.
 must_print '{ greeting }' '"greeting": "Hello, World!"'
