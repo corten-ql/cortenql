@@ -1,0 +1,161 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Book",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Node"
+            ],
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID!"
+              },
+              {
+                "name": "price",
+                "arguments": [
+                  {
+                    "name": "of",
+                    "ty": "ID"
+                  }
+                ],
+                "ty": "Int"
+              },
+              {
+                "name": "label",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "book",
+                "ty": "Book"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Book",
+          "id": "2"
+        },
+        "fields": {
+          "id": {
+            "Scalar": "2"
+          },
+          "price": {
+            "Scalar": 7
+          },
+          "label": {
+            "Scalar": 7
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "book": {
+            "Object": {
+              "type": "Book",
+              "id": "2"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Book.label",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "id"
+            }
+          },
+          {
+            "Field": {
+              "name": "price",
+              "arguments": [
+                [
+                  "of",
+                  {
+                    "Variable": "v"
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "variables": [
+          {
+            "name": "v",
+            "ty": "ID!",
+            "from": {
+              "Object": "id"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "type_name": "Book",
+      "is_selective": true
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "book",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "label"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

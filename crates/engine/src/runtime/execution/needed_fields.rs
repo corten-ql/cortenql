@@ -7,8 +7,8 @@
 //! list share theirs.
 //!
 //! What depends on data is not known yet. If the type of an object is open, the fields for all its types are needed.
-//! A field with `@skip` or `@include` is needed if the value of the variable comes from another resolver. An argument
-//! with such a variable cannot be asked for at all.
+//! A field with `@skip` or `@include` is needed if the value of the variable comes from another resolver. A field with
+//! such a variable in an argument has a resolver of its own, which gets the value.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -21,7 +21,6 @@ use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::{argument_values, coerce_variable_values};
 
-use crate::api::engine_object_data::{EngineObject, RootFieldReference};
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{is_conditional_directive, Ctx};
@@ -30,7 +29,6 @@ use crate::runtime::execution::parameters::{
     ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, PlanParameters,
 };
 use crate::runtime::execution::variable_inliner::VariableInliner;
-use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
 use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
@@ -63,10 +61,6 @@ struct NeededObject {
     /// The object with the field that leads here, for `@parent`.
     parent: Option<usize>,
     fields: IndexMap<FieldKey, NeededField>,
-    /// The arguments that the resolver of the object is told for each field that has some, by the name of the field
-    /// and the type of the object. An object has one value for a field, so only the first ones count. Those are of the
-    /// operation, if it selects the field.
-    arguments: HashMap<(Name, Name), JsonMap>,
     /// What the resolver of the object was told.
     told: ResolverSelections,
 }
@@ -79,18 +73,14 @@ struct NeededField {
     object: Option<usize>,
 }
 
-/// The coerced arguments of a field for each type that the object can have there. The types can have other defaults
-/// than their interface. Empty if the field has no arguments.
-type ArgumentsByType = Vec<(Name, JsonMap)>;
-
 /// A place that selects a field.
 struct Occurrence {
     /// The type that the field is selected on.
     on: Name,
     /// The field without `@skip` and `@include`, and with values in place of variables if they are known.
     syntax: Node<ast::Field>,
-    /// The coerced arguments. `None` if they depend on data, so that nobody can be told about them yet.
-    arguments: Option<ArgumentsByType>,
+    /// Whether the variables of the field are known. Nobody can be told about it before.
+    is_known: bool,
     /// The plan that selects the field.
     plan: Arc<QueryPlan>,
     /// The variables that the plan is executed with here. `None` if one of them depends on data.
@@ -197,35 +187,25 @@ impl Told {
         written: &mut usize,
     ) -> Outcome<Vec<ast::Selection>> {
         let schema = field.schema().schema();
-        let NeededObject { fields, arguments, .. } = &self.needed.objects[object];
         let mut selections = Vec::new();
-        for ((name, _), needed) in fields {
+        for ((name, _), needed) in &self.needed.objects[object].fields {
             #[cfg(test)]
             if field.request.probe.forgotten.contains(name.as_str()) {
                 continue;
             }
             let mut by_type = IndexMap::default();
             for occurrence in &needed.occurrences {
-                let told = |object_type: &Name| arguments.get(&(name.clone(), object_type.clone()));
-                let (syntax, on) = match &occurrence.arguments {
-                    Some(own) => {
-                        let same = own.iter().filter(|(object_type, own)| told(object_type) == Some(own));
-                        let same: Vec<_> = same.map(|(object_type, _)| object_type.clone()).collect();
-                        let is_all = same.len() == own.len();
-                        (Some(occurrence.syntax.clone()), if is_all { vec![occurrence.on.clone()] } else { same })
-                    }
+                let on = &occurrence.on;
+                let syntax = match occurrence.is_known {
+                    true => Some(occurrence.syntax.clone()),
                     // The variables of the plan that runs now have values already.
-                    None if Arc::ptr_eq(&occurrence.plan, &field.plan.query_plan) => {
-                        let variables = &field.plan.coerced_variables;
-                        let known = with_values(field, &occurrence.on, &occurrence.syntax, variables);
-                        let is_told = arguments.keys().any(|(told, _)| told == name);
-                        (known.filter(|_| !is_told).map(|(syntax, _)| syntax), vec![occurrence.on.clone()])
+                    false if Arc::ptr_eq(&occurrence.plan, &field.plan.query_plan) => {
+                        with_values(field, on, &occurrence.syntax, &field.plan.coerced_variables).map(|(it, _)| it)
                     }
-                    None => (None, Vec::new()),
+                    false => None,
                 };
-                let Some(syntax) = syntax else { continue };
-                for on in on {
-                    by_type.entry(on).or_insert_with(|| syntax.clone());
+                if let Some(syntax) = syntax {
+                    by_type.entry(on.clone()).or_insert(syntax);
                 }
             }
             for (on, syntax) in &by_type {
@@ -264,91 +244,6 @@ impl Told {
             }
         }
         Ok(selections)
-    }
-}
-
-/// What a selective resolver knew about the arguments of a field of its object.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ToldArguments {
-    /// The object is not from a selective resolver, the field has no arguments, or the resolver was told these.
-    These,
-    /// The resolver was told others. The object has one value for a field, which is not the one for these arguments.
-    Others,
-    /// The resolver was not told about the field, because its arguments depend on data.
-    None,
-}
-impl ToldArguments {
-    /// For the current field with its coerced arguments.
-    pub fn of(field: &ExecutionParameters, arguments: &JsonMap) -> Outcome<Self> {
-        if arguments.is_empty() || !is_from_selective_resolver(field)? {
-            return Ok(Self::These);
-        }
-        let Some((needed, object)) = NeededFields::at(field)? else { return Ok(Self::These) };
-        let place = (field.field()?.field_name().clone(), field.step_info.object_type()?.name.clone());
-        Ok(match needed.objects[object].arguments.get(&place) {
-            Some(told) if told == arguments => Self::These,
-            Some(_) => Self::Others,
-            None => Self::None,
-        })
-    }
-}
-
-/// Whether the object that the field is on, or the one around it that it came with, is from a selective resolver.
-fn is_from_selective_resolver(field: &ExecutionParameters) -> Outcome<bool> {
-    let registry = &field.request.dispatcher_registry;
-    let mut place = field;
-    loop {
-        if let Some(reference) = as_object_data(&place.source).as_ref().and_then(LazyEngineObjectData::of) {
-            return Ok(leads_to_selective_resolver(field, reference));
-        }
-        // To the field that leads to the object, over the plans that are executed on it.
-        place = loop {
-            match &place.origin {
-                ExecutionOrigin::Root => return Ok(false),
-                ExecutionOrigin::ObjectTraversal(field) => break field,
-                ExecutionOrigin::ChildQueryPlan(field, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. }) => {
-                    break field
-                }
-                ExecutionOrigin::Field(parameters) | ExecutionOrigin::ChildQueryPlan(parameters, _) => {
-                    place = parameters;
-                }
-            }
-        };
-        let resolver = registry.field_resolver(&place.step_info.object_type()?.name, place.field()?.field_name());
-        if let Some(resolver) = resolver {
-            return Ok(resolver.is_selective());
-        }
-    }
-}
-
-/// Whether a selective resolver gave the object that a resolved reference stands for. A root field can give a reference
-/// too, so this goes to the last one, or once around if they lead in a circle.
-fn leads_to_selective_resolver(field: &ExecutionParameters, mut reference: LazyEngineObjectData) -> bool {
-    let registry = &field.request.dispatcher_registry;
-    let mut seen = Vec::new();
-    loop {
-        let root_field = match reference {
-            LazyEngineObjectData::Node(node) => {
-                let resolver = registry.node_resolver(&node.object_type().name);
-                return resolver.is_some_and(|resolver| resolver.is_selective());
-            }
-            LazyEngineObjectData::RootField(root_field) => root_field,
-        };
-        if !seen.iter().any(|seen| Arc::ptr_eq(seen, &root_field)) {
-            if let Some(next) = root_field.resolved().as_ref().and_then(LazyEngineObjectData::of) {
-                seen.push(root_field);
-                reference = next;
-                continue;
-            }
-        }
-        let schema = field.request.full_schema.schema();
-        let mut on = schema.schema_definition.query.as_ref().map(|query| &query.name);
-        let Some((name, namespaces)) = root_field.root_field_path().split_last() else { return false };
-        for namespace in namespaces {
-            on = on.and_then(|on| Some(schema.type_field(on, namespace).ok()?.ty.inner_named_type()));
-        }
-        let resolver = on.and_then(|on| registry.field_resolver(on, name));
-        return resolver.is_some_and(|resolver| resolver.is_selective());
     }
 }
 
@@ -519,7 +414,8 @@ impl<'a> Builder<'a> {
         };
         let variables = todo.variables.clone().or_else(|| (!has_variables).then(|| self.no_variables.clone()));
         let known = variables.as_ref().and_then(|variables| with_values(self.root, on, &syntax, variables));
-        let mut by_type = ArgumentsByType::new();
+        // The types of an interface can have other defaults than it.
+        let mut by_type = Vec::new();
         if let Some(variables) = variables.filter(|_| known.is_some() && !definition.arguments.is_empty()) {
             for object_type in schema.rels().possible_object_types(on)?.iter() {
                 let Ok(own) = schema.schema().type_field(object_type, &field.field.name) else { continue };
@@ -556,14 +452,11 @@ impl<'a> Builder<'a> {
 
         let next = self.needed.objects.len();
         let here = &mut self.needed.objects[todo.object];
-        for (object_type, own) in &by_type {
-            here.arguments.entry((field.field.name.clone(), object_type.clone())).or_insert_with(|| own.clone());
-        }
         let needed = here.fields.entry(key(&field.field.name, field.field.alias.as_ref())).or_default();
         needed.occurrences.push(Occurrence {
             on: on.clone(),
             syntax,
-            arguments: arguments.map(|_| by_type),
+            is_known: arguments.is_some(),
             plan: todo.plan.clone(),
             variables: todo.variables.clone(),
             is_through_parent: todo.is_through_parent,
