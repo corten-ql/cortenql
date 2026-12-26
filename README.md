@@ -11,9 +11,9 @@ CortenQL lets several teams build one GraphQL service. Each team owns a Rust lib
 
 A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It is not affiliated with or endorsed by Airbnb, and it has not been used in production.
 
-> **Status: 0.1.0, unstable.** This is an early release for trying out and for feedback, not for production.
+> **Status: 0.2.0, unstable.** This is an early release for trying out and for feedback, not for production.
 >
-> - The API will change before 1.0 without a deprecation period. A version that breaks something raises the second number, as from 0.1 to 0.2.
+> - The API will change before 1.0 without a deprecation period. A version that breaks something raises the second number, as from 0.2 to 0.3.
 > - It differs from upstream in [known ways](docs/differences-from-upstream.md), and the conformance tests have [open findings](conformance/suite/findings/known.toml).
 >
 > Please report what breaks as an [issue](https://github.com/corten-ql/cortenql/issues).
@@ -117,7 +117,7 @@ Modules can use the types of each other's schemas, also in circles, without depe
 
 The public package and its Rust library are both named **`cortenql`**. Use Rust 1.89 or newer for consumers and current stable Rust for development.
 
-Run `cargo add cortenql`, or add `cortenql = "0.1"` under `[dependencies]`. The [package quickstart](crates/cortenql/README.md) includes a complete application.
+Run `cargo add cortenql`, or add `cortenql = "0.2"` under `[dependencies]`. The [package quickstart](crates/cortenql/README.md) includes a complete application.
 
 - **One framework dependency.** Import the library with `use cortenql::prelude::*;`. Generated code uses `::cortenql`. If your manifest uses another alias such as `graph`, add `extern crate graph as cortenql;` at your crate root.
 - **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every module have `cortenql.workspace = true`.
@@ -125,7 +125,7 @@ Run `cargo add cortenql`, or add `cortenql = "0.1"` under `[dependencies]`. The 
 
 ```toml
 [workspace.dependencies]
-cortenql = "0.1"
+cortenql = "0.2"
 ```
 
 ### See the generated types
