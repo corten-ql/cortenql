@@ -83,6 +83,15 @@ fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
     assert!(getter("fn film_or_throw", "filmOrThrow") && code.contains("fn film_or_throw_("), "{code}");
 }
 
+#[test]
+fn a_field_does_not_hide_a_function_of_its_type() {
+    let code = generate("extend type Query { get(isPresent: Int): Int @resolver fromList: Int objectBuilder: Int }");
+    for function in ["get_", "is_present_", "from_list_", "object_builder_"] {
+        assert!(code.contains(&format!("pub fn {function}(")), "{function} {code}");
+    }
+    assert!(code.contains("self.0.read(\"get\", None)"), "{code}");
+}
+
 /// The attributes for lines of a description.
 fn docs(indent: &str, lines: &[&str]) -> String {
     lines.iter().map(|line| format!("{indent}#[cfg_attr(not(doctest), doc = {line:?})]\n")).collect()
