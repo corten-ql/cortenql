@@ -8,6 +8,7 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
+use serde_json::Value as JsonValue;
 use tokio::sync::OnceCell;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -102,7 +103,33 @@ fn knows_node_id(parameters: &ExecutionParameters) -> bool {
 /// The key of the result of a field in its object: name, alias and coerced arguments. The parameters
 /// are those of the field. Fails if the arguments cannot be coerced.
 pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<Key> {
-    Ok(Key::new(field.field_name().clone(), field.alias().cloned(), parameters.step_info.arguments()?))
+    let arguments = parameters.step_info.arguments()?;
+    let is_hidden = asks_for_hidden_node(parameters, field, &arguments);
+    let key = Key::new(field.field_name().clone(), field.alias().cloned(), arguments);
+    Ok(if is_hidden { key.hidden() } else { key })
+}
+/// Whether this is `node` or `nodes` of the query type, and the client asks for an object of a type that it does not see.
+/// The built-in resolver refuses that to the client, but not to a resolver.
+fn asks_for_hidden_node(parameters: &ExecutionParameters, field: &CollectedField, arguments: &JsonMap) -> bool {
+    let argument = match field.field_name().as_str() {
+        "node" => "id",
+        "nodes" => "ids",
+        _ => return false,
+    };
+    let request = &parameters.request;
+    if !parameters.plan.is_from_client || request.scoped_schema == *request.full_schema {
+        return false;
+    }
+    let query = request.full_schema.schema().schema_definition.query.as_ref();
+    let is_hidden = |id: &JsonValue| {
+        let id = id.as_str().and_then(|id| request.global_id_codec.deserialize(id).ok());
+        id.is_some_and(|id| request.scoped_schema.schema().get_object(&id.type_name).is_none())
+    };
+    query.is_some_and(|query| query.name == parameters.current_object_engine_result.object_type().name)
+        && arguments.get(argument).is_some_and(|ids| match ids {
+            JsonValue::Array(ids) => ids.iter().any(is_hidden),
+            id => is_hidden(id),
+        })
 }
 
 /// Like [`result_key`], but also gives a field with invalid arguments a key, for the cell that has the failure. The
