@@ -139,9 +139,6 @@ pub struct Reader<'a> {
     pub error_message: &'a str,
     /// Whether the results of access checks are left out, so that a field without access still reads.
     pub skip_access_check: bool,
-    /// Whether an access check reads the result. For it, a null that the schema does not allow is a failure, because it
-    /// could take the null for a reason to allow access.
-    pub is_for_check: bool,
 }
 
 /// An access check or a resolver requires a value that is not there. With a null in its place, it could allow access or
@@ -150,15 +147,12 @@ pub struct Reader<'a> {
 /// The client gets this error, so the message does not name the field. The client may not even know that it exists.
 #[derive(Debug)]
 pub struct UnreadableException {
-    /// Whether an access check requires the value, and not a resolver.
-    is_for_check: bool,
     /// What is wrong with the value.
     pub reason: Throwable,
 }
 impl fmt::Display for UnreadableException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let reader = if self.is_for_check { "An access check" } else { "A resolver" };
-        write!(f, "{reader} could not read a value that it requires")
+        f.write_str("A required value could not be read")
     }
 }
 impl std::error::Error for UnreadableException {}
@@ -183,9 +177,6 @@ struct SelectionState {
 }
 
 impl Reader<'_> {
-    fn unreadable(&self, reason: Throwable) -> Throwable {
-        UnreadableException { is_for_check: self.is_for_check, reason }.into()
-    }
     /// Reads the selections from the results of an object, and of the objects below it.
     ///
     /// Waits for all selections. Fails only if a selection does not fit the schema. Failures of
@@ -282,16 +273,16 @@ impl Reader<'_> {
                 Err(failure) => return Ok(Err(failure)),
             };
             if let Some(missing) = &raw.missing {
-                return Ok(Err(self.unreadable(missing.clone())));
+                return Ok(Err(UnreadableException { reason: missing.clone() }.into()));
             }
             if !raw.errors.is_empty() {
                 return Ok(Err(FieldErrorsException { errors: raw.errors.clone() }.into()));
             }
-            let null = || match self.is_for_check && ty.is_non_null() {
+            let null = || match ty.is_non_null() {
                 true => {
                     let name = &state.definition.name;
                     let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
-                    Err(self.unreadable(illegal_state(reason)))
+                    Err(UnreadableException { reason: illegal_state(reason) }.into())
                 }
                 false => Ok(EngineValue::Null),
             };

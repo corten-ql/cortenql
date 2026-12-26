@@ -6,8 +6,8 @@ A resolver can read required data that its access checks deny.
  impl EngineObjectDataFactory for RequiredData {
      fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
          async move {
--            let reader = Reader { error_message: self.error_message, skip_access_check: false, is_for_check: false };
-+            let reader = Reader { error_message: self.error_message, skip_access_check: true, is_for_check: false };
+-            let reader = Reader { error_message: self.error_message, skip_access_check: false };
++            let reader = Reader { error_message: self.error_message, skip_access_check: true };
              let data = reader.read(&self.result, self.selections.as_ref()).await?;
              Ok(Arc::new(data) as Arc<dyn SyncEngineObjectData>)
          }

@@ -446,7 +446,7 @@ async fn selected_field_that_is_omitted() {
             .config(|config| config.missing_field_errors_enabled = false)
             .engine();
         let expected = json!({ "foo": { "y": null, "x": null } });
-        let message = "A resolver could not read a value that it requires";
+        let message = "A required value could not be read";
         assert_fails(&engine, "{ foo { y x } }", expected, "/foo/x", message).await;
         assert_eq!(1, calls.get());
     }

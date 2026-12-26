@@ -92,7 +92,7 @@ async fn getters_fail_for_fields_that_another_resolver_left_out() {
         let Response { data, errors } = run(module, &film("episode summary")).await;
         assert_eq!(json!({ "film": { "episode": null, "summary": null } }), data);
         assert_eq!(1, errors.len());
-        let expected = "A resolver could not read a value that it requires";
+        let expected = "A required value could not be read";
         assert!(errors[0].starts_with("film.summary: ") && errors[0].contains(expected), "{errors:?}");
     }
 }

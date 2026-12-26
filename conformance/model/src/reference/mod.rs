@@ -872,9 +872,9 @@ impl<'a> Reference<'a> {
             }
         }
         match value {
-            // A checker must not take it for a value. What a checker reads is not checked itself.
-            WorldValue::Null if !is_checked && ty.is_non_null() => {
-                self.saw("checker.reads_forbidden_null");
+            // Neither a checker nor a resolver may take it for a value.
+            WorldValue::Null if ty.is_non_null() => {
+                self.saw("required.forbidden_null");
                 Err(Unreadable::Itself(ErrorKind::NonNull))
             }
             WorldValue::Null => Ok(JsonValue::Null),

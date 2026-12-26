@@ -53,7 +53,7 @@ const FAILURE: &str = "requested failure: ";
 /// Begins the names of the root fields that give an object by its id.
 const REFERENCE: &str = "the_";
 /// What the engine says if a checker cannot read what it requires.
-const UNREADABLE: &str = "An access check could not read a value that it requires";
+const UNREADABLE: &str = "A required value could not be read";
 /// Begins the message of every checker that denies access.
 const DENIAL: &str = "access denied: ";
 
