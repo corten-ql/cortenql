@@ -10,7 +10,7 @@ const SDL: &str = r#"
     extend type Query @scope(to: ["SCOPE1"]) { one: One  both: Int }
     type Two @scope(to: ["SCOPE2"]) { value: String! }
     extend type Query @scope(to: ["SCOPE2"]) { two: Two }
-    type Foo implements Node @scope(to: ["*"]) { id: ID! }"#;
+    type Foo implements Node @resolver @scope(to: ["*"]) { id: ID! }"#;
 
 fn scoped(scope: &str) -> ScopeConfig {
     ScopeConfig::scoped(format!("{scope}_ONLY"), [scope]).unwrap()
@@ -20,7 +20,17 @@ async fn cortenql() -> (CortenQL, SchemaId, SchemaId) {
     let [one, two] = scopes.each_ref().map(ScopeConfig::schema_id);
     let configuration = SchemaConfiguration::from_sdl(SDL).with_scopes(scopes);
     let module = Module::new("test").value("Query.both", json!(1));
-    (module.builder("").with_schema_configuration(configuration).build().await.unwrap(), one, two)
+    (
+        module
+            .builder("")
+            .with_schema_configuration(configuration)
+            .with_lenient_resolver_validation(true)
+            .build()
+            .await
+            .unwrap(),
+        one,
+        two,
+    )
 }
 
 #[tokio::test]

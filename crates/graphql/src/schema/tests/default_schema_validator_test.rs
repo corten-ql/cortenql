@@ -26,6 +26,7 @@ fn finds_what_breaks_a_rule() {
         ("type Query { a: String }  type Mutation { set(b: Int): String @resolver }", vec![]),
         (&*scalars, vec![]),
         ("type User implements Node @resolver { id: ID! }", vec![]),
+        ("type User implements Node { id: ID! }", vec!["NODE_MISSING_RESOLVER"]),
         (
             "scalar URL  type Query { a: URL }  type Subscription { b: String }",
             vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_FIELD_MISSING_RESOLVER"],
@@ -51,7 +52,7 @@ fn finds_what_breaks_a_rule() {
             vec!["INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD", "INACCESSIBLE_INTERFACE_FIELD"],
         ),
         (
-            "interface Foo { id: ID! }  type A implements Foo { id: ID! }  extend type A implements Node",
+            "interface Foo { id: ID! }  type A implements Foo { id: ID! }  extend type A implements Node @resolver",
             vec!["NODE_INTERFACE_ID_INCONSISTENT"],
         ),
         (

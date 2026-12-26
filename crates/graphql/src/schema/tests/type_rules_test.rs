@@ -2,8 +2,8 @@ use super::{assert_errors, schema, schema_of_files, validate, Expected};
 use crate::schema::validation::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
     NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, SelectiveResolverNeedsSubfieldsRule, StructuralDirectivesOnBaseTypeRule,
-    SubscriptionFieldsRule,
+    NodeInterfaceIdConsistencyRule, NodesRequireResolverRule, SelectiveResolverNeedsSubfieldsRule,
+    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use crate::schema::validation::ValidationRule;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
@@ -296,4 +296,13 @@ fn only_nodes_have_a_type_resolver() {
     assert_eq!(found("type Profile @resolver { name: String }", more), expected);
     let expected = [(code, "extension.graphqls:Profile".to_owned())];
     assert_eq!(found(plain, "extend type Profile @resolver"), expected);
+}
+
+#[test]
+fn nodes_have_a_resolver() {
+    let sdl = "directive @resolver on OBJECT  interface Node { id: ID! }  interface Named implements Node { id: ID! }
+        type User implements Node @resolver { id: ID! }  type Film { id: ID! }
+        type Series { id: ID! }  extend type Series implements Node @resolver
+        type Book implements Node { id: ID! }";
+    check(NodesRequireResolverRule, sdl, &[("NODE_MISSING_RESOLVER", &["Type Book", "Add @resolver"])]);
 }

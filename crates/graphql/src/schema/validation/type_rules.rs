@@ -421,6 +421,27 @@ impl ValidationRule for SelectiveResolverNeedsSubfieldsRule {
     }
 }
 
+/// A node can be loaded by its ID, for which its type needs `@resolver`.
+pub struct NodesRequireResolverRule;
+impl ValidationRule for NodesRequireResolverRule {
+    fn id(&self) -> &'static str {
+        "NodesRequireResolver"
+    }
+    fn description(&self) -> &'static str {
+        "Object types that implement Node must have @resolver"
+    }
+    fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
+        if object.is_node() && !object.has_applied_directive("resolver") {
+            let name = object.name();
+            let message = format!(
+                "Type {name} implements Node but is missing @resolver, so it could not be loaded by its ID. Add \
+                 @resolver to the type, or do not implement Node."
+            );
+            context.report_error("NODE_MISSING_RESOLVER", message, SchemaLocation::of_type(object));
+        }
+    }
+}
+
 /// `@resolver` on a type is for a `Node`.
 pub struct NoTypeResolverOnNonNodeObjectsRule;
 impl ValidationRule for NoTypeResolverOnNonNodeObjectsRule {
