@@ -68,6 +68,10 @@ fn aliases() {
     assert_eq!("B", film.get_alias_or_throw(film::Title, "other").unwrap());
     assert_eq!(Some("B".to_owned()), film.get_alias(film::Title, "other").unwrap());
     assert_error("missing", film.get_alias(film::Title, "missing"));
+    // A client that asks for the type would get the title.
+    let mut builder = ObjectBuilder::<Film>::new(&context());
+    builder.put_alias("title", "type", "B".to_owned());
+    assert_usage_error("type cannot be an alias of title, because Film has a field with that name", builder.build());
 }
 
 #[test]

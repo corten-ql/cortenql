@@ -56,6 +56,9 @@ impl<T: Object> ObjectBuilder<T> {
         self.put_alias(field_name, field_name, value);
     }
     /// Sets a selection of a field that can occur several times with different arguments.
+    ///
+    /// The alias cannot be the name of another field of the type. If a resolver returned the object, that field would
+    /// have this value.
     pub fn put_alias(&mut self, field_name: &str, alias: &str, value: impl OutputValue) {
         // Both are borrowed, not copied: this runs for each field of each object.
         let context = &self.context;
@@ -65,6 +68,12 @@ impl<T: Object> ObjectBuilder<T> {
                 let field = ty.fields.get(field_name);
                 let field =
                     field.ok_or_else(|| usage_error(format!("Field {field_name} not found on type {}", ty.name)))?;
+                if alias != field_name && ty.fields.contains_key(alias) {
+                    let name = &ty.name;
+                    return Err(usage_error(format!(
+                        "{alias} cannot be an alias of {field_name}, because {name} has a field with that name"
+                    )));
+                }
                 let value = value.to_engine(context)?;
                 check_value(context, field, &field.ty, &value)?;
                 data.put(alias, value);
