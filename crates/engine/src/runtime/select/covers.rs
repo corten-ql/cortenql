@@ -2,7 +2,7 @@
 //!
 //! Selective resolvers use this to decide whether what a resolver already returned is enough for
 //! the selections that are needed now.
-use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 
 use apollo_compiler::Name;
@@ -13,8 +13,9 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 
 /// Selections on interfaces are compared for each type that implements them, at each level. So a small query can stand
-/// for billions of comparisons. To resolve something again is cheaper than those.
-const MAX_COMPARISONS: usize = 10_000;
+/// for billions of comparisons, and each alias of a node is compared with the others. To resolve something again is
+/// cheaper than those.
+const MAX_COMPARISONS: usize = 100_000;
 
 /// Whether `selections` has every field that `required` has. These leaf fields count as selected:
 /// `implicit_fields` anywhere, and `implicit_top_level_fields` at the top.
@@ -22,19 +23,21 @@ const MAX_COMPARISONS: usize = 10_000;
 /// Fields are compared for every object type that `required` can be on, by result key and field
 /// name, and their arguments must have the same values. A field with selections is covered if
 /// the selections below all matching fields together cover those below the required one.
-/// Fails if a required field is not defined in the schema of `selections`. Also says no if it takes more than
-/// `MAX_COMPARISONS` to find out.
+/// Fails if a required field is not defined in the schema of `selections`.
+///
+/// `comparisons` counts how many selections were compared, for all calls that share it. After `MAX_COMPARISONS`, the
+/// answer is no.
 pub fn covers(
     selections: &dyn EngineSelectionSet,
     required: &dyn EngineSelectionSet,
     implicit_fields: &[&str],
     implicit_top_level_fields: &[&str],
+    comparisons: &AtomicUsize,
 ) -> Result<bool, Throwable> {
     if std::ptr::addr_eq(selections, required) {
         return Ok(true);
     }
-    let covers =
-        Covers { schema: selections.schema(), implicit_fields, implicit_top_level_fields, comparisons: Cell::new(0) };
+    let covers = Covers { schema: selections.schema(), implicit_fields, implicit_top_level_fields, comparisons };
     covers.covers(&[selections], required, true)
 }
 
@@ -43,8 +46,7 @@ struct Covers<'a> {
     schema: &'a EngineSchema,
     implicit_fields: &'a [&'a str],
     implicit_top_level_fields: &'a [&'a str],
-    /// How many fields were compared so far.
-    comparisons: Cell<usize>,
+    comparisons: &'a AtomicUsize,
 }
 
 impl Covers<'_> {
@@ -56,6 +58,11 @@ impl Covers<'_> {
         required: &dyn EngineSelectionSet,
         is_top_level: bool,
     ) -> Result<bool, Throwable> {
+        let is_used_up = || self.comparisons.load(Relaxed) > MAX_COMPARISONS;
+        // Before the selections are narrowed, which also takes time.
+        if is_used_up() {
+            return Ok(false);
+        }
         let Ok(object_types) = self.schema.rels().possible_object_types(required.type_name()) else {
             return Ok(true);
         };
@@ -65,8 +72,7 @@ impl Covers<'_> {
                 if !self.applies(&selection, object_type) {
                     continue;
                 }
-                self.comparisons.set(self.comparisons.get() + 1);
-                if self.comparisons.get() > MAX_COMPARISONS {
+                if is_used_up() {
                     return Ok(false);
                 }
                 let matching = || self.matching(selected, object_type, &*required, &selection);
@@ -111,7 +117,9 @@ impl Covers<'_> {
                 continue;
             }
             let selected = selected.selection_set_for_type(object_type)?;
-            let has_selection = selected.selections().iter().any(|candidate| {
+            let candidates = selected.selections();
+            self.comparisons.fetch_add(candidates.len(), Relaxed);
+            let has_selection = candidates.iter().any(|candidate| {
                 let is_same = candidate.field_name == selection.field_name && candidate.selection_name == *name;
                 is_same && self.applies(candidate, object_type)
             });

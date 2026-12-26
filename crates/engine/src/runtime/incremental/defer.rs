@@ -46,12 +46,18 @@ impl Hash for Defer {
 }
 
 /// A `@defer` and the one around it.
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct DeferUsage {
     /// The directive of this usage.
     pub defer: Defer,
     /// The usage that this one is nested in, if any.
     pub parent: Option<Arc<DeferUsage>>,
+}
+/// Leaves out the usages around it, because there can be many.
+impl Hash for DeferUsage {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.defer.hash(state);
+    }
 }
 impl DeferUsage {
     /// A usage of `defer` inside `parent`.
