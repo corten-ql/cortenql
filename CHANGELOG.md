@@ -63,6 +63,7 @@
 - A service does not start if the `pageInfo` of a `@connection` has another type than `PageInfo`. Before, each request for the page failed.
 - A service does not start if a field of `Query`, `Mutation` or a `@namespaceType` has neither `@resolver` nor a resolver, and the error names all of them. Before, such a field was null in every response, so a mutation that forgot `@resolver` looked as if it had run. `with_lenient_resolver_validation(true)` still allows it.
 - For code that uses `cortenql_engine` directly: `DispatcherRegistryFactory` has `Default` instead of `new`, and `allows_missing_resolvers` instead of the two validators. Services do not change.
+- For code that uses `cortenql_graphql` directly: `ScopedSchemaBuilder::build` returns the view itself, and there is no `SchemaView::Full`. A rule for schemas only has the methods that CortenQL's own rules use, and `validate` runs a list of rules. Services do not change.
 
 ## 0.2.0 - 2026-12-26
 

@@ -26,7 +26,6 @@ fn scoped(sdl: &str) -> GraphQLSchema {
     ScopedSchemaBuilder::new(schema(sdl), SchemaScopingMode::scope_aware(["myscope"]).unwrap())
         .build(&SchemaView::scoped(["myscope"]).unwrap())
         .unwrap()
-        .filtered
 }
 
 #[test]

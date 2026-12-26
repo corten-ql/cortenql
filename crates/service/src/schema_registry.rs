@@ -133,7 +133,7 @@ impl SchemaRegistry {
         let full_schema = self.full_schema.schema();
         let mode = scoping_mode(&self.full_schema)?;
         let builder = ScopedSchemaBuilder::new(full_schema.clone(), mode);
-        let schema = builder.build(&scope.schema_view()?)?.filtered;
+        let schema = builder.build(&scope.schema_view()?)?;
         Ok(if schema.same(full_schema) { (*self.full_schema).clone() } else { EngineSchema::new(schema) })
     }
 }

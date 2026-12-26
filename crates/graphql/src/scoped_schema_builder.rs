@@ -2,7 +2,7 @@
 //!
 //! [`ScopedSchemaBuilder`] is the entry point for `@scope`: given a [`SchemaView`] it runs the visitors of
 //! `scope_visitors` over the schema, applies their result with `transformations_visitor`, and returns the
-//! filtered schema next to the original.
+//! filtered schema.
 //!
 //! Upstream also accepts additional graphql-java visitors. Every caller passes an empty list,
 //! so that parameter does not exist here.
@@ -82,15 +82,6 @@ fn require(condition: bool, message: &str) -> Result<(), Throwable> {
     }
 }
 
-/// A schema view together with the schema it was derived from.
-#[derive(Clone)]
-pub struct ScopedGraphQLSchema {
-    /// The input schema, unchanged.
-    pub original: GraphQLSchema,
-    /// The view. It is the same schema as `original` when the view removes nothing.
-    pub filtered: GraphQLSchema,
-}
-
 /// Builds the views of one schema: base, or limited to a set of scopes.
 pub struct ScopedSchemaBuilder {
     input_schema: GraphQLSchema,
@@ -103,7 +94,7 @@ impl ScopedSchemaBuilder {
         Self { input_schema, scoping_mode }
     }
 
-    /// Builds `view`.
+    /// Builds `view`. It is the input schema itself when the view removes nothing.
     ///
     /// The base view drops inaccessible fields and the types that are left with nothing useful.
     /// A scoped view keeps only the members in the selected scopes, again without inaccessible fields.
@@ -112,13 +103,11 @@ impl ScopedSchemaBuilder {
     /// not valid, with a `SchemaScopeValidationError` when `@scope` is used incorrectly or the view hides an input
     /// that is required, and with a
     /// `SchemaProblem` when what is left is not a valid schema.
-    pub fn build(&self, view: &SchemaView) -> Result<ScopedGraphQLSchema, Throwable> {
+    pub fn build(&self, view: &SchemaView) -> Result<GraphQLSchema, Throwable> {
         let schema = &self.input_schema;
         let mut changes = SchemaTransformations::unchanged(schema);
         match view {
-            SchemaView::Base if !has_inaccessible_fields(schema) => {
-                return Ok(ScopedGraphQLSchema { original: schema.clone(), filtered: schema.clone() });
-            }
+            SchemaView::Base if !has_inaccessible_fields(schema) => return Ok(schema.clone()),
             SchemaView::Base => {
                 traverse(schema, &mut changes, &mut [&mut FilterInaccessibleFieldsVisitor, &mut TypeRemovalVisitor])?;
             }
@@ -135,7 +124,7 @@ impl ScopedSchemaBuilder {
         }
         let filtered = GraphQLSchema::make_view(transform_registry(schema.registry(), &changes))?;
         check_required_inputs(schema, &filtered, view)?;
-        Ok(ScopedGraphQLSchema { original: schema.clone(), filtered })
+        Ok(filtered)
     }
 
     /// The valid scopes, if the schema has any and they include all of `scopes`.

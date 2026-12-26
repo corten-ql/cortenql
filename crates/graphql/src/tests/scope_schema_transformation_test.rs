@@ -20,7 +20,7 @@ fn scope_aware(sdl: &str, scopes: &[&str]) -> ScopedSchemaBuilder {
 }
 
 fn try_scoped(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> Result<GraphQLSchema, Throwable> {
-    Ok(builder.build(&SchemaView::scoped(scopes.iter().copied())?)?.filtered)
+    builder.build(&SchemaView::scoped(scopes.iter().copied())?)
 }
 
 fn scoped(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> GraphQLSchema {
@@ -28,7 +28,7 @@ fn scoped(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> GraphQLSchema {
 }
 
 fn view(builder: &ScopedSchemaBuilder, view: SchemaView) -> GraphQLSchema {
-    builder.build(&view).unwrap().filtered
+    builder.build(&view).unwrap()
 }
 
 fn assert_query_fields(schema: &GraphQLSchema, present: &[&str], absent: &[&str]) {
