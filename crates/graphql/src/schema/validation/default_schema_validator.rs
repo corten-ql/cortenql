@@ -7,9 +7,9 @@ use super::connection_rules::{
     ConnectionArgumentsRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule, ConnectionTypeStructureRule,
     StrictConnectionPageInfoRule,
 };
+use super::inaccessible_fields_rule::InaccessibleFieldsRule;
 use super::namespace_type_constraints_rule::NamespaceTypeConstraintsRule;
 use super::parent_field_constraints_rule::ParentFieldConstraintsRule;
-use super::scope_directives_rule::ScopeDirectivesRule;
 use super::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
     NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
@@ -47,7 +47,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
         Box::new(SelectiveResolverNeedsSubfieldsRule),
-        Box::new(ScopeDirectivesRule),
+        Box::new(InaccessibleFieldsRule),
         Box::new(NodeInterfaceIdConsistencyRule),
     ]])
 });
