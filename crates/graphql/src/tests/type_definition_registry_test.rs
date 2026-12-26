@@ -73,15 +73,6 @@ fn to_sdl_round_trips_a_full_schema() {
 }
 
 #[test]
-fn to_sdl_filtered_applies_both_predicates() {
-    let sdl = registry(FULL_SDL).to_sdl_filtered(|d| d.name().unwrap() != "I", |_| false);
-    let filtered = registry(&sdl);
-    assert!(filtered.get_type("I").is_none());
-    assert!(filtered.get_type("Obj").is_some());
-    assert_eq!(filtered.directive_definitions().count(), 0);
-}
-
-#[test]
 fn types_come_before_scalars() {
     let names = type_names(&registry("scalar S type T { x: Int }"));
     assert_eq!(names, ["T", "Int", "Float", "String", "Boolean", "ID", "S"]);

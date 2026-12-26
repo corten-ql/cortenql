@@ -113,7 +113,6 @@ fn parse(sdl: &str) -> Result<EngineSchema, Throwable> {
         include_node_definition: IncludeNodeSchema::Never,
         include_node_queries: IncludeNodeSchema::Never,
         allow_existing: true,
-        ..AddDefaults::default()
     };
     add_defaults(&mut registry, defaults)?;
     Ok(EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry)?))
