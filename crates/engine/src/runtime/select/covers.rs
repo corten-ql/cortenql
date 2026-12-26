@@ -2,6 +2,7 @@
 //!
 //! Selective resolvers use this to decide whether what a resolver already returned is enough for
 //! the selections that are needed now.
+use std::cell::Cell;
 use std::sync::Arc;
 
 use apollo_compiler::Name;
@@ -11,13 +12,18 @@ use super::selection_set::{illegal, is_composite};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 
+/// Selections on interfaces are compared for each type that implements them, at each level. So a small query can stand
+/// for billions of comparisons. To resolve something again is cheaper than those.
+const MAX_COMPARISONS: usize = 10_000;
+
 /// Whether `selections` has every field that `required` has. These leaf fields count as selected:
 /// `implicit_fields` anywhere, and `implicit_top_level_fields` at the top.
 ///
 /// Fields are compared for every object type that `required` can be on, by result key and field
 /// name, and their arguments must have the same values. A field with selections is covered if
 /// the selections below all matching fields together cover those below the required one.
-/// Fails if a required field is not defined in the schema of `selections`.
+/// Fails if a required field is not defined in the schema of `selections`. Also says no if it takes more than
+/// `MAX_COMPARISONS` to find out.
 pub fn covers(
     selections: &dyn EngineSelectionSet,
     required: &dyn EngineSelectionSet,
@@ -27,7 +33,8 @@ pub fn covers(
     if std::ptr::addr_eq(selections, required) {
         return Ok(true);
     }
-    let covers = Covers { schema: selections.schema(), implicit_fields, implicit_top_level_fields };
+    let covers =
+        Covers { schema: selections.schema(), implicit_fields, implicit_top_level_fields, comparisons: Cell::new(0) };
     covers.covers(&[selections], required, true)
 }
 
@@ -36,6 +43,8 @@ struct Covers<'a> {
     schema: &'a EngineSchema,
     implicit_fields: &'a [&'a str],
     implicit_top_level_fields: &'a [&'a str],
+    /// How many fields were compared so far.
+    comparisons: Cell<usize>,
 }
 
 impl Covers<'_> {
@@ -55,6 +64,10 @@ impl Covers<'_> {
             for selection in required.selections() {
                 if !self.applies(&selection, object_type) {
                     continue;
+                }
+                self.comparisons.set(self.comparisons.get() + 1);
+                if self.comparisons.get() > MAX_COMPARISONS {
+                    return Ok(false);
                 }
                 let matching = || self.matching(selected, object_type, &*required, &selection);
                 let is_covered = if self.has_selections(object_type, &selection.field_name)? {

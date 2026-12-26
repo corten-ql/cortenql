@@ -116,6 +116,21 @@ async fn a_variable_counts_wherever_it_is_used() {
     }
 }
 
+/// Each object of a list can need the arguments again, so what a small query can make of itself is limited too.
+#[tokio::test]
+async fn a_small_query_can_have_less_arguments() {
+    let resolver = Resolver::new(|_| async { Ok(json!(1)) });
+    let engine = module("extend type Query { a(texts: [String]): Int }").field("Query.a", resolver).engine();
+    let query = |uses: usize| format!("query($v: String) {{ a(texts: [{}]) }}", "$v ".repeat(uses));
+    let run = |uses, length| {
+        let (engine, query) = (&engine, query(uses));
+        async move { errors(&engine.run_with(&query, json!({ "v": "x".repeat(length) })).await) }
+    };
+    assert!(run(1_000, 3_000).await[0].contains("A variable counts wherever it is used"));
+    assert!(run(1_000, 900).await.is_empty());
+    assert!(run(8, 3_000_000).await.is_empty());
+}
+
 #[tokio::test]
 async fn default_values_count_as_well() {
     let long = "x".repeat(1_000);

@@ -32,9 +32,12 @@ use crate::source_location::SourceLocation;
 /// graphql-java stops at this many errors. The last one says so.
 pub const MAX_VALIDATION_ERRORS: usize = 100;
 
-/// The messages of the errors of one document can be this long together, since each one can repeat a long name of the
-/// query. After that, validation stops as if there were [`MAX_VALIDATION_ERRORS`].
+/// The errors of one document can be this long together, since each one can repeat a long name of the query. After
+/// that, validation stops as if there were [`MAX_VALIDATION_ERRORS`].
 const MAX_ERROR_BYTES: usize = 256 * 1024;
+
+/// What a location takes in a response, such as `{"line":1,"column":1000}`. A conflict has one for each of its fields.
+const LOCATION_BYTES: usize = 25;
 
 /// How deeply selections can be nested, with fragments where they are spread.
 ///
@@ -390,7 +393,7 @@ impl<'a> Validator<'a> {
             locations: locations.collect(),
             query_path: self.names.iter().map(ToString::to_string).collect(),
         };
-        self.error_bytes += error.message.len();
+        self.error_bytes += error.message.len() + LOCATION_BYTES * error.locations.len();
         // One error is always given, so that the client can see what is wrong.
         let is_too_much = self.error_bytes > MAX_ERROR_BYTES && !self.errors.is_empty();
         if self.errors.len() >= MAX_VALIDATION_ERRORS - 1 || is_too_much {
