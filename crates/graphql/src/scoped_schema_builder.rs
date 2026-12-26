@@ -8,9 +8,12 @@
 //! so that parameter does not exist here.
 use std::collections::BTreeSet;
 
+use apollo_compiler::ast::InputValueDefinition;
+use apollo_compiler::Node;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
-use crate::graphql_schema::{get_children_for_type, GraphQLSchema};
+use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
+use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::{is_inaccessible_child, ScopeDirectiveParser};
 use crate::scope_visitors::{
     traverse, FilterChildrenVisitor, FilterInaccessibleFieldsVisitor, SchemaTransformations, TypeRemovalVisitor,
@@ -109,7 +112,8 @@ impl ScopedSchemaBuilder {
     /// A scoped view keeps only the members in the selected scopes, again without inaccessible fields.
     ///
     /// Fails with an `IllegalArgumentException` for a scoped view of an unscoped schema or of scopes that are
-    /// not valid, with a `SchemaScopeValidationError` when `@scope` is used incorrectly, and with a
+    /// not valid, with a `SchemaScopeValidationError` when `@scope` is used incorrectly or the view hides an input
+    /// that is required, and with a
     /// `SchemaProblem` when what is left is not a valid schema.
     pub fn build(&self, view: &SchemaView) -> Result<ScopedGraphQLSchema, Throwable> {
         self.build_view(view, false)
@@ -154,6 +158,7 @@ impl ScopedSchemaBuilder {
             }
         }
         let filtered = GraphQLSchema::make_view(transform_registry(schema.registry(), &changes))?;
+        check_required_inputs(schema, &filtered, view)?;
         Ok(ScopedGraphQLSchema { original: schema.clone(), filtered })
     }
 
@@ -167,6 +172,46 @@ impl ScopedSchemaBuilder {
         require(unknown.is_empty(), &format!("Scoped schema view contains unknown scopes: [{}].", unknown.join(", ")))?;
         Ok(valid.get())
     }
+}
+
+/// Fails if the view hides an argument or an input field that is required. Nobody who has the view could use the field or
+/// the input object, and the error for a request would give away what is hidden.
+fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &SchemaView) -> Result<(), Throwable> {
+    let error = |input: &Node<InputValueDefinition>, owner: String, what: &str| -> Throwable {
+        let clients = match view {
+            SchemaView::Scoped(scopes) => {
+                let scopes: Vec<_> = scopes.get().iter().map(|scope| format!("'{scope}'")).collect();
+                format!("Clients with the scopes {}", scopes.join(", "))
+            }
+            SchemaView::Full | SchemaView::Base => "Clients".to_owned(),
+        };
+        let message = format!(
+            "{clients} can see {owner} but not its required {what} '{}', so they could never use it. Hide {owner} from \
+             them too, or let the {what} be null or have a default value.",
+            input.name
+        );
+        SchemaScopeValidationError::new(message, full.registry().source_location(input.location())).into()
+    };
+    for (type_name, ty) in &visible.types {
+        let Some(members) = get_children_for_type(ty) else { continue };
+        for member in members {
+            let SchemaChild::Field(field) = member else { continue };
+            let Ok(definition) = full.type_field(type_name, &field.name) else { continue };
+            let is_hidden = |argument: &&Node<InputValueDefinition>| field.argument_by_name(&argument.name).is_none();
+            if let Some(hidden) = definition.arguments.iter().filter(is_hidden).find(|argument| argument.is_required())
+            {
+                return Err(error(hidden, format!("the field '{type_name}.{}'", field.name), "argument"));
+            }
+        }
+        let (Some(input), Some(definition)) = (ty.as_input_object(), full.get_input_object(type_name)) else {
+            continue;
+        };
+        let mut hidden = definition.fields.values().filter(|field| !input.fields.contains_key(&field.name));
+        if let Some(hidden) = hidden.find(|field| field.is_required()) {
+            return Err(error(hidden, format!("the input type '{type_name}'"), "field"));
+        }
+    }
+    Ok(())
 }
 
 /// Whether any type has an inaccessible field. Without one the base view is the input schema.
