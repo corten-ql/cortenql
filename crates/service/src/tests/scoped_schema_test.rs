@@ -259,3 +259,44 @@ async fn a_fragment_applies_only_where_the_client_sees_the_interface() {
         }
     }
 }
+
+#[tokio::test]
+async fn introspection_shows_no_hidden_parts_of_default_values() {
+    let sdl = r#"
+        enum Level @scope(to: ["PUBLIC", "ADMIN"]) { LOW }
+        extend enum Level @scope(to: ["ADMIN"]) { SECRET }
+        input Filter @scope(to: ["PUBLIC", "ADMIN"]) { text: String level: Level = SECRET next: [Filter] any: JSON }
+        extend input Filter @scope(to: ["ADMIN"]) { list: String }
+        extend type Query @scope(to: ["PUBLIC", "ADMIN"]) {
+            search(
+                plain: Int = 1, low: Level = LOW, level: Level! = SECRET, levels: [Level] = [LOW, SECRET]
+                filter: Filter = { text: "a", list: "internal", next: [{ list: "b", any: { list: 1 } }] }
+                nested: Filter = { next: { level: SECRET } }
+            ): String
+        }"#;
+    let scopes = [scoped("PUBLIC"), scoped("ADMIN")];
+    let [public, admin] = scopes.each_ref().map(ScopeConfig::schema_id);
+    let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes(scopes);
+    let module = Module::new("test")
+        .field("Query.search", |arguments, _| async move { Ok(json!(arguments["filter"].to_string()).into()) });
+    let cortenql = module.builder("").with_schema_configuration(configuration).build().await.unwrap();
+
+    let query = r#"{ query: __type(name: "Query") { fields { name args { name defaultValue } } }
+        filter: __type(name: "Filter") { inputFields { name defaultValue } } }"#;
+    let defaults = async |id: &SchemaId| {
+        let result = run_for(&cortenql, id, query).await;
+        let fields = result["data"]["query"]["fields"].as_array().unwrap().clone();
+        let search = fields.into_iter().find(|field| field["name"] == "search").unwrap();
+        let level = result["data"]["filter"]["inputFields"][1]["defaultValue"].clone();
+        let of_arguments = search["args"].as_array().unwrap().iter().map(|argument| argument["defaultValue"].clone());
+        of_arguments.chain([level]).collect::<Vec<_>>()
+    };
+    let expected =
+        [json!("1"), json!("LOW"), json!(null), json!(null), json!(r#"{text: "a", next: [{any: {list: 1}}]}"#)];
+    assert_eq!([&expected[..], &[json!(null), json!(null)]].concat(), defaults(&public).await);
+    let full = r#"{text: "a", list: "internal", next: [{list: "b", any: {list: 1}}]}"#;
+    let expected = ["1", "LOW", "SECRET", "[LOW, SECRET]", full, "{next: {level: SECRET}}", "SECRET"];
+    assert_eq!(expected.map(|default| json!(default)).to_vec(), defaults(&admin).await);
+    let result = run_for(&cortenql, &public, "{ search }").await;
+    assert!(result["data"]["search"].as_str().unwrap().contains("internal"), "{result}");
+}

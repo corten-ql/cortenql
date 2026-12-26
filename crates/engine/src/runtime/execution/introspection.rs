@@ -6,7 +6,9 @@
 //! service does not allow them.
 use std::sync::Arc;
 
-use apollo_compiler::ast::{DirectiveDefinition, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type};
+use apollo_compiler::ast::{
+    DirectiveDefinition, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type, Value as Literal,
+};
 use apollo_compiler::schema::{Component, ExtendedType};
 use apollo_compiler::{Name, Node, Schema};
 use serde_json::Value as JsonValue;
@@ -84,6 +86,7 @@ impl Item {
                 "type" => item(Self::Type((*input.ty).clone())),
                 "defaultValue" => {
                     let default = input.default_value.as_ref();
+                    let default = default.and_then(|default| visible_default(schema, &input.ty, default));
                     default.map_or(EngineValue::Null, |value| text(&value.serialize().no_indent().to_string()))
                 }
                 _ => deprecation(field_name, input.directives.get("deprecated"), schema),
@@ -204,6 +207,31 @@ fn sorted_types(schema: &Schema, filter: impl Fn(&ExtendedType) -> bool) -> Engi
 fn input_values(values: &[Node<InputValueDefinition>], include_deprecated: bool) -> EngineValue {
     let values = values.iter().filter(|value| include_deprecated || !value.directives.has("deprecated"));
     list(values.map(|value| item(Item::InputValue(value.clone()))))
+}
+
+/// The default value without the input fields that `schema`, which is that of the client, does not have. A resolver still
+/// gets them. `None` if an enum value in it is hidden, because no other value would be true.
+fn visible_default(schema: &Schema, ty: &Type, default: &Node<Literal>) -> Option<Node<Literal>> {
+    let visible = match &**default {
+        Literal::List(items) => {
+            let items = items.iter().map(|item| visible_default(schema, ty.item_type(), item));
+            Literal::List(items.collect::<Option<_>>()?)
+        }
+        Literal::Object(given) => {
+            // Any other type is a scalar such as `JSON`, which has no fields to hide.
+            let Some(input) = schema.get_input_object(ty.inner_named_type()) else { return Some(default.clone()) };
+            let given = given.iter().filter_map(|(name, value)| Some((name, value, input.fields.get(name)?)));
+            let fields =
+                given.map(|(name, value, field)| Some((name.clone(), visible_default(schema, &field.ty, value)?)));
+            Literal::Object(fields.collect::<Option<_>>()?)
+        }
+        Literal::Enum(value) => {
+            let is_hidden = schema.get_enum(ty.inner_named_type()).is_some_and(|ty| !ty.values.contains_key(value));
+            return (!is_hidden).then(|| default.clone());
+        }
+        _ => return Some(default.clone()),
+    };
+    Some(Node::new(visible))
 }
 
 /// `isDeprecated` or `deprecationReason`, from the `@deprecated` directive of a definition. Null for other
