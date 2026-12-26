@@ -143,7 +143,7 @@ fn owned_selections_keep_arguments_and_directives() {
     assert!(directives.has_directive("include", None).unwrap());
     let below = owned.selection_set_for_selection("Listing", "selected").unwrap();
     let arguments = below.arguments_of_selection("Address", "first").unwrap();
-    assert_eq!(Some(map(json!({ "language": "en" }))), arguments);
+    assert_eq!(Some(map(json!({ "language": "en" })).into()), arguments);
 }
 
 /// A type that has nothing left because of a condition keeps `__typename`.
@@ -178,7 +178,7 @@ fn normalized(set: &dyn EngineSelectionSet) -> Vec<String> {
                 continue;
             }
             let arguments = set.arguments_of_selection(type_name, name).unwrap().unwrap();
-            let path = format!("{type_name}.{name}:{}{}", selection.field_name, JsonValue::from(arguments));
+            let path = format!("{type_name}.{name}:{}{}", selection.field_name, JsonValue::from((*arguments).clone()));
             if set.traversable_selections().iter().any(|traversable| traversable.selection_name == name) {
                 let below = normalized(&*set.selection_set_for_selection(type_name, name).unwrap());
                 own.extend(below.iter().map(|below| format!("{path}/{below}")));

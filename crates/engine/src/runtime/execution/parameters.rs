@@ -484,6 +484,10 @@ impl ExecutionParameters {
         if let ChildQueryPlanTarget::IsolatedRootResults { root_result, .. } = &target {
             Arc::make_mut(&mut constants).root_engine_result = root_result.clone();
         }
+        let arguments = match self.step_info.arguments() {
+            Ok(own) => self.plan.arguments.of_child(plan, &own, &variables),
+            Err(_) => Arc::default(),
+        };
         Ok(Arc::new(Self {
             constants,
             plan: Arc::new(PlanParameters {
@@ -496,7 +500,7 @@ impl ExecutionParameters {
                 attribution: plan.attribution.clone(),
                 caller_override: self.plan.caller_override.clone(),
                 needed_fields: Arc::default(),
-                arguments: Arc::default(),
+                arguments,
                 for_call: self.plan.for_call,
                 operation_depth: self.plan.operation_depth,
             }),

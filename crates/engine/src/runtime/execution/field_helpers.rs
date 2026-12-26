@@ -26,6 +26,7 @@ use crate::runtime::execution::field_resolution_result::FetchedValue;
 use crate::runtime::execution::needed_fields::Told;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
+use crate::runtime::execution::step_info::SharedVariables;
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::QueryPlan;
@@ -289,6 +290,9 @@ impl VariableSource {
     /// Fails if a resolver fails, if its required selections cannot be read, or if a value does not fit.
     pub fn resolve<'a>(&'a self, plan: &'a QueryPlan) -> BoxFuture<'a, Outcome<Arc<JsonMap>>> {
         async move {
+            if let Some(shared) = self.shared(plan)? {
+                return shared.variables.clone();
+            }
             let mut raw = JsonMap::new();
             for resolver in &plan.variables_resolvers {
                 let resolved = self.resolved.of(resolver);
@@ -298,6 +302,21 @@ impl VariableSource {
             coerce_variable_values(schema, &plan.variable_definitions, &raw).map(Arc::new)
         }
         .boxed()
+    }
+
+    /// The variables of the plan, if the arguments of the field are enough to know them. The objects of a list have
+    /// the same ones then.
+    fn shared(&self, plan: &QueryPlan) -> Outcome<Option<Arc<SharedVariables>>> {
+        if plan.variables_resolvers.is_empty() || self.arguments.is_empty() {
+            return Ok(None);
+        }
+        let compute = || {
+            let known = plan.variables_resolvers.iter().map(|resolver| resolver.known_values(&self.arguments));
+            let raw = known.collect::<Option<Vec<_>>>()?.into_iter().flatten().collect();
+            let schema = self.context.full_schema().schema();
+            Some(coerce_variable_values(schema, &plan.variable_definitions, &raw))
+        };
+        Ok(self.context.require_execution()?.plan.arguments.variables_of(plan, &self.arguments, compute))
     }
 
     /// Runs one variables resolver.
@@ -330,9 +349,12 @@ impl VariableSource {
     /// starts, or if the operation has no plan for them.
     pub async fn selections(&self, required: &RequiredSelectionSet) -> Outcome<Arc<dyn EngineSelectionSet>> {
         let plan = find_required_plan(required.id(), self.context.require_execution()?)?;
-        let variables = self.resolve(&plan).await?;
         let factory = self.context.engine_selection_set_factory();
-        factory.from_parsed(required.selections().clone(), (*variables).clone())
+        let with = |variables: &JsonMap| factory.from_parsed(required.selections().clone(), variables.clone());
+        if let Some(shared) = self.shared(&plan)? {
+            return shared.selections.get_or_init(|| with(&*shared.variables.clone()?)).clone();
+        }
+        with(&*self.resolve(&plan).await?)
     }
 
     /// The query result for selections on the query type, otherwise the current object.
