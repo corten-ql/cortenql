@@ -163,7 +163,12 @@ impl ValidationRule for ConnectionPageInfoRule {
                      Connection spec."
                 );
                 context.report_error("PAGE_INFO_CURSOR_MUST_BE_NULLABLE", message, location);
-            } else if !is_cursor && (field.ty().is_nullable() || field.base_type().name() != "Boolean") {
+            } else if is_cursor && !is_text(field, field.ty()) {
+                let message = format!("PageInfo type '{name}'.{field_name} must be a String or an ID without @idOf.");
+                context.report_error("PAGE_INFO_CURSOR_NOT_A_STRING", message, location);
+            } else if !is_cursor
+                && (field.ty().is_nullable() || field.ty().is_list() || field.base_type().name() != "Boolean")
+            {
                 let message = format!(
                     "PageInfo type '{name}'.{field_name} must be 'Boolean!' (non-null Boolean), as required by the \
                      Relay Connection spec."
