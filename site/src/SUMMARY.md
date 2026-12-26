@@ -49,6 +49,6 @@
 # Internals
 
 - [Architecture](internals/architecture.md)
-- [The design of the test system](internals/test-system.md)
+- [The conformance tests](internals/test-system.md)
 - [Releasing](internals/release.md)
 - [This site](internals/site.md)

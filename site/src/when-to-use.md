@@ -35,8 +35,8 @@ These ideas are not new. They are those of [Viaduct](project/viaduct.md), which 
 - **A small service of one team.** Schema files, modules of their own and generated types have a cost that pays off with many contributors. A library that derives the schema from Rust types is simpler.
 - **Resolvers in several languages or processes.** All modules of a service are Rust crates in one program. CortenQL is not a gateway.
 - **Subscriptions over a WebSocket.** CortenQL gives [the result for each event](concepts/subscriptions.md), and the server sends it. There is ready code for plain HTTP, but not for a WebSocket.
-- **Production, today.** The engine follows one that Airbnb runs, and it is [tested against it](project/correctness.md), but this port is at version 0.1 and has not been used in production.
+- **Production, today.** The engine follows one that Airbnb runs, and it is [tested against it](project/correctness.md), but this port is at version 0.2 and has not been used in production.
 
 ## Next
 
-[Getting started](getting-started.md) builds a small app in four steps.
+[Getting started](getting-started.md) builds a small app, on one page.
