@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::pin::pin;
+use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -139,7 +140,11 @@ impl FieldDataLoader {
 }
 
 /// Calls a node resolver for the selectors of one batch.
-struct NodeBatchLoader(Arc<dyn NodeResolverExecutor>);
+struct NodeBatchLoader {
+    resolver: Arc<dyn NodeResolverExecutor>,
+    /// How many selections were compared so far, see [`covers`].
+    comparisons: AtomicUsize,
+}
 impl BatchLoader for NodeBatchLoader {
     type Key = NodeSelector;
     type Value = Result<ObjectData, Throwable>;
@@ -154,19 +159,19 @@ impl BatchLoader for NodeBatchLoader {
     ) -> BoxFuture<'_, Loaded<NodeSelector, Self::Value>> {
         async move {
             let contexts = |nodes| BatchContexts { nodes, ..BatchContexts::default() };
-            let (selectors, context) = batch_context(batch, call, self.0.is_batching(), contexts)?;
-            Ok(self.0.resolve(&selectors, &context).await?.into_iter().collect())
+            let (selectors, context) = batch_context(batch, call, self.resolver.is_batching(), contexts)?;
+            Ok(self.resolver.resolve(&selectors, &context).await?.into_iter().collect())
         }
         .boxed()
     }
     fn is_batching(&self) -> bool {
-        self.0.is_batching()
+        self.resolver.is_batching()
     }
     fn caller(&self, context: &Context) -> Option<CallId> {
         caller(context)
     }
     fn describe(&self, selector: &NodeSelector) -> String {
-        format!("The {} with the ID {}", self.0.type_name(), selector.id)
+        format!("The {} with the ID {}", self.resolver.type_name(), selector.id)
     }
     fn cache_key(&self, selector: &NodeSelector) -> String {
         selector.id.clone()
@@ -174,8 +179,8 @@ impl BatchLoader for NodeBatchLoader {
     /// The result of a selective resolver can only be used if its selections cover the new ones (`__typename` and a
     /// top-level `id` are always covered). If this cannot be decided, loading once more does no harm.
     fn can_share(&self, new: &NodeSelector, cached: &NodeSelector) -> bool {
-        let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"]).unwrap_or(false);
-        !self.0.is_selective() || *new.selections == *cached.selections || covers()
+        let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"], &self.comparisons);
+        !self.resolver.is_selective() || *new.selections == *cached.selections || covers().unwrap_or(false)
     }
 }
 
@@ -185,7 +190,7 @@ pub struct NodeDataLoader(DataLoader<NodeBatchLoader>);
 impl NodeDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>, waits: Arc<Waits>) -> Self {
-        Self(DataLoader::new(NodeBatchLoader(resolver), waits))
+        Self(DataLoader::new(NodeBatchLoader { resolver, comparisons: AtomicUsize::new(0) }, waits))
     }
     /// Resolves one node, in a batch with the other loads of the same tick.
     ///

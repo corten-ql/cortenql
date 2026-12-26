@@ -2,12 +2,12 @@ A node is loaded again for each place that refers to it.
 
 --- a/crates/engine/src/runtime/resolvers/loaders.rs
 +++ b/crates/engine/src/runtime/resolvers/loaders.rs
-@@ -155,7 +155,7 @@
+@@ -180,7 +180,7 @@ impl BatchLoader for NodeBatchLoader {
      /// top-level `id` are always covered). If this cannot be decided, loading once more does no harm.
      fn can_share(&self, new: &NodeSelector, cached: &NodeSelector) -> bool {
-         let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"]).unwrap_or(false);
--        !self.0.is_selective() || *new.selections == *cached.selections || covers()
-+        !self.0.is_selective() && false || *new.selections == *cached.selections || covers()
+         let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"], &self.comparisons);
+-        !self.resolver.is_selective() || *new.selections == *cached.selections || covers().unwrap_or(false)
++        !self.resolver.is_selective() && false || *new.selections == *cached.selections || covers().unwrap_or(false)
      }
  }
  
