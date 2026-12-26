@@ -17,9 +17,7 @@ use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections}
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
 use cortenql_graphql::variable_usage_info_visitor::{collect_all_variable_usages, VariableUsageInfo, VariableUsages};
 
-use super::executor_validator::RequiredSelectionsValidationCtx;
 use super::type_compatibility::{are_types_compatible, TypeInfo};
-use super::validator::Validator;
 use super::TypeOrFieldCoordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
@@ -84,224 +82,208 @@ fn variable_usages(schema: &EngineSchema, required: &RequiredSelectionSet) -> Re
 
 /// Validates that variables from arguments name an argument, or an input field in one, and that its
 /// type fits everywhere the variable is used.
-pub struct FromArgumentVariablesHaveValidPaths {
-    schema: EngineSchema,
-}
-impl FromArgumentVariablesHaveValidPaths {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { schema }
-    }
-
-    /// The type of the argument, or of the input field in it, at `path`.
-    ///
-    /// It counts as reached through a nullable path if the argument or an input field on the path is nullable. Fails if
-    /// the argument or an input field does not exist, or if the path goes through a list or a type that is not an input
-    /// object. Panics if the path is empty.
-    fn source_type(&self, subject: &Subject, path: &[String], field: &FieldDefinition) -> Result<TypeInfo, Throwable> {
-        let (first, rest) = path.split_first().expect("FromArgument has no empty path");
-        let argument = field.arguments.iter().find(|argument| argument.name == first.as_str());
-        let argument = argument.ok_or_else(|| subject.invalid(format!("Argument '{first}' does not exist.")))?;
-        let mut current = TypeInfo::new((*argument.ty).clone());
-        current.nullable_traversal_path = !argument.ty.is_non_null();
-        for (index, segment) in rest.iter().enumerate() {
-            let before = path[..=index].join(".");
-            if current.ty.is_list() {
-                return Err(subject.invalid(format!(
-                    "Cannot traverse through list type at path segment '{before}'. \
-                     Path traversal through lists is not supported by InputValueReader."
-                )));
-            }
-            let type_name = current.ty.inner_named_type();
-            let input = self.schema.schema().get_input_object(type_name).ok_or_else(|| {
-                subject.invalid(format!(
-                    "Cannot traverse to field '{segment}' from non-object type '{type_name}' at path '{before}'"
-                ))
-            })?;
-            let next = input.fields.get(segment.as_str()).ok_or_else(|| {
-                subject.invalid(format!(
-                    "Field '{segment}' does not exist in input type '{type_name}' at path '{before}'. "
-                ))
-            })?;
-            current.nullable_traversal_path |= !next.ty.is_non_null();
-            current.ty = (*next.ty).clone();
-        }
-        Ok(current)
-    }
-}
-impl Validator<RequiredSelectionsValidationCtx> for FromArgumentVariablesHaveValidPaths {
-    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        let coordinate = &context.coordinate;
-        // Types have no arguments, and fields that do not exist are for other validators.
-        let Some(field_name) = &coordinate.field_name else { return Ok(()) };
-        let Ok(field) = self.schema.schema().type_field(&coordinate.type_name, field_name) else { return Ok(()) };
-        for required in context.required_selection_sets() {
-            let mut all_usages = None;
-            for variable in variables_of::<FromArgument>(&required) {
-                let subject = Subject { coordinate, variable: variable.name() };
-                let source = self.source_type(&subject, variable.path(), field)?;
-                let usages = match &all_usages {
-                    Some(usages) => usages,
-                    None => all_usages.insert(variable_usages(&self.schema, &required)?),
-                };
-                for usage in usages.get(variable.name()).into_iter().flatten() {
-                    if !are_types_compatible(usage.into(), source.clone()) {
-                        return Err(subject.invalid(format!(
-                            "Type mismatch: variable '{}' resolves to type '{}' but is used in {} expecting type '{}'",
-                            subject.variable, source.ty, usage.context_string, usage.ty
-                        )));
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Validates that variables from fields have a path to a scalar or an enum, and that its type fits
-/// everywhere the variable is used.
-pub struct FromFieldVariablesHaveValidPaths {
-    schema: EngineSchema,
-    /// Resolves the fragments and type conditions of required selections.
-    selection_set_factory: EngineSelectionSetFactoryImpl,
-}
-impl FromFieldVariablesHaveValidPaths {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { selection_set_factory: EngineSelectionSetFactoryImpl::new(schema.clone()), schema }
-    }
-
-    /// The type of the value at `path` in `selections`. It is nullable if a selection on the path is.
-    ///
-    /// Fails if a segment is not selected, if the path goes through a list or through a type condition that may not
-    /// hold at runtime, or if it does not end at a scalar or an enum. Panics if the path is empty.
-    fn variable_type(
-        &self,
-        subject: &Subject,
-        mut selections: Arc<dyn EngineSelectionSet>,
-        path: &[String],
-    ) -> Result<TypeInfo, Throwable> {
-        let schema = self.schema.schema();
-        let whole = format!("[{}]", path.join(", "));
-        let (last, parents) = path.split_last().expect("FromField has no empty path");
-        let find = |selections: &dyn EngineSelectionSet, segment: &String| {
-            let selection = selections.selections().into_iter().find(|selection| selection.selection_name == *segment);
-            let selection = selection
-                .ok_or_else(|| subject.invalid(format!("No selection found for {segment} in path {whole}")))?;
-            let (type_condition, field_name) = (&selection.type_condition, &selection.field_name);
-            let field = schema.type_field(type_condition, field_name).map_err(|_| {
-                Throwable::from(IllegalArgumentException(format!("Unknown field: {type_condition}.{field_name}")))
-            })?;
-            Ok::<_, Throwable>((field.ty.clone(), selection))
-        };
-        // The value would be missing if the object had another type at runtime.
-        let check_condition = |selections: &dyn EngineSelectionSet, selection: &EngineSelection| {
-            let relation = relation(selections, &self.schema, selection)?;
-            if matches!(relation, GraphQLTypeRelation::Coparent | GraphQLTypeRelation::WiderThan) {
-                let (from, to) = (selections.type_name(), &selection.type_condition);
-                return Err(subject.invalid(format!("Cannot traverse a lossy type condition: `{from}` to `{to}`")));
-            }
-            Ok(())
-        };
-        // The object that the path starts from always exists.
-        let mut nullable = false;
-        for segment in parents {
-            let (ty, selection) = find(&*selections, segment)?;
-            if ty.is_list() {
-                let coordinate = format!("{}.{}", selection.type_condition, selection.field_name);
-                let message = format!("Cannot traverse list type at coordinate {coordinate} for variable path {whole}");
-                return Err(subject.invalid(message));
-            }
-            check_condition(&*selections, &selection)?;
-            nullable |= !ty.is_non_null();
-            selections = selections.selection_set_for_selection(&selection.type_condition, segment)?;
-        }
-        let (ty, selection) = find(&*selections, last)?;
-        if !schema.types.get(ty.inner_named_type()).is_some_and(|ty| ty.is_scalar() || ty.is_enum()) {
-            return Err(subject.invalid(format!("Path {whole} must terminate on a scalar or enum type")));
-        }
-        check_condition(&*selections, &selection)?;
-        nullable |= !ty.is_non_null();
-        Ok(TypeInfo { nullable_traversal_path: nullable, ..TypeInfo::new(ty) })
-    }
-}
-impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesHaveValidPaths {
-    /// Finds the one selection set that selects the value of each variable, then checks its type against all usages.
-    ///
-    /// A variable whose path is selected by no selection set, or by more than one, is an error.
-    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        // The checker of a field does not see the variables and selections of the resolver.
-        let all = context.required_selection_sets();
-        let (of_checker, of_resolver): (Vec<_>, Vec<_>) = all.into_iter().partition(|required| required.for_checker());
-        self.validate_together(&context.coordinate, &of_resolver)?;
-        self.validate_together(&context.coordinate, &of_checker)
-    }
-}
-impl FromFieldVariablesHaveValidPaths {
-    /// Validates selection sets that share their variables: one can use a variable whose value another one selects.
-    fn validate_together(
-        &self,
-        coordinate: &TypeOrFieldCoordinate,
-        all: &[Arc<RequiredSelectionSet>],
-    ) -> Result<(), Throwable> {
-        let mut sources: IndexMap<&str, (&FromField, &RequiredSelectionSet)> = IndexMap::default();
-        for variable in all.iter().flat_map(|required| variables_of::<FromField>(required)) {
+pub fn validate_variables_from_arguments(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<(), Throwable> {
+    // Types have no arguments, and fields that do not exist are for other validators.
+    let Some(field_name) = &coordinate.field_name else { return Ok(()) };
+    let Ok(field) = schema.schema().type_field(&coordinate.type_name, field_name) else { return Ok(()) };
+    for required in all {
+        let mut all_usages = None;
+        for variable in variables_of::<FromArgument>(required) {
             let subject = Subject { coordinate, variable: variable.name() };
-            // The object and the query can have the same path. The variable says which one it is from.
-            let type_name = &variable.source().type_name;
-            let mut selecting = Vec::new();
-            for required in all.iter().filter(|required| required.selections().type_name == *type_name) {
-                if required.selections().filter_to_path(variable.path())?.is_some() {
-                    selecting.push(&**required);
-                }
-            }
-            let path = variable.path().join(", ");
-            match selecting[..] {
-                [source] => sources.insert(variable.name(), (variable, source)),
-                [] => return Err(subject.invalid(format!("No source found for variable path [{path}]"))),
-                _ => {
-                    return Err(subject.invalid(format!(
-                        "Ambiguous source: multiple selection sets provide value for variable path [{path}]"
-                    )))
-                }
+            let source = source_type(schema, &subject, variable.path(), field)?;
+            let usages = match &all_usages {
+                Some(usages) => usages,
+                None => all_usages.insert(variable_usages(schema, required)?),
             };
-        }
-        let mut sinks: IndexMap<&str, Vec<VariableUsageInfo>> = IndexMap::default();
-        for required in all {
-            for (name, usages) in variable_usages(&self.schema, required)? {
-                if let Some((name, _)) = sources.get_key_value(name.as_str()) {
-                    sinks.entry(name).or_default().extend(usages);
-                }
-            }
-        }
-        for (name, usages) in sinks {
-            let (variable, source) = sources[name];
-            let subject = Subject { coordinate, variable: name };
-            let selections = self.selection_set_factory.from_parsed(source.selections().clone(), JsonMap::new())?;
-            let mut ty = self.variable_type(&subject, selections, variable.path())?;
-            let ParsedSelections { selections, fragments, .. } = source.selections();
-            // A field that `@skip` or `@include` leaves out reads as null.
-            let is_conditional = !is_always_selected(&[selections], fragments, variable.path());
-            ty.nullable_traversal_path |= is_conditional;
-            for usage in &usages {
-                // A field always has a value, so a null of it never becomes the default.
-                let location = TypeInfo { has_default: false, ..usage.into() };
-                if !are_types_compatible(location.clone(), ty.clone()) {
-                    let context = &usage.context_string;
-                    let path = variable.path().join(", ");
-                    let hint = match is_conditional {
-                        true => ". @skip or @include can leave the value out, so select it without a condition",
-                        false => "",
-                    };
+            for usage in usages.get(variable.name()).into_iter().flatten() {
+                if !are_types_compatible(usage.into(), source.clone()) {
                     return Err(subject.invalid(format!(
-                        "Types not compatible resolvedType {ty} cannot be applied to location {location} of {context} \
-                         at location [{path}]{hint}"
+                        "Type mismatch: variable '{}' resolves to type '{}' but is used in {} expecting type '{}'",
+                        subject.variable, source.ty, usage.context_string, usage.ty
                     )));
                 }
             }
         }
-        Ok(())
     }
+    Ok(())
+}
+
+/// The type of the argument, or of the input field in it, at `path`.
+///
+/// It counts as reached through a nullable path if the argument or an input field on the path is nullable. Fails if
+/// the argument or an input field does not exist, or if the path goes through a list or a type that is not an input
+/// object. Panics if the path is empty.
+fn source_type(
+    schema: &EngineSchema,
+    subject: &Subject,
+    path: &[String],
+    field: &FieldDefinition,
+) -> Result<TypeInfo, Throwable> {
+    let (first, rest) = path.split_first().expect("FromArgument has no empty path");
+    let argument = field.arguments.iter().find(|argument| argument.name == first.as_str());
+    let argument = argument.ok_or_else(|| subject.invalid(format!("Argument '{first}' does not exist.")))?;
+    let mut current = TypeInfo::new((*argument.ty).clone());
+    current.nullable_traversal_path = !argument.ty.is_non_null();
+    for (index, segment) in rest.iter().enumerate() {
+        let before = path[..=index].join(".");
+        if current.ty.is_list() {
+            return Err(subject.invalid(format!(
+                "Cannot traverse through list type at path segment '{before}'. \
+                 Path traversal through lists is not supported by InputValueReader."
+            )));
+        }
+        let type_name = current.ty.inner_named_type();
+        let input = schema.schema().get_input_object(type_name).ok_or_else(|| {
+            subject.invalid(format!(
+                "Cannot traverse to field '{segment}' from non-object type '{type_name}' at path '{before}'"
+            ))
+        })?;
+        let next = input.fields.get(segment.as_str()).ok_or_else(|| {
+            subject
+                .invalid(format!("Field '{segment}' does not exist in input type '{type_name}' at path '{before}'. "))
+        })?;
+        current.nullable_traversal_path |= !next.ty.is_non_null();
+        current.ty = (*next.ty).clone();
+    }
+    Ok(current)
+}
+
+/// Validates that variables from fields have a path to a scalar or an enum, and that its type fits
+/// everywhere the variable is used.
+///
+/// A variable whose path is selected by no selection set, or by more than one, is an error.
+pub fn validate_variables_from_fields(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<(), Throwable> {
+    // The checker of a field does not see the variables and selections of the resolver.
+    let (of_checker, of_resolver): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|required| required.for_checker());
+    validate_together(schema, coordinate, &of_resolver)?;
+    validate_together(schema, coordinate, &of_checker)
+}
+
+/// The type of the value at `path` in `selections`. It is nullable if a selection on the path is.
+///
+/// Fails if a segment is not selected, if the path goes through a list or through a type condition that may not
+/// hold at runtime, or if it does not end at a scalar or an enum. Panics if the path is empty.
+fn variable_type(
+    schema: &EngineSchema,
+    subject: &Subject,
+    mut selections: Arc<dyn EngineSelectionSet>,
+    path: &[String],
+) -> Result<TypeInfo, Throwable> {
+    let whole = format!("[{}]", path.join(", "));
+    let (last, parents) = path.split_last().expect("FromField has no empty path");
+    let find = |selections: &dyn EngineSelectionSet, segment: &String| {
+        let selection = selections.selections().into_iter().find(|selection| selection.selection_name == *segment);
+        let selection =
+            selection.ok_or_else(|| subject.invalid(format!("No selection found for {segment} in path {whole}")))?;
+        let (type_condition, field_name) = (&selection.type_condition, &selection.field_name);
+        let field = schema.schema().type_field(type_condition, field_name).map_err(|_| {
+            Throwable::from(IllegalArgumentException(format!("Unknown field: {type_condition}.{field_name}")))
+        })?;
+        Ok::<_, Throwable>((field.ty.clone(), selection))
+    };
+    // The value would be missing if the object had another type at runtime.
+    let check_condition = |selections: &dyn EngineSelectionSet, selection: &EngineSelection| {
+        let relation = relation(selections, schema, selection)?;
+        if matches!(relation, GraphQLTypeRelation::Coparent | GraphQLTypeRelation::WiderThan) {
+            let (from, to) = (selections.type_name(), &selection.type_condition);
+            return Err(subject.invalid(format!("Cannot traverse a lossy type condition: `{from}` to `{to}`")));
+        }
+        Ok(())
+    };
+    // The object that the path starts from always exists.
+    let mut nullable = false;
+    for segment in parents {
+        let (ty, selection) = find(&*selections, segment)?;
+        if ty.is_list() {
+            let coordinate = format!("{}.{}", selection.type_condition, selection.field_name);
+            let message = format!("Cannot traverse list type at coordinate {coordinate} for variable path {whole}");
+            return Err(subject.invalid(message));
+        }
+        check_condition(&*selections, &selection)?;
+        nullable |= !ty.is_non_null();
+        selections = selections.selection_set_for_selection(&selection.type_condition, segment)?;
+    }
+    let (ty, selection) = find(&*selections, last)?;
+    if !schema.schema().types.get(ty.inner_named_type()).is_some_and(|ty| ty.is_scalar() || ty.is_enum()) {
+        return Err(subject.invalid(format!("Path {whole} must terminate on a scalar or enum type")));
+    }
+    check_condition(&*selections, &selection)?;
+    nullable |= !ty.is_non_null();
+    Ok(TypeInfo { nullable_traversal_path: nullable, ..TypeInfo::new(ty) })
+}
+
+/// Validates selection sets that share their variables: one can use a variable whose value another one selects.
+fn validate_together(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<(), Throwable> {
+    let mut sources: IndexMap<&str, (&FromField, &RequiredSelectionSet)> = IndexMap::default();
+    for variable in all.iter().flat_map(|required| variables_of::<FromField>(required)) {
+        let subject = Subject { coordinate, variable: variable.name() };
+        // The object and the query can have the same path. The variable says which one it is from.
+        let type_name = &variable.source().type_name;
+        let mut selecting = Vec::new();
+        for required in all.iter().filter(|required| required.selections().type_name == *type_name) {
+            if required.selections().filter_to_path(variable.path())?.is_some() {
+                selecting.push(&**required);
+            }
+        }
+        let path = variable.path().join(", ");
+        match selecting[..] {
+            [source] => sources.insert(variable.name(), (variable, source)),
+            [] => return Err(subject.invalid(format!("No source found for variable path [{path}]"))),
+            _ => {
+                return Err(subject.invalid(format!(
+                    "Ambiguous source: multiple selection sets provide value for variable path [{path}]"
+                )))
+            }
+        };
+    }
+    let mut sinks: IndexMap<&str, Vec<VariableUsageInfo>> = IndexMap::default();
+    for required in all {
+        for (name, usages) in variable_usages(schema, required)? {
+            if let Some((name, _)) = sources.get_key_value(name.as_str()) {
+                sinks.entry(name).or_default().extend(usages);
+            }
+        }
+    }
+    for (name, usages) in sinks {
+        let (variable, source) = sources[name];
+        let subject = Subject { coordinate, variable: name };
+        let selections = EngineSelectionSetFactoryImpl::new(schema.clone())
+            .from_parsed(source.selections().clone(), JsonMap::new())?;
+        let mut ty = variable_type(schema, &subject, selections, variable.path())?;
+        let ParsedSelections { selections, fragments, .. } = source.selections();
+        // A field that `@skip` or `@include` leaves out reads as null.
+        let is_conditional = !is_always_selected(&[selections], fragments, variable.path());
+        ty.nullable_traversal_path |= is_conditional;
+        for usage in &usages {
+            // A field always has a value, so a null of it never becomes the default.
+            let location = TypeInfo { has_default: false, ..usage.into() };
+            if !are_types_compatible(location.clone(), ty.clone()) {
+                let context = &usage.context_string;
+                let path = variable.path().join(", ");
+                let hint = match is_conditional {
+                    true => ". @skip or @include can leave the value out, so select it without a condition",
+                    false => "",
+                };
+                return Err(subject.invalid(format!(
+                    "Types not compatible resolvedType {ty} cannot be applied to location {location} of {context} \
+                     at location [{path}]{hint}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether the selection at `path` is there whatever the variables are: neither it nor a fragment around it has a
@@ -334,66 +316,58 @@ fn is_always_selected(lists: &[&[Selection]], fragments: &FragmentDefinitions, p
 }
 
 /// Validates that the type that a module declares for a computed variable fits everywhere the variable is used.
-pub struct DeclaredTypesFitTheirUsages {
-    schema: EngineSchema,
-}
-impl DeclaredTypesFitTheirUsages {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { schema }
-    }
-}
-impl Validator<RequiredSelectionsValidationCtx> for DeclaredTypesFitTheirUsages {
-    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        for required in context.required_selection_sets() {
-            let types: IndexMap<_, _> =
-                required.variables_resolvers().iter().flat_map(|resolver| resolver.declared_types()).collect();
-            if types.is_empty() {
-                continue;
-            }
-            for (name, usages) in variable_usages(&self.schema, &required)? {
-                let Some(ty) = types.get(name.as_str()) else { continue };
-                // A provider gives a value for each variable, so a null never becomes the default.
-                let is_misfit = |usage: &&VariableUsageInfo| {
-                    let location = TypeInfo { has_default: false, ..(*usage).into() };
-                    !are_types_compatible(location, TypeInfo::new(ty.clone()))
-                };
-                let misfit = usages.iter().find(is_misfit);
-                if let Some(usage) = misfit {
-                    let subject = Subject { coordinate: &context.coordinate, variable: &name };
-                    return Err(subject.invalid(format!(
-                        "Type mismatch: the variable is declared as '{ty}' but is used in {} expecting type '{}'",
-                        usage.context_string, usage.ty
-                    )));
-                }
-            }
+pub fn validate_declared_types(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<(), Throwable> {
+    for required in all {
+        let types: IndexMap<_, _> =
+            required.variables_resolvers().iter().flat_map(|resolver| resolver.declared_types()).collect();
+        if types.is_empty() {
+            continue;
         }
-        Ok(())
-    }
-}
-
-/// `@skip` and `@include` can not depend on a variable from a field.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FromFieldVariablesAreNotConditions;
-impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesAreNotConditions {
-    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        for required in context.required_selection_sets() {
-            let names: HashSet<&str> = variables_of::<FromField>(&required).map(FromField::name).collect();
-            if names.is_empty() {
-                continue;
-            }
-            let conditions = condition_variables(required.selections());
-            if let Some(name) = conditions.iter().find(|name| names.contains(name.as_str())) {
-                let subject = Subject { coordinate: &context.coordinate, variable: name };
+        for (name, usages) in variable_usages(schema, required)? {
+            let Some(ty) = types.get(name.as_str()) else { continue };
+            // A provider gives a value for each variable, so a null never becomes the default.
+            let is_misfit = |usage: &&VariableUsageInfo| {
+                let location = TypeInfo { has_default: false, ..(*usage).into() };
+                !are_types_compatible(location, TypeInfo::new(ty.clone()))
+            };
+            let misfit = usages.iter().find(is_misfit);
+            if let Some(usage) = misfit {
+                let subject = Subject { coordinate, variable: &name };
                 return Err(subject.invalid(format!(
-                    "From-field variables cannot be used in @skip or @include directives (found in {} required \
-                     selections). Select the value instead and fetch the conditional data with ctx.query().",
-                    if required.for_checker() { "checker" } else { "resolver" }
+                    "Type mismatch: the variable is declared as '{ty}' but is used in {} expecting type '{}'",
+                    usage.context_string, usage.ty
                 )));
             }
         }
-        Ok(())
     }
+    Ok(())
+}
+
+/// `@skip` and `@include` can not depend on a variable from a field.
+pub fn validate_conditions_use_no_fields(
+    coordinate: &TypeOrFieldCoordinate,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<(), Throwable> {
+    for required in all {
+        let names: HashSet<&str> = variables_of::<FromField>(required).map(FromField::name).collect();
+        if names.is_empty() {
+            continue;
+        }
+        let conditions = condition_variables(required.selections());
+        if let Some(name) = conditions.iter().find(|name| names.contains(name.as_str())) {
+            let subject = Subject { coordinate, variable: name };
+            return Err(subject.invalid(format!(
+                "From-field variables cannot be used in @skip or @include directives (found in {} required \
+                 selections). Select the value instead and fetch the conditional data with ctx.query().",
+                if required.for_checker() { "checker" } else { "resolver" }
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The variables that an `if` of `@skip` or `@include` uses, in the selections and the fragments that they spread.

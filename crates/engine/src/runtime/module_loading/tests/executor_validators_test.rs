@@ -12,11 +12,7 @@ use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::from_selection_set_variables;
 use crate::runtime::module_loading::checker_validators::*;
-use crate::runtime::module_loading::executor_validator::{
-    CheckerExecutorValidationCtx, FieldResolverExecutorValidationCtx,
-};
 use crate::runtime::module_loading::resolver_validators::*;
-use crate::runtime::module_loading::validator::Validator;
 use crate::runtime::tests::failure;
 
 fn resolver_schema() -> EngineSchema {
@@ -26,9 +22,6 @@ fn resolver_schema() -> EngineSchema {
          type MutationNamespace @namespaceType { updateUser: User }
          type User { id: ID!, name: String }",
     )
-}
-fn resolver_context(type_name: &str, field: &str, executor: TestResolver) -> FieldResolverExecutorValidationCtx {
-    FieldResolverExecutorValidationCtx { coordinate: (type_name.into(), field.into()), executor: Arc::new(executor) }
 }
 
 /// The selections are written as a type and its selections.
@@ -40,8 +33,7 @@ fn check_types(
     let required = |(type_name, selections): (&str, &str)| required_with(type_name, selections, vec![], false);
     let executor =
         TestResolver { object: object.map(required), query: query.map(required), ..TestResolver::new("test") };
-    let context = resolver_context(type_name, field, executor);
-    ResolverSelectionSetsAreProperlyTyped::new(resolver_schema()).validate(&context)
+    validate_resolver_selection_types(&resolver_schema(), &(type_name.into(), field.into()), &executor)
 }
 
 #[test]
@@ -76,20 +68,15 @@ fn mutations_require_no_selections() {
 
 #[test]
 fn selective_resolvers_of_mutations() {
-    let validate = |type_name, is_selective| {
+    let validate = |type_name: &str, is_selective| {
         let executor = TestResolver { is_selective, ..TestResolver::new("test") };
-        let context = resolver_context(type_name, "updateUser", executor);
-        SelectiveResolverNotAllowedOnMutations::new(resolver_schema()).validate(&context)
+        validate_mutation_is_not_selective(&resolver_schema(), &(type_name.into(), "updateUser".into()), &executor)
     };
     for type_name in ["Mutation", "MutationNamespace"] {
         failure::<SelectiveResolverOnMutationException>(validate(type_name, true));
         validate(type_name, false).unwrap();
     }
     validate("User", true).unwrap();
-}
-
-fn checker_context(coordinate: &str, checker: TestChecker) -> CheckerExecutorValidationCtx {
-    CheckerExecutorValidationCtx { coordinate: at(coordinate), executor: Arc::new(checker) }
 }
 
 #[test]
@@ -99,8 +86,7 @@ fn types_of_checker_selections() {
          type User { id: ID!, name: String } type Post { title: String } type Comment { body: String }",
     );
     let validate = |required: &[(&str, &str, &str)]| {
-        let context = checker_context("User", TestChecker::requiring(required));
-        CheckerSelectionSetsAreProperlyTyped::new(schema.clone()).validate(&context)
+        validate_checker_selection_types(&schema, &at("User"), &TestChecker::requiring(required))
     };
     let (user, query) = (("user", "User", "id"), ("query", "Query", "currentUser { id }"));
     let (post, comment) = (("post", "Post", "title"), ("comment", "Comment", "body"));
@@ -117,7 +103,7 @@ fn types_of_checker_selections() {
         assert_contains(&error, &["Type checker for User has selection types", types]);
     }
     let absent = TestChecker(CheckerSelectionSets::from_iter([("absent".to_owned(), None)]));
-    CheckerSelectionSetsAreProperlyTyped::new(schema).validate(&checker_context("User", absent)).unwrap();
+    validate_checker_selection_types(&schema, &at("User"), &absent).unwrap();
 }
 
 fn parent_schema() -> EngineSchema {
@@ -128,8 +114,7 @@ fn parent_schema() -> EngineSchema {
     )
 }
 fn check_parents(required: &[(&str, &str, &str)]) -> Result<(), Throwable> {
-    let context = checker_context("User", TestChecker::requiring(required));
-    CheckerSelectionSetsDoNotSelectParentFields::new(parent_schema()).validate(&context)
+    validate_checker_selects_no_parent_fields(&parent_schema(), &at("User"), &TestChecker::requiring(required))
 }
 
 #[test]
@@ -167,18 +152,14 @@ fn variables_of_checkers_do_not_select_parent_fields() {
     let using = parse_selections("User", "echo(a: $v)").unwrap();
     let required = RequiredSelectionSet::new(using, variables, true).unwrap();
     let checker = TestChecker(CheckerSelectionSets::from_iter([("variables".to_owned(), Some(Arc::new(required)))]));
-    let context = checker_context("User", checker);
-    let error = CheckerSelectionSetsDoNotSelectParentFields::new(parent_schema()).validate(&context);
+    let error = validate_checker_selects_no_parent_fields(&parent_schema(), &at("User"), &checker);
     let error = failure::<ParentFieldInCheckerSelectionSetException>(error);
     assert_contains(&error, &["variables: [User.parent]"]);
 }
 
 #[test]
 fn checkers_are_not_on_parent_fields() {
-    let validate = |coordinate| {
-        let context = checker_context(coordinate, TestChecker::default());
-        CheckersAreNotOnParentFields::new(parent_schema()).validate(&context)
-    };
+    let validate = |coordinate| validate_checker_is_not_on_parent_field(&parent_schema(), &at(coordinate));
     validate("User").unwrap();
     validate("User.id").unwrap();
     let error = failure::<CheckerOnParentFieldException>(validate("User.parent"));

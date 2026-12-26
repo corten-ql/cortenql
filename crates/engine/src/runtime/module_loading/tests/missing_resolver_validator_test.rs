@@ -5,9 +5,8 @@ use cortenql_errors::throwable::Throwable;
 
 use super::{assert_contains, schema, TestResolver};
 use crate::runtime::module_loading::missing_resolver_validator::{
-    MissingResolverValidationCtx, MissingResolverValidator, MissingResolversException,
+    validate_no_missing_resolvers, MissingResolversException,
 };
-use crate::runtime::module_loading::validator::Validator;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 use crate::runtime::tests::failure;
@@ -26,9 +25,8 @@ fn validate(fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
         let dispatcher = NodeResolverDispatcherImpl::new(Arc::new(TestResolver::new(node)));
         registry.node_resolvers.insert(node.to_string(), Arc::new(dispatcher));
     }
-    let context = MissingResolverValidationCtx { dispatcher_registry: Arc::new(registry) };
     // The defaults add `Query.node` and `Query.nodes`, which have resolvers of their own.
-    MissingResolverValidator::new(schema(SCHEMA)).validate(&context)
+    validate_no_missing_resolvers(&schema(SCHEMA), &registry)
 }
 
 fn missing(fields: &[&str], nodes: &[&str]) -> (Vec<String>, Vec<String>, Throwable) {

@@ -13,9 +13,7 @@ use cortenql_engine::runtime::module_loading::default_id_validator::{
     validate_default_ids, InvalidDefaultGlobalIDException,
 };
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use cortenql_engine::runtime::module_loading::missing_resolver_validator::{
-    MissingResolverValidator, MissingResolversException,
-};
+use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
 use cortenql_engine::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use cortenql_engine::runtime::query_plan::cached::MeterRegistry;
@@ -292,13 +290,10 @@ impl CortenQLBuilder {
         let full_schema = schemas.full_schema().clone();
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let checkers = self.checker_executor_factory_creators.iter().map(|create| create(&full_schema));
-        let mut factory = DispatcherRegistryFactory {
+        let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(CombinedCheckers(checkers.collect::<Result<_, _>>()?)),
-            ..DispatcherRegistryFactory::new(&full_schema)
+            allows_missing_resolvers: self.lenient_resolver_validation,
         };
-        if !self.lenient_resolver_validation {
-            factory.missing_resolver_validator = Arc::new(MissingResolverValidator::new((*full_schema).clone()));
-        }
         let dispatcher_registry = self.dispatcher_registry(&factory, &full_schema);
         let dispatcher_registry = dispatcher_registry.map_err(to_build_error)?;
 

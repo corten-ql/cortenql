@@ -10,17 +10,16 @@ use apollo_compiler::schema::ExtendedType;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use log::warn;
 
-use super::executor_validator::{ExecutorValidator, ExecutorValidatorContext};
-use super::missing_resolver_validator::MissingResolverValidationCtx;
+use super::executor_validator::{validate_executors, LoadedExecutors};
+use super::missing_resolver_validator::validate_no_missing_resolvers;
 use super::module_resolvers::ModuleResolvers;
-use super::validator::{Unvalidated, Validator};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, NoOpCheckerExecutorFactory};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
-use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
+use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 
 /// Checker executors by the coordinate of their field.
@@ -32,32 +31,24 @@ type FieldResolvers = IndexMap<Coordinate, Arc<dyn FieldResolverExecutor>>;
 /// Node resolver executors by the name of their type.
 type NodeResolvers = IndexMap<String, Arc<dyn NodeResolverExecutor>>;
 
-/// Creates a `DispatcherRegistry`. The fields say how; `new` gives the defaults.
+/// Creates a `DispatcherRegistry`. The fields say how. By default there are no checkers, and resolvers may be missing.
 pub struct DispatcherRegistryFactory {
-    /// Checks all executors and what they require, once the registry exists.
-    pub validator: Arc<dyn Validator<ExecutorValidatorContext>>,
-    /// Checks the complete registry. By default it accepts everything.
-    pub missing_resolver_validator: Arc<dyn Validator<MissingResolverValidationCtx>>,
     /// Asked for the checker of every field and every object type of the schema.
     pub checker_executor_factory: Arc<dyn CheckerExecutorFactory>,
+    /// Whether a field or a node type with `@resolver` may have no resolver.
+    pub allows_missing_resolvers: bool,
+}
+impl Default for DispatcherRegistryFactory {
+    fn default() -> Self {
+        Self { checker_executor_factory: Arc::new(NoOpCheckerExecutorFactory), allows_missing_resolvers: true }
+    }
 }
 impl DispatcherRegistryFactory {
-    /// A factory with all validations, except that resolvers may be missing.
-    ///
-    /// It creates no checkers.
-    pub fn new(schema: &EngineSchema) -> Self {
-        Self {
-            validator: Arc::new(ExecutorValidator::new(schema)),
-            missing_resolver_validator: Arc::new(Unvalidated),
-            checker_executor_factory: Arc::new(NoOpCheckerExecutorFactory),
-        }
-    }
-
     /// Creates the executors of the modules and the checkers of the schema, and validates the result.
     ///
     /// `builtin_modules` come after `modules`. Modules that fail with a [`ModuleException`] are skipped with a
-    /// warning. Two resolvers for the same field or node are an error, also across modules, and so is every failure
-    /// of a validator.
+    /// warning. Two resolvers for the same field or node are an error, also across modules, and so is
+    /// everything that breaks a rule for resolvers and checkers.
     pub fn create(
         &self,
         schema: &EngineSchema,
@@ -82,9 +73,7 @@ impl DispatcherRegistryFactory {
             let dispatcher = NodeResolverDispatcherImpl::new(executor.clone());
             registry.node_resolvers.insert(type_name.clone(), Arc::new(dispatcher));
         }
-        let checker = |executor: &Arc<dyn CheckerExecutor>| -> Arc<dyn CheckerDispatcher> {
-            Arc::new(CheckerDispatcherImpl::new(executor.clone()))
-        };
+        let checker = |executor: &Arc<dyn CheckerExecutor>| Arc::new(CheckerDispatcher::new(executor.clone()));
         for (coordinate, executor) in &field_checkers {
             registry.field_checkers.insert(coordinate.clone(), checker(executor));
         }
@@ -93,15 +82,12 @@ impl DispatcherRegistryFactory {
         }
 
         let registry = Arc::new(registry);
-        self.validator.validate(&ExecutorValidatorContext {
-            field_resolver_executors: fields,
-            node_resolver_executors: nodes,
-            field_checker_executors: field_checkers,
-            type_checker_executors: type_checkers,
-            required_selection_set_registry: registry.clone(),
-        })?;
-        self.missing_resolver_validator
-            .validate(&MissingResolverValidationCtx { dispatcher_registry: registry.clone() })?;
+        let (field_resolvers, field_checkers, type_checkers) = (&fields, &field_checkers, &type_checkers);
+        let executors = LoadedExecutors { field_resolvers, field_checkers, type_checkers, registry: &*registry };
+        validate_executors(schema, &executors)?;
+        if !self.allows_missing_resolvers {
+            validate_no_missing_resolvers(schema, &registry)?;
+        }
         // Last, because a mistake in a fragment that a resolver requires is reported with the name of the field.
         user_modules.iter().try_for_each(|module| module.check_fragments(schema))?;
         Ok(registry)

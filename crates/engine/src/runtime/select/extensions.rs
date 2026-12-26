@@ -2,21 +2,13 @@
 //!
 //! These work on any `EngineSelectionSet`, through the trait only.
 use apollo_compiler::ast::{Definition, Document, Field, FragmentDefinition};
-use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{name, Name, Node};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
 
-use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
-use crate::hashing::sha256_hash;
-
-/// A SHA-256 hash of the selections as `print_as_field_set` gives them.
-pub fn hash(selections: &dyn EngineSelectionSet) -> Result<String, Throwable> {
-    Ok(sha256_hash(selections.print_as_field_set()?))
-}
 
 /// The selections as a document with the fragment `Main`, or an empty document if there are none.
 pub fn to_document(selections: &dyn EngineSelectionSet) -> Result<Document, Throwable> {
@@ -39,16 +31,6 @@ pub fn to_fragment_definition(
         directives: Default::default(),
         selection_set: selections.to_selection_set()?,
     })
-}
-
-/// The coordinate of the selected field: the type condition it was selected under and its name.
-pub fn coord(selection: &EngineSelection) -> Coordinate {
-    (selection.type_condition.clone(), selection.field_name.clone())
-}
-
-/// The coordinates of the selected fields, with the types they were selected on.
-pub fn coordinates(selections: &dyn EngineSelectionSet) -> IndexSet<Coordinate> {
-    selections.selections().iter().map(coord).collect()
 }
 
 /// How the type of the selection set is related to the type condition of a selection.
