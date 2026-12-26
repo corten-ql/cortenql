@@ -29,6 +29,7 @@
 
 - The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB. The default values of arguments and of the fields of input objects count too, also if the query leaves them out: 29 KB with many `{}` could take 4 GB. Variables are measured before their default values are filled in.
 - A `BigInteger` with an exponent, such as `1e20`, can have at most 500 zeros added to it. Before, it was 10,000, so a list of 100,000 short numbers took 4.4 GB. Longer numbers can still be sent with all their digits.
+- A service made with `cortenql new` answers only requests for `localhost` and `127.0.0.1`. A website could let its own name point to the computer of a developer, and then send queries to the service that runs there. `src/server.rs` has the list of names.
 
 ### Added
 - `compose(modules)?.provide(database)` gives a service to all modules, before `build()`. It is used in place of what a module makes for the same type with `#[provide]`, so a test can give a fake.
@@ -163,6 +164,7 @@
 - A client with a scope can leave out an input field whose default is an enum value that the scope hides. If the input was sent as a variable, the whole request failed with an error of the engine, which most servers answer with the status 500.
 - `cortenql add module` refuses a name that would keep the service from building: that of another package in the workspace, and one that `main.rs` uses already, as in `mod films { .. }`. It also looks for fields in schema files that end with `.graphql`, leaves out files that start with a dot, and says so if the query type is not called `Query`.
 - A module of a service can be called `resolvers`. The prelude had something with this name, which hid it.
+- The install script gives no command for `PATH` if the folder has a character such as `'` or `$`, because the command did not work. It also no longer ends with an error after the installation if `HOME` is not set.
 
 ### Known bugs
 - A request can wait forever if two rare things come together: access checks of your own (`CheckerExecutorFactory`) that read objects whose checks lead back to each other, and a batch resolver of which one item needs another through such a check. `AccessChecks` reads no fields, so it is not affected. Most circles of this kind are an error already. A timeout for requests in the server ends the others. In a random test made for such circles, 2 of 30,000 setups waited forever.
