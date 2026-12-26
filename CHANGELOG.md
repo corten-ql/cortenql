@@ -62,6 +62,7 @@
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
+- `selected_object_from_json` and `selected_object_to_json` keep all fields if a client selects a field on an interface and on its type, as in `doc { author { name } ... on Post { author { email } } }`. Before, the email was lost without an error.
 - A null in a `@oneOf` input is an error also if the client leaves out the brackets of the list, as in `find(by: { id: null })` for `by: [FindBy]`. Before, the resolver got the null.
 - A subscription whose only field is left out by `@skip` or `@include` is refused with an error. Before, the client got an empty object, as if the subscription had started and ended.
 - The response to a request that is refused before it runs, such as one with a syntax error, has no `data`. Before, `execute` gave `"data": null`, so a client could not tell it from a request that ran and failed. `is_data_present()` is false then, as it was for `reactive_execute`.
