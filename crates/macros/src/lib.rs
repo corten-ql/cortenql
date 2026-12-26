@@ -186,9 +186,9 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// path of the Rust module, in the same way as [`#[resolver]`](macro@resolver).
 ///
 /// The service does not start if a resolver needs a type that is neither given nor provided, if the module
-/// provides a type twice, or if provided services need each other in a circle. A function cannot be `async`,
-/// because modules are put together before anything runs: what needs to wait, such as a database connection, is
-/// made by the app and given with `provide`.
+/// provides a type twice, or if services that a resolver needs need each other in a circle. A function cannot be
+/// `async`, because modules are put together before anything runs: what needs to wait, such as a database connection,
+/// is made by the app and given with `provide`.
 ///
 /// ```ignore
 /// #[provide]

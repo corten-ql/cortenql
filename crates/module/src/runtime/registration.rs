@@ -7,7 +7,7 @@
 //! with what the module provides for the rest.
 use std::any::{type_name, Any, TypeId};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -152,8 +152,7 @@ impl Injector<'_> {
         }
         let error = |message: String| Err(IllegalArgumentException(message).into());
         let provided = || inventory::iter::<Provider>().filter(|it| it.rust_module.is_inside(&self.rust_module));
-        let mut providers = provided().filter(|it| (it.type_id)() == id);
-        let Some(provider) = providers.next() else {
+        let Some(provider) = provided().find(|it| (it.type_id)() == id) else {
             // Shows a service that is there as another type, such as an `Arc` of the one that is needed, or a
             // `dyn Trait` where a `dyn Trait + Send + Sync` is needed.
             let list = |what: &str, mut names: Vec<&str>| {
@@ -171,9 +170,6 @@ impl Injector<'_> {
                  {provided}{given}"
             ));
         };
-        if providers.next().is_some() {
-            return error(format!("{wanted_by} needs a {name}, which the module provides more than once"));
-        }
         // Two types can have the same name, for example in two blocks of code.
         if self.making.borrow().iter().any(|(making, _)| *making == id) {
             let circle = self.making.borrow().iter().map(|(_, name)| *name).collect::<Vec<_>>().join(" needs ");
@@ -306,6 +302,14 @@ pub fn register_in(
 ) -> Result<Resolvers, Throwable> {
     let fragments = inventory::iter::<Fragments>().filter(|it| it.rust_module.is_inside(&rust_module));
     let module = fragments.fold(module, |module, it| module.with_named_fragments(it.document));
+    // Also if nothing needs the service or the app gives one. Otherwise a test with a fake would pass, and the app
+    // that uses the real one would not start.
+    let mut provided = HashSet::new();
+    let mut providers = inventory::iter::<Provider>().filter(|it| it.rust_module.is_inside(&rust_module));
+    if let Some(twice) = providers.find(|it| !provided.insert((it.type_id)())) {
+        let message = format!("Module '{}' provides a {} more than once", module.name(), (twice.type_name)());
+        return Err(IllegalArgumentException(message).into());
+    }
     let injector =
         Injector { rust_module, given: services, needed, made: RefCell::default(), making: RefCell::default() };
     let mut registrations = inventory::iter::<Registration>().filter(|it| it.rust_module.is_inside(&rust_module));
