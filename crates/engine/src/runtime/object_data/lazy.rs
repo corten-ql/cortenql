@@ -6,7 +6,7 @@
 //! resolved, null or failed. Module code that reads a field from a reference waits for that.
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use cortenql_errors::throwable::Throwable;
 use cortenql_errors::unset_field_exception::UnsetFieldException;
@@ -22,8 +22,8 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::runtime::execution::check_waits::Awaited;
-use crate::runtime::execution::context::EngineExecutionContextImpl;
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
+use crate::runtime::execution::field_helpers::{illegal_state, is_selective};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::value::cancellation;
 
@@ -348,7 +348,8 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
 /// What a root field was resolved to: an object, or `None` if the field is null.
 type RootFieldResult = Result<Option<ObjectData>, Throwable>;
 
-/// An object that is the value of a root field. The engine resolves that field once.
+/// An object that is the value of a root field. The engine resolves that field once, or once for each place that the
+/// reference is at if the resolver looks at the selections.
 pub struct ObjectRootFieldReference {
     /// The names of the fields from the root type to the field.
     root_field_path: Vec<String>,
@@ -357,12 +358,13 @@ pub struct ObjectRootFieldReference {
     args: JsonMap,
     /// The resolver that created the reference.
     caller: Option<Caller>,
-    /// Whether `resolve_data` was called. Only the first call resolves the field.
-    resolution_started: AtomicBool,
-    /// The field that the first call was for, and that the others wait for.
-    first: OnceLock<Awaited>,
-    /// What the field was resolved to. Fails as cancelled if the resolution was dropped. `None` as long as the
-    /// field is not resolved.
+    /// Whether the field is resolved. Locked by the place that resolves it, while the others wait. If that one is
+    /// dropped, the next one goes on.
+    is_resolved: tokio::sync::Mutex<bool>,
+    /// The field that the resolving place is for.
+    resolving: Mutex<Option<Awaited>>,
+    /// What the field was resolved to. Fails as cancelled if the resolution was dropped, until another place has
+    /// resolved it. `None` as long as the field is not resolved.
     result: Mutex<Option<RootFieldResult>>,
     /// Set when there is a result.
     ready: SetOnce<()>,
@@ -382,17 +384,48 @@ impl ObjectRootFieldReference {
             object_type,
             args,
             caller,
-            resolution_started: AtomicBool::new(false),
-            first: OnceLock::new(),
+            is_resolved: tokio::sync::Mutex::new(false),
+            resolving: Mutex::default(),
             result: Mutex::default(),
             ready: SetOnce::new(),
         }
     }
 
-    /// Sets the result, unless there is one.
-    fn finish(&self, result: RootFieldResult) {
-        self.result.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(result);
+    /// Resolves the field with these selections, and keeps the result for those who read the reference.
+    async fn resolve(
+        self: &Arc<Self>,
+        selections: &Arc<dyn EngineSelectionSet>,
+        context: &EngineExecutionContextImpl,
+    ) -> RootFieldResult {
+        context.request.add_reference(LazyEngineObjectData::RootField(self.clone()));
+        let _fail_if_dropped = OnDrop(|| {
+            // Has no effect on a result.
+            let mut result = self.result.lock().unwrap_or_else(PoisonError::into_inner);
+            result.get_or_insert_with(|| Err(cancelled()));
+            drop(result);
+            let _ = self.ready.set(());
+        });
+        let (path, caller) = (&self.root_field_path, self.caller.clone());
+        let result = context.resolve_root_field_reference(path, &self.args, selections, caller).await;
+        *self.result.lock().unwrap_or_else(PoisonError::into_inner) = Some(result.clone());
+        // The request can have ended meanwhile, and then nothing else would clear what was just stored.
+        if context.request.is_released() {
+            LazyEngineObjectData::RootField(self.clone()).clear();
+        }
         let _ = self.ready.set(());
+        result
+    }
+    /// Whether the resolver of the field, or of the node that it gives, looks at the selections.
+    fn is_selective(&self, request: &RequestState) -> Result<bool, Throwable> {
+        let schema = request.full_schema.schema();
+        let mut owner = schema.schema_definition.query.as_ref().map(|query| &query.name);
+        let Some((field, namespaces)) = self.root_field_path.split_last() else { return Ok(false) };
+        for namespace in namespaces {
+            let definition = owner.and_then(|owner| schema.type_field(owner, namespace).ok());
+            owner = definition.map(|definition| definition.ty.inner_named_type());
+        }
+        // If there is no such field, resolving it fails.
+        owner.map_or(Ok(false), |owner| is_selective(request, owner, field, &self.object_type.name))
     }
     /// Waits for the result.
     async fn result(&self) -> RootFieldResult {
@@ -416,37 +449,33 @@ impl ObjectRootFieldReference {
         Ok(result)
     }
 
-    /// The first call resolves the field with its selections, and the others wait for it. `None` if
-    /// the field is null. The selections of later calls are not used.
+    /// Resolves the field with the selections of this place, unless another place did already and it makes no
+    /// difference. `None` if the field is null.
     pub async fn resolve_data(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
     ) -> Result<Option<ObjectData>, Throwable> {
+        if self.is_selective(&context.request)? {
+            // The request resolves the field once for equal selections.
+            return self.resolve(selections, context).await;
+        }
         let field = context.execution.as_ref().filter(|place| place.field.is_some());
         let field = field.map(|place| Awaited::value(place)).transpose()?;
-        let mut _waiting = None;
-        if self.resolution_started.swap(true, Ordering::AcqRel) {
-            if let (Some(field), Some(first)) = (field, self.first.get()) {
-                if field != *first {
-                    _waiting = Some(context.request.caches.check_waits.wait(vec![field], first.clone())?);
-                }
-            }
-        } else {
-            if let Some(field) = field {
-                let _ = self.first.set(field);
-            }
-            context.request.add_reference(LazyEngineObjectData::RootField(self.clone()));
-            let _fail_if_dropped = OnDrop(|| {
-                // Has no effect on a result.
-                self.finish(Err(cancelled()));
-            });
-            let caller = self.caller.clone();
-            let path = &self.root_field_path;
-            let result = context.resolve_root_field_reference(path, &self.args, selections, caller).await;
-            self.finish(result);
+        let resolving = || self.resolving.lock().unwrap_or_else(PoisonError::into_inner);
+        let other = resolving().clone().filter(|other| field.as_ref() != Some(other));
+        let waiting = field.clone().zip(other);
+        let waiting = waiting.map(|(field, other)| context.request.caches.check_waits.wait(vec![field], other));
+        let waiting = waiting.transpose()?;
+        let mut is_resolved = self.is_resolved.lock().await;
+        drop(waiting);
+        if *is_resolved {
+            return self.result().await;
         }
-        self.result().await
+        *resolving() = field;
+        let result = self.resolve(selections, context).await;
+        *is_resolved = true;
+        result
     }
 }
 impl EngineObject for ObjectRootFieldReference {

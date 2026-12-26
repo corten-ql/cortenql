@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value as JsonValue};
 
@@ -243,6 +244,62 @@ async fn references_to_nodes_and_from_nodes() {
     let runner =
         module(FOO).field("Query.foo1", node("0")).object("Query.foo2", json!({"x": 2})).node("Foo", to_field).engine();
     runner.assert_data("{ foo1 { x } }", json!({"foo1": {"x": 2}})).await;
+}
+
+/// All posts are the same node, so they share the reference to its owner. `at` says after how many milliseconds.
+const POSTS: &str = "type Post implements Node { id: ID! owner: Person } type Person { name: String email: String }
+    extend type Query { post(at: Int): Post person: Person impatient: Int }";
+fn posts() -> Module {
+    let post = NodeResolver::new(|_, context| async move {
+        let owner = root_field_reference(&context, "Person", "person", json!({}));
+        let mut post =
+            EngineObjectDataBuilder::from(context.full_schema().schema().get_object("Post").unwrap().clone());
+        Ok(post.put("owner", EngineValue::RootFieldReference(owner)).build() as Arc<_>)
+    });
+    let refer = Resolver::new(|call| async move {
+        tokio::time::sleep(Duration::from_millis(call.args.int("at")? as u64)).await;
+        Ok(call.node("Post", "1"))
+    });
+    module(POSTS).node("Post", post).field("Query.post", refer)
+}
+
+#[tokio::test]
+async fn a_selective_resolver_is_told_what_each_place_needs() {
+    let person = Resolver::new(|call| async move {
+        let selections = call.selections.clone().unwrap();
+        let mut fields = json!({});
+        for field in ["name", "email"] {
+            if selections.contains_field("Person", field)? {
+                fields[field] = json!(field.to_uppercase());
+            }
+        }
+        Ok(call.new_object("Person", fields))
+    });
+    let runner = posts().field("Query.person", person.selective()).engine();
+    let expected = json!({"a": {"owner": {"name": "NAME"}}, "b": {"owner": {"email": "EMAIL"}}});
+    runner.assert_data("{ a: post(at: 1) { owner { name } } b: post(at: 2) { owner { email } } }", expected).await;
+}
+
+#[tokio::test]
+async fn a_place_that_gives_up_does_not_fail_the_others() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let person = Resolver::new(move |call| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(call.new_object("Person", json!({"name": "Ada"})))
+        }
+    });
+    let impatient = Resolver::new(|call| async move {
+        let query = call.run_query("post(at: 0) { owner { name } }", json!({}));
+        Ok(json!(tokio::time::timeout(Duration::from_millis(50), query).await.map_or(0, |_| 1)))
+    });
+    let runner = posts().field("Query.person", person).field("Query.impatient", impatient).engine();
+    let query = "{ impatient a: post(at: 20) { owner { name } } b: post(at: 25) { owner { name } } }";
+    let ada = json!({"owner": {"name": "Ada"}});
+    runner.assert_data(query, json!({"impatient": 0, "a": ada, "b": ada})).await;
+    assert!(calls.load(Ordering::SeqCst) <= 2);
 }
 
 #[tokio::test]

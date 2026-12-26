@@ -434,7 +434,7 @@ impl<'a> Builder<'a> {
             let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
             // What a checker reads is not checked.
             if !(todo.plan.is_for_checker && plan.is_for_checker) {
-                let own = by_type.iter().find(|(object_type, _)| object_type == plan.parent_type());
+                let own = by_type.iter().find(|(object_type, _)| **object_type == *child.origin_coordinate.0);
                 self.add_plan(todo.object, &plan, own.map(|(_, own)| own).or(arguments.as_ref()));
             }
         }

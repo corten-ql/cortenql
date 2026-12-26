@@ -107,6 +107,8 @@ fn selections_decide_the_keys() {
     let film = selected_object_from_json(&context(), &json, &selections).unwrap();
     assert_eq!(Some("A".to_owned()), film.get_alias(film::Title, "name").unwrap());
     assert_error("title", film.title());
+    // Without the selections, `name` would be read as another field.
+    assert_error("`name` of the Film is an alias", object_to_json(&context(), film.clone()));
     let expected = json!({
         "name": "A",
         "characters": [
