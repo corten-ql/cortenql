@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- The errors about an invalid query are not much longer than the query. Before, each error could repeat all of a long name in it, and conflicting fields below a long name also took memory for each conflict before the first one was reported: a query of 1 MB could take several hundred megabytes. Now validation stops when its messages have 256 KB together.
 - The objects of a list share the arguments of a field. Before, each object had its own copy, so a query of 15 KB with a variable of 3 KB that it repeats in an argument took 2.3 GB for a list of 50 objects. Now it takes 24 MB. `Arguments::from_data` and `FieldSelector` have the arguments in an `Arc`, which only matters for code that calls them itself.
 - A batch resolver that groups its items by what they select no longer hangs on a query that repeats a field under other names at several levels. Each level multiplied the work, so a query of a few hundred bytes could keep a processor busy for minutes.
 - The validation of a query with fragments on thousands of types of the same interface takes milliseconds. Before, it looked up all types of the interface again for each fragment, which took more than a second for 5,000 types.
