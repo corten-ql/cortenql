@@ -31,9 +31,9 @@ impl TypeInfo {
     fn unwrap_non_null(self) -> Self {
         Self { ty: self.ty.nullable(), ..self }
     }
-    /// The same for an item of the list.
+    /// The same for an item of the list. A default value is one for the whole list.
     fn into_item(self) -> Self {
-        Self { ty: self.ty.item_type().clone(), ..self }
+        Self { ty: self.ty.item_type().clone(), has_default: false, ..self }
     }
 }
 impl From<&VariableUsageInfo> for TypeInfo {

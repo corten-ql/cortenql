@@ -122,17 +122,28 @@ impl ValidationRule for BackingDataFieldsRule {
         };
         context.report_error(code, message, SchemaLocation::of_field(field));
     }
+    fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
+        if arg.base_type().name() == "BackingData" {
+            let message = format!(
+                "BackingData cannot be used on argument '{}' of field {}. It can only be used on object fields.",
+                arg.name(),
+                field.coordinate()
+            );
+            context.report_error("BACKING_DATA_ON_ARGUMENT", message, SchemaLocation::of_field_arg(field, arg));
+        }
+    }
 }
 
 /// The Rust type that `@backingData` names.
 fn backing_class(field: Field<'_>) -> Option<&str> {
     field.applied_directive("backingData")?.arguments.get("class")?.as_str()
 }
-/// The words that cannot be a name in a path. `crate`, `self` and `super` can start one.
-const RUST_KEYWORDS: [&str; 36] = [
+/// The words that cannot be a name in a path. `crate` can start one. `self` and `super` can too, but
+/// the generated code uses the type in several modules, where they would mean different ones.
+const RUST_KEYWORDS: [&str; 38] = [
     "Self", "as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern", "false", "fn",
-    "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static",
-    "struct", "trait", "true", "type", "unsafe", "use", "where", "while", "yield",
+    "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "static",
+    "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "yield",
 ];
 
 /// Whether the text can be a type in generated code: a name with its path, which can have others in `<>`, or any number
@@ -163,8 +174,7 @@ fn after_type(text: &str) -> Option<&str> {
         rest = next;
     }
     let is_of_rust = |name: &str| {
-        name.starts_with(char::is_lowercase) && !["crate", "self", "super"].contains(&name)
-            || ["Box", "Option", "String", "Vec"].contains(&name)
+        name.starts_with(char::is_lowercase) && name != "crate" || ["Box", "Option", "String", "Vec"].contains(&name)
     };
     (names.len() > 1 || is_of_rust(names[0])).then_some(rest)
 }
