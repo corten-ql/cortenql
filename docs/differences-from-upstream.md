@@ -98,6 +98,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A resolver that reads a field gets an error in the same cases, both in what it requires and in what it queries. In upstream it reads null (finding 038).
 - A field that a selective resolver was asked for with other arguments is an error. In upstream it has the value for the other arguments, or the resolver runs again for it.
 - A field that requires other fields of its object is answered directly below a field with the same name, as in `parent { parent { name } }`, also if the data is from a selective resolver. In upstream the inner field is null with an internal error (finding 018).
+- The rules for schemas, such as that a field with arguments has `@resolver`, are also checked when a service starts, for the schema of all modules. The ported code checks them only when code is generated.
 - A schema is refused if the default value of an input field leads back to itself, as in `input I { a: I = {} }`. The specification forbids it since September 2025. Here it would overflow the stack in a request, which ends the process.
 - `@resolver(isSelective: true)` is refused on a field whose type is a scalar or an enum, because it has no effect there. The ported rules accept it.
 - A default value for an argument or an input field with `@idOf` has to be the ID of such a node, or the service does not start. The ported code failed in each request that used the default.
