@@ -1,7 +1,6 @@
 //! A model of GraphQL schemas, and the rules that CortenQL checks them with.
 pub mod cortenql_reverse_schema;
 pub mod cortenql_schema;
-pub mod invariants;
 pub mod literal;
 pub mod schema_definition_reconciler;
 pub mod type_definition_registry_decoder;

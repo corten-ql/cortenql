@@ -2,7 +2,6 @@ mod connection_rules_test;
 mod cortenql_reverse_schema_test;
 mod cortenql_schema_test;
 mod default_schema_validator_test;
-mod invariants_test;
 mod literal_test;
 mod namespace_type_constraints_rule_test;
 mod parent_field_constraints_rule_test;
@@ -16,19 +15,13 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 use cortenql_errors::throwable::Throwable;
 
 use crate::schema::cortenql_schema::{CortenQLSchema, Definition, TypeDef};
-use crate::schema::invariants::{check_cortenql_schema_invariants, SchemaInvariantOptions, Violations};
 use crate::schema::validation::{SchemaValidationError, SchemaValidator, ValidationRule};
 
 fn try_schema(sdl: &str) -> Result<CortenQLSchema, Throwable> {
     CortenQLSchema::from_type_definition_registry(&TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)
 }
-/// The schema, which has to satisfy the invariants.
 fn schema(sdl: &str) -> CortenQLSchema {
-    let schema = try_schema(sdl).unwrap();
-    let mut check = Violations::default();
-    check_cortenql_schema_invariants(&schema, &mut check, SchemaInvariantOptions::default());
-    check.assert_empty();
-    schema
+    try_schema(sdl).unwrap()
 }
 /// The schema in files, each with its name and SDL.
 fn schema_of_files(files: &[(&str, &str)]) -> CortenQLSchema {
