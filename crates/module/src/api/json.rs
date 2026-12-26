@@ -180,8 +180,8 @@ impl Mapper<'_> {
                     if field.name == *key && arguments.is_empty() {
                         builder.put(key.as_str(), value);
                     } else {
-                        let (name, field_name) = (key.to_owned(), field.name.clone());
-                        builder.put_selection(RenamedSelection { name, field_name, arguments: Some(arguments) }, value);
+                        let field_name = field.name.clone();
+                        builder.put_selection(key, RenamedSelection { field_name, arguments: Some(arguments) }, value);
                     }
                 }
                 Ok(builder.into_object().into())
