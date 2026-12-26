@@ -139,7 +139,7 @@
 - An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.
 - A type of the schema can be called `Cortenql`, `Std`, `Vec` or `Box`. With the first two, `use schema::*` hid the crates `cortenql` and `std`, so their modules of fields are now `cortenql_` and `std_`. With the others, `@backingData(class: "Vec<...>")` meant the type of the schema.
 - `#[provide]` works in a file with a constant called `error` or `service`.
-- `#[provide]` on a function with `impl Trait` says that the type of a service needs a name. Before, the errors were about generated code.
+- `#[provide]` and `#[resolver]` on a function with `impl Trait` say that the type of a service needs a name. Before, the errors were about generated code.
 - `@resolver(isSelective: true)` on a field whose type is a scalar or an enum is an error. It had no effect, since nothing can be selected there. Remove `isSelective` from such a field.
 - A service does not start if a default value for `@idOf` is not the ID of such a node, as in `id: ID = "x" @idOf(type: "Film")`. Before, each request that used the default failed.
 - If the fields that a resolver requires have a mistake, the error that stops the start names the resolver and its field. Before, a message such as `found declarations for unused variables: x` did not say where to look.

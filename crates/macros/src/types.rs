@@ -1,4 +1,6 @@
 //! How the attributes read the types that somebody wrote.
+use proc_macro2::{TokenStream as Tokens, TokenTree};
+use quote::ToTokens;
 use syn::{Attribute, Error, GenericParam, Generics, Result, Type};
 
 /// The type without parentheses, and without the invisible group that a type has if it is a `$name:ty` of a
@@ -25,5 +27,21 @@ pub(crate) fn always_there(attributes: &[Attribute]) -> Result<()> {
     match attributes.iter().find(|attribute| attribute.path().is_ident("cfg")) {
         Some(cfg) => Err(Error::new_spanned(cfg, "#[cfg] does not work on a parameter: put it on the function")),
         None => Ok(()),
+    }
+}
+
+/// Fails if the type has an `impl Trait`, which no other code can name. `instead` is what to write for it.
+pub(crate) fn has_name(ty: &Type, instead: &str) -> Result<()> {
+    fn has_impl(tokens: Tokens) -> bool {
+        tokens.into_iter().any(|token| match token {
+            TokenTree::Ident(name) => name == "impl",
+            TokenTree::Group(group) => has_impl(group.stream()),
+            _ => false,
+        })
+    }
+    let message = format!("a service is found by its type, so the type needs a name: write {instead} for `impl Trait`");
+    match has_impl(ty.to_token_stream()) {
+        true => Err(Error::new_spanned(ty, message)),
+        false => Ok(()),
     }
 }
