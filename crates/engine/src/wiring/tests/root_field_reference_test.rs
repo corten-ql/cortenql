@@ -423,6 +423,39 @@ async fn a_reference_that_a_resolver_keeps_is_loaded_again_after_a_mutation() {
     runner.assert_data("mutation { a: rename { name } b: rename { name } }", expected).await;
 }
 
+/// The second mutation makes the first one's reference old while its access check still runs.
+#[tokio::test]
+async fn a_mutation_gives_a_reference_while_the_next_one_runs() {
+    let sdl = "extend type Query { user: User other: Int }
+        type User implements Node { id: ID! name: String level: Int }
+        extend type Mutation { rename: User touch: Int }";
+    let level = Resolver::new(|_| async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        Ok(json!(3))
+    });
+    let touch = Resolver::new(|call| async move {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        call.run_query("other", json!({})).await?.json("other")
+    });
+    let runner = module(sdl)
+        .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+        .node(
+            "User",
+            NodeResolver::new(|_, context| async move {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Ok(object(context.full_schema(), "User", json!({ "name": "Ada" })) as _)
+            }),
+        )
+        .value("Query.other", json!(1))
+        .field("Mutation.rename", refer("User", "user"))
+        .field("Mutation.touch", touch)
+        .field("User.level", level.object(required("User", "name")))
+        .type_checker("User", Checker::allowing().requiring("user", required("User", "level")))
+        .engine();
+    let expected = json!({"rename": {"__typename": "User"}, "touch": 1});
+    runner.assert_data("mutation { rename { __typename } touch }", expected).await;
+}
+
 #[tokio::test]
 async fn a_place_that_gives_up_does_not_fail_the_others() {
     let calls = Arc::new(AtomicUsize::new(0));
