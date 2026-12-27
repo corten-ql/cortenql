@@ -6,7 +6,7 @@
 //! resolved, null or failed. Module code that reads a field from a reference waits for that.
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use cortenql_errors::throwable::Throwable;
 use cortenql_errors::unset_field_exception::UnsetFieldException;
@@ -45,6 +45,50 @@ impl LazyEngineObjectData {
         match data.downcast() {
             Ok(node) => Some(Self::Node(node)),
             Err(data) => data.downcast().ok().map(Self::RootField),
+        }
+    }
+    /// The reference to use in a request instead of this one. A resolver can keep a reference and give it again for later
+    /// requests, for each event of a subscription, or for the next mutation of a request. What it leads to can depend on
+    /// the user and change, so it belongs to the first of them that uses it, and each other one gets a copy.
+    pub fn in_request(self, request: &RequestState) -> Self {
+        let owner = match &self {
+            Self::Node(node) => &node.owner,
+            Self::RootField(reference) => &reference.owner,
+        };
+        let this = request.reference_owner();
+        if owner.get_or_init(|| this.clone()).ptr_eq(&this) {
+            return self;
+        }
+        request.copy_of(self)
+    }
+    /// A copy that nothing is known about yet.
+    pub fn copy(&self) -> Self {
+        match self {
+            Self::Node(node) => {
+                let (object_type, registry, caller) = (&node.object_type, &node.registry, &node.caller);
+                let copy =
+                    NodeEngineObjectDataImpl::new(&node.id, object_type.clone(), registry.clone(), caller.clone());
+                Self::Node(Arc::new(copy))
+            }
+            Self::RootField(reference) => {
+                let (path, object_type) = (reference.root_field_path.clone(), reference.object_type.clone());
+                let (args, caller) = (reference.args.clone(), reference.caller.clone());
+                Self::RootField(Arc::new(ObjectRootFieldReference::new(path, object_type, args, caller)))
+            }
+        }
+    }
+    /// Tells this reference from all others that exist at the same time.
+    pub fn address(&self) -> usize {
+        match self {
+            Self::Node(node) => Arc::as_ptr(node) as usize,
+            Self::RootField(reference) => Arc::as_ptr(reference) as usize,
+        }
+    }
+    /// The reference as object data.
+    fn data(self) -> ObjectData {
+        match self {
+            Self::Node(node) => node,
+            Self::RootField(reference) => reference,
         }
     }
     /// Resolves the reference for these selections. `None` if the object turns out to be null, which
@@ -138,6 +182,8 @@ pub struct NodeEngineObjectDataImpl {
     caller: Option<Caller>,
     /// Whether `resolve_data` was called. The outcome of the first call decides a pending state.
     resolution_started: AtomicBool,
+    /// See [`LazyEngineObjectData::in_request`].
+    owner: OnceLock<Weak<()>>,
     state: Mutex<State>,
     /// Completed when the state is no longer pending.
     ready: SetOnce<()>,
@@ -167,6 +213,7 @@ impl NodeEngineObjectDataImpl {
             registry,
             caller,
             resolution_started: AtomicBool::new(false),
+            owner: OnceLock::new(),
             state: Mutex::new(State::Pending),
             ready: SetOnce::new(),
         }
@@ -237,6 +284,8 @@ impl NodeEngineObjectDataImpl {
         let this: ObjectData = self.clone();
         let mut seen = vec![this];
         while let Some(lazy) = LazyEngineObjectData::of(&current) {
+            let lazy = lazy.in_request(&context.request);
+            current = lazy.clone().data();
             let describe =
                 |what: &str| illegal_state(format!("Node resolver for {type_name}({}) returned a {what}", self.id));
             if seen.iter().any(|other| std::ptr::addr_eq(Arc::as_ptr(other), Arc::as_ptr(&current))) {
@@ -373,6 +422,8 @@ pub struct ObjectRootFieldReference {
     args: JsonMap,
     /// The resolver that created the reference.
     caller: Option<Caller>,
+    /// See [`LazyEngineObjectData::in_request`].
+    owner: OnceLock<Weak<()>>,
     /// Whether the field is resolved. Locked by the place that resolves it, while the others wait. If that one is
     /// dropped, the next one goes on.
     is_resolved: tokio::sync::Mutex<bool>,
@@ -399,6 +450,7 @@ impl ObjectRootFieldReference {
             object_type,
             args,
             caller,
+            owner: OnceLock::new(),
             is_resolved: tokio::sync::Mutex::new(false),
             resolving: Mutex::default(),
             result: Mutex::default(),
@@ -422,6 +474,13 @@ impl ObjectRootFieldReference {
         });
         let (path, caller) = (&self.root_field_path, self.caller.clone());
         let result = context.resolve_root_field_reference(path, &self.args, selections, caller).await;
+        // The field can give a reference too.
+        let result = result.map(|data| {
+            data.map(|data| match LazyEngineObjectData::of(&data) {
+                Some(lazy) => lazy.in_request(&context.request).data(),
+                None => data,
+            })
+        });
         *self.result.lock().unwrap_or_else(PoisonError::into_inner) = Some(result.clone());
         // The request can have ended meanwhile, and then nothing else would clear what was just stored.
         if context.request.is_released() {

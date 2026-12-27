@@ -14,9 +14,10 @@ use crate::api::execution_result::{EngineExecutionResult, ExecutionResult, Subsc
 use crate::api::ExecutionInput;
 use crate::runtime::instrumentation::{Call, ExecuteRequest, Instrumentation};
 
-const SDL: &str = "extend type Query { empty: Int }
+const SDL: &str = "extend type Query { empty: Int current: Book }
     type Book implements Node { id: ID! title: String }
-    extend type Subscription { bookChanged(id: ID!): Book! count(from: Int): Int! broken: Int plain: Int missing: Int }";
+    extend type Subscription { bookChanged(id: ID!): Book! count(from: Int): Int! broken: Int plain: Int missing: Int
+        shared: Book }";
 
 /// Books with a new title each time that one is loaded, and a way to send events.
 #[derive(Clone, Default)]
@@ -96,6 +97,38 @@ async fn each_event_sees_new_data() {
     assert!(books.has_listener());
     drop(results);
     assert!(!books.has_listener());
+}
+
+/// A module can make a reference once and send it again whenever something changed.
+#[tokio::test]
+async fn each_event_loads_a_shared_reference_again() {
+    let node = |call: super::harness::Call| call.node("Book", "1");
+    let root_field = |call: super::harness::Call| call.root_field("Book", "current", json!({}));
+    let references: [fn(super::harness::Call) -> EngineValue; 2] = [node, root_field];
+    for reference in references {
+        let (books, loads) = (Books::default(), Arc::new(AtomicUsize::new(0)));
+        let sender = books.clone();
+        let changed = Resolver::new(move |call| {
+            let (events, book) = (sender.events(), reference(call));
+            async move { Ok(EventSource::value(events.map(move |_| Ok(book.clone())).boxed())) }
+        });
+        let current = Resolver::new(move |call| {
+            let title = format!("version {}", loads.fetch_add(1, SeqCst));
+            async move { Ok(call.new_object("Book", json!({ "title": title }))) }
+        });
+        // The field with the check starts before the book is loaded.
+        let runner = books.runner(|module| {
+            let module = module.field("Subscription.shared", changed).field("Query.current", current);
+            module.checker("Book.title", Checker::allowing())
+        });
+        let mut results = start(&runner, "subscription { shared { title } }").await;
+        for version in 0..3 {
+            books.send(Ok(json!("changed")));
+            let result = next(&mut results).await.unwrap();
+            let expected = json!({"shared": {"title": format!("version {version}")}});
+            assert_eq!((expected, vec![]), (data(&result), errors(&result)));
+        }
+    }
 }
 
 #[tokio::test]

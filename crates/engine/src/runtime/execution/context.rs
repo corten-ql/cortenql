@@ -9,7 +9,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
@@ -103,6 +103,10 @@ pub struct RequestCaches {
     results: Mutex<Vec<ObjectEngineResult>>,
     /// All references that were resolved, until the request ends.
     references: Mutex<Vec<LazyEngineObjectData>>,
+    /// What owns the references that are used now, see `LazyEngineObjectData::in_request`. Another one after a mutation.
+    reference_owner: Mutex<Arc<()>>,
+    /// The references that others own, with the copies that are used now, by the address of the first.
+    copied_references: Mutex<HashMap<usize, (LazyEngineObjectData, LazyEngineObjectData)>>,
     is_released: AtomicBool,
     /// See `RequestState::note_failure`.
     failure: Notify,
@@ -124,11 +128,13 @@ impl RequestState {
         loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
     }
 
-    /// Forgets what the data loaders have loaded, since a mutation may have changed it. Loads that are running go on,
+    /// Forgets what the data loaders and kept references have loaded, since a mutation may have changed it. Loads that are running go on,
     /// and those who wait for them get their results.
     pub fn forget_loaded(&self) {
         lock(&self.caches.field_loaders).clear();
         lock(&self.caches.node_loaders).clear();
+        *lock(&self.caches.reference_owner) = Arc::default();
+        lock(&self.caches.copied_references).clear();
     }
 
     /// Remembers a result so that `release` can clear it. Must be called for every object that fields are
@@ -147,6 +153,19 @@ impl RequestState {
         if self.is_released() {
             self.clear_references();
         }
+    }
+    /// See `LazyEngineObjectData::in_request`.
+    pub fn reference_owner(&self) -> Weak<()> {
+        Arc::downgrade(&lock(&self.caches.reference_owner))
+    }
+    /// The copy of the reference that this request uses. All places with the reference get the same one.
+    pub fn copy_of(&self, reference: LazyEngineObjectData) -> LazyEngineObjectData {
+        let mut copies = lock(&self.caches.copied_references);
+        let copy = || {
+            let copy = reference.copy().in_request(self);
+            (reference.clone(), copy)
+        };
+        copies.entry(reference.address()).or_insert_with(copy).1.clone()
     }
     /// Whether the request ended. What a reference is resolved to after that has to be cleared by the one who
     /// stores it.

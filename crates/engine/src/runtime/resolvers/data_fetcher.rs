@@ -211,9 +211,13 @@ impl DataFetcher for PropertyDataFetcher {
         let Some(mut data) = as_object_data(source) else {
             return Ok(Value::Ready(missing_field(environment)));
         };
-        // The object that a resolver returned for a node does not need to have the id, but the reference has it.
         let object = environment.parameters.current_object_engine_result.clone();
-        let is_reference = field_name != "id" && LazyEngineObjectData::of(&data).is_some();
+        let is_reference = match LazyEngineObjectData::of(&data) {
+            // The object that a resolver returned for a node does not need to have the ID, but the reference has it.
+            Some(LazyEngineObjectData::Node(_)) => field_name != "id",
+            Some(LazyEngineObjectData::RootField(_)) => true,
+            None => false,
+        };
         if is_reference {
             data = object.data().unwrap_or(data);
         }
