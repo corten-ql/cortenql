@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- The keys of a JSON variable are only data. Before, if a field with a `JSON` argument was selected below an object from `ctx.root_field_ref`, a key was read as a part of the query: a client could write fields and fragments into it, and 1 KB took more than 9 GB and stopped the server. A key such as `content-type` made the field fail.
 - A query that has a field with required selections or an access check under many names no longer slows down the lists in the same query. Before, the plans of the whole query were copied for each object of a list: 9,000 names on one object and a list of 4,000 took 12 seconds together, and 1.7 seconds apart.
 - An input object in the arguments of `ctx.root_field_ref` gets the default values of the fields that were left out. Before, required selections and access checks of the root field did not see them, so with `onlyMine: Boolean = true` and `variables(m = argument("filter.onlyMine"))` the filter was lost without an error.
 - A `@defer` on a long list no longer keeps a CPU core busy until the last item is there. Before, all parts of the response were looked at each time one was done: 4 KB with 100 fragments and 500 items took 22 seconds of work, and now 4.

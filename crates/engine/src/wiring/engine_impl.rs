@@ -5,10 +5,10 @@
 //! each execution, and implements the `Engine` trait of `api` on top of that.
 use std::sync::Arc;
 
-use apollo_compiler::ast::{Document, OperationType as RootType, VariableDefinition};
-use apollo_compiler::Name;
+use apollo_compiler::ast::{self, Document, OperationType as RootType, VariableDefinition};
+use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
-use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
 
@@ -23,7 +23,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::selections_parser::parse_client_selections;
 use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
 use crate::runtime::execution::check_waits::Awaited;
@@ -361,28 +360,34 @@ impl EngineImpl {
         let mut variables = selection_set.variables()?;
         let mut names: Vec<_> = arguments.keys().collect();
         names.sort();
-        let mut argument_list = Vec::new();
-        for name in names {
-            let mut variable = format!("__rfr_{name}");
+        let name = |name: &str| Name::new(name).map_err(|error| IllegalArgumentException(error.to_string()));
+        let mut syntax = Vec::new();
+        for argument in names {
+            let mut variable = format!("__rfr_{argument}");
             while variables.contains_key(&variable) {
                 variable.push('_');
             }
-            argument_list.push(format!("{name}: ${variable}"));
-            variables.insert(variable, arguments[name].clone());
+            let value = Node::new(ast::Value::Variable(name(&variable)?));
+            syntax.push(Node::new(ast::Argument { name: name(argument)?, value }));
+            variables.insert(variable, arguments[argument].clone());
         }
-        let argument_list = match argument_list.is_empty() {
-            true => String::new(),
-            false => format!("({})", argument_list.join(", ")),
-        };
-        // The resolver may look at the selections, but they are not resolved here.
+        // The resolver may look at the selections, but they are not resolved here. They have values of the client, so
+        // they must not be printed and parsed again.
         let selections = selection_set.to_executable_selection_set()?;
-        let selections: Vec<_> =
+        let printed: Vec<_> =
             selections.iter().map(|selection| selection.serialize().no_indent().to_string()).collect();
-        let selections = selections.join(" ");
-        let alias = format!("_rfr_{}", sha256_hash(&selections));
-        let text = format!("{alias}: {field_name}{argument_list} {{ {selections} }}");
+        let field = ast::Field {
+            alias: Some(name(&format!("_rfr_{}", sha256_hash(printed.join(" "))))?),
+            name: name(field_name)?,
+            arguments: syntax,
+            directives: Default::default(),
+            selection_set: selections,
+        };
         let owner_type = owner.object_type().clone();
-        let field = parse_client_selections(&owner_type.name, &text)?;
+        let field = ParsedSelections {
+            selections: vec![ast::Selection::Field(Node::new(field))],
+            ..ParsedSelections::empty(owner_type.name.as_str())
+        };
         let field = self.0.selection_set_factory.from_parsed(field, variables)?;
 
         let target = ChildQueryPlanTarget::ExplicitObjectResult(owner);

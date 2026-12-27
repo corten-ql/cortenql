@@ -67,6 +67,19 @@ fn json_values_are_unchanged() {
     assert_eq!(JSON.parse_literal(&literal, &Map::new()).unwrap(), external);
 }
 
+/// Otherwise a key could look like the end of the argument and more fields after it.
+#[test]
+fn json_keys_that_are_not_names_are_quoted() {
+    let keys = ["not-a-name", "", "a: 1}) secret f(x: {b", "\"a\"", "line\nbreak\\", "ü"];
+    for key in keys {
+        let external = json!({ key: { key: 1 }, "name": 2 });
+        let literal = JSON.value_to_literal(&external).unwrap();
+        let quoted = json!(key).to_string();
+        assert_eq!(format!("{{{quoted}: {{{quoted}: 1}}, name: 2}}"), literal.serialize().no_indent().to_string());
+        assert_eq!(JSON.parse_literal(&literal, &Map::new()).unwrap(), external);
+    }
+}
+
 // ---- Long ----
 
 fn valid_longs() -> Vec<(JsonValue, i64)> {
