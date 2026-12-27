@@ -22,6 +22,9 @@ fn forward() {
     assert_eq!(bounds(0, 20), forward_offset_limit(None, None, 20).unwrap());
     assert_invalid(forward_offset_limit(Some(0), None, 20), "first must be positive, got: 0");
     assert_invalid(validate_forward(Some(3), Some("invalid!!")), "Invalid after cursor: invalid!!");
+    // The response has the error once for each object with the field.
+    let long = "é".repeat(100_000);
+    assert_invalid(validate_forward(None, Some(&long)), &format!("Invalid after cursor: {}...", "é".repeat(200)));
     let last = encode(i32::MAX).unwrap();
     let message = format!("after cursor cannot advance beyond Int.MAX_VALUE: {last}");
     assert_invalid(forward_offset_limit(Some(3), Some(&last), 20), &message);

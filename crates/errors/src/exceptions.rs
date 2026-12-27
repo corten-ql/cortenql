@@ -12,6 +12,7 @@
 //   equivalents abort the process or do not exist.
 // * `currentCoroutineContext().ensureActive()`. Cancelling a Rust caller drops its
 //   future, so code after the await never runs and cannot misattribute the failure.
+use std::borrow::Cow;
 use std::fmt;
 use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -21,6 +22,19 @@ use std::task::Poll;
 use serde_json::{Map, Value};
 
 use crate::throwable::{CortenQLException, PanicException, Throwable};
+
+/// The most characters that [`shortened`] keeps.
+const LONGEST_VALUE: usize = 200;
+
+/// A value that a client sent, for an error message. The end of a long one is left out.
+///
+/// Each object of a list can have its own error, so a long value would be in the response thousands of times.
+pub fn shortened(value: &str) -> Cow<'_, str> {
+    match value.char_indices().nth(LONGEST_VALUE) {
+        Some((end, _)) => Cow::Owned(format!("{}...", &value[..end])),
+        None => Cow::Borrowed(value),
+    }
+}
 
 macro_rules! message_and_cause_exception {
     ($(#[$doc:meta])* $name:ident { $($marker:ident),* }) => {
@@ -370,5 +384,12 @@ mod tests {
         let inner = ResolverException::new(plain(), "User.firstName");
         let outer = ResolverException::new(inner.into(), "User.fullName");
         assert_eq!(["User.fullName", "User.firstName"], outer.resolvers()[..]);
+    }
+
+    #[test]
+    fn long_values_are_cut_between_characters() {
+        let longest = "é".repeat(LONGEST_VALUE);
+        assert_eq!(longest, shortened(&longest));
+        assert_eq!(format!("{longest}..."), shortened(&format!("{longest}é")));
     }
 }

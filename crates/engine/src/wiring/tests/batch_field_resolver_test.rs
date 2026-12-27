@@ -1,5 +1,6 @@
 //! Kotlin: `BatchFieldResolverContract`, `FieldDataLoaderContract`.
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::{json, Value};
@@ -201,4 +202,44 @@ async fn a_batch_that_only_needs_ids_does_not_wait_for_the_nodes() {
         .field("Book.stock", stock.object(required("Book", "id")))
         .engine();
     engine.assert_data("{ book { title stock } }", json!({"book": {"title": "Tides", "stock": 3}})).await;
+}
+
+/// The role of one user needs a query, and that needs the role of another user.
+#[tokio::test]
+async fn an_operation_for_a_batch_needs_the_same_field_of_another_object() {
+    let name = Resolver::new(|call| async move {
+        let id = call.object.int("id")?;
+        if id != 1 {
+            return Ok(json!(format!("user {id}")));
+        }
+        let boss = call.run_query("user(id: 2) { role }", json!({})).await?;
+        Ok(json!(child(&boss, "user")?.text("role")?))
+    });
+    let user = Resolver::new(|call| async move { Ok(call.new_object("User", json!({"id": call.args.int("id")?}))) });
+    let engine = module("extend type Query { user(id: Int): User } type User { id: Int name: String role: String }")
+        .field("Query.user", user)
+        .field("User.name", name.object(required("User", "id")))
+        .field("User.role", roles())
+        .engine();
+    let first = json!({"role": "role of role of user 2"});
+    let query = "{ a: user(id: 1) { role } b: user(id: 2) { role } }";
+    let answer = tokio::time::timeout(Duration::from_secs(10), engine.run(query)).await;
+    assert_eq!(json!({"a": first, "b": {"role": "role of user 2"}}), data(&answer.expect("it waits forever")));
+}
+
+#[tokio::test]
+async fn a_missing_node_does_not_fail_the_batch_of_the_others() {
+    let users = Resolver::new(|call| async move { Ok(["1", "2", "3", "4"].map(|id| call.node("User", id)).to_vec()) });
+    let user = NodeResolver::new(|selector, context| async move {
+        match &selector.id[..] {
+            "2" => Err(failure("no such user")),
+            id => Ok(object(context.full_schema(), "User", json!({"name": format!("user {id}")})) as _),
+        }
+    });
+    let sdl = "extend type Query { users: [User] } type User implements Node { id: ID! name: String role: String }";
+    let engine = module(sdl).field("Query.users", users).node("User", user).field("User.role", roles()).engine();
+    let result = engine.run("{ users { role } }").await;
+    let role = |id| json!({"role": format!("role of user {id}")});
+    assert_eq!(json!({"users": [role(1), null, role(3), role(4)]}), data(&result));
+    assert_eq!(vec!["/users[1]"], error_paths(&result));
 }
