@@ -55,8 +55,8 @@ fn values_become_literals() {
         ("(a: String)", "f(a: $v)", json!({ "v": "B" }), "f(a: \"B\")"),
         ("(a: Long)", "f(a: $v)", json!({ "v": -1 }), "f(a: -1)"),
         ("(a: DateTime)", "f(a: $v)", json!({ "v": "2025-01-02T03:04:05Z" }), "f(a: \"2025-01-02T03:04:05Z\")"),
-        // Variables that are not set give the default, or no argument.
-        ("(a: Int = 7, b: Int, c: Int)", "f(a: $a, b: $b, c: 9)", json!({}), "f(a: 7, c: 9)"),
+        // An argument whose variable is not set is left out, as the types of an interface can have other defaults.
+        ("(a: Int = 7, b: Int, c: Int)", "f(a: $a, b: $b, c: 9)", json!({}), "f(c: 9)"),
         // Without a variable, an argument stays as it is.
         ("(a: Float, b: Int)", "f(a: 1, b: $v)", json!({ "v": 2 }), "f(a: 1, b: 2)"),
         ("", "f @tag(value: $v)", json!({ "v": -1 }), "f @tag(value: -1)"),

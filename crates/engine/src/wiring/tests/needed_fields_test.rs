@@ -397,3 +397,30 @@ async fn as_deep_as_a_query_can_be() {
     let query = |last: &str| format!("{{ a {{ {}{last}{} }} }}", "next { ".repeat(levels), " }".repeat(levels));
     engine.assert_data(&query("full"), json!({ "a": nest(json!({ "full": "Ada" })) })).await;
 }
+
+/// If the client leaves the variable out, the type of the object decides about the default, not the interface.
+#[tokio::test]
+async fn a_variable_without_a_value_leaves_the_default_of_the_type() {
+    let sdl = "extend type Query { item: Priced }
+        interface Priced { price(withTax: Boolean = false): Int, label: String }
+        type Book implements Priced { price(withTax: Boolean = true): Int, label: String, title: String }";
+    let told = Told::default();
+    let calls = told.clone();
+    let item = Resolver::new(move |call| {
+        let arguments = call.selections.as_ref().unwrap().arguments_of_selection("Book", "price").unwrap();
+        calls.lock().unwrap().push(json!(*arguments.unwrap()).to_string());
+        std::future::ready(Ok(call.new_object("Book", json!({ "price": 107, "title": "t" }))))
+    });
+    let label = Resolver::new(|call| async move { call.object.json("title") });
+    let label = label.object(required("Book", "title"));
+    let engine = module(sdl).field("Query.item", item.selective()).field("Book.label", label).engine();
+    // Only with `label` is something needed that the client did not write.
+    for fields in ["price(withTax: $t)", "price(withTax: $t) label"] {
+        let query = format!("query ($t: Boolean) {{ item {{ {fields} }} }}");
+        for (variables, expected) in [(json!({}), true), (json!({ "t": false }), false)] {
+            let result = engine.run_with(&query, variables).await;
+            assert!(errors(&result).is_empty(), "{:?}", errors(&result));
+            assert_told(&told, &[&json!({ "withTax": expected }).to_string()]);
+        }
+    }
+}
