@@ -123,7 +123,7 @@ impl LazyEngineObjectData {
             let Some(data) = data else { return Ok(None) };
             match Self::of(&data) {
                 Some(Self::RootField(next)) if is_of_other_place => {
-                    if seen.is_empty() {
+                    if seen.is_empty() && !is_called(context) {
                         // The other place goes first. Its failure can be about its selections, so it does not count.
                         let _ = Self::existing(data).await;
                     }
@@ -489,6 +489,15 @@ impl ObjectRootFieldReference {
         }
     }
 
+    /// Resolves the field with these selections, only for the caller. What fails here says nothing about other places.
+    async fn resolve_alone(
+        &self,
+        selections: &Arc<dyn EngineSelectionSet>,
+        context: &EngineExecutionContextImpl,
+    ) -> RootFieldResult {
+        let (path, caller) = (&self.root_field_path, self.caller.clone());
+        context.resolve_root_field_reference(path, &self.args, selections, caller).await
+    }
     /// Resolves the field with these selections, and keeps the result for those who read the reference.
     async fn resolve(
         self: &Arc<Self>,
@@ -503,8 +512,7 @@ impl ObjectRootFieldReference {
             drop(result);
             let _ = self.ready.set(());
         });
-        let (path, caller) = (&self.root_field_path, self.caller.clone());
-        let result = context.resolve_root_field_reference(path, &self.args, selections, caller).await;
+        let result = self.resolve_alone(selections, context).await;
         {
             // Those who read the reference get what the first place has, or the next one if that gave up.
             let mut first = self.result.lock().unwrap_or_else(PoisonError::into_inner);
@@ -573,6 +581,9 @@ impl ObjectRootFieldReference {
         let field = field.map(|place| Awaited::value(place)).transpose()?;
         let resolving = || self.resolving.lock().unwrap_or_else(PoisonError::into_inner);
         let other = resolving().clone().filter(|other| field.as_ref() != Some(other));
+        if other.is_some() && !self.ready.initialized() && is_called(context) {
+            return Ok((self.resolve_alone(selections, context).await?, false));
+        }
         let waiting = field.clone().zip(other);
         let waiting = waiting.map(|(field, other)| context.request.caches.check_waits.wait(vec![field], other));
         let waiting = waiting.transpose()?;
@@ -643,6 +654,12 @@ impl EngineObjectData for ObjectRootFieldReference {
         }
         .boxed()
     }
+}
+
+/// Whether a resolver waits for this place. Another place can wait for the batch that the resolver is in, so this one must
+/// not wait for another place.
+fn is_called(context: &EngineExecutionContextImpl) -> bool {
+    context.execution.as_ref().is_some_and(|place| place.plan.for_call.is_some())
 }
 
 /// Runs a function when dropped.
