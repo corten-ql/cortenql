@@ -479,6 +479,37 @@ async fn a_reference_requires_other_fields_of_a_selective_node_than_the_operatio
     }
 }
 
+/// The arguments decide what the root field requires, and both references read the same node.
+#[tokio::test]
+async fn references_with_other_arguments_require_other_fields_of_a_selective_node() {
+    let sdl = "extend type Query { user: User short: Item long: Item item(isLong: Boolean!): Item }
+        type User implements Node { id: ID! name: String level: Int }
+        type Item { text: String }";
+    let item = Resolver::new(|call| async move {
+        let user = child(&call.query, "user")?;
+        let text = match call.args["isLong"] == json!(true) {
+            true => format!("{} {}", user.text("name")?, user.int("level")?),
+            false => user.text("name")?,
+        };
+        Ok(call.new_object("Item", json!({ "text": text })))
+    });
+    let item_with = |is_long: bool| {
+        Resolver::new(move |call| async move { Ok(call.root_field("Item", "item", json!({ "isLong": is_long }))) })
+    };
+    let needs = required("Query", "user { name level @include(if: $isLong) }").argument("isLong", "isLong");
+    let fields = json!({ "name": "Ada", "level": 3 });
+    let runner = module(sdl)
+        .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+        .node("User", selective_node("User", move |_, selections| Ok(pick(selections, "User", fields.clone()))))
+        .field("Query.short", item_with(false))
+        .field("Query.long", item_with(true))
+        .field("Query.item", item.query(needs))
+        .engine();
+    for query in ["{ short { text } long { text } }", "{ long { text } short { text } }"] {
+        runner.assert_data(query, json!({ "short": { "text": "Ada" }, "long": { "text": "Ada 3" } })).await;
+    }
+}
+
 /// Reads of the query type are shared by all references to a root field.
 #[tokio::test]
 async fn a_list_of_references_loads_what_they_require_once() {
