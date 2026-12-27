@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- Two requests that run at the same time do not share what a reference leads to. Before, if a resolver kept a `ctx.root_field_ref` for all requests, one user could get the data of another one.
 - The error about a wrong cursor or global ID shows at most 200 characters of it. Before, each object of a list repeated the whole text, so variables of 117 KB could give a response of 391 MB.
 - A resolver that returns `ctx.root_field_ref` gives null or the error if the root field returns a reference itself, and that one leads to nothing, to a failure or to an object that an access check denied. Before, the object counted as there, so the client saw it as an object without data.
 - A request no longer waits forever if a batch resolver requires a field that is computed with `ctx.query`, and that query needs the same batch resolver for another object. The loads of a query within the request are now a batch of their own.
@@ -16,6 +17,13 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- If two places of a query have the same reference to a root field, each of them gets the fields that it selects, also if the root field gives another reference. Before, a field could be null without an error if a resolver behind the reference has `isSelective: true`.
+- A resolver can keep a reference and give it again for another request. So a subscription can send the same one for each event, such as one `ctx.node_ref` that is made before the events start. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
+- If two places of a query have the same reference to a root field, each of them gets the fields that it selects, also if the root field gives another reference. Before, a field could be null without an error if a resolver behind the reference has `isSelective: true`.
+- A resolver can keep a reference and give it again for another request, or for the next mutation of the same one. So a subscription can send the same one for each event, such as one `ctx.node_ref` that is made before the events start. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
+- An object from `ctx.query` or from required selections knows if an alias has the name of another field, as in `{ film { title: director } }`. `title()` and `object_to_json` fail for it. Before, both gave the director as the title. Use `get_alias(film::Director, "title")` or another alias.
+- A subscription can send the same reference for each event, such as one `ctx.node_ref` that is made before the events start. Each event loads it again. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
+- A field with an access check waits until the node is loaded for its place in the query. Before, it could be null if another place had the same reference and the resolver of the node has `isSelective: true`.
 - A node that fails or is missing no longer makes a batch field null for all other objects of the list. The batch resolver is only called for the objects that exist.
 - `cortenql new` also refuses a service whose module `greetings` is a member of a workspace above, as with `**/modules/*`. Cargo refused the whole workspace after that.
 - `cortenql new` also refuses a service that a workspace above has as a member by its full path and excludes at the same time. Cargo counts it as a member, so it could not be built.
