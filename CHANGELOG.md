@@ -20,6 +20,9 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A root field behind a `ctx.root_field_ref` gets everything that it requires with `query = "..."`, also if the client reads other fields of the same node and the resolver of the node has `isSelective: true`. Before, it failed with "A required value could not be read".
+- A request no longer waits forever if a batch resolver needs a `ctx.root_field_ref`, and the root field behind it requires the same batch field of another object, as in `viewer { displayName }`.
+- A request with two mutations no longer waits forever if the first one gives a `ctx.root_field_ref`, the type of the object has an access check, and the client only asks for `__typename` or nothing that has to be loaded. Before, the second mutation could take the object away while the check was still running.
 - If two places of a query have the same reference to a root field, each of them gets the fields that it selects, also if the root field gives another reference. Before, a field could be null without an error if a resolver behind the reference has `isSelective: true`.
 - A resolver can keep a reference and give it again for another request, or for the next mutation of the same one. So a subscription can send the same one for each event, such as one `ctx.node_ref` that is made before the events start. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
 - An object from `ctx.query` or from required selections knows if an alias has the name of another field, as in `{ film { title: director } }`. `title()` and `object_to_json` fail for it. Before, both gave the director as the title. Use `get_alias(film::Director, "title")` or another alias.

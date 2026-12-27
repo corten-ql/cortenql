@@ -99,6 +99,8 @@ pub struct RequestCaches {
     pub copied_argument_bytes: AtomicUsize,
     /// How many operations resolvers started deep within others, see `ExecutionParameters::for_operation`.
     pub nested_operations: AtomicUsize,
+    /// See `RequestState::query_result_of_references`.
+    reference_results: Mutex<ReferenceResults>,
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
     /// All references that were resolved, until the request ends.
@@ -110,6 +112,15 @@ pub struct RequestCaches {
     is_released: AtomicBool,
     /// See `RequestState::note_failure`.
     failure: Notify,
+}
+
+/// What references to root fields require of the query type, see `RequestState::query_result_of_references`.
+#[derive(Default)]
+struct ReferenceResults {
+    /// By the address of the query result of the operation, and the path of the root field.
+    results: HashMap<(usize, Vec<String>), ObjectEngineResult>,
+    /// The address of the query result of the operation, by that of each result.
+    operations: HashMap<usize, usize>,
 }
 
 impl RequestState {
@@ -144,6 +155,24 @@ impl RequestState {
     /// refers to it from above, but it can refer to itself already.
     pub fn add_result(&self, result: &ObjectEngineResult) {
         lock(&self.caches.results).push(result.clone());
+    }
+    /// Where the root field at this path puts what it requires of the query type, if a reference in an operation with
+    /// this query result leads to it.
+    ///
+    /// Not into `parent`. What the operation has loaded there can lack fields that the root field needs, since the
+    /// operation does not know about it. And a batch can wait for the reference, while the root field waits for that
+    /// batch. The references to one root field share a result, so that a list of them does not load everything again,
+    /// and so that it is noticed if a root field requires itself. So `parent` can also be a result from here.
+    pub fn query_result_of_references(&self, parent: &ObjectEngineResult, path: &[String]) -> ObjectEngineResult {
+        let ReferenceResults { results, operations } = &mut *lock(&self.caches.reference_results);
+        let operation = operations.get(&parent.address()).copied().unwrap_or_else(|| parent.address());
+        let new = || {
+            let result = ObjectEngineResult::new(parent.object_type().clone());
+            self.add_result(&result);
+            operations.insert(result.address(), operation);
+            result
+        };
+        results.entry((operation, path.to_vec())).or_insert_with(new).clone()
     }
     /// Remembers a reference so that `release` can clear it. Must be called for every one that is resolved.
     ///
@@ -195,6 +224,7 @@ impl RequestState {
         self.caches.is_released.store(true, SeqCst);
         self.clear_references();
         self.forget_loaded();
+        *lock(&self.caches.reference_results) = ReferenceResults::default();
     }
 }
 

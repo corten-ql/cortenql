@@ -85,7 +85,7 @@ impl LazyEngineObjectData {
         }
     }
     /// The reference as object data.
-    fn data(self) -> ObjectData {
+    pub fn data(self) -> ObjectData {
         match self {
             Self::Node(node) => node,
             Self::RootField(reference) => reference,
@@ -505,13 +505,6 @@ impl ObjectRootFieldReference {
         });
         let (path, caller) = (&self.root_field_path, self.caller.clone());
         let result = context.resolve_root_field_reference(path, &self.args, selections, caller).await;
-        // The field can give a reference too.
-        let result = result.map(|data| {
-            data.map(|data| match LazyEngineObjectData::of(&data) {
-                Some(lazy) => lazy.in_request(&context.request).data(),
-                None => data,
-            })
-        });
         {
             // Those who read the reference get what the first place has, or the next one if that gave up.
             let mut first = self.result.lock().unwrap_or_else(PoisonError::into_inner);
