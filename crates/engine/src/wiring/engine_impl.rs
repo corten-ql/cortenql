@@ -352,10 +352,9 @@ impl EngineImpl {
         let place = parent;
         let parent = parent.for_operation()?;
         let parent = parent.with_plan(PlanParameters { caller_override, ..PlanParameters::clone(&parent.plan) });
-        // In the query result of the request, so that other references in the namespace share it.
-        let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
-        let query_engine_result = parent.request.query_result_of_references(&parent.plan, path);
+        let query_engine_result = parent.request.query_result_of_references(&parent.plan.query_engine_result, path);
         let parent = parent.with_plan(PlanParameters { query_engine_result, ..PlanParameters::clone(&parent.plan) });
+        let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
 
         let mut variables = selection_set.variables()?;
         let mut names: Vec<_> = arguments.keys().collect();
@@ -393,9 +392,12 @@ impl EngineImpl {
             return Err(IllegalArgumentException(message).into());
         };
         let field_parameters = object_parameters.for_field(&owner_type, field)?;
-        let waiting = place.field.is_some().then(|| Awaited::value(place)).transpose()?;
+        let mut waiting = Awaited::reference_around(place)?;
+        if place.field.is_some() {
+            waiting.push(Awaited::value(place)?);
+        }
         let waits = &place.request.caches.check_waits;
-        let _waiting = waits.wait(waiting.into_iter().collect(), Awaited::check(&field_parameters)?)?;
+        let _waiting = waits.wait(waiting, Awaited::check(&field_parameters)?)?;
         // The value can be another reference, so this needs a new stack as well.
         let (scope, field) = (field_parameters.scope().clone(), field.clone());
         let resolved = async move { resolve_shallow_field_result(&field_parameters, &field).await };

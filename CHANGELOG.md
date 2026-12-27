@@ -21,8 +21,9 @@
 
 ### Fixed
 - Two references to the same root field with other arguments get all that they require, also if an argument decides about a `@include` or `@skip` in it and the resolver of the node there has `isSelective: true`. Before, one of them could fail with "A required value could not be read".
-- A request no longer waits forever if a node resolver uses `ctx.query` to read a batch field, and that field needs another node of the same type for another object of the batch.
-- A resolver that leads to itself through `ctx.root_field_ref` fails with an error. If the root field behind the reference requires the field that gives the reference, as with `query = "viewer { name }"`, the request waited forever before.
+- A request no longer waits forever if a batch field that a resolver reads with `ctx.query`, or that the root field behind a reference requires, needs the same field of another object of its batch.
+- A resolver that leads to itself through `ctx.root_field_ref` fails with an error that says so. If the root field behind the reference requires the field that gives the reference, the request waited forever before.
+- A root field that requires its data with `object = "..."` works behind a `ctx.root_field_ref` like one with `query = "..."`. Before, the request could wait forever, or fail with "A required value could not be read".
 - A root field behind a `ctx.root_field_ref` gets everything that it requires with `query = "..."`, also if the client reads other fields of the same node and the resolver of the node has `isSelective: true`. Before, it failed with "A required value could not be read".
 - A request no longer waits forever if a batch resolver needs a `ctx.root_field_ref`, and the root field behind it requires the same batch field of another object, as in `viewer { displayName }`.
 - A request with two mutations no longer waits forever if the first one gives a `ctx.root_field_ref`, the type of the object has an access check, and the client only asks for `__typename` or nothing that has to be loaded. Before, the second mutation could take the object away while the check was still running.

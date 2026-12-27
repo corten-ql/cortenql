@@ -117,9 +117,8 @@ pub struct RequestCaches {
 /// What references to root fields require of the query type, see `RequestState::query_result_of_references`.
 #[derive(Default)]
 struct ReferenceResults {
-    /// By the address of the query result of the operation, how many operations the reference is within, and the path
-    /// of the root field.
-    results: HashMap<(usize, usize, Vec<String>), ObjectEngineResult>,
+    /// By the address of the query result of the operation, and the path of the root field.
+    results: HashMap<(usize, Vec<String>), ObjectEngineResult>,
     /// The address of the query result of the operation, by that of each result.
     operations: HashMap<usize, usize>,
 }
@@ -157,20 +156,14 @@ impl RequestState {
     pub fn add_result(&self, result: &ObjectEngineResult) {
         lock(&self.caches.results).push(result.clone());
     }
-    /// Where the root field at this path puts what it requires of the query type, if a reference in an operation with
-    /// this query result leads to it.
+    /// Where the root field at this path is resolved, with what it requires, if a reference in an operation with this
+    /// query result leads to it.
     ///
     /// Not into `parent`. What the operation has loaded there can lack fields that the root field needs, since the
     /// operation does not know about it. And a batch can wait for the reference, while the root field waits for that
     /// batch. The references to one root field share a result, so that a list of them does not load everything again.
     /// So `parent` can also be a result from here.
-    ///
-    /// Only references within equally many operations share one. A reference that something in the result leads to is
-    /// within one more. If a root field requires itself, it would wait for itself in a shared result. This way, it is
-    /// an error once there are too many operations within each other.
-    pub fn query_result_of_references(&self, parent: &PlanParameters, path: &[String]) -> ObjectEngineResult {
-        let depth = parent.operation_depth;
-        let parent = &parent.query_engine_result;
+    pub fn query_result_of_references(&self, parent: &ObjectEngineResult, path: &[String]) -> ObjectEngineResult {
         let ReferenceResults { results, operations } = &mut *lock(&self.caches.reference_results);
         let operation = operations.get(&parent.address()).copied().unwrap_or_else(|| parent.address());
         let new = || {
@@ -179,7 +172,7 @@ impl RequestState {
             operations.insert(result.address(), operation);
             result
         };
-        results.entry((operation, depth, path.to_vec())).or_insert_with(new).clone()
+        results.entry((operation, path.to_vec())).or_insert_with(new).clone()
     }
     /// Remembers a reference so that `release` can clear it. Must be called for every one that is resolved.
     ///

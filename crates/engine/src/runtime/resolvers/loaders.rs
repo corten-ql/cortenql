@@ -108,12 +108,11 @@ impl BatchLoader for FieldBatchLoader {
     fn caller(&self, context: &Context) -> Option<CallId> {
         caller(context)
     }
-    /// How many operations the field is within, and whether a resolver called one of them. The batch waits for the
-    /// required data of all its items. If a resolver needs an operation for that, and the operation needs this field too,
-    /// both would wait for each other in one batch.
+    /// How many operations the field is within. The batch waits for the required data of all its items. If a resolver
+    /// needs an operation for that, and the operation needs this field too, both would wait for each other in one batch.
     fn group(&self, context: &Context) -> usize {
-        let place = EngineExecutionContextImpl::of(context).ok().and_then(|context| context.execution.as_ref());
-        place.map_or(0, |place| 2 * place.plan.operation_depth + usize::from(place.plan.for_call.is_some()))
+        let context = EngineExecutionContextImpl::of(context).ok();
+        context.and_then(|context| context.execution.as_ref()).map_or(0, |place| place.plan.operation_depth)
     }
     fn describe(&self, _selector: &Arc<FieldSelector>) -> String {
         format!("The field {}", self.0.resolver_id())
@@ -306,11 +305,11 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
             let context = resolver_context(context, self.resolver_metadata())?;
-            let is_called = context.execution.as_ref().is_some_and(|place| place.plan.for_call.is_some());
-            if self.resolver.is_batching() && is_called {
-                // Another resolver waits for this field. If the data of another item needs what that resolver gives, it
-                // must not hold up this one. So an item only joins once its own data is there. The resolver gets the
-                // failure when it reads the data.
+            let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
+            if self.resolver.is_batching() && is_nested {
+                // A resolver or the root field behind a reference waits for this field. The data of another item can need
+                // what that gives, and must not hold up this item then. So each joins the batch once its own data is
+                // there. The resolver gets the failure when it reads the data.
                 let _ = join(object_value.create(), query_value.create()).await;
             }
             if self.resolver.is_batching() && self.object_selection_set.is_some() {

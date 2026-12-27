@@ -461,10 +461,15 @@ async fn a_mutation_gives_a_reference_while_the_next_one_runs() {
 #[tokio::test]
 async fn a_reference_requires_other_fields_of_a_selective_node_than_the_operation() {
     let sdl = "extend type Query { user: User top: Item item: Item }
+        extend type Query { topOfObject: Item itemOfObject: Item }
         type User implements Node { id: ID! name: String level: Int }
         type Item { text: String }";
     let item = Resolver::new(|call| async move {
         let name = child(&call.query, "user")?.text("name")?;
+        Ok(call.new_object("Item", json!({ "text": name })))
+    });
+    let item_of_object = Resolver::new(|call| async move {
+        let name = child(&call.object, "user")?.text("name")?;
         Ok(call.new_object("Item", json!({ "text": name })))
     });
     let fields = json!({ "name": "Ada", "level": 3 });
@@ -473,10 +478,39 @@ async fn a_reference_requires_other_fields_of_a_selective_node_than_the_operatio
         .node("User", selective_node("User", move |_, selections| Ok(pick(selections, "User", fields.clone()))))
         .field("Query.top", refer("Item", "item"))
         .field("Query.item", item.query(required("Query", "user { name }")))
+        .field("Query.topOfObject", refer("Item", "itemOfObject"))
+        .field("Query.itemOfObject", item_of_object.object(required("Query", "user { name }")))
         .engine();
-    for query in ["{ user { level } top { text } }", "{ top { text } user { level } }"] {
-        runner.assert_data(query, json!({ "user": { "level": 3 }, "top": { "text": "Ada" } })).await;
+    for query in ["user { level } top { text }", "top { text } user { level }"] {
+        let expected = json!({ "user": { "level": 3 }, "top": { "text": "Ada" } });
+        runner.assert_data(&format!("{{ {query} }}"), expected.clone()).await;
+        runner.assert_data(&format!("{{ {} }}", query.replace("top", "top: topOfObject")), expected).await;
     }
+}
+
+/// Each package needs all packages after it. The references to one package share what it requires.
+#[tokio::test]
+async fn references_that_many_others_need_are_resolved_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let sdl = "extend type Query { package(id: Int): Package needs(of: Int): [Package] } type Package { size: Int }";
+    let needs = Resolver::new(move |call| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        async move {
+            let needed = call.args.int("of")? + 1..30;
+            Ok(needed.map(|id| call.root_field("Package", "package", json!({ "id": id }))).collect::<Vec<_>>())
+        }
+    });
+    let package = Resolver::new(|call| async move {
+        let EngineValue::List(needed) = call.query.get("needs")? else { panic!("expected a list") };
+        Ok(call.new_object("Package", json!({ "size": needed.len() })))
+    });
+    let runner = module(sdl)
+        .field("Query.needs", needs)
+        .field("Query.package", package.query(required("Query", "needs(of: $id) { size }").argument("id", "id")))
+        .engine();
+    runner.assert_data("{ package(id: 0) { size } }", json!({ "package": { "size": 29 } })).await;
+    assert_eq!(30, calls.load(Ordering::SeqCst));
 }
 
 /// The arguments decide what the root field requires, and both references read the same node.
@@ -721,30 +755,38 @@ async fn references_that_lead_in_a_circle_are_errors() {
 async fn references_to_fields_that_require_themselves_are_errors() {
     let sdl = "type Thing { x: Int }
         extend type Query { own: Thing real: Thing first: Thing realFirst: Thing second: Thing realSecond: Thing }";
-    let needs = |field: &'static str| {
+    let needs = |field: &'static str, of_object: bool| {
         let thing = Resolver::new(move |call| async move {
-            let x = child(&call.query, field)?.int("x")?;
+            let query = if of_object { &call.object } else { &call.query };
+            let x = child(query, field)?.int("x")?;
             Ok(call.new_object("Thing", json!({ "x": x })))
         });
-        thing.query(required("Query", &format!("{field} {{ x }}")))
+        let required = required("Query", &format!("{field} {{ x }}"));
+        if of_object {
+            thing.object(required)
+        } else {
+            thing.query(required)
+        }
     };
-    let runner = module(sdl)
-        .field("Query.own", refer("Thing", "real"))
-        .field("Query.real", needs("own"))
-        .field("Query.first", refer("Thing", "realFirst"))
-        .field("Query.realFirst", needs("second"))
-        .field("Query.second", refer("Thing", "realSecond"))
-        .field("Query.realSecond", needs("first"))
-        .engine();
-    for query in ["{ own { x } }", "{ real { x } }", "{ first { x } }", "{ first { x } second { x } }"] {
-        let answer = tokio::time::timeout(Duration::from_secs(10), runner.run(query)).await;
-        let errors = errors(&answer.expect("it waits forever"));
-        assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{query} {errors:?}");
+    for of_object in [false, true] {
+        let runner = module(sdl)
+            .field("Query.own", refer("Thing", "real"))
+            .field("Query.real", needs("own", of_object))
+            .field("Query.first", refer("Thing", "realFirst"))
+            .field("Query.realFirst", needs("second", of_object))
+            .field("Query.second", refer("Thing", "realSecond"))
+            .field("Query.realSecond", needs("first", of_object))
+            .engine();
+        for query in ["{ own { x } }", "{ real { x } }", "{ first { x } }", "{ first { x } second { x } }"] {
+            let answer = tokio::time::timeout(Duration::from_secs(10), runner.run(query)).await;
+            let errors = errors(&answer.expect("it waits forever"));
+            assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{query} {errors:?}");
+        }
     }
 }
 /// Whether the error says that something needs itself.
 fn is_circle(error: &str) -> bool {
-    error.contains("only there after the same check") || error.contains("100 operations within each other")
+    error.contains("only there after the same check")
 }
 
 /// The check of each user reads the boss, and the boss is a reference to a user.
