@@ -17,6 +17,8 @@ enum Entries<K, V> {
     Single(K, V),
     /// Two indexes, where `overrides` wins. `flattened` is the merged map, built by the first lookup.
     Composite { base: Index<K, V>, overrides: Index<K, V>, flattened: OnceLock<HashMap<K, V>> },
+    /// Two indexes that are looked at one after the other. `overrides` wins.
+    Layered { base: Index<K, V>, overrides: Index<K, V> },
 }
 
 impl<K, V> Clone for Index<K, V> {
@@ -38,9 +40,16 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
 
     /// The value for a key. On a merged index the first call builds a hash map of all entries and keeps it.
     pub fn get(&self, key: &K) -> Option<&V> {
-        match self.0.as_deref()? {
-            Entries::Single(own, value) => (own == key).then_some(value),
-            Entries::Composite { flattened, .. } => flattened.get_or_init(|| self.flatten()).get(key),
+        let mut index = self;
+        loop {
+            match index.0.as_deref()? {
+                Entries::Single(own, value) => return (own == key).then_some(value),
+                Entries::Composite { flattened, .. } => return flattened.get_or_init(|| index.flatten()).get(key),
+                Entries::Layered { base, overrides } => match overrides.get(key) {
+                    Some(value) => return Some(value),
+                    None => index = base,
+                },
+            }
         }
     }
 
@@ -55,6 +64,17 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
                 overrides: overrides.clone(),
                 flattened: OnceLock::new(),
             }))),
+        }
+    }
+
+    /// The same as `merge`, but the hash map of this index is not built again for the result. For a large index that
+    /// is combined with many small ones. A lookup goes through all layers.
+    #[must_use]
+    pub fn layer(&self, overrides: &Self) -> Self {
+        match (&self.0, &overrides.0) {
+            (None, _) => overrides.clone(),
+            (_, None) => self.clone(),
+            _ => Self(Some(Arc::new(Entries::Layered { base: self.clone(), overrides: overrides.clone() }))),
         }
     }
 
@@ -76,7 +96,9 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
                     result.insert(key.clone(), value.clone());
                 }
                 // The base comes off the stack first, so that the overrides replace its entries.
-                Some(Entries::Composite { base, overrides, .. }) => to_visit.extend([overrides, base]),
+                Some(Entries::Composite { base, overrides, .. } | Entries::Layered { base, overrides }) => {
+                    to_visit.extend([overrides, base]);
+                }
             }
         }
         result
@@ -88,7 +110,10 @@ impl<K, V> Drop for Index<K, V> {
     fn drop(&mut self) {
         let mut to_drop = vec![self.0.take()];
         while let Some(entries) = to_drop.pop() {
-            if let Some(Entries::Composite { mut base, mut overrides, .. }) = entries.and_then(Arc::into_inner) {
+            if let Some(
+                Entries::Composite { mut base, mut overrides, .. } | Entries::Layered { mut base, mut overrides },
+            ) = entries.and_then(Arc::into_inner)
+            {
                 to_drop.extend([base.0.take(), overrides.0.take()]);
             }
         }
