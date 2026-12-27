@@ -12,11 +12,14 @@ use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 use crate::runtime::tests::failure;
 
-const SCHEMA: &str = "extend type Query { zebra: String @resolver, alpha: String @resolver, plain: Int, user: User }
-    type User @resolver { id: ID! }";
+const SCHEMA: &str = "extend type Query { zebra: String @resolver, alpha: String @resolver }
+    type User @resolver { id: ID!, plain: Int }";
 
 /// Validates with resolvers for these fields of `Query`, and for these nodes.
 fn validate(fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
+    validate_schema(SCHEMA, fields, nodes)
+}
+fn validate_schema(sdl: &str, fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
     let mut registry = DispatcherRegistry::default();
     for field in fields {
         let dispatcher = FieldResolverDispatcherImpl::new(Arc::new(TestResolver::new(field))).unwrap();
@@ -28,12 +31,12 @@ fn validate(fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
     }
     let context = MissingResolverValidationCtx { dispatcher_registry: Arc::new(registry) };
     // The defaults add `Query.node` and `Query.nodes`, which have resolvers of their own.
-    MissingResolverValidator::new(schema(SCHEMA)).validate(&context)
+    MissingResolverValidator::new(schema(sdl)).validate(&context)
 }
 
 fn missing(fields: &[&str], nodes: &[&str]) -> (Vec<String>, Vec<String>, Throwable) {
     let error = failure::<MissingResolversException>(validate(fields, nodes));
-    let MissingResolversException { fields, nodes } = error.downcast_ref().cloned().unwrap();
+    let MissingResolversException { fields, nodes, .. } = error.downcast_ref().cloned().unwrap();
     (fields, nodes, error)
 }
 
@@ -51,4 +54,17 @@ fn missing_resolvers() {
     let (_, _, error) = missing(&[], &[]);
     let expected = "Fields without resolvers: Query.alpha, Query.zebra. Types without node resolvers: User.";
     assert_contains(&error, &[expected]);
+}
+
+/// No object above them could have the value.
+#[test]
+fn fields_that_would_always_be_null() {
+    let sdl =
+        "extend type Query { plain: Int, given: Int, shop: Shop } extend type Mutation { remove: Item, shop: Shops }
+        type Shop @namespaceType { open: Boolean, item: Item @resolver, up: Query @parent } type Shops @namespaceType { close: Boolean! }
+        type Item { name: String }";
+    let error = failure::<MissingResolversException>(validate_schema(sdl, &["given"], &[]));
+    let fields =
+        "always be null, because nothing gives them a value: Mutation.remove, Query.plain, Shop.open, Shops.close.";
+    assert_contains(&error, &["Fields without resolvers: Shop.item.", fields]);
 }

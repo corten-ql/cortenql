@@ -61,6 +61,7 @@
 - A service does not start if a type implements `Node` without `@resolver`. Before, `node(id:)` and references to such a type did not work, and only a request showed it.
 - A service does not start if a `@parent` field has a type that no object above it can have. Before, the field was always null.
 - A service does not start if the `pageInfo` of a `@connection` has another type than `PageInfo`. Before, each request for the page failed.
+- A service does not start if a field of `Query`, `Mutation` or a `@namespaceType` has neither `@resolver` nor a resolver, and the error names all of them. Before, such a field was null in every response, so a mutation that forgot `@resolver` looked as if it had run. `with_lenient_resolver_validation(true)` still allows it.
 
 ## 0.2.0 - 2026-12-26
 

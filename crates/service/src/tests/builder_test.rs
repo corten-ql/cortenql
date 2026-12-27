@@ -155,8 +155,9 @@ async fn new_code_can_reuse_the_schemas() {
 async fn each_engine_has_its_own_document_provider() {
     let ids = Arc::new(Mutex::new(vec![]));
     let add = ids.clone();
-    let module = Module::new("test").value("Query.hidden", json!("value"));
-    let builder = module.builder("extend type Query { visible: String  hidden: String @inaccessible @resolver }");
+    let module = Module::new("test").value("Query.hidden", json!("value")).value("Query.visible", json!(null));
+    let builder =
+        module.builder("extend type Query { visible: String @resolver  hidden: String @inaccessible @resolver }");
     let cortenql = builder.with_document_provider_factory(Arc::new(move |id, schema| {
         add.lock().unwrap().push((id.clone(), fields_of_query(schema).len()));
         Arc::new(NoOpPreparsedDocumentProvider)

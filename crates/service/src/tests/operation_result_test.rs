@@ -114,7 +114,7 @@ async fn a_subscription_gives_a_complete_result_for_each_event() {
     let module = Module::new("test/counts").field("Subscription.count", |_, _| async {
         Ok(EventSource::value(stream::iter([1, 2].map(|event| Ok(json!(event).into()))).boxed()))
     });
-    let sdl = "extend type Query { field: String }  extend type Subscription { count: Int! @resolver }";
+    let sdl = "extend type Subscription { count: Int! @resolver }";
     let cortenql = module.builder(sdl).build().await.unwrap();
 
     let result = execute(&cortenql, "subscription { count }", true).await;
