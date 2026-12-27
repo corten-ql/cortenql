@@ -194,8 +194,7 @@ impl Told {
             if field.request.probe.forgotten.contains(name.as_str()) {
                 continue;
             }
-            // The same field with other arguments is another field.
-            let mut variants: Vec<IndexMap<Name, Node<ast::Field>>> = Vec::new();
+            let mut by_type = IndexMap::default();
             for occurrence in &needed.occurrences {
                 let on = &occurrence.on;
                 let syntax = match occurrence.is_known {
@@ -206,15 +205,11 @@ impl Told {
                     }
                     false => None,
                 };
-                let Some(syntax) = syntax else { continue };
-                match variants.iter_mut().find(|by_type| by_type[0].arguments == syntax.arguments) {
-                    Some(by_type) => _ = by_type.entry(on.clone()).or_insert(syntax),
-                    None => variants.push(IndexMap::from_iter([(on.clone(), syntax)])),
+                if let Some(syntax) = syntax {
+                    by_type.entry(on.clone()).or_insert(syntax);
                 }
             }
-            for (by_type, on, syntax) in
-                variants.iter().flat_map(|by_type| by_type.iter().map(move |(on, syntax)| (by_type, on, syntax)))
-            {
+            for (on, syntax) in &by_type {
                 // The field of an interface is also that of the types that implement it.
                 if by_type.keys().any(|other| schema.is_subtype(other, on)) {
                     continue;
@@ -261,16 +256,15 @@ impl Told {
 /// The client chooses its aliases without knowing what resolvers and access checks require. If it calls the email
 /// `name`, and a resolver requires the name, a resolver that is told both could only give a value for one of them.
 #[derive(Default)]
-struct ResponseNames(HashMap<Name, Vec<(Name, Node<ast::Field>)>>);
+struct ResponseNames(HashMap<Name, Vec<(Name, Name)>>);
 impl ResponseNames {
     /// Adds a field that is selected on this type. Gives a new alias for it if another field has its name already.
     fn alias_for(&mut self, schema: &Schema, on: &Name, field: &Node<ast::Field>) -> Option<Name> {
-        let is_free = |others: &Vec<(Name, Node<ast::Field>)>| {
+        let is_free = |others: &Vec<(Name, Name)>| {
             others.iter().all(|(other_on, other)| {
-                let is_same = other.name == field.name && other.arguments == field.arguments;
                 // An object only has the fields of its own type.
                 let is_apart = other_on != on && [on, other_on].iter().all(|it| schema.get_object(it).is_some());
-                is_same || is_apart
+                *other == field.name || is_apart
             })
         };
         let name = field.response_name();
@@ -281,7 +275,7 @@ impl ResponseNames {
             }
             alias = Some(Name::new_unchecked(&format!("{name}_{number}")));
         }
-        self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default().push((on.clone(), field.clone()));
+        self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default().push((on.clone(), field.name.clone()));
         alias
     }
 }
