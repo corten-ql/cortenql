@@ -535,6 +535,37 @@ async fn a_reference_requires_other_fields_of_a_selective_node_than_the_operatio
     }
 }
 
+/// The resolver leaves out an input field, and a required selection of the root field uses it as a variable.
+#[tokio::test]
+async fn input_fields_that_a_reference_leaves_out_have_their_defaults() {
+    let sdl = "input Filter { onlyMine: Boolean = true limit: Int! = 2 }
+        extend type Query { feed(filter: Filter!): Feed posts(onlyMine: Boolean, limit: Int!): String top: Feed }
+        type Feed { text: String }";
+    let posts =
+        Resolver::new(|call| async move { Ok(json!(format!("{} {}", call.args["onlyMine"], call.args["limit"]))) });
+    let feed =
+        Resolver::new(|call| async move { Ok(call.new_object("Feed", json!({ "text": call.query.text("posts")? }))) });
+    let needs = required("Query", "posts(onlyMine: $onlyMine, limit: $limit)");
+    let needs = needs.argument("onlyMine", "filter.onlyMine").argument("limit", "filter.limit");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let checker = Checker::new(move |args, _| {
+        log.lock().unwrap().push(args["filter"].clone());
+        Ok(())
+    });
+    let runner = module(sdl)
+        .field("Query.posts", posts)
+        .field("Query.feed", feed.query(needs))
+        .field("Query.top", refer_with("Feed", "feed", json!({ "filter": { "limit": 3 } })))
+        .checker("Query.feed", checker)
+        .engine();
+    for query in ["{ feed: top { text } }", "{ feed(filter: { limit: 3 }) { text } }"] {
+        runner.assert_data(query, json!({ "feed": { "text": "true 3" } })).await;
+    }
+    let filter = json!({ "limit": 3, "onlyMine": true });
+    assert_eq!(vec![filter.clone(), filter], *seen.lock().unwrap());
+}
+
 /// Each package needs all packages after it. The references to one package share what it requires.
 #[tokio::test]
 async fn references_that_many_others_need_are_resolved_once() {
