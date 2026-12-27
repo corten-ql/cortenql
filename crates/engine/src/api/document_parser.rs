@@ -12,9 +12,10 @@ use cortenql_graphql::ast_node::syntax_error;
 /// How deeply selections and values can be nested.
 ///
 /// Upstream sets no limit. On the JVM a document that is too deep fails with a `StackOverflowError`,
-/// but here it would end the process, so there has to be one. The parser needs the most stack: with the
-/// usual 2 MiB of a thread it gets to about 660 levels in a debug build and 2,300 in a release build.
-pub const MAX_DEPTH: usize = 610;
+/// but here it would end the process, so there has to be one. A debug build needs the most stack: with the usual
+/// 2 MiB of a thread, parsing gets to about 660 levels and planning a query to about 490. Queries of real clients
+/// have less than 50.
+pub const MAX_DEPTH: usize = 250;
 
 /// Parses a document of any length. Use [`parse_document_cached`] for text that is parsed repeatedly.
 pub fn parse_document(text: &str) -> Result<Document, Throwable> {

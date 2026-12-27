@@ -166,3 +166,10 @@ fn and() {
     assert_solves(Resolution::Drop, &with_directive, Some(true), Some(&["Foo"]));
     assert_solves(Resolution::Drop, &with_directive, Some(false), Some(&["Bar"]));
 }
+
+/// A query can repeat a condition on each level. Then it still counts once.
+#[test]
+fn the_same_directive_twice() {
+    let once = of(&[skip_var()]);
+    assert_eq!(once, once.with_directive(&skip_var()).unwrap());
+}

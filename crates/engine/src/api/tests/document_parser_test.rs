@@ -23,7 +23,7 @@ fn nested(depth: usize) -> String {
 }
 #[test]
 fn parses_deeply_nested_documents() {
-    let document = parse_document(&nested(600)).unwrap();
+    let document = parse_document(&nested(MAX_DEPTH - 1)).unwrap();
     assert_eq!(1, document.definitions[0].as_operation_definition().unwrap().selection_set.len());
 }
 /// Without a limit this would overflow the stack and end the process.
