@@ -20,6 +20,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A resolver that leads to itself through `ctx.root_field_ref` fails with an error. If the root field behind the reference requires the field that gives the reference, as with `query = "viewer { name }"`, the request waited forever before.
 - A root field behind a `ctx.root_field_ref` gets everything that it requires with `query = "..."`, also if the client reads other fields of the same node and the resolver of the node has `isSelective: true`. Before, it failed with "A required value could not be read".
 - A request no longer waits forever if a batch resolver needs a `ctx.root_field_ref`, and the root field behind it requires the same batch field of another object, as in `viewer { displayName }`.
 - A request with two mutations no longer waits forever if the first one gives a `ctx.root_field_ref`, the type of the object has an access check, and the client only asks for `__typename` or nothing that has to be loaded. Before, the second mutation could take the object away while the check was still running.

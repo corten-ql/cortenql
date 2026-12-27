@@ -685,6 +685,37 @@ async fn references_that_lead_in_a_circle_are_errors() {
     }
 }
 
+/// What the root field behind the reference requires leads to the same reference again.
+#[tokio::test]
+async fn references_to_fields_that_require_themselves_are_errors() {
+    let sdl = "type Thing { x: Int }
+        extend type Query { own: Thing real: Thing first: Thing realFirst: Thing second: Thing realSecond: Thing }";
+    let needs = |field: &'static str| {
+        let thing = Resolver::new(move |call| async move {
+            let x = child(&call.query, field)?.int("x")?;
+            Ok(call.new_object("Thing", json!({ "x": x })))
+        });
+        thing.query(required("Query", &format!("{field} {{ x }}")))
+    };
+    let runner = module(sdl)
+        .field("Query.own", refer("Thing", "real"))
+        .field("Query.real", needs("own"))
+        .field("Query.first", refer("Thing", "realFirst"))
+        .field("Query.realFirst", needs("second"))
+        .field("Query.second", refer("Thing", "realSecond"))
+        .field("Query.realSecond", needs("first"))
+        .engine();
+    for query in ["{ own { x } }", "{ real { x } }", "{ first { x } }", "{ first { x } second { x } }"] {
+        let answer = tokio::time::timeout(Duration::from_secs(10), runner.run(query)).await;
+        let errors = errors(&answer.expect("it waits forever"));
+        assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{query} {errors:?}");
+    }
+}
+/// Whether the error says that something needs itself.
+fn is_circle(error: &str) -> bool {
+    error.contains("only there after the same check") || error.contains("100 operations within each other")
+}
+
 /// The check of each user reads the boss, and the boss is a reference to a user.
 #[tokio::test]
 async fn checks_that_need_each_other_through_references_are_errors() {
@@ -718,8 +749,7 @@ async fn checks_that_need_each_other_through_references_are_errors() {
     for (id, query) in (1..=3).flat_map(|id| queries.map(|query| (id, query))) {
         let result = runner.run_with(&format!("query($id: Int) {{ {query} }}"), json!({ "id": id })).await;
         let errors = errors(&result);
-        let is_expected = |error: &String| error.contains("only there after the same check");
-        assert!(!errors.is_empty() && errors.iter().all(is_expected), "{errors:?}");
+        assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{errors:?}");
         assert!(data(&result).as_object().unwrap().values().all(JsonValue::is_null));
     }
     runner.assert_data("{ me(id: 4) { name } }", json!({"me": {"name": "user 4"}})).await;
@@ -751,8 +781,7 @@ async fn a_check_that_needs_a_field_with_the_checked_object_is_an_error() {
             ["{ viewer { name } }", "{ all { name } }", "{ page { viewer { name } } viewer { name } all { name } }"]
         {
             let errors = errors(&runner.run(query).await);
-            let is_expected = |error: &String| error.contains("only there after the same check");
-            assert!(!errors.is_empty() && errors.iter().all(is_expected), "{requires} {query} {errors:?}");
+            assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{requires} {query} {errors:?}");
         }
     }
 }

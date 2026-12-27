@@ -354,7 +354,7 @@ impl EngineImpl {
         let parent = parent.with_plan(PlanParameters { caller_override, ..PlanParameters::clone(&parent.plan) });
         // In the query result of the request, so that other references in the namespace share it.
         let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
-        let query_engine_result = parent.request.query_result_of_references(&parent.plan.query_engine_result, path);
+        let query_engine_result = parent.request.query_result_of_references(&parent.plan, path);
         let parent = parent.with_plan(PlanParameters { query_engine_result, ..PlanParameters::clone(&parent.plan) });
 
         let mut variables = selection_set.variables()?;
