@@ -167,7 +167,8 @@ impl DispatcherRegistryFactory {
         Ok((fields, types))
     }
 
-    /// Fails if the factory has a checker for an interface, a field of one, a union or a root type.
+    /// Fails if the factory has a checker for an interface, a field of one, a union or a root type, or for a type that
+    /// groups mutations.
     ///
     /// Values always have an object type, so the engine never looks for a checker of the others. The object of a root
     /// type is not the value of a field, and only those are checked.
@@ -184,12 +185,20 @@ impl DispatcherRegistryFactory {
             }
         }
         for ty in schema.schema().types.values() {
+            let name = ty.name();
+            if schema.is_mutation_namespace_type(name) && factory.checker_executor_for_type(schema, name)?.is_some() {
+                // The object of a type is only checked once the field has it, and its fields have started by then.
+                return Err(IllegalArgumentException(format!(
+                    "The access check for the type {name} would only run after its mutations. Check the field that leads \
+                     to it, or its fields, instead."
+                ))
+                .into());
+            }
             let (kind, interface) = match ty {
                 ExtendedType::Interface(interface) => ("interface", Some(interface)),
                 ExtendedType::Union(_) => ("union", None),
                 _ => continue,
             };
-            let name = ty.name();
             if factory.checker_executor_for_type(schema, name)?.is_some() {
                 return unused(format!("the {kind} {name}"), "Check its object types instead.");
             }

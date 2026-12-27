@@ -260,6 +260,24 @@ fn checkers_that_would_never_run_are_refused() {
     }
 }
 
+/// The mutations in it have started before the object is checked.
+#[test]
+fn checkers_of_types_that_group_mutations_are_refused() {
+    let schema = schema(
+        "extend type Mutation { shop: Shop } type Shop @namespaceType { close: Boolean @resolver }
+        extend type Query { info: Info } type Info @namespaceType { open: Boolean @resolver }",
+    );
+    let create = |coordinate| {
+        let checker_executor_factory = Checkers::one(coordinate, TestChecker::default());
+        DispatcherRegistryFactory { checker_executor_factory, ..factory(&schema) }.create(&schema, &[], &[])
+    };
+    let error = failure::<IllegalArgumentException>(create("Shop"));
+    assert_contains(&error, &["The access check for the type Shop would only run after its mutations."]);
+    for allowed in ["Info", "Mutation.shop", "Shop.close"] {
+        create(allowed).unwrap();
+    }
+}
+
 #[test]
 fn missing_resolvers() {
     let schema = schema("type Foo { a: Int @resolver }");
