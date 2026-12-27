@@ -114,18 +114,18 @@ async fn each_event_loads_a_shared_reference_again() {
         });
         let current = Resolver::new(move |call| {
             let title = format!("version {}", loads.fetch_add(1, SeqCst));
-            async move { Ok(call.new_object("Book", json!({ "title": title }))) }
+            async move { Ok(call.new_object("Book", json!({ "id": "1", "title": title }))) }
         });
         // The field with the check starts before the book is loaded.
         let runner = books.runner(|module| {
             let module = module.field("Subscription.shared", changed).field("Query.current", current);
             module.checker("Book.title", Checker::allowing())
         });
-        let mut results = start(&runner, "subscription { shared { title } }").await;
+        let mut results = start(&runner, "subscription { shared { id title } }").await;
         for version in 0..3 {
             books.send(Ok(json!("changed")));
             let result = next(&mut results).await.unwrap();
-            let expected = json!({"shared": {"title": format!("version {version}")}});
+            let expected = json!({"shared": {"id": "1", "title": format!("version {version}")}});
             assert_eq!((expected, vec![]), (data(&result), errors(&result)));
         }
     }

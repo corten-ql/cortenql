@@ -100,14 +100,45 @@ impl LazyEngineObjectData {
     ) -> BoxFuture<'a, Result<Option<ObjectData>, Throwable>> {
         match self {
             Self::Node(node) => async move { node.resolve_data(selections, context).await.map(Some) }.boxed(),
-            Self::RootField(reference) => reference.resolve_data(selections, context).boxed(),
+            Self::RootField(reference) => {
+                async move { reference.resolve_data(selections, context).await.map(|(data, _)| data) }.boxed()
+            }
+        }
+    }
+    /// Like [`resolve_data`](Self::resolve_data), but also waits until it is known whether there is an object, since a
+    /// root field can give another reference.
+    ///
+    /// Two places can have the same reference, and only the first one has it resolved. If there is a selective resolver
+    /// behind it, that one was told what the first place needs, so it is asked again for this place.
+    pub async fn resolve_to_object(
+        &self,
+        selections: &Arc<dyn EngineSelectionSet>,
+        context: &EngineExecutionContextImpl,
+    ) -> Result<Option<ObjectData>, Throwable> {
+        let Self::RootField(reference) = self else { return self.resolve_data(selections, context).await };
+        let mut reference = reference.clone();
+        let mut seen = Vec::new();
+        loop {
+            let (data, is_of_other_place) = reference.resolve_data(selections, context).await?;
+            let Some(data) = data else { return Ok(None) };
+            match Self::of(&data) {
+                Some(Self::RootField(next)) if is_of_other_place => {
+                    if seen.is_empty() {
+                        // The other place goes first. Its failure can be about its selections, so it does not count.
+                        let _ = Self::existing(data).await;
+                    }
+                    next.add_to(&mut seen)?;
+                    reference = next;
+                }
+                _ => return Self::existing(data).await,
+            }
         }
     }
     /// Waits until it is known whether there is an object, if this one is a reference that a root field gave. `None` if
     /// it leads to null. Fails if it leads to a failure, such as that of an access check.
     ///
     /// The place of the root field resolves the reference.
-    pub async fn existing(data: ObjectData) -> Result<Option<ObjectData>, Throwable> {
+    async fn existing(data: ObjectData) -> Result<Option<ObjectData>, Throwable> {
         let end = match Self::of(&data) {
             Some(Self::RootField(reference)) => reference.object().await?,
             _ => Some(data.clone()),
@@ -481,7 +512,13 @@ impl ObjectRootFieldReference {
                 None => data,
             })
         });
-        *self.result.lock().unwrap_or_else(PoisonError::into_inner) = Some(result.clone());
+        {
+            // Those who read the reference get what the first place has, or the next one if that gave up.
+            let mut first = self.result.lock().unwrap_or_else(PoisonError::into_inner);
+            if first.as_ref().is_none_or(|first| first.as_ref().is_err_and(|failure| failure.is_cancellation())) {
+                *first = Some(result.clone());
+            }
+        }
         // The request can have ended meanwhile, and then nothing else would clear what was just stored.
         if context.request.is_released() {
             LazyEngineObjectData::RootField(self.clone()).clear();
@@ -513,26 +550,31 @@ impl ObjectRootFieldReference {
         let mut result = self.result().await?;
         let mut seen: Vec<Arc<Self>> = Vec::new();
         while let Some(LazyEngineObjectData::RootField(next)) = result.as_ref().and_then(LazyEngineObjectData::of) {
-            if seen.iter().any(|seen| Arc::ptr_eq(seen, &next)) {
-                let path = next.root_field_path.join(".");
-                return Err(illegal_state(format!("The reference to the root field `{path}` leads to itself")));
-            }
+            next.add_to(&mut seen)?;
             result = next.result().await?;
-            seen.push(next);
         }
         Ok(result)
     }
+    /// Notes that a chain of references went through this one. Fails if it did before.
+    fn add_to(self: &Arc<Self>, seen: &mut Vec<Arc<Self>>) -> Result<(), Throwable> {
+        if seen.iter().any(|seen| Arc::ptr_eq(seen, self)) {
+            let path = self.root_field_path.join(".");
+            return Err(illegal_state(format!("The reference to the root field `{path}` leads to itself")));
+        }
+        seen.push(self.clone());
+        Ok(())
+    }
 
     /// Resolves the field with the selections of this place, unless another place did already and it makes no
-    /// difference. `None` if the field is null.
-    pub async fn resolve_data(
+    /// difference. Gives `None` if the field is null, and whether the result is that of another place.
+    async fn resolve_data(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
-    ) -> Result<Option<ObjectData>, Throwable> {
+    ) -> Result<(Option<ObjectData>, bool), Throwable> {
         if self.is_selective(&context.request)? {
             // The request resolves the field once for equal selections.
-            return self.resolve(selections, context).await;
+            return Ok((self.resolve(selections, context).await?, false));
         }
         let field = context.execution.as_ref().filter(|place| place.field.is_some());
         let field = field.map(|place| Awaited::value(place)).transpose()?;
@@ -544,12 +586,12 @@ impl ObjectRootFieldReference {
         let mut is_resolved = self.is_resolved.lock().await;
         drop(waiting);
         if *is_resolved {
-            return self.result().await;
+            return Ok((self.result().await?, true));
         }
         *resolving() = field;
         let result = self.resolve(selections, context).await;
         *is_resolved = true;
-        result
+        Ok((result?, false))
     }
 }
 impl EngineObject for ObjectRootFieldReference {

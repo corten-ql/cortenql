@@ -895,10 +895,7 @@ async fn resolve_lazy_data(
     let is_root_field = matches!(lazy, LazyEngineObjectData::RootField(_));
     let selections = engine_selection_set(parameters, &context, is_root_field)?;
     let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
-    match lazy.resolve_data(&selections, &context).await? {
-        Some(data) => LazyEngineObjectData::existing(data).await,
-        None => Ok(None),
-    }
+    lazy.resolve_to_object(&selections, &context).await
 }
 
 /// Fetches the fields of the objects in a list, or in lists in it.

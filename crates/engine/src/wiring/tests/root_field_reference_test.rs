@@ -9,6 +9,7 @@ use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
 use crate::api::caller::Caller;
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::runtime::object_data::lazy::as_object_data;
@@ -279,6 +280,72 @@ async fn a_selective_resolver_is_told_what_each_place_needs() {
     let runner = posts().field("Query.person", person.selective()).engine();
     let expected = json!({"a": {"owner": {"name": "NAME"}}, "b": {"owner": {"email": "EMAIL"}}});
     runner.assert_data("{ a: post(at: 1) { owner { name } } b: post(at: 2) { owner { email } } }", expected).await;
+}
+
+/// Both places have the same reference, and its root field gives another one, or a node.
+#[tokio::test]
+async fn a_selective_resolver_behind_other_references_is_told_what_each_place_needs() {
+    let sdl = "extend type Query { pair: Pair me: User same: User user: User byId: User } type Pair { a: User b: User }
+        type User implements Node { id: ID! name: String email: String }";
+    // The user with the email takes longer.
+    async fn user(selections: Arc<dyn EngineSelectionSet>, id: Option<&str>) -> Outcome<JsonValue> {
+        let has_email = selections.contains_field("User", "email")?;
+        if has_email {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        let user = if has_email { json!({"email": "EMAIL"}) } else { json!({"name": "NAME"}) };
+        Ok(id.map_or(user.clone(), |id| json!({"id": id, "name": user["name"], "email": user["email"]})))
+    }
+    for target in ["user", "byId"] {
+        let pair = Resolver::new(|call| async move {
+            let me = call.root_field("User", "me", json!({}));
+            let pair = call.context.full_schema().schema().get_object("Pair").unwrap().clone();
+            Ok(EngineValue::from(EngineObjectDataBuilder::from(pair).put("a", me.clone()).put("b", me).build()))
+        });
+        let by_field = Resolver::new(|call| async move {
+            let user = user(call.selections.clone().unwrap(), Some("1")).await?;
+            Ok(call.new_object("User", user))
+        });
+        let by_id = NodeResolver::new(|selector, context| async move {
+            let user = user(selector.selections.clone(), None).await?;
+            Ok(object(context.full_schema(), "User", user) as _)
+        });
+        let runner = module(sdl)
+            .field("Query.pair", pair)
+            .field("Query.me", refer("User", "same"))
+            .field("Query.same", refer("User", target))
+            .field("Query.user", by_field.selective())
+            .field("Query.byId", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+            .node("User", by_id.selective())
+            .engine();
+        let expected = json!({"pair": {"a": {"name": "NAME", "id": "1"}, "b": {"id": "1", "email": "EMAIL"}}});
+        runner.assert_data("{ pair { a { name id } b { id email } } }", expected).await;
+    }
+}
+
+/// The place that comes first gets an error, because of what it selects.
+#[tokio::test]
+async fn a_failure_of_one_place_is_not_that_of_the_others() {
+    let sdl = "extend type Query { pair: Pair me: User user: User } type Pair { a: User b: User }
+        type User { name: String email: String }";
+    let pair = Resolver::new(|call| async move {
+        let me = call.root_field("User", "me", json!({}));
+        let pair = call.context.full_schema().schema().get_object("Pair").unwrap().clone();
+        Ok(EngineValue::from(EngineObjectDataBuilder::from(pair).put("a", me.clone()).put("b", me).build()))
+    });
+    let user = Resolver::new(|call| async move {
+        if call.selections.clone().unwrap().contains_field("User", "email")? {
+            return Err(failure("no email"));
+        }
+        Ok(call.new_object("User", json!({"name": "Ada"})))
+    });
+    let runner = module(sdl).field("Query.pair", pair).field("Query.me", refer("User", "user"));
+    let runner = runner.field("Query.user", user.selective()).engine();
+    for query in ["{ pair { a { name } b { email } } }", "{ pair { b { email } a { name } } }"] {
+        let result = runner.run(query).await;
+        assert_eq!(json!({"pair": {"a": {"name": "Ada"}, "b": null}}), data(&result));
+        assert_eq!(vec!["/pair/b"], error_paths(&result));
+    }
 }
 
 /// The resolvers make their references once and give them for each request.

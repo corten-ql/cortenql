@@ -17,6 +17,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- If two places of a query have the same reference to a root field, each of them gets the fields that it selects, also if the root field gives another reference. Before, a field could be null without an error if a resolver behind the reference has `isSelective: true`.
 - A resolver can keep a reference and give it again for another request. So a subscription can send the same one for each event, such as one `ctx.node_ref` that is made before the events start. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
 - If two places of a query have the same reference to a root field, each of them gets the fields that it selects, also if the root field gives another reference. Before, a field could be null without an error if a resolver behind the reference has `isSelective: true`.
 - A resolver can keep a reference and give it again for another request, or for the next mutation of the same one. So a subscription can send the same one for each event, such as one `ctx.node_ref` that is made before the events start. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
