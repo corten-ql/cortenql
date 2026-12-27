@@ -7,10 +7,11 @@ use std::collections::HashMap;
 
 use apollo_compiler::ast::{Argument, InputValueDefinition, Selection, Value, VariableDefinition};
 use apollo_compiler::schema::ExtendedType;
-use apollo_compiler::{Name, Node, Schema};
+use apollo_compiler::{Name, Node};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use serde_json::Value as JsonValue;
 
+use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 
 /// What a field of a JSON object takes besides the text of its name and its value: the name and its hash.
@@ -19,7 +20,7 @@ const ENTRY: usize = size_of::<String>() + size_of::<usize>();
 /// Adds up the arguments of the selections of one document. Each fragment and each variable is only looked at once.
 /// Too large numbers become `usize::MAX`.
 pub(crate) struct ArgumentSize<'a> {
-    schema: &'a Schema,
+    schema: &'a EngineSchema,
     fragments: &'a FragmentDefinitions,
     /// The bytes that each variable takes.
     variables: HashMap<&'a str, usize>,
@@ -27,12 +28,15 @@ pub(crate) struct ArgumentSize<'a> {
     known: HashMap<&'a Name, usize>,
     /// The default values measured so far, by their address in the schema.
     defaults: HashMap<*const Value, usize>,
+    /// The arguments that a field of a type can have, see [`Self::arguments`].
+    arguments: HashMap<(&'a Name, &'a Name), Vec<&'a [Node<InputValueDefinition>]>>,
 }
 impl<'a> ArgumentSize<'a> {
     /// `variables` are the coerced values, with their default values.
-    pub fn new(schema: &'a Schema, fragments: &'a FragmentDefinitions, variables: &'a JsonMap) -> Self {
+    pub fn new(schema: &'a EngineSchema, fragments: &'a FragmentDefinitions, variables: &'a JsonMap) -> Self {
         let variables = variables.iter().map(|(name, value)| (name.as_str(), value_bytes(value))).collect();
-        Self { schema, fragments, variables, known: HashMap::new(), defaults: HashMap::new() }
+        let (known, defaults, arguments) = Default::default();
+        Self { schema, fragments, variables, known, defaults, arguments }
     }
 
     /// The bytes that the values of the variables will take, each of them once. They are measured as the client sent
@@ -48,7 +52,7 @@ impl<'a> ArgumentSize<'a> {
         }))
     }
     fn sent(&mut self, value: &JsonValue, ty: &'a Name) -> usize {
-        let content = match (value, self.schema.types.get(ty)) {
+        let content = match (value, self.schema.schema().types.get(ty)) {
             (JsonValue::Array(items), _) => sum(items.iter().map(|item| self.sent(item, ty))),
             (JsonValue::Object(fields), Some(ExtendedType::InputObject(input))) => {
                 sum(input.fields.values().map(|field| {
@@ -72,8 +76,11 @@ impl<'a> ArgumentSize<'a> {
         sum(selections.iter().map(|selection| match selection {
             Selection::Field(field) => {
                 // `__typename` and the like have no arguments that matter.
-                let Ok(definition) = self.schema.type_field(on, &field.name) else { return 0 };
-                let own = self.fields(&definition.arguments, |name| written(&field.arguments, name));
+                let Ok(definition) = self.schema.schema().type_field(on, &field.name) else { return 0 };
+                // Which type the object has is not known yet, so the one that takes the most counts.
+                let of_types = self.arguments(on, &field.name).into_iter();
+                let own = of_types.map(|arguments| self.fields(arguments, |name| written(&field.arguments, name)));
+                let own = own.max().unwrap_or_default();
                 sum([own, self.selections(definition.ty.inner_named_type(), &field.selection_set)])
             }
             Selection::InlineFragment(fragment) => {
@@ -81,6 +88,27 @@ impl<'a> ArgumentSize<'a> {
             }
             Selection::FragmentSpread(spread) => self.fragment(&spread.fragment_name),
         }))
+    }
+
+    /// The arguments of a field of this type and of the object types that it can be. A type can have other default values
+    /// than its interface, and more arguments. Most have the same ones, which are only here once.
+    fn arguments(&mut self, on: &'a Name, field: &'a Name) -> Vec<&'a [Node<InputValueDefinition>]> {
+        let schema = self.schema;
+        let find = || {
+            let object_types = schema.rels().possible_object_types(on).into_iter().flat_map(|types| types.iter());
+            let mut found: Vec<&[Node<InputValueDefinition>]> = Vec::new();
+            for type_name in std::iter::once(on).chain(object_types) {
+                let Ok(definition) = schema.schema().type_field(type_name, field) else { continue };
+                let defaults = |arguments: &'a [Node<InputValueDefinition>]| {
+                    arguments.iter().map(|argument| (&argument.name, &argument.default_value))
+                };
+                if !found.iter().any(|known| defaults(known).eq(defaults(&definition.arguments))) {
+                    found.push(&definition.arguments);
+                }
+            }
+            found
+        };
+        self.arguments.entry((on, field)).or_insert_with(find).clone()
     }
 
     fn fragment(&mut self, name: &Name) -> usize {
@@ -134,7 +162,7 @@ impl<'a> ArgumentSize<'a> {
             Value::Float(number) => number.as_str().len(),
             Value::Enum(name) => name.len(),
             Value::List(items) => sum(items.iter().map(|item| self.value(item, ty))),
-            Value::Object(fields) => match self.schema.types.get(ty) {
+            Value::Object(fields) => match self.schema.schema().types.get(ty) {
                 Some(ExtendedType::InputObject(input)) => self
                     .fields(input.fields.values().map(|field| &field.node), |name| {
                         fields.iter().find(|(field, _)| field == name).map(|(_, value)| &**value)

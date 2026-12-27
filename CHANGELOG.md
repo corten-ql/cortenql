@@ -23,6 +23,7 @@
 - A query that asks for the same node under many names no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 8 KB took more than 30 seconds, because all names were compared with each other. After 100,000 comparisons in a request, the node is loaded again instead.
 - The check of a subscription for `@defer` takes little memory for a deeply nested document. Before, 59 KB took 750 MB, also in a service without subscriptions, because each selection got a copy of the path to it.
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
+- The limit for the memory of arguments counts the default values of the type that takes the most, if a field is selected on an interface. A type can have other defaults than its interface, and more arguments. Before, only those of the interface counted, so a query could take more memory than `with_max_argument_bytes` allows.
 
 ### Fixed
 - `ctx.selections()` of a selective resolver has a name of its own for each field. Before, if a client gave a field the name of another one that a resolver or an access check requires (`{ user { name: email label } }`, where `label` requires `name`), both had the same name, so `selected_object_to_json` left one of them out. Now the required one has a number, such as `name_2: name`.

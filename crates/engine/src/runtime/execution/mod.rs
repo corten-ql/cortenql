@@ -131,7 +131,7 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
         Err(error) => return failed(error),
     };
     let fragments = FragmentDefinitions::of_document(&operation.document);
-    let schema = operation.request.active_schema.schema();
+    let schema = &operation.request.active_schema;
     // Before they are coerced, because that adds the default values.
     let bytes = ArgumentSize::new(schema, &fragments, &JsonMap::new())
         .sent_variables(&definition.variables, &operation.variables);
@@ -144,7 +144,7 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
             return failed(variable_error(&failure, &operation.document, &definition).ok_or(failure)?);
         }
     };
-    let bytes = schema.root_operation(definition.operation_type).map_or(0, |root| {
+    let bytes = schema.schema().root_operation(definition.operation_type).map_or(0, |root| {
         ArgumentSize::new(schema, &fragments, &variables).selections(root, &definition.selection_set)
     });
     if let Some(error) = excessive_arguments(&operation, bytes) {

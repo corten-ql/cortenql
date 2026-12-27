@@ -168,6 +168,40 @@ async fn default_values_count_as_well() {
     engine(9_999).assert_data(r#"{ b(one: { text: "short" }) }"#, json!({ "b": 1 })).await;
 }
 
+/// An object uses the default values of its own type, which can be others than those of the interface.
+#[tokio::test]
+async fn default_values_of_the_types_of_an_interface_count() {
+    let long = "x".repeat(1_000);
+    let schema = format!(
+        r#"extend type Query {{ all: [Item] }}
+        interface Item {{ text(a: String = "short"): Int, below: Item }}
+        type Small implements Item {{ text(a: String = "short"): Int, below: Small }}
+        type Large implements Item {{ text(a: String = "{long}", b: String = "{long}"): Int, below: Large }}"#
+    );
+    let engine = |bytes| {
+        let all = |call: Call| async move { Ok(vec![call.new_object("Small", json!({ "text": 1, "below": null }))]) };
+        let module = module(&schema).field("Query.all", Resolver::new(all));
+        module.config(|c| c.query_limits.max_argument_bytes = bytes).engine()
+    };
+    let five = |field: &str| (0..5).map(|i| format!("a{i}: {field} ")).collect::<String>();
+    for query in [
+        format!("{{ all {{ {} }} }}", five("text")),
+        format!("{{ all {{ below {{ {} }} }} }}", five("text")),
+        format!("query($unset: String) {{ all {{ {} }} }}", five("text(a: $unset)")),
+        format!("{{ all {{ ...F }} }} fragment F on Item {{ {} }}", five("text")),
+    ] {
+        let refused = engine(9_999).run(&query).await;
+        let refused = errors(&refused);
+        assert!(refused.first().is_some_and(|it| it.contains("and only 9999 are allowed")), "{query}: {refused:?}");
+        let accepted = engine(12_000).run(&query).await;
+        assert!(errors(&accepted).is_empty(), "{query}: {:?}", errors(&accepted));
+    }
+    // Objects of another type do not count.
+    let small = format!("{{ all {{ ... on Small {{ {} }} }} }}", five("text"));
+    let accepted = engine(9_999).run(&small).await;
+    assert!(errors(&accepted).is_empty(), "{:?}", errors(&accepted));
+}
+
 /// Validation counts how deep selections are, but not the values of arguments.
 #[tokio::test]
 async fn arguments_can_only_be_nested_as_deep_as_the_parser_allows() {
