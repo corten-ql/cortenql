@@ -55,6 +55,7 @@
 - A query that selects a field of an interface many times no longer takes the memory of all required selections for each time. With 200 types, 104 KB took 770 MB, and now 86 MB.
 - `ctx.query` and `ctx.mutation` accept a text with one fragment that uses a `#[fragment]` of the module, as the required selections of a resolver do. Before, the fragment had to be called `Main`.
 - A schema file that starts with a comment and whose lines end with a single `\r` is read. Before, it was skipped as if it had only comments.
+- A selective resolver is told everything that is needed of an object that is up to 250 levels deep, which is as deep as a query can be. Before, it was told only 100 levels if something was required that the client did not select, and the fields below were missing. If required selections go deeper than 250 levels, the field fails with an error that says so.
 
 ### Changed
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.

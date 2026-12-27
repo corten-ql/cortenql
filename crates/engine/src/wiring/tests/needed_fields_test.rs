@@ -6,6 +6,7 @@ use serde_json::json;
 use super::harness::*;
 use super::selective_helpers::*;
 use crate::api::variables_resolver::ResolveContext;
+use cortenql_graphql::validation::MAX_SELECTION_DEPTH;
 
 /// What the calls of a resolver were told, one text for each call.
 type Told = Arc<Mutex<Vec<String>>>;
@@ -381,4 +382,18 @@ async fn an_alias_of_the_client_that_is_the_name_of_a_required_field() {
     // Here the client uses the new name too.
     engine.run("{ user { name: email name_2: email label } }").await;
     assert_told(&told, &["name: email name_2: email label name_3: name"]);
+}
+
+/// An object that the resolver gives itself has no resolver of its own, however deep it is.
+#[tokio::test]
+async fn as_deep_as_a_query_can_be() {
+    let sdl = "extend type Query { a: A } type A { next: A, name: String, full: String }";
+    // Validation counts the field `a`, and the fields of the last object.
+    let levels = MAX_SELECTION_DEPTH - 2;
+    let nest = |last: serde_json::Value| (0..levels).fold(last, |below, _| json!({ "next": below }));
+    let (a, _) = giving_told("A", nest(json!({ "name": "Ada" })));
+    let full = Resolver::new(|call| async move { call.object.json("name") });
+    let engine = module(sdl).field("Query.a", a).field("A.full", full.object(required("A", "name"))).engine();
+    let query = |last: &str| format!("{{ a {{ {}{last}{} }} }}", "next { ".repeat(levels), " }".repeat(levels));
+    engine.assert_data(&query("full"), json!({ "a": nest(json!({ "full": "Ada" })) })).await;
 }
