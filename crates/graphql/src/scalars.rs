@@ -409,7 +409,7 @@ fn json_literal(input: &Value, variables: &Map<String, JsonValue>) -> JsonValue 
         Value::Boolean(value) => (*value).into(),
         Value::List(values) => values.iter().map(|value| json_literal(value, variables)).collect(),
         Value::Object(fields) => {
-            fields.iter().map(|(name, value)| (name.to_string(), json_literal(value, variables))).collect()
+            fields.iter().map(|(name, value)| (json_key(name), json_literal(value, variables))).collect()
         }
     }
 }
@@ -429,11 +429,23 @@ fn json_to_literal(input: &JsonValue) -> Node<Value> {
             }
         }
         JsonValue::Array(values) => Value::List(values.iter().map(json_to_literal).collect()),
-        // As upstream, any key is allowed, even one that could not be written in a document.
-        JsonValue::Object(fields) => Value::Object(
-            fields.iter().map(|(key, value)| (Name::new_unchecked(key), json_to_literal(value))).collect(),
-        ),
+        JsonValue::Object(fields) => {
+            Value::Object(fields.iter().map(|(key, value)| (key_name(key), json_to_literal(value))).collect())
+        }
     })
+}
+
+/// The name for a key of a JSON object. As upstream, any key is allowed, also one that is not a GraphQL name.
+///
+/// That one gets quotes, as in JSON. Literals are printed, for example to find a plan in the cache. A key without quotes
+/// could contain syntax that looks like other arguments and fields.
+fn key_name(key: &str) -> Name {
+    Name::new(key).unwrap_or_else(|_| Name::new_unchecked(&JsonValue::from(key).to_string()))
+}
+/// The key that [`key_name`] made this name for.
+fn json_key(name: &Name) -> String {
+    let quoted = name.starts_with('"').then(|| serde_json::from_str(name).ok()).flatten();
+    quoted.unwrap_or_else(|| name.to_string())
 }
 
 // ---- Numbers ----

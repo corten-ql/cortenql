@@ -566,6 +566,31 @@ async fn input_fields_that_a_reference_leaves_out_have_their_defaults() {
     assert_eq!(vec![filter.clone(), filter], *seen.lock().unwrap());
 }
 
+/// The resolver behind the reference is told what the client selects, with the values of variables in it.
+#[tokio::test]
+async fn keys_of_a_json_argument_below_a_reference_are_only_data() {
+    let sdl = "extend type Query { viewer: Viewer me: Viewer } type Viewer { secret: Int track(event: JSON): JSON }";
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let log = told.clone();
+    let viewer = Resolver::new(move |call| {
+        let selections = call.selections.as_ref().unwrap().selections();
+        log.lock().unwrap().extend(selections.iter().map(|selection| selection.field_name.clone()));
+        async move { Ok(call.new_object("Viewer", json!({ "secret": 1 }))) }
+    });
+    let track = Resolver::new(|call| async move { Ok(json!(call.args)["event"].clone()) });
+    let runner = module(sdl)
+        .field("Query.viewer", viewer.selective())
+        .field("Query.me", refer("Viewer", "viewer"))
+        .field("Viewer.track", track)
+        .engine();
+    for key in ["name", "content-type", "", "b: 1}) secret track(event: {c"] {
+        let event = json!({ key: 1 });
+        let result = runner.run_with("query($e: JSON) { me { track(event: $e) } }", json!({ "e": event })).await;
+        assert_eq!((json!({ "me": { "track": event } }), vec![]), (data(&result), errors(&result)));
+        assert_eq!(["track"], told.lock().unwrap().drain(..).collect::<Vec<_>>()[..], "{key}");
+    }
+}
+
 /// Each package needs all packages after it. The references to one package share what it requires.
 #[tokio::test]
 async fn references_that_many_others_need_are_resolved_once() {
