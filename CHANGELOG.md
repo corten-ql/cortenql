@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A deferred part of a response that fails with thousands of errors no longer blocks a thread. Before, each error was compared with all others: a query of 5 KB took 8 seconds longer than without `@defer`, and now 2.
 - Thousands of fields inside hundreds of nested `@include` and `@skip` take little memory. Before, each field had its own copy of all the conditions around it: 45 KB took 616 MB, and the cache kept them.
 - A request with thousands of mutations no longer stops the whole server. Before, 2,500 mutations in 26 KB overflowed the stack if their resolver waits for something, such as a database.
 - Two requests that run at the same time do not share what a reference leads to. Before, if a resolver kept a `ctx.root_field_ref` for all requests, one user could get the data of another one.
