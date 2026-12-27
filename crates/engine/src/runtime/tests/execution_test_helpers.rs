@@ -40,7 +40,7 @@ use crate::runtime::instrumentation::NoInstrumentation;
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::resolvers::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
+use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 use crate::runtime::select::EngineSelectionSetFactoryImpl;
@@ -136,12 +136,12 @@ impl Setup {
         self
     }
     pub fn field_checker(mut self, coordinate: &str, checker: TestChecker) -> Self {
-        let checker = Arc::new(CheckerDispatcherImpl::new(Arc::new(checker)));
+        let checker = Arc::new(CheckerDispatcher::new(Arc::new(checker)));
         self.registry.field_checkers.insert(split(coordinate), checker);
         self
     }
     pub fn type_checker(mut self, type_name: &str, checker: TestChecker) -> Self {
-        let checker = Arc::new(CheckerDispatcherImpl::new(Arc::new(checker)));
+        let checker = Arc::new(CheckerDispatcher::new(Arc::new(checker)));
         self.registry.type_checkers.insert(type_name.into(), checker);
         self
     }

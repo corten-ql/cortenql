@@ -1,14 +1,11 @@
 // Ported from EngineSelectionSetImplExtensionsOSSTest.kt.
-use std::collections::HashSet;
-
-use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_graphql::ast_node::parse_document;
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
 use serde_json::json;
 
-use super::{failure, plain_schema, select, selection};
+use super::{plain_schema, select, selection};
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::runtime::select::{coord, coordinates, hash, relation, to_document, EngineSelectionSetImpl};
+use crate::runtime::select::{relation, to_document, EngineSelectionSetImpl};
 
 const SDL: &str = "
     type Query { node(id: ID!): Node }
@@ -19,21 +16,6 @@ const SKIPPED: &str = "__typename @skip(if:true)";
 
 fn mk(type_name: &str, selections: &str) -> EngineSelectionSetImpl {
     select(&plain_schema(SDL), type_name, selections, json!({}))
-}
-
-#[test]
-fn to_nodelike_selection_set() {
-    let text = "fragment BarFrag on Bar { x } fragment Main on Foo { node { ... BarFrag ... on Foo { int } } }";
-    let query = mk("Foo", text).to_nodelike_selection_set("node", &[]).unwrap();
-    assert_eq!("Query", query.type_name());
-    let foo = query.selection_set_for_field("Query", "node").unwrap().selection_set_for_type("Foo").unwrap();
-    let below = foo.selection_set_for_field("Foo", "node").unwrap();
-    assert!(below.selection_set_for_type("Bar").unwrap().contains_field("Bar", "x").unwrap());
-    assert!(below.selection_set_for_type("Foo").unwrap().contains_field("Foo", "int").unwrap());
-
-    mk("Node", "__typename").to_nodelike_selection_set("node", &[]).unwrap();
-    assert!(mk("Foo", SKIPPED).to_nodelike_selection_set("node", &[]).unwrap().is_empty());
-    failure::<IllegalArgumentException>(mk("Query", "__typename").to_nodelike_selection_set("node", &[]));
 }
 
 /// Covers the selections as syntax, as a fragment and as a document. The document has both.
@@ -71,30 +53,11 @@ fn print_as_field_set() {
 }
 
 #[test]
-fn hashes() {
-    let schema = plain_schema(SDL);
-    let hashes: HashSet<_> =
-        (0..500).map(|i| hash(&select(&schema, "Foo", &format!("_{i}: __typename"), json!({}))).unwrap()).collect();
-    assert_eq!(500, hashes.len());
-}
-
-#[test]
 fn to_fragment() {
     let selections = select(&plain_schema(SDL), "Query", "node(id: $nodeId) { id }", json!({ "nodeId": "foo" }));
     let fragment = selections.to_fragment().unwrap();
     assert_eq!(to_document(&selections).unwrap().serialize().no_indent().to_string(), fragment.document());
     assert_eq!(json!({ "nodeId": "foo" }), serde_json::Value::Object(fragment.variables().clone()));
-}
-
-#[test]
-fn selected_coordinates() {
-    let pair = |type_name: &str, field: &str| (type_name.to_owned(), field.to_owned());
-    assert_eq!(pair("Foo", "id"), coord(&selection("Foo", "id", "myAlias")));
-    let of = |type_name, text| coordinates(&mk(type_name, text)).into_iter().collect::<Vec<_>>();
-    assert_eq!(vec![pair("Foo", "id"), pair("Foo", "int")], of("Foo", "id int"));
-    assert_eq!(vec![pair("Foo", "id")], of("Foo", "myId: id"));
-    assert_eq!(vec![pair("Foo", "int")], of("Node", "... on Foo { int }"));
-    assert!(of("Foo", SKIPPED).is_empty());
 }
 
 #[test]

@@ -15,7 +15,7 @@
 //! Operations on any of them: `covers` tells whether one selection set has all fields of
 //! another, which selective resolvers use to decide whether a result is enough;
 //! [`project_owned_selections`] cuts selections down to the part that one resolver must produce
-//! itself; `extensions` has smaller helpers such as hashing and conversion to a document.
+//! itself; `extensions` has smaller helpers such as the conversion to a document.
 mod covers;
 mod extensions;
 mod factory;

@@ -11,9 +11,8 @@ use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 
-use super::executor_validator::CheckerExecutorValidationCtx;
-use super::validator::Validator;
-use super::{message_exceptions, query_type_name};
+use super::{message_exceptions, query_type_name, TypeOrFieldCoordinate};
+use crate::api::checker_executor::CheckerExecutor;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::required_selection_set::RequiredSelectionSet;
 
@@ -23,79 +22,71 @@ message_exceptions! {
     CheckerOnParentFieldException,
 }
 
+/// Names the checker in error messages, like `Field checker for Type.field`.
+fn describe(coordinate: &TypeOrFieldCoordinate) -> String {
+    let kind = if coordinate.field_name.is_some() { "Field" } else { "Type" };
+    format!("{kind} checker for {coordinate}")
+}
+
 /// Required selections must be on the type of the checker, or the type of its field, or on the
 /// query type.
-pub struct CheckerSelectionSetsAreProperlyTyped {
-    schema: EngineSchema,
-}
-impl CheckerSelectionSetsAreProperlyTyped {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { schema }
+pub fn validate_checker_selection_types(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    executor: &dyn CheckerExecutor,
+) -> Result<(), Throwable> {
+    let type_name = &coordinate.type_name;
+    let query = query_type_name(schema);
+    let required = executor.required_selection_sets().values().flatten();
+    let types = required.map(|required| required.selections().type_name.as_str());
+    let mismatches: IndexSet<_> = types.filter(|actual| actual != type_name && *actual != query).collect();
+    if mismatches.is_empty() {
+        return Ok(());
     }
-}
-impl Validator<CheckerExecutorValidationCtx> for CheckerSelectionSetsAreProperlyTyped {
-    fn validate(&self, context: &CheckerExecutorValidationCtx) -> Result<(), Throwable> {
-        let type_name = &context.coordinate.type_name;
-        let query = query_type_name(&self.schema);
-        let required = context.executor.required_selection_sets().values().flatten();
-        let types = required.map(|required| required.selections().type_name.as_str());
-        let mismatches: IndexSet<_> = types.filter(|actual| actual != type_name && *actual != query).collect();
-        if mismatches.is_empty() {
-            return Ok(());
-        }
-        Err(BadCheckerSelectionSetTypeException(format!(
-            "{} has selection types ([{}]) that do not match object type ({type_name}) or root query type.",
-            context.checker_description(),
-            mismatches.into_iter().collect::<Vec<_>>().join(", ")
-        ))
-        .into())
-    }
+    Err(BadCheckerSelectionSetTypeException(format!(
+        "{} has selection types ([{}]) that do not match object type ({type_name}) or root query type.",
+        describe(coordinate),
+        mismatches.into_iter().collect::<Vec<_>>().join(", ")
+    ))
+    .into())
 }
 
 /// A checker must not require a field with `@parent`, at any depth.
 ///
 /// Looks at the selections that variables require, too.
-pub struct CheckerSelectionSetsDoNotSelectParentFields {
-    schema: EngineSchema,
-}
-impl CheckerSelectionSetsDoNotSelectParentFields {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { schema }
+pub fn validate_checker_selects_no_parent_fields(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    executor: &dyn CheckerExecutor,
+) -> Result<(), Throwable> {
+    let mut violations = Vec::new();
+    for (key, required) in executor.required_selection_sets() {
+        let mut found = BTreeSet::new();
+        if let Some(required) = required {
+            collect_from_required(schema, required, &mut found);
+        }
+        if !found.is_empty() {
+            violations.push(format!("{key}: [{}]", found.into_iter().collect::<Vec<_>>().join(", ")));
+        }
     }
+    if violations.is_empty() {
+        return Ok(());
+    }
+    Err(ParentFieldInCheckerSelectionSetException(format!(
+        "{} selects @parent fields ({}). Access checkers may not read @parent fields.",
+        describe(coordinate),
+        violations.join("; ")
+    ))
+    .into())
+}
 
-    /// Adds the `@parent` fields that `required` or the selections of its variables select, as `Type.field`.
-    fn collect_from_required(&self, required: &RequiredSelectionSet, found: &mut BTreeSet<String>) {
-        let ParsedSelections { type_name, selections, fragments } = required.selections();
-        let mut finder = ParentFieldFinder { schema: &self.schema, fragments, visited: HashSet::new(), found };
-        finder.selections_on(type_name, selections);
-        for nested in required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set()) {
-            self.collect_from_required(nested, found);
-        }
-    }
-}
-impl Validator<CheckerExecutorValidationCtx> for CheckerSelectionSetsDoNotSelectParentFields {
-    fn validate(&self, context: &CheckerExecutorValidationCtx) -> Result<(), Throwable> {
-        let mut violations = Vec::new();
-        for (key, required) in context.executor.required_selection_sets() {
-            let mut found = BTreeSet::new();
-            if let Some(required) = required {
-                self.collect_from_required(required, &mut found);
-            }
-            if !found.is_empty() {
-                violations.push(format!("{key}: [{}]", found.into_iter().collect::<Vec<_>>().join(", ")));
-            }
-        }
-        if violations.is_empty() {
-            return Ok(());
-        }
-        Err(ParentFieldInCheckerSelectionSetException(format!(
-            "{} selects @parent fields ({}). Access checkers may not read @parent fields.",
-            context.checker_description(),
-            violations.join("; ")
-        ))
-        .into())
+/// Adds the `@parent` fields that `required` or the selections of its variables select, as `Type.field`.
+fn collect_from_required(schema: &EngineSchema, required: &RequiredSelectionSet, found: &mut BTreeSet<String>) {
+    let ParsedSelections { type_name, selections, fragments } = required.selections();
+    let mut finder = ParentFieldFinder { schema, fragments, visited: HashSet::new(), found };
+    finder.selections_on(type_name, selections);
+    for nested in required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set()) {
+        collect_from_required(schema, nested, found);
     }
 }
 
@@ -154,26 +145,18 @@ fn field_definition<'a>(ty: &'a ExtendedType, field: &str) -> Option<&'a FieldDe
 }
 
 /// A field with `@parent` must not have a checker. Type checkers are not affected.
-pub struct CheckersAreNotOnParentFields {
-    schema: EngineSchema,
-}
-impl CheckersAreNotOnParentFields {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { schema }
+pub fn validate_checker_is_not_on_parent_field(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+) -> Result<(), Throwable> {
+    let Some(field) = &coordinate.field_name else { return Ok(()) };
+    let object = schema.schema().get_object(&coordinate.type_name);
+    if object.and_then(|object| object.fields.get(field.as_str())).is_some_and(|field| is_parent_field(field)) {
+        return Err(CheckerOnParentFieldException(format!(
+            "{} is registered on a @parent field. Access checkers may not be registered on @parent fields.",
+            describe(coordinate)
+        ))
+        .into());
     }
-}
-impl Validator<CheckerExecutorValidationCtx> for CheckersAreNotOnParentFields {
-    fn validate(&self, context: &CheckerExecutorValidationCtx) -> Result<(), Throwable> {
-        let Some(field) = &context.coordinate.field_name else { return Ok(()) };
-        let object = self.schema.schema().get_object(&context.coordinate.type_name);
-        if object.and_then(|object| object.fields.get(field.as_str())).is_some_and(|field| is_parent_field(field)) {
-            return Err(CheckerOnParentFieldException(format!(
-                "{} is registered on a @parent field. Access checkers may not be registered on @parent fields.",
-                context.checker_description()
-            ))
-            .into());
-        }
-        Ok(())
-    }
+    Ok(())
 }
