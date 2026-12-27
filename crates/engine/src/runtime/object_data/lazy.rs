@@ -59,6 +59,21 @@ impl LazyEngineObjectData {
             Self::RootField(reference) => reference.resolve_data(selections, context).boxed(),
         }
     }
+    /// Waits until it is known whether there is an object, if this one is a reference that a root field gave. `None` if
+    /// it leads to null. Fails if it leads to a failure, such as that of an access check.
+    ///
+    /// The place of the root field resolves the reference.
+    pub async fn existing(data: ObjectData) -> Result<Option<ObjectData>, Throwable> {
+        let end = match Self::of(&data) {
+            Some(Self::RootField(reference)) => reference.object().await?,
+            _ => Some(data.clone()),
+        };
+        let Some(end) = end else { return Ok(None) };
+        if let Some(Self::Node(node)) = Self::of(&end) {
+            node.materialized().await?;
+        }
+        Ok(Some(data))
+    }
     /// Forgets the data that the reference was resolved to, at the end of the request.
     ///
     /// Objects can share a reference. If one was reached from a field of another, the context of the data refers
