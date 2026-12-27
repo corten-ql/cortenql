@@ -3,6 +3,7 @@ use apollo_compiler::ast::Document;
 use serde_json::json;
 
 use super::harness::*;
+use crate::api::document_parser::MAX_DEPTH;
 use crate::wiring::document_provider::check_introspections;
 use crate::wiring::query_limits::QueryLimits;
 
@@ -165,6 +166,17 @@ async fn default_values_count_as_well() {
     assert!(errors(&accepted).is_empty(), "{:?}", errors(&accepted));
     // A default value that is not used does not count.
     engine(9_999).assert_data(r#"{ b(one: { text: "short" }) }"#, json!({ "b": 1 })).await;
+}
+
+/// Validation counts how deep selections are, but not the values of arguments.
+#[tokio::test]
+async fn arguments_can_only_be_nested_as_deep_as_the_parser_allows() {
+    let resolver = Resolver::new(|_| async { Ok(json!(1)) });
+    let engine = module("extend type Query { a(json: JSON): Int }").field("Query.a", resolver).engine();
+    let query = |depth: usize| format!("{{ a(json: {}1{}) }}", "{x: ".repeat(depth), "}".repeat(depth));
+    engine.assert_data(&query(MAX_DEPTH - 1), json!({"a": 1})).await;
+    let refused = engine.run(&query(MAX_DEPTH + 1)).await;
+    assert_eq!("InvalidSyntax", refused.errors[0].error_type.as_str());
 }
 
 #[tokio::test]

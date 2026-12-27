@@ -42,8 +42,8 @@ const LOCATION_BYTES: usize = 25;
 /// How deeply selections can be nested, with fragments where they are spread.
 ///
 /// Upstream has no limit. On the JVM a query that is too deep fails with a `StackOverflowError`, but
-/// here it would end the process.
-pub const MAX_SELECTION_DEPTH: usize = 610;
+/// here it would end the process. Queries of real clients nest less than 50.
+pub const MAX_SELECTION_DEPTH: usize = 250;
 
 /// How much work the validation of one document may take, about one step for each selection that it looks at.
 ///
