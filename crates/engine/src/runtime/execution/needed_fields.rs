@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast;
 use apollo_compiler::collections::IndexMap;
-use apollo_compiler::{Name, Node};
+use apollo_compiler::{Name, Node, Schema};
 use cortenql_errors::throwable::IllegalStateException;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::is_parent_field;
@@ -188,6 +188,7 @@ impl Told {
     ) -> Outcome<Vec<ast::Selection>> {
         let schema = field.schema().schema();
         let mut selections = Vec::new();
+        let mut names = ResponseNames::default();
         for ((name, _), needed) in &self.needed.objects[object].fields {
             #[cfg(test)]
             if field.request.probe.forgotten.contains(name.as_str()) {
@@ -219,6 +220,9 @@ impl Told {
                     return Err(IllegalStateException(message).into());
                 }
                 let mut syntax = syntax.clone();
+                if let Some(alias) = names.alias_for(schema, on, &syntax) {
+                    syntax.make_mut().alias = Some(alias);
+                }
                 // Another type can have a field with this name that is an object, while this one has nothing below it.
                 if let Some(below) = needed.object.filter(|_| !syntax.selection_set.is_empty()) {
                     let mut selections = match schema.type_field(on, name) {
@@ -244,6 +248,35 @@ impl Told {
             }
         }
         Ok(selections)
+    }
+}
+
+/// The response names in the selections on one object, with the fields that have them.
+///
+/// The client chooses its aliases without knowing what resolvers and access checks require. If it calls the email
+/// `name`, and a resolver requires the name, a resolver that is told both could only give a value for one of them.
+#[derive(Default)]
+struct ResponseNames(HashMap<Name, Vec<(Name, Name)>>);
+impl ResponseNames {
+    /// Adds a field that is selected on this type. Gives a new alias for it if another field has its name already.
+    fn alias_for(&mut self, schema: &Schema, on: &Name, field: &Node<ast::Field>) -> Option<Name> {
+        let is_free = |others: &Vec<(Name, Name)>| {
+            others.iter().all(|(other_on, other)| {
+                // An object only has the fields of its own type.
+                let is_apart = other_on != on && [on, other_on].iter().all(|it| schema.get_object(it).is_some());
+                *other == field.name || is_apart
+            })
+        };
+        let name = field.response_name();
+        let mut alias = None;
+        for number in 2.. {
+            if self.0.get(alias.as_ref().unwrap_or(name)).is_none_or(is_free) {
+                break;
+            }
+            alias = Some(Name::new_unchecked(&format!("{name}_{number}")));
+        }
+        self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default().push((on.clone(), field.name.clone()));
+        alias
     }
 }
 
