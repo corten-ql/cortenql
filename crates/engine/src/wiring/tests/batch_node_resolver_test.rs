@@ -81,6 +81,30 @@ async fn nodes_that_wait_for_each_other_fail() {
     }
 }
 
+/// The first node reads the second one, which is in the same batch if somebody else asks for it.
+#[tokio::test]
+async fn a_node_can_need_another_one_of_its_batch() {
+    let sdl = "extend type Query { baz(id: ID!): Baz } type Baz implements Node { id: ID! x: Int }";
+    let resolver = NodeResolver::batch(|selectors, context| async move {
+        let mut of_second = 0;
+        if selectors.iter().any(|selector| selector.id == "1") {
+            let selections =
+                context.engine_selection_set_factory().from_text("Query", "baz(id: 2) { x }", Default::default())?;
+            let data = context.resolve_selection_set(&selections, Default::default()).await?;
+            of_second = child(&data, "baz")?.int("x")?;
+        }
+        each(selectors, |selector| {
+            let x = if selector.id == "1" { of_second + 1 } else { 20 };
+            Ok(object(context.full_schema(), "Baz", json!({ "x": x })) as _)
+        })
+    });
+    let baz = Resolver::new(|call| async move { Ok(call.node("Baz", &call.args.text("id")?)) });
+    let runner = module(sdl).field("Query.baz", baz).node("Baz", resolver).engine();
+    runner.assert_data("{ a: baz(id: 1) { x } }", json!({"a": {"x": 21}})).await;
+    let both = json!({"a": {"x": 21}, "b": {"x": 20}});
+    runner.assert_data("{ a: baz(id: 1) { x } b: baz(id: 2) { x } }", both).await;
+}
+
 #[tokio::test]
 async fn a_failing_batch_fails_every_node() {
     let runner = baz_list(NodeResolver::batch(|_, _| async { Err(failure("baz fail")) }));

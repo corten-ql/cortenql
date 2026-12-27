@@ -20,6 +20,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A batch resolver for nodes can read another node of its own batch with `ctx.query`. Before, this failed only if the client asked for both nodes. It still fails if the two need each other.
 - Two references to the same root field with other arguments get all that they require, also if an argument decides about a `@include` or `@skip` in it and the resolver of the node there has `isSelective: true`. Before, one of them could fail with "A required value could not be read".
 - A request no longer waits forever if a batch field that a resolver reads with `ctx.query`, or that the root field behind a reference requires, needs the same field of another object of its batch.
 - A resolver that leads to itself through `ctx.root_field_ref` fails with an error that says so. If the root field behind the reference requires the field that gives the reference, the request waited forever before.

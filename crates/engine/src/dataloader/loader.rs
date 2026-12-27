@@ -71,6 +71,11 @@ struct LoadResult<V> {
     /// The call that loads it, once that has started.
     call: OnceLock<CallId>,
 }
+impl<V> LoadResult<V> {
+    fn new() -> Self {
+        Self { value: SetOnce::new(), call: OnceLock::new() }
+    }
+}
 impl<V: Send + Sync> Pending for LoadResult<V> {
     fn running(&self) -> Option<CallId> {
         self.call.get().copied().filter(|_| !self.value.initialized())
@@ -117,10 +122,16 @@ impl<L: BatchLoader> DataLoader<L> {
     ///
     /// Loads that are made in the same tick go into one batch. A key that was loaded before, or is loading, shares
     /// that result. The failure of a batch is never cached. Fails if the load is for a call that the key waits for.
+    ///
+    /// A call can also need a key of its own batch, while loading that one does not need the call. So the key is loaded
+    /// again on its own then. If it does need the call, that load fails.
     pub async fn load(&self, key: L::Key, context: L::Context) -> Result<Option<L::Value>, Throwable> {
         loop {
-            let (result, is_new) = self.0.find_or_create(&key);
+            let (mut result, mut is_new) = self.0.find_or_create(&key);
             let caller = self.0.loader.caller(&context);
+            if caller.is_some() && result.running() == caller {
+                (result, is_new) = (Arc::new(LoadResult::new()), true);
+            }
             let waiting = caller.map(|caller| self.0.waits.wait(caller, result.clone()).ok_or(()));
             let Ok(_waiting) = waiting.transpose() else { return Err(self.0.circle(&key)) };
             if is_new {
@@ -180,7 +191,7 @@ impl<L: BatchLoader> Inner<L> {
         if let Some((_, result)) = results.iter().find(|(cached, _)| self.loader.can_share(key, cached)) {
             return (result.clone(), false);
         }
-        let result = Arc::new(LoadResult { value: SetOnce::new(), call: OnceLock::new() });
+        let result = Arc::new(LoadResult::new());
         results.push((key.clone(), result.clone()));
         (result, true)
     }
