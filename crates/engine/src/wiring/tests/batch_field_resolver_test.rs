@@ -9,6 +9,7 @@ use tokio::sync::Notify;
 use crate::api::engine_value::EngineValue;
 use crate::api::field_resolver_executor::FieldSelector;
 use crate::api::selection_set_variable::SelectionSetVariable;
+use crate::api::variables_resolver::ResolveContext;
 
 use super::harness::*;
 
@@ -263,6 +264,66 @@ async fn an_operation_for_a_batch_needs_the_same_field_of_another_object() {
     assert_eq!(json!({"a": first, "b": {"role": "role of user 2"}}), data(&answer.expect("it waits forever")));
 }
 
+/// A team is named after the title of the employee above, and the title of an employee contains the name of the team.
+#[tokio::test]
+async fn data_for_a_batch_needs_the_same_field_of_another_object() {
+    let sdl = "extend type Query { employee(id: Int): Employee team(of: Int): Team }
+        type Employee { id: Int team: Team teamNode: Team title: String nodeTitle: String }
+        type Team implements Node { id: ID! name: String }";
+    let title = |team: &'static str| {
+        let title = Resolver::batch(move |selectors, _| async move {
+            let mut titles = Vec::new();
+            for selector in selectors {
+                let employee = (selector.sync_object_value_getter)().await?;
+                let of_team = match employee.get(team)?.is_null() {
+                    true => String::new(),
+                    false => format!(" of {}", child(&employee, team)?.text("name")?),
+                };
+                titles.push((selector, Ok(json!(format!("{}{of_team}", employee.int("id")?)).into())));
+            }
+            Ok(titles.into_iter().collect())
+        });
+        title.object(required("Employee", &format!("id {team} {{ name }}")))
+    };
+    let above = |by_node: bool| {
+        let above = Resolver::new(move |call| async move {
+            Ok(match call.object.int("id")? - 1 {
+                0 => EngineValue::Null,
+                above if by_node => call.node("Team", &above.to_string()),
+                above => call.root_field("Team", "team", json!({ "of": above })),
+            })
+        });
+        above.object(required("Employee", "id"))
+    };
+    let team = Resolver::new(|call| async move {
+        let name = child(&call.query, "employee")?.text("title")?;
+        Ok(call.new_object("Team", json!({ "name": name })))
+    });
+    let node = NodeResolver::new(|selector, context| async move {
+        let query = format!("employee(id: {}) {{ nodeTitle }}", selector.id);
+        let employee = execute_selections(&context, "Query", &query, json!({})).await?;
+        let name = child(&employee, "employee")?.text("nodeTitle")?;
+        Ok(object(context.full_schema(), "Team", json!({ "name": name })) as _)
+    });
+    let employee =
+        Resolver::new(|call| async move { Ok(call.new_object("Employee", json!({"id": call.args.int("id")?}))) });
+    let engine = module(sdl)
+        .field("Query.employee", employee)
+        .field("Query.team", team.query(required("Query", "employee(id: $of) { title }").argument("of", "of")))
+        .field("Employee.team", above(false))
+        .field("Employee.teamNode", above(true))
+        .field("Employee.title", title("team"))
+        .field("Employee.nodeTitle", title("teamNode"))
+        .node("Team", node)
+        .engine();
+    for field in ["title", "nodeTitle"] {
+        let query = format!("{{ a: employee(id: 2) {{ {field} }} b: employee(id: 3) {{ {field} }} }}");
+        let answer = tokio::time::timeout(Duration::from_secs(10), engine.run(&query)).await;
+        let expected = json!({"a": {field: "2 of 1"}, "b": {field: "3 of 2 of 1"}});
+        assert_eq!(expected, data(&answer.expect("it waits forever")), "{field}");
+    }
+}
+
 #[tokio::test]
 async fn a_missing_node_does_not_fail_the_batch_of_the_others() {
     let users = Resolver::new(|call| async move { Ok(["1", "2", "3", "4"].map(|id| call.node("User", id)).to_vec()) });
@@ -278,4 +339,51 @@ async fn a_missing_node_does_not_fail_the_batch_of_the_others() {
     let role = |id| json!({"role": format!("role of user {id}")});
     assert_eq!(json!({"users": [role(1), null, role(3), role(4)]}), data(&result));
     assert_eq!(vec!["/users[1]"], error_paths(&result));
+}
+
+/// The same with teams that the title requires of the query type.
+#[tokio::test]
+async fn query_data_for_a_batch_needs_the_same_field_of_another_object() {
+    let sdl = "extend type Query { employee(id: Int): Employee team(of: Int): Team }
+        type Employee { id: Int title: String } type Team implements Node { id: ID! name: String }";
+    let title = Resolver::batch(|selectors, _| async move {
+        let mut titles = Vec::new();
+        for selector in selectors {
+            let id = (selector.sync_object_value_getter)().await?.int("id")?;
+            let query = (selector.sync_query_value_getter)().await?;
+            let title = match query.get("team")?.is_null() {
+                true => id.to_string(),
+                false => format!("{id} of {}", child(&query, "team")?.text("name")?),
+            };
+            titles.push((selector, Ok(json!(title).into())));
+        }
+        Ok(titles.into_iter().collect())
+    });
+    let id_of = |from: &ResolveContext| Ok(json!({ "of": from.object_data.int("id")? }));
+    let team_of = required("Query", "team(of: $of) { name }");
+    let team_of = team_of.variables_from(&["of"], required("Employee", "id"), id_of);
+    let employee =
+        Resolver::new(|call| async move { Ok(call.new_object("Employee", json!({"id": call.args.int("id")?}))) });
+    let team = Resolver::new(|call| async move {
+        Ok(match call.args.int("of")? - 1 {
+            0 => EngineValue::Null,
+            above => call.node("Team", &above.to_string()),
+        })
+    });
+    let node = NodeResolver::new(|selector, context| async move {
+        let query = format!("employee(id: {}) {{ title }}", selector.id);
+        let employee = execute_selections(&context, "Query", &query, json!({})).await?;
+        let name = child(&employee, "employee")?.text("title")?;
+        Ok(object(context.full_schema(), "Team", json!({ "name": name })) as _)
+    });
+    let engine = module(sdl)
+        .field("Query.employee", employee)
+        .field("Query.team", team)
+        .field("Employee.title", title.object(required("Employee", "id")).query(team_of))
+        .node("Team", node)
+        .engine();
+    let query = "{ a: employee(id: 2) { title } b: employee(id: 3) { title } }";
+    let answer = tokio::time::timeout(Duration::from_secs(10), engine.run(query)).await;
+    let expected = json!({"a": {"title": "2 of 1"}, "b": {"title": "3 of 2 of 1"}});
+    assert_eq!(expected, data(&answer.expect("it waits forever")));
 }
