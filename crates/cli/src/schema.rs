@@ -1,4 +1,5 @@
 //! Which fields the modules of a service have already.
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -19,7 +20,12 @@ pub fn owner_of_query_field(app: &Path, field: &str) -> Result<Option<String>> {
         folders.extend(modules.flatten().map(|module| module.path().join("schema")));
     }
     let mut owner = None;
+    // A folder can have a link to one that it is in itself, and following that would never end.
+    let mut seen = HashSet::new();
     while let Some(folder) = folders.pop() {
+        if !folder.canonicalize().is_ok_and(|real_path| seen.insert(real_path)) {
+            continue;
+        }
         for file in fs::read_dir(folder).into_iter().flatten().flatten() {
             // The files that CortenQL reads. A Mac can leave some that start with a dot and are not text.
             if file.file_name().to_string_lossy().starts_with('.') {
