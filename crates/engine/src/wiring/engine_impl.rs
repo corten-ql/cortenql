@@ -5,10 +5,11 @@
 //! each execution, and implements the `Engine` trait of `api` on top of that.
 use std::sync::Arc;
 
-use apollo_compiler::ast::{Document, OperationType as RootType};
+use apollo_compiler::ast::{Document, OperationType as RootType, VariableDefinition};
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine::{Engine, OperationType};
@@ -356,6 +357,7 @@ impl EngineImpl {
         let parent = parent.with_plan(PlanParameters { query_engine_result, ..PlanParameters::clone(&parent.plan) });
         let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
 
+        let arguments = self.coerce_arguments(&owner.object_type().name, field_name, arguments)?;
         let mut variables = selection_set.variables()?;
         let mut names: Vec<_> = arguments.keys().collect();
         names.sort();
@@ -410,6 +412,27 @@ impl EngineImpl {
             let message = format!("Expected object resolver to return EngineObjectData, found {source:?}");
             IllegalStateException(message).into()
         })
+    }
+
+    /// The arguments of a field as if they came from a client: input fields that were left out get their default values.
+    ///
+    /// An argument that does not exist, or a null, is refused where the field is executed.
+    fn coerce_arguments(&self, type_name: &str, field_name: &str, arguments: &JsonMap) -> Outcome<JsonMap> {
+        let schema = self.0.full_schema.schema();
+        let Ok(field) = schema.type_field(type_name, field_name) else { return Ok(arguments.clone()) };
+        let has_value = |name: &str| arguments.get(name).is_some_and(|value| !value.is_null());
+        let given = field.arguments.iter().filter(|argument| has_value(&argument.name));
+        let definitions: Vec<_> = given
+            .map(|argument| VariableDefinition {
+                name: argument.name.clone(),
+                ty: argument.ty.clone(),
+                default_value: None,
+                directives: Default::default(),
+            })
+            .collect();
+        let mut coerced = arguments.clone();
+        coerced.extend(coerce_variable_values(schema, &definitions, arguments)?);
+        Ok(coerced)
     }
 
     /// Resolves fields that only group other fields, and gives the object at the end of the path.
