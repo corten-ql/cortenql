@@ -316,6 +316,9 @@ struct Builder<'a> {
     seen: HashMap<(usize, usize, usize), (Arc<SelectionSet>, Option<Arc<JsonMap>>)>,
     /// For all plans without variables.
     no_variables: Arc<JsonMap>,
+    /// Whether the root is that of a reference to a root field. Other references to the field share the objects, see
+    /// `RequestState::query_result_of_references`. With other arguments, they can include what this one leaves out.
+    is_reference: bool,
 }
 impl<'a> Builder<'a> {
     fn build(root: &'a ExecutionParameters) -> Outcome<NeededFields> {
@@ -333,6 +336,10 @@ impl<'a> Builder<'a> {
             todo: VecDeque::new(),
             seen: HashMap::new(),
             no_variables: Arc::default(),
+            is_reference: matches!(
+                root.origin,
+                ExecutionOrigin::ChildQueryPlan(_, ChildQueryPlanTarget::ExplicitObjectResult(_))
+            ),
         };
         builder.todo.push_back(Todo {
             object: 0,
@@ -373,7 +380,8 @@ impl<'a> Builder<'a> {
 
     /// Adds the fields of a selection set, with the fragments in it, and what each of them leads to.
     fn add_selections(&mut self, todo: Todo) -> Outcome<()> {
-        let context = Ctx { variables: todo.variables.as_deref(), parent_types: None };
+        let variables = todo.variables.as_deref().filter(|_| !self.is_reference);
+        let context = Ctx { variables, parent_types: None };
         let address = todo.variables.as_ref().map_or(0, |variables| Arc::as_ptr(variables) as usize);
         let mut sets = vec![todo.set.clone()];
         while let Some(set) = sets.pop() {

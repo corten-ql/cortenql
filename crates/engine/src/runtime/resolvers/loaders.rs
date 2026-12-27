@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::throwable::Throwable;
-use futures_util::future::{select, BoxFuture, FutureExt};
+use futures_util::future::{join, select, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -305,6 +305,13 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
             let context = resolver_context(context, self.resolver_metadata())?;
+            let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
+            if self.resolver.is_batching() && is_nested {
+                // A resolver or the root field behind a reference waits for this field. The data of another item can need
+                // what that gives, and must not hold up this item then. So each joins the batch once its own data is
+                // there. The resolver gets the failure when it reads the data.
+                let _ = join(object_value.create(), query_value.create()).await;
+            }
             if self.resolver.is_batching() && self.object_selection_set.is_some() {
                 wait_for_object(&context, &*object_value).await?;
             }
