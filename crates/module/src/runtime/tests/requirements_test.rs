@@ -137,6 +137,27 @@ async fn a_variables_provider_must_give_the_declared_variables() {
     assert_eq!(json!(null), summary(module(|| Variables::new().with("limit", 1))).await);
 }
 
+/// The argument that gets the variable can be nullable, and would take the null.
+#[tokio::test]
+async fn a_variables_provider_must_give_values_of_the_declared_types() {
+    let summary_of = |variables: fn() -> Variables| async move {
+        let module = with_search().field_with::<film::Summary, _>(
+            move || {
+                let provider = VariablesProvider::new(&["text: String!"], move |_| async move { Ok(variables()) });
+                Requirements::<NoArguments>::query("search(filter: { text: $text }, limit: 1) { __typename }")
+                    .with_variables_provider(provider)
+            },
+            |ctx| async move { Ok(Some(ctx.query_value().await?.search()?.unwrap_or_default().len().to_string())) },
+        );
+        run(module, &film("summary")).await
+    };
+    let Response { data, errors } = summary_of(|| Variables::new().with("text", None::<String>)).await;
+    assert_eq!(json!({ "film": { "summary": null } }), data);
+    assert!(errors.iter().any(|error| error.contains("text")), "{errors:?}");
+    let Response { data, errors } = summary_of(|| Variables::new().with("text", "a".to_owned())).await;
+    assert_eq!((json!({ "film": { "summary": "1" } }), Vec::<String>::new()), (data, errors));
+}
+
 /// The values can have any type that is allowed for inputs.
 #[tokio::test]
 async fn a_variables_provider_can_give_nested_inputs_and_ids() {
