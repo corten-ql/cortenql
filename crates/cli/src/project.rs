@@ -61,7 +61,10 @@ fn check_workspaces(parent: &Path, name: &str) -> Result<()> {
                 paths.iter().filter_map(|path| path.as_str()).any(|path| fits(within, &shortest(path)))
             })
         };
-        if has("members", fits_pattern) && !has("exclude", |service, excluded| service.starts_with(excluded)) {
+        let starts_with = |service: &Path, folder: &Path| service.starts_with(folder);
+        // For Cargo, a member that is given without a pattern is one even if it is excluded.
+        let is_excluded = has("exclude", starts_with) && !has("members", starts_with);
+        if has("members", fits_pattern) && !is_excluded {
             let path = path.display();
             return Err(format!(
                 "the workspace of {path} has {name} as a member, but a service is a workspace itself. \
@@ -127,6 +130,7 @@ mod tests {
             ("members = ['x/../apps/my-app']", false),
             ("members = ['*', 'apps/other']", true),
             ("members = ['apps/*']\nexclude = ['./apps/my-app']", true),
+            ("members = ['apps/my-app']\nexclude = ['apps/my-app']", false),
         ] {
             std::fs::write(folder.path().join("Cargo.toml"), format!("[workspace]\n{workspace}")).unwrap();
             assert_eq!(is_created, create(&apps, "my-app", None).is_ok(), "{workspace}");
