@@ -87,10 +87,14 @@ impl QueryLimits {
     }
 }
 
-/// An error if one of the lists of `__Type` is selected below itself, as in `fields { type { fields { name } } }`.
+/// How many of the long lists of the schema can be selected below each other, as in `types { fields { name } }`.
+const MAX_NESTED_LISTS: usize = 2;
+
+/// An error if one of the lists of the schema is selected below itself, as in `fields { type { fields { name } } }`, or
+/// below too many others, as in `types { interfaces { possibleTypes { name } } }`.
 ///
-/// Each level multiplies the size of the response by the number of fields that a type has. graphql-java has the same
-/// rule. `open` are the lists around the selections, or `None` outside of `__schema` and `__type`. Fragments are only
+/// Each level multiplies the size of the response by the number of types, or of fields that a type has. graphql-java
+/// only has the first rule. `open` are the lists around the selections, or `None` outside of `__schema` and `__type`. Fragments are only
 /// entered inside of them, where the number of fields is limited.
 fn find_nested_lists<'a>(
     selections: &'a [Selection],
@@ -100,10 +104,18 @@ fn find_nested_lists<'a>(
     selections.iter().find_map(|selection| match selection {
         Selection::Field(field) => {
             let name = field.name.as_str();
-            let is_list = matches!(name, "fields" | "inputFields" | "interfaces" | "possibleTypes");
+            let is_list =
+                matches!(name, "types" | "fields" | "inputFields" | "interfaces" | "possibleTypes" | "enumValues");
             match open {
                 Some(open) if is_list && open.contains(&name) => {
                     let message = format!("A query about the schema cannot select '{name}' below '{name}'");
+                    Some(ValidationError::new(ValidationErrorType::BadFaithIntrospection, message))
+                }
+                Some(open) if is_list && open.len() == MAX_NESTED_LISTS => {
+                    let message = format!(
+                        "A query about the schema cannot select '{name}' below '{}'. Ask for the parts in several queries",
+                        open.join("' and '")
+                    );
                     Some(ValidationError::new(ValidationErrorType::BadFaithIntrospection, message))
                 }
                 Some(open) if is_list => {
