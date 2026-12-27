@@ -13,6 +13,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- `cortenql new` also refuses a service whose module `greetings` is a member of a workspace above, as with `**/modules/*`. Cargo refused the whole workspace after that.
 - `cortenql new` also refuses a service that a workspace above has as a member by its full path and excludes at the same time. Cargo counts it as a member, so it could not be built.
 - `cortenql add module` ends if a schema folder has links to a folder above. Before, it could run forever.
 - A field fails if the function that computes its variables gives a null, or another wrong value, for a type such as `computed("Int!")`. Before, the null was used if the argument that gets the variable can be null, so a limit or a filter was left out without an error.
