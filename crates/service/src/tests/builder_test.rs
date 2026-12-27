@@ -46,7 +46,7 @@ async fn default_values_that_are_no_global_ids_are_refused() {
     let id = |ty: &str| GlobalIDCodecDefault.serialize(ty, "1");
     let start = |argument: String, field: String| async move {
         let sdl = format!(
-            r#"type Film implements Node {{ id: ID! }}  type Person implements Node {{ id: ID! }}
+            r#"type Film implements Node @resolver {{ id: ID! }}  type Person implements Node @resolver {{ id: ID! }}
             input I {{ ids: [ID!] {field} }}
             extend type Query {{ film({argument}): Int @resolver }}"#
         );
@@ -78,7 +78,7 @@ async fn the_old_name_of_inaccessible_is_refused() {
 
 #[tokio::test]
 async fn builtin_resolvers_can_not_be_replaced() {
-    let sdl = "type User implements Node { id: ID! }
+    let sdl = "type User implements Node @resolver { id: ID! }
         type Listings @namespaceType { name: String }
         extend type Query { listings: Listings }";
     for (field, builtin) in [
@@ -87,7 +87,7 @@ async fn builtin_resolvers_can_not_be_replaced() {
         ("listings", "cortenql.builtin.namespace_type"),
     ] {
         let module = Module::new("test/conflict").value(&format!("Query.{field}"), json!(null));
-        let (message, cause) = build_error(module.builder(sdl).build().await);
+        let (message, cause) = build_error(module.builder(sdl).with_lenient_resolver_validation(true).build().await);
         let problem = format!("Cannot replace built-in field resolver for Query.{field}");
         for part in ["Illegal Argument found : ", &problem, "test/conflict", builtin] {
             assert!(message.contains(part), "{part} in {message}");
@@ -97,7 +97,8 @@ async fn builtin_resolvers_can_not_be_replaced() {
     let module = ["node", "nodes", "listings"]
         .iter()
         .fold(Module::new("test"), |module, field| module.value(&format!("Query.{field}"), json!(null)));
-    module.builder(sdl).without_builtin_resolvers().build().await.unwrap();
+    let builder = module.builder(sdl).with_lenient_resolver_validation(true);
+    builder.without_builtin_resolvers().build().await.unwrap();
 }
 
 /// Code generation checks these rules too, but a schema does not have to come from it.
@@ -154,8 +155,9 @@ async fn new_code_can_reuse_the_schemas() {
 async fn each_engine_has_its_own_document_provider() {
     let ids = Arc::new(Mutex::new(vec![]));
     let add = ids.clone();
-    let module = Module::new("test").value("Query.hidden", json!("value"));
-    let builder = module.builder("extend type Query { visible: String  hidden: String @inaccessible @resolver }");
+    let module = Module::new("test").value("Query.hidden", json!("value")).value("Query.visible", json!(null));
+    let builder =
+        module.builder("extend type Query { visible: String @resolver  hidden: String @inaccessible @resolver }");
     let cortenql = builder.with_document_provider_factory(Arc::new(move |id, schema| {
         add.lock().unwrap().push((id.clone(), fields_of_query(schema).len()));
         Arc::new(NoOpPreparsedDocumentProvider)

@@ -97,26 +97,27 @@ pub fn collect_variable_definitions<'a>(
             }
         });
         let first = types.next().expect("a variable is only recorded with a usage");
-        let ty = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty))?;
+        let ty = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty));
+        let ty = ty.map_err(|failure| IllegalStateException(format!("The uses of ${name} do not fit: {failure}")))?;
         Ok(VariableDefinition { name, ty: Node::new(ty), default_value: None, directives: Default::default() })
     };
     usages.into_iter().map(define).collect()
 }
 
-/// Combines two input types if possible, preferring non-null over nullable and the element type over the
-/// list type, because a single value can be coerced into a list:
-/// <https://spec.graphql.org/draft/#sec-List.Input-Coercion>. Default values are not considered.
+/// Combines two input types if possible, preferring non-null over nullable. Default values are not considered.
 ///
 /// - `String` and `String!` give `String!`
 /// - `[String!]` and `[String]!` give `[String!]!`
-/// - `[String!]` and `String` give `String!`
 ///
-/// Fails with an `IllegalStateException` when the two name different types.
+/// Fails when the two name different types, or when only one is a list: the value of a variable is not put into a list.
 pub fn combine_input_types(type1: &Type, type2: &Type) -> Result<Type, Throwable> {
     let combined = match (type1.is_list(), type2.is_list()) {
         (true, true) => combine_input_types(type1.item_type(), type2.item_type())?.list(),
-        (true, false) => return combine_input_types(type1.item_type(), type2),
-        (false, true) => return combine_input_types(type1, type2.item_type()),
+        (true, false) | (false, true) => {
+            let message =
+                format!("{type1} and {type2} need two variables, because the value of one is not put into a list");
+            return Err(IllegalStateException(message).into());
+        }
         (false, false) if type1.inner_named_type() == type2.inner_named_type() => type1.clone().nullable(),
         (false, false) => {
             return Err(IllegalStateException(format!("{type1} and {type2} are structurally incompatible")).into())

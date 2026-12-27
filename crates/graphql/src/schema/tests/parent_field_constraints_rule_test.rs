@@ -34,6 +34,20 @@ fn the_parent_contains_the_child() {
     }
 }
 
+/// A comment on a video is never below a post.
+#[test]
+fn an_interface_has_to_lead_from_the_parent() {
+    let sdl = |target: &str| {
+        format!(
+            "type Query {{ video: Video @resolver }}  interface Comment {{ text: String }}
+            type Post {{ title: String }}  type Video {{ comments: [Comment] }}
+            type VideoComment implements Comment {{ text: String above: {target} @parent }}"
+        )
+    };
+    check(&sdl("Video"), &[]);
+    check(&sdl("Post"), &[("PARENT_FIELD_CHILD_HAS_AMBIGUOUS_PARENT", &["VideoComment.above", "'Post'"])]);
+}
+
 #[test]
 fn parent_fields_are_plain_object_fields() {
     let company = "type Query { company: Company @resolver }  type Company { user: User }";

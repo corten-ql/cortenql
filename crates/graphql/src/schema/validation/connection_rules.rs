@@ -82,6 +82,15 @@ impl ValidationRule for ConnectionTypeStructureRule {
                 let location = SchemaLocation::of_field(page_info);
                 context.report_error("CONNECTION_PAGE_INFO_NOT_AN_OBJECT", message, location);
             }
+            Some(page_info) if page_info.base_type().name() != "PageInfo" => {
+                let message = format!(
+                    "@connection type '{name}' must have 'pageInfo: PageInfo!', but it has the type '{}'. The builder \
+                     of a connection makes a 'PageInfo'.",
+                    page_info.base_type().name()
+                );
+                let location = SchemaLocation::of_field(page_info);
+                context.report_error("CONNECTION_PAGE_INFO_OF_OTHER_TYPE", message, location);
+            }
             Some(_) => {}
         }
     }

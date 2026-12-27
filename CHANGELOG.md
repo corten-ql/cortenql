@@ -15,6 +15,7 @@
 - A resolver that returns `ctx.root_field_ref` gives null or the error if the root field returns a reference itself, and that one leads to nothing, to a failure or to an object that an access check denied. Before, the object counted as there, so the client saw it as an object without data.
 - A request no longer waits forever if a batch resolver requires a field that is computed with `ctx.query`, and that query needs the same batch resolver for another object. The loads of a query within the request are now a batch of their own.
 - A query about the schema can only have two long lists within each other, such as `types { fields { name } }`. Before, `types { interfaces { possibleTypes { fields { name } } } }` listed all node types once for each node type: 69 bytes took 8 seconds with 200 types, and with many aliases all memory. The query of GraphiQL still works.
+- A service does not start with an access check for a type that groups mutations (`@namespaceType` below `Mutation`), and the error says to check the field that leads to it. Before, the check ran after the mutations: the client got the denial, but the change was made.
 - Required selections can copy at most as many bytes of arguments as `with_max_argument_bytes` allows, by default 32 MiB. This is about a resolver that takes one variable from an argument and another one from the object, because each object of a list then has its own copy. Before, a variable of 15 KB for 1,000 objects took 7 GB.
 - A query that reaches the same node through hundreds of required selections no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 21 KB took 44 seconds. After 3 million compared fields in a request, the node is loaded again instead.
 - A field of a list that has a very large argument no longer takes seconds. Before, the whole argument was read several times for each object: 100 KB for 1,000 objects with six such fields took 45 seconds, and now half a second.
@@ -56,6 +57,11 @@
 
 ### Changed
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.
+- A service does not start if required selections use the same variable for a list and for a single value. Use two variables. Before, the resolver of the list got a single value, and the request failed.
+- A service does not start if a type implements `Node` without `@resolver`. Before, `node(id:)` and references to such a type did not work, and only a request showed it.
+- A service does not start if a `@parent` field has a type that no object above it can have. Before, the field was always null.
+- A service does not start if the `pageInfo` of a `@connection` has another type than `PageInfo`. Before, each request for the page failed.
+- A service does not start if a field of `Query`, `Mutation` or a `@namespaceType` has neither `@resolver` nor a resolver, and the error names all of them. Before, such a field was null in every response, so a mutation that forgot `@resolver` looked as if it had run. `with_lenient_resolver_validation(true)` still allows it.
 
 ## 0.2.0 - 2026-12-26
 

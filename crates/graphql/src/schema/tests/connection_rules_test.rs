@@ -38,6 +38,10 @@ fn connections_have_edges_and_page_info() {
         ),
         ("@connection { edges: [MyEdge] pageInfo: [PageInfo!]! }", vec![not_an_object]),
         ("@connection { edges: [MyEdge] pageInfo: String! }", vec![not_an_object]),
+        (
+            "@connection { edges: [MyEdge] pageInfo: PlainEdge! }",
+            vec![("CONNECTION_PAGE_INFO_OF_OTHER_TYPE", &["MyConnection", "pageInfo: PageInfo!", "PlainEdge"][..])],
+        ),
         ("@connection { name: String }", vec![no_edges, no_page_info]),
         ("{ name: String }", vec![]),
     ] {

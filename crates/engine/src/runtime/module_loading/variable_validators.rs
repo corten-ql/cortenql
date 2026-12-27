@@ -15,7 +15,9 @@ use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Il
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
-use cortenql_graphql::variable_usage_info_visitor::{collect_all_variable_usages, VariableUsageInfo, VariableUsages};
+use cortenql_graphql::variable_usage_info_visitor::{
+    collect_all_variable_usages, combine_input_types, VariableUsageInfo, VariableUsages,
+};
 
 use super::executor_validator::RequiredSelectionsValidationCtx;
 use super::type_compatibility::{are_types_compatible, TypeInfo};
@@ -369,6 +371,34 @@ impl Validator<RequiredSelectionsValidationCtx> for DeclaredTypesFitTheirUsages 
                         usage.context_string, usage.ty
                     )));
                 }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Validates that all places where a variable is used expect the same type, apart from null.
+///
+/// So one variable cannot be for a list and for a single value: its value is not put into a list.
+pub struct VariablesHaveOneType {
+    schema: EngineSchema,
+}
+impl VariablesHaveOneType {
+    /// Creates the validator for `schema`.
+    pub fn new(schema: EngineSchema) -> Self {
+        Self { schema }
+    }
+}
+impl Validator<RequiredSelectionsValidationCtx> for VariablesHaveOneType {
+    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
+        for required in context.required_selection_sets() {
+            for (name, usages) in variable_usages(&self.schema, &required)? {
+                let mut types = usages.iter().map(|usage| usage.ty.clone());
+                let Some(first) = types.next() else { continue };
+                let combined = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty));
+                combined.map_err(|cause| {
+                    Subject { coordinate: &context.coordinate, variable: &name }.invalid(cause.to_string())
+                })?;
             }
         }
         Ok(())

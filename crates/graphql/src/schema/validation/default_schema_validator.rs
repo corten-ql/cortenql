@@ -13,8 +13,8 @@ use super::parent_field_constraints_rule::ParentFieldConstraintsRule;
 use super::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
     NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, SelectiveResolverNeedsSubfieldsRule, StructuralDirectivesOnBaseTypeRule,
-    SubscriptionFieldsRule,
+    NodeInterfaceIdConsistencyRule, NodesRequireResolverRule, SelectiveResolverNeedsSubfieldsRule,
+    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use super::{SchemaValidationError, SchemaValidator};
 use crate::default_schema_factory::DEFAULT_SCALARS;
@@ -46,6 +46,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
+        Box::new(NodesRequireResolverRule),
         Box::new(SelectiveResolverNeedsSubfieldsRule),
         Box::new(InaccessibleFieldsRule),
         Box::new(NodeInterfaceIdConsistencyRule),

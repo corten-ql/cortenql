@@ -284,7 +284,7 @@ fn usages_of_one_variable_from_a_selection_set() {
 #[test]
 fn variable_definitions_combine_usages() {
     let schema = schema(
-        "type Query { f1(a: String): String f2(a: [Int!]): String f3(a: String): String f4(a: [String!]): String }",
+        "type Query { f1(a: String): String f2(a: [Int!]): String f3(a: String): String f4(a: String!): String }",
     );
     in_document("{ f1(a: $var1), f2(a: $var2), f3(a: $var1), f4(a: $var1) }", |document, fragments| {
         let definitions = collect_variable_definitions(document, &schema, "Query", fragments).unwrap();
@@ -315,13 +315,23 @@ fn combines_input_types() {
         ("[String]", "[String!]", "[String!]"),
         ("[String]", "[String]!", "[String]!"),
         ("[[String]!]", "[[String!]]!", "[[String!]!]!"),
-        ("[String!]", "String", "String!"),
-        ("String!", "[String]", "String!"),
-        ("[[String]]", "String!", "String!"),
     ] {
         assert_eq!(combine_input_types(&parse(a), &parse(b)).unwrap(), parse(expected), "{a} {b}");
         assert_eq!(combine_input_types(&parse(b), &parse(a)).unwrap(), parse(expected), "{b} {a}");
     }
     let error = combine_input_types(&parse("[Int!]"), &Type::Named(name!("String"))).unwrap_err();
     assert!(error.is::<IllegalStateException>());
+}
+
+/// The value of a variable is not put into a list, so the resolver of `list` would get a single ID.
+#[test]
+fn a_variable_is_not_for_a_list_and_a_single_value() {
+    let schema = schema("type Query { one(id: ID!): String list(ids: [ID!]): String }");
+    in_document("{ one(id: $id) list(ids: $id) }", |document, fragments| {
+        let error = collect_variable_definitions(document, &schema, "Query", fragments).unwrap_err();
+        assert!(error.to_string().contains("The uses of $id do not fit"), "{error}");
+    });
+    in_document("{ one(id: $id) list(ids: [$id]) }", |document, fragments| {
+        assert!(collect_variable_definitions(document, &schema, "Query", fragments).is_ok());
+    });
 }
