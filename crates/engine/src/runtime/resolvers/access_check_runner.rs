@@ -72,7 +72,7 @@ pub fn type_check(
     let plans = environment.field.field().field_type_child_plans.plans_for(&object_type.name)?;
     let mut parameters = parameters.clone();
     if !plans.is_empty() {
-        let query_plan_index = parameters.plan.query_plan_index.merge(&flatten_index(plans.iter()));
+        let query_plan_index = parameters.plan.query_plan_index.layer(&flatten_index(plans.iter()));
         parameters =
             parameters.with_plan(PlanParameters { query_plan_index, ..PlanParameters::clone(&parameters.plan) });
     }

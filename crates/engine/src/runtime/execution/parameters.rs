@@ -488,7 +488,7 @@ impl ExecutionParameters {
             constants,
             plan: Arc::new(PlanParameters {
                 query_plan: plan.clone(),
-                query_plan_index: self.plan.query_plan_index.merge(&plan.index()),
+                query_plan_index: self.plan.query_plan_index.layer(&plan.index()),
                 is_from_client: false,
                 coerced_variables: variables,
                 query_engine_result: query,

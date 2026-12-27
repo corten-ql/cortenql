@@ -21,6 +21,25 @@ fn overrides_win_at_any_depth() {
     assert_eq!(Some(&1), c.merge(&b).merge(&a).get(&"key"));
 }
 
+/// The large index builds its hash map once, and not once for each small one.
+#[test]
+fn layers() {
+    let [a, b, c] = [1, 2, 3].map(|value| Index::single("key", value));
+    assert_eq!(Some(&3), a.layer(&b).layer(&c).get(&"key"));
+    assert_eq!(Some(&2), a.layer(&b).layer(&Index::default()).get(&"key"));
+    assert_eq!(Some(&2), a.layer(&b).merge(&Index::single("other", 4)).get(&"key"));
+    assert_eq!(None, a.layer(&b).get(&"other"));
+
+    let mut large = Index::default();
+    (0..100_000).for_each(|i| large.add(&Index::single(i, i)));
+    let start = std::time::Instant::now();
+    for i in 100_000..110_000 {
+        let both = large.layer(&Index::single(i, i));
+        assert_eq!((Some(&i), Some(&7), None), (both.get(&i), both.get(&7), both.get(&200_000)));
+    }
+    assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
+}
+
 /// Neither the lookup nor dropping the index may overflow the stack.
 #[test]
 fn many_entries() {
