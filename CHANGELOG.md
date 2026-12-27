@@ -13,6 +13,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- `cortenql add module` ends if a schema folder has links to a folder above. Before, it could run forever.
 - A field fails if the function that computes its variables gives a null, or another wrong value, for a type such as `computed("Int!")`. Before, the null was used if the argument that gets the variable can be null, so a limit or a filter was left out without an error.
 - A resolver that leads to itself through a list fails with the same error as one that leads to itself through an object. Before, the request went on until the memory was full. A request can have 10,000 operations that are started within three others.
 - A resolver can use a typed variable inside a JSON value of its required selections, as in `log(event: { kind: $kind })`. Before, the service did not start, because the type of the variable was compared with `JSON`.

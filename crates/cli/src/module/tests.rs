@@ -200,3 +200,14 @@ fn compose_can_be_written_in_several_ways() {
     };
     assert_eq!(Some(with_test("films::module(), a")), add_to_compose(&with_test("a"), "films"));
 }
+
+#[cfg(unix)]
+#[test]
+fn links_in_a_circle_are_not_followed_forever() {
+    let (_folder, app) = service();
+    let schema = app.join("modules/greetings/schema");
+    for link in ["up", "up2"] {
+        std::os::unix::fs::symlink(&schema, schema.join(link)).unwrap();
+    }
+    add(&app, "films").unwrap();
+}
