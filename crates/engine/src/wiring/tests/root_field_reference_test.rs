@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use futures_util::future::join;
 use serde_json::{json, Value as JsonValue};
+use tokio::sync::Notify;
 
 use super::harness::*;
 use super::selective_helpers::{pick, selective_node};
@@ -350,6 +351,52 @@ async fn a_failure_of_one_place_is_not_that_of_the_others() {
 }
 
 /// The resolvers make their references once and give them for each request.
+/// A query of a resolver does not wait for the place that resolves the reference, but it resolves it only for itself.
+#[tokio::test]
+async fn a_failure_in_a_query_of_a_resolver_is_not_that_of_the_others() {
+    let (is_running, has_failed) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let (starts, may_end, calls) = (is_running.clone(), has_failed.clone(), Arc::new(AtomicUsize::new(0)));
+    let lead = Resolver::new(move |call| {
+        let (starts, may_end, count) = (starts.clone(), may_end.clone(), calls.fetch_add(1, Ordering::SeqCst));
+        async move {
+            if count > 0 {
+                return Err(failure("the service is busy"));
+            }
+            starts.notify_one();
+            may_end.notified().await;
+            Ok(call.new_object("Lead", json!({ "text": "fine" })))
+        }
+    });
+    let other = Resolver::new(move |call| {
+        let (is_running, has_failed) = (is_running.clone(), has_failed.clone());
+        async move {
+            is_running.notified().await;
+            let is_err = match call.run_query("emp { boss { more: text } }", json!({})).await {
+                Ok(data) => child(&child(&data, "emp")?, "boss").is_err(),
+                Err(_) => true,
+            };
+            has_failed.notify_one();
+            Ok(json!(is_err))
+        }
+    });
+    let sdl = "extend type Query { emp: Emp lead: Lead other: Boolean }
+        type Emp implements Node { id: ID! boss: Lead } type Lead { text: String }";
+    let node = NodeResolver::new(|_, context| async move {
+        let boss = EngineValue::RootFieldReference(root_field_reference(&context, "Lead", "lead", json!({})));
+        let emp = context.full_schema().schema().get_object("Emp").unwrap().clone();
+        Ok(EngineObjectDataBuilder::from(emp).put("boss", boss).build() as _)
+    });
+    let runner = module(sdl)
+        .field("Query.emp", Resolver::new(|call| async move { Ok(call.node("Emp", "1")) }))
+        .field("Query.lead", lead)
+        .field("Query.other", other)
+        .node("Emp", node)
+        .engine();
+    let boss = json!({ "boss": { "text": "fine" } });
+    let expected = json!({ "emp": boss, "e2": boss, "other": true });
+    runner.assert_data("{ emp { boss { text } } e2: emp { boss { text } } other }", expected).await;
+}
+
 #[tokio::test]
 async fn references_that_a_resolver_keeps() {
     let sdl = "extend type Query { one: User two: User three: User user: User }
