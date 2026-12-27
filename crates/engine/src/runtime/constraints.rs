@@ -58,12 +58,28 @@ pub enum Constraints {
     /// All of the directives and the type condition have to be met.
     Conditions {
         /// The `@skip` and `@include` directives found so far.
-        directives: Vec<ConditionalDirective>,
+        directives: Directives,
         /// The object types the selection applies to. `None` means all.
         possible_types: Option<MaskedSet<Name>>,
     },
     /// Both constraints have to be met. Built by `and` when neither side is trivial.
     And(Arc<(Constraints, Constraints)>),
+}
+
+/// Different `@skip` and `@include` directives, the last one first.
+///
+/// Each selection has those of everything around it. They share them, because a query can nest hundreds of conditions
+/// around thousands of fields.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Directives(Option<Arc<(ConditionalDirective, Directives)>>);
+impl Directives {
+    fn iter(&self) -> impl Iterator<Item = &ConditionalDirective> {
+        std::iter::successors(self.0.as_deref(), |(_, rest)| rest.0.as_deref()).map(|(directive, _)| directive)
+    }
+    /// Also has `directive`, which is not in it yet.
+    fn with(&self, directive: ConditionalDirective) -> Self {
+        Self(Some(Arc::new((directive, self.clone()))))
+    }
 }
 
 impl Constraints {
@@ -75,7 +91,7 @@ impl Constraints {
         if possible_types.is_none() && !directives.iter().any(|directive| is_conditional_directive(directive)) {
             return Ok(Self::Unconstrained);
         }
-        Self::Conditions { directives: Vec::new(), possible_types }.with_directives(directives)
+        Self::Conditions { directives: Directives::default(), possible_types }.with_directives(directives)
     }
 
     /// Decides whether the selection is executed, given what is known in `ctx`.
@@ -97,7 +113,9 @@ impl Constraints {
     /// Also requires one of these types. Gives `Drop` if no type is left that meets the earlier type condition.
     pub fn narrow_types(&self, types: &MaskedSet<Name>) -> Self {
         match self {
-            Self::Unconstrained => Self::Conditions { directives: Vec::new(), possible_types: Some(types.clone()) },
+            Self::Unconstrained => {
+                Self::Conditions { directives: Directives::default(), possible_types: Some(types.clone()) }
+            }
             Self::Drop => Self::Drop,
             Self::Conditions { directives, possible_types } => {
                 let narrowed = match possible_types {
@@ -137,11 +155,12 @@ impl Constraints {
     /// already used by a directive of the other kind. Fails if the condition of the directive is neither a
     /// boolean nor a variable.
     pub fn with_directive(&self, directive: &Directive) -> Result<Self, Throwable> {
+        let nothing = Directives::default();
         let (directives, possible_types) = match self {
             Self::Drop => return Ok(Self::Drop),
             Self::And(both) => return Ok(both.0.with_directive(directive)?.and(both.1.with_directive(directive)?)),
-            Self::Unconstrained => (&[][..], &None),
-            Self::Conditions { directives, possible_types } => (&directives[..], possible_types),
+            Self::Unconstrained => (&nothing, &None),
+            Self::Conditions { directives, possible_types } => (directives, possible_types),
         };
         let Some(added) = ConditionalDirective::from_directive(directive)? else { return Ok(self.clone()) };
         // `@skip` and `@include` with the same variable can never both be met.
@@ -152,9 +171,10 @@ impl Constraints {
         if added.solve(None).is_drop() || directives.iter().any(contradicts) {
             return Ok(Self::Drop);
         }
-        let mut directives = directives.to_vec();
-        directives.push(added);
-        Ok(Self::Conditions { directives, possible_types: possible_types.clone() })
+        if directives.iter().any(|other| *other == added) {
+            return Ok(self.clone());
+        }
+        Ok(Self::Conditions { directives: directives.with(added), possible_types: possible_types.clone() })
     }
 
     /// Adds each directive with `with_directive`. Fails at the first one that is invalid.

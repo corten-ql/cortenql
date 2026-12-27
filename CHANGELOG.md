@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- Thousands of fields inside hundreds of nested `@include` and `@skip` take little memory. Before, each field had its own copy of all the conditions around it: 45 KB took 616 MB, and the cache kept them.
 - A request with thousands of mutations no longer stops the whole server. Before, 2,500 mutations in 26 KB overflowed the stack if their resolver waits for something, such as a database.
 - Two requests that run at the same time do not share what a reference leads to. Before, if a resolver kept a `ctx.root_field_ref` for all requests, one user could get the data of another one.
 - The error about a wrong cursor or global ID shows at most 200 characters of it. Before, each object of a list repeated the whole text, so variables of 117 KB could give a response of 391 MB.
