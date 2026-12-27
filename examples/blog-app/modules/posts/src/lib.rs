@@ -9,6 +9,17 @@ use sqlx::{QueryBuilder, Sqlite};
 
 cortenql::module!();
 
+const MAX_PAGE_SIZE: i32 = 100;
+
+/// How many items come before the page that the client asks for, and how many it has at most. Fails for a large page.
+fn page_of(arguments: &impl ConnectionArguments) -> Result<(i32, i32)> {
+    let page = arguments.to_offset_limit(DEFAULT_PAGE_SIZE)?;
+    if page.limit > MAX_PAGE_SIZE {
+        return Err(bad_input(format!("A page has at most {MAX_PAGE_SIZE} items")));
+    }
+    Ok((page.offset, page.limit))
+}
+
 /// The text without the space around it. Fails if nothing is left.
 fn required(name: &str, text: String) -> Result<String> {
     match text.trim() {

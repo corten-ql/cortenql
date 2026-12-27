@@ -6,12 +6,22 @@ type Post implements Node @resolver(isBatching: true) {
   "The title and the name of the author, such as `On go to, by Edsger`."
   byline: String! @resolver
   "The oldest one first."
-  comments: [Comment!]! @resolver(isBatching: true)
+  comments(first: Int, after: String): CommentConnection! @resolver(isBatching: true)
 }
 
 type Comment {
   text: String!
   author: Author!
+}
+
+type CommentConnection @connection {
+  edges: [CommentEdge!]!
+  pageInfo: PageInfo!
+}
+
+type CommentEdge @edge {
+  node: Comment!
+  cursor: String!
 }
 
 # A field that this module adds to a type of the accounts.
