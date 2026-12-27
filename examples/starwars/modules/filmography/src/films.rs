@@ -126,10 +126,10 @@ async fn character_count_summary(
     Ok(Some(format!("{title} features {} main characters", character_ids(&film)?.len())))
 }
 
-/// The characters with these IDs. Fails if one does not exist.
+/// The characters with these IDs. Leaves out those that another request has deleted since the cast was read.
 fn characters_with_ids(ctx: &Context, all: &Characters, ids: &[String]) -> Result<Option<Vec<Option<Character>>>> {
-    let character = |id: &String| all.require(id)?.to_character(ctx, id).map(Some);
-    ids.iter().map(character).collect::<Result<_>>().map(Some)
+    let character = |id: &String| Some(all.get(id)?.to_character(ctx, id).map(Some));
+    ids.iter().filter_map(character).collect::<Result<_>>().map(Some)
 }
 
 #[resolver(object = "castData")]

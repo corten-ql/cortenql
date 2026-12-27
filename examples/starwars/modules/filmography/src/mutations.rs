@@ -49,8 +49,7 @@ async fn delete_character(
 ) -> FieldResult<mutation::DeleteCharacter> {
     require_admin(&ctx)?;
     let id = ctx.arguments().id()?;
-    characters.remove(id.internal_id())?;
-    cast.remove_character(id.internal_id());
+    characters.remove(id.internal_id(), cast)?;
     Ok(Some(true))
 }
 
@@ -80,8 +79,7 @@ async fn add_character_to_film(
     let character_id = input.character_id()?.ok_or_else(|| invalid("Character ID is required".into()))?;
     let (film, character) = (film_id.internal_id(), character_id.internal_id());
     films.get(film).ok_or_else(|| invalid(format!("Film with ID {film} not found")))?;
-    let found = characters.require(character)?;
-    cast.add(film, character)?;
+    let found = characters.add_to_film(character, cast, film)?;
     AddCharacterToFilmPayload::builder(&ctx)
         .film(ctx.node_ref(&film_id)?)
         .character(found.to_character(&ctx, character)?)
