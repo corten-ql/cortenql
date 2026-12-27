@@ -73,13 +73,11 @@ impl WorkQueue {
                 self.graph.complete_tasks(results);
             }
             let events = self.graph.process_pending_groups();
-            handles.retain(|id, handle| {
-                let is_needed = !self.graph.can_discard(*id);
-                if !is_needed {
+            for id in self.graph.take_discarded() {
+                if let Some(handle) = handles.remove(&id) {
                     handle.abort();
                 }
-                is_needed
-            });
+            }
             if !events.is_empty() {
                 on_events(events);
             }

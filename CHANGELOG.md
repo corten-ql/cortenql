@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A `@defer` on a long list no longer keeps a CPU core busy until the last item is there. Before, all parts of the response were looked at each time one was done: 4 KB with 100 fragments and 500 items took 22 seconds of work, and now 4.
 - A deferred part of a response that fails with thousands of errors no longer blocks a thread. Before, each error was compared with all others: a query of 5 KB took 8 seconds longer than without `@defer`, and now 2.
 - Thousands of fields inside hundreds of nested `@include` and `@skip` take little memory. Before, each field had its own copy of all the conditions around it: 45 KB took 616 MB, and the cache kept them.
 - A request with thousands of mutations no longer stops the whole server. Before, 2,500 mutations in 26 KB overflowed the stack if their resolver waits for something, such as a database.
