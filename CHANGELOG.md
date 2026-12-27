@@ -16,6 +16,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A field with an access check waits until the node is loaded for its place in the query. Before, it could be null if another place had the same reference and the resolver of the node has `isSelective: true`.
 - A node that fails or is missing no longer makes a batch field null for all other objects of the list. The batch resolver is only called for the objects that exist.
 - `cortenql new` also refuses a service whose module `greetings` is a member of a workspace above, as with `**/modules/*`. Cargo refused the whole workspace after that.
 - `cortenql new` also refuses a service that a workspace above has as a member by its full path and excludes at the same time. Cargo counts it as a member, so it could not be built.

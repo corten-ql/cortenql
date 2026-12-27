@@ -27,6 +27,7 @@ use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_helpers::ResolvedVariables;
 use crate::runtime::execution::introspection;
+use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
@@ -211,8 +212,10 @@ impl DataFetcher for PropertyDataFetcher {
             return Ok(Value::Ready(missing_field(environment)));
         };
         // The object that a resolver returned for a node does not need to have the id, but the reference has it.
-        if field_name != "id" && LazyEngineObjectData::of(&data).is_some() {
-            data = environment.parameters.current_object_engine_result.data().unwrap_or(data);
+        let object = environment.parameters.current_object_engine_result.clone();
+        let is_reference = field_name != "id" && LazyEngineObjectData::of(&data).is_some();
+        if is_reference {
+            data = object.data().unwrap_or(data);
         }
         if let Some(sync) = data.as_sync() {
             let value = sync.get_field(field_name, environment.arguments(), environment.field.response_key());
@@ -221,6 +224,14 @@ impl DataFetcher for PropertyDataFetcher {
         let environment = environment.clone();
         let scope = environment.parameters.scope().clone();
         Ok(scope.start(async move {
+            // Another place can have the same reference with other selections, so the reference may be ready before the
+            // object of this place is.
+            if is_reference {
+                if object.resolution().wait().await? == LazyResolutionResult::Null {
+                    return Ok(EngineValue::Null);
+                }
+                data = object.data().unwrap_or(data);
+            }
             let field = &environment.field;
             let value = data.fetch_field(field.field_name(), environment.arguments(), field.response_key()).await;
             value_or_missing(&environment, value)
