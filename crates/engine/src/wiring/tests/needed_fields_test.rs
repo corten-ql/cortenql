@@ -365,3 +365,24 @@ async fn conditions_that_differ_between_the_uses_of_a_field() {
     engine.assert_data("{ posts { isBlocked } }", expected).await;
     assert_told(&told, &["name isBlocked"]);
 }
+
+/// The client does not know what others require. Whoever builds the object by the names in the selections could only
+/// give one of the two fields.
+#[tokio::test]
+async fn an_alias_of_the_client_that_is_the_name_of_a_required_field() {
+    let sdl = "extend type Query { user: User }
+        type User { name: String, email: String, posts(first: Int! = 1): [String], label: String }";
+    let label = Resolver::new(|call| async move {
+        Ok(json!(format!("{} {}", call.object.json("name")?, call.object.json("posts")?)))
+    });
+    let (user, told) = giving_told("User", json!({}));
+    let engine = module(sdl)
+        .field("Query.user", user)
+        .field("User.label", label.object(required("User", "name posts(first: 2)")))
+        .engine();
+    engine.run("{ user { name: email posts(first: 5) label } }").await;
+    assert_told(&told, &["name: email posts(first: 5) posts_2: posts(first: 2) label name_2: name"]);
+    // Here the client uses the new name too.
+    engine.run("{ user { name: email name_2: email label } }").await;
+    assert_told(&told, &["name: email name_2: email label name_3: name posts(first: 2)"]);
+}

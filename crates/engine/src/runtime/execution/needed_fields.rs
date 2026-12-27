@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast;
 use apollo_compiler::collections::IndexMap;
-use apollo_compiler::{Name, Node};
+use apollo_compiler::{Name, Node, Schema};
 use cortenql_errors::throwable::IllegalStateException;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::is_parent_field;
@@ -188,12 +188,14 @@ impl Told {
     ) -> Outcome<Vec<ast::Selection>> {
         let schema = field.schema().schema();
         let mut selections = Vec::new();
+        let mut names = ResponseNames::default();
         for ((name, _), needed) in &self.needed.objects[object].fields {
             #[cfg(test)]
             if field.request.probe.forgotten.contains(name.as_str()) {
                 continue;
             }
-            let mut by_type = IndexMap::default();
+            // The same field with other arguments is another field.
+            let mut variants: Vec<IndexMap<Name, Node<ast::Field>>> = Vec::new();
             for occurrence in &needed.occurrences {
                 let on = &occurrence.on;
                 let syntax = match occurrence.is_known {
@@ -204,11 +206,15 @@ impl Told {
                     }
                     false => None,
                 };
-                if let Some(syntax) = syntax {
-                    by_type.entry(on.clone()).or_insert(syntax);
+                let Some(syntax) = syntax else { continue };
+                match variants.iter_mut().find(|by_type| by_type[0].arguments == syntax.arguments) {
+                    Some(by_type) => _ = by_type.entry(on.clone()).or_insert(syntax),
+                    None => variants.push(IndexMap::from_iter([(on.clone(), syntax)])),
                 }
             }
-            for (on, syntax) in &by_type {
+            for (by_type, on, syntax) in
+                variants.iter().flat_map(|by_type| by_type.iter().map(move |(on, syntax)| (by_type, on, syntax)))
+            {
                 // The field of an interface is also that of the types that implement it.
                 if by_type.keys().any(|other| schema.is_subtype(other, on)) {
                     continue;
@@ -219,6 +225,9 @@ impl Told {
                     return Err(IllegalStateException(message).into());
                 }
                 let mut syntax = syntax.clone();
+                if let Some(alias) = names.alias_for(schema, on, &syntax) {
+                    syntax.make_mut().alias = Some(alias);
+                }
                 // Another type can have a field with this name that is an object, while this one has nothing below it.
                 if let Some(below) = needed.object.filter(|_| !syntax.selection_set.is_empty()) {
                     let mut selections = match schema.type_field(on, name) {
@@ -244,6 +253,36 @@ impl Told {
             }
         }
         Ok(selections)
+    }
+}
+
+/// The response names in the selections on one object, with the fields that have them.
+///
+/// The client chooses its aliases without knowing what resolvers and access checks require. If it calls the email
+/// `name`, and a resolver requires the name, a resolver that is told both could only give a value for one of them.
+#[derive(Default)]
+struct ResponseNames(HashMap<Name, Vec<(Name, Node<ast::Field>)>>);
+impl ResponseNames {
+    /// Adds a field that is selected on this type. Gives a new alias for it if another field has its name already.
+    fn alias_for(&mut self, schema: &Schema, on: &Name, field: &Node<ast::Field>) -> Option<Name> {
+        let is_free = |others: &Vec<(Name, Node<ast::Field>)>| {
+            others.iter().all(|(other_on, other)| {
+                let is_same = other.name == field.name && other.arguments == field.arguments;
+                // An object only has the fields of its own type.
+                let is_apart = other_on != on && [on, other_on].iter().all(|it| schema.get_object(it).is_some());
+                is_same || is_apart
+            })
+        };
+        let name = field.response_name();
+        let mut alias = None;
+        for number in 2.. {
+            if self.0.get(alias.as_ref().unwrap_or(name)).is_none_or(is_free) {
+                break;
+            }
+            alias = Some(Name::new_unchecked(&format!("{name}_{number}")));
+        }
+        self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default().push((on.clone(), field.clone()));
+        alias
     }
 }
 

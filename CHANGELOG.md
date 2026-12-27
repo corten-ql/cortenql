@@ -24,6 +24,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- `ctx.selections()` of a selective resolver has a name of its own for each field. Before, if a client gave a field the name of another one that a resolver or an access check requires (`{ user { name: email label } }`, where `label` requires `name`), both had the same name, so `selected_object_to_json` left one of them out. The same field with other arguments was missing. Now the required one has a number, such as `name_2: name`.
 - A request no longer waits forever if a batch resolver uses `ctx.query` to read a `ctx.root_field_ref` that another place of the request is resolving, and that needs another object of the same batch.
 - A batch resolver for nodes can read another node of its own batch with `ctx.query`. Before, this failed only if the client asked for both nodes. It still fails if the two need each other.
 - Two references to the same root field with other arguments get all that they require, also if an argument decides about a `@include` or `@skip` in it and the resolver of the node there has `isSelective: true`. Before, one of them could fail with "A required value could not be read".
