@@ -1,14 +1,15 @@
-//! Finds access checks that wait for each other through references.
+//! Finds access checks and root fields that wait for each other through references.
 //!
-//! A reference to a root field gives the object only after its access check. That check can require a field with another
-//! reference, and so on. If one of them leads back to an object whose check is still running, none of them would ever
-//! finish. So it is noted what waits for what, and a reference that would close such a circle is an error.
+//! A reference to a root field gives the object only after its access check. That check, or the root field, can require
+//! a field with another reference, and so on. If one of them leads back to an object that is still on its way, none of
+//! them would ever finish. So it is noted what waits for what, and a reference that would close such a circle is an
+//! error.
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::runtime::execution::field_helpers::{illegal_state, result_key};
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
 use crate::runtime::value::Outcome;
 
 /// A part of the result of a field that others can wait for.
@@ -43,6 +44,30 @@ impl Awaited {
         let is_checked = |name| field.request.dispatcher_registry.type_checker(name).is_some();
         let of_object = types.is_ok_and(|types| types.iter().any(|name| is_checked(name)));
         Self::of(field, Part::Check { of_object })
+    }
+    /// The root field of a reference that requires what is executed at `place`, with its check. Empty if there is none.
+    pub fn reference_around(place: &Arc<ExecutionParameters>) -> Outcome<Vec<Self>> {
+        use ChildQueryPlanTarget::{ExplicitObjectResult, IsolatedRootResults};
+        let (mut place, mut field) = (place, None);
+        loop {
+            place = match &place.origin {
+                ExecutionOrigin::Field(parent) => {
+                    field = Some(place);
+                    parent
+                }
+                ExecutionOrigin::ObjectTraversal(parent) => parent,
+                ExecutionOrigin::ChildQueryPlan(_, ExplicitObjectResult(_)) => {
+                    return field.map_or(Ok(vec![]), |field| Ok(vec![Self::value(field)?, Self::check(field)?]));
+                }
+                // The results of a query that a resolver runs are not shared with anybody.
+                ExecutionOrigin::Root | ExecutionOrigin::ChildQueryPlan(_, IsolatedRootResults { .. }) => {
+                    return Ok(vec![])
+                }
+                // What a check requires is the matter of `checks_around`.
+                ExecutionOrigin::ChildQueryPlan(..) if place.plan.query_plan.is_for_checker => return Ok(vec![]),
+                ExecutionOrigin::ChildQueryPlan(parent, _) => parent,
+            };
+        }
     }
     /// The access checks that require what is executed at `place`.
     pub fn checks_around(place: &Arc<ExecutionParameters>) -> Outcome<Vec<Self>> {
@@ -81,7 +106,9 @@ impl CheckWaits {
         let (mut open, mut seen) = (vec![target.clone()], HashSet::new());
         while let Some(next) = open.pop() {
             if waiting.contains(&next) {
-                let message = "An access check needs an object that is only there after the same check";
+                let message =
+                    "A reference leads to itself: a field or an access check needs an object that is only there after the \
+                     same check or field";
                 return Err(illegal_state(message));
             }
             if !seen.contains(&next) {

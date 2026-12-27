@@ -156,13 +156,13 @@ impl RequestState {
     pub fn add_result(&self, result: &ObjectEngineResult) {
         lock(&self.caches.results).push(result.clone());
     }
-    /// Where the root field at this path puts what it requires of the query type, if a reference in an operation with
-    /// this query result leads to it.
+    /// Where the root field at this path is resolved, with what it requires, if a reference in an operation with this
+    /// query result leads to it.
     ///
     /// Not into `parent`. What the operation has loaded there can lack fields that the root field needs, since the
     /// operation does not know about it. And a batch can wait for the reference, while the root field waits for that
-    /// batch. The references to one root field share a result, so that a list of them does not load everything again,
-    /// and so that it is noticed if a root field requires itself. So `parent` can also be a result from here.
+    /// batch. The references to one root field share a result, so that a list of them does not load everything again.
+    /// So `parent` can also be a result from here.
     pub fn query_result_of_references(&self, parent: &ObjectEngineResult, path: &[String]) -> ObjectEngineResult {
         let ReferenceResults { results, operations } = &mut *lock(&self.caches.reference_results);
         let operation = operations.get(&parent.address()).copied().unwrap_or_else(|| parent.address());
