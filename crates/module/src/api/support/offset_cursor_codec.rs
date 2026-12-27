@@ -3,6 +3,7 @@
 use base64::alphabet::URL_SAFE;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::Engine;
+use cortenql_errors::exceptions::shortened;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 const PREFIX: &str = "__cortenql:idx:";
@@ -38,7 +39,8 @@ pub fn decode(cursor: &str) -> Result<i32, Throwable> {
 /// [`decode`] with another prefix, so that a test can compare the format with upstream's.
 #[doc(hidden)]
 pub fn decode_with(prefix: &str, cursor: &str) -> Result<i32, Throwable> {
-    let invalid = |message: &str| Throwable::from(IllegalArgumentException(format!("{message}: {cursor}")));
+    let invalid =
+        |message: &str| Throwable::from(IllegalArgumentException(format!("{message}: {}", shortened(cursor))));
     // Java rejects padding that is there but incomplete.
     if cursor.ends_with('=') && !cursor.len().is_multiple_of(4) {
         return Err(invalid("Invalid cursor (bad Base64)"));

@@ -6,7 +6,7 @@ use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::GraphQLObjectType;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
-use cortenql_errors::exceptions::UsageException;
+use cortenql_errors::exceptions::{shortened, UsageException};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::api::global_id::GlobalID;
@@ -80,7 +80,7 @@ impl Context {
     pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalID<T>, Throwable> {
         let decoded = self.0.codec.deserialize(text).map_err(|e| {
             if e.is::<IllegalArgumentException>() {
-                UsageException::new(format!("Invalid GlobalID: \"{text}\""), Some(e)).into()
+                UsageException::new(format!("Invalid GlobalID: \"{}\"", shortened(text)), Some(e)).into()
             } else {
                 e
             }
@@ -92,7 +92,7 @@ impl Context {
             })
         };
         if !is_or_implements("Node") || !is_or_implements(T::NAME) {
-            let (expected, actual) = (T::NAME, decoded.type_name);
+            let (text, expected, actual) = (shortened(text), T::NAME, shortened(&decoded.type_name));
             let message = format!("Invalid GlobalID: \"{text}\" is an ID of the type {actual} and not of {expected}");
             return Err(UsageException::new(message, None).into());
         }

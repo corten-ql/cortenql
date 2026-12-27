@@ -321,6 +321,56 @@ async fn references_to_null() {
     }
 }
 
+/// No resolver may get data below an object that is not there, or that the client may not see.
+#[tokio::test]
+async fn references_that_lead_to_no_object_through_others() {
+    let sdl = "type Foo implements Node { id: ID! name: String secret: String }
+        extend type Query { denied: Foo broken: Foo empty: Foo missing: Foo
+            toDenied: Foo toBroken: Foo toEmpty: Foo toMissing: Foo
+            twice: Foo }";
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let secret = Resolver::new(move |call| {
+        let seen = seen.clone();
+        async move {
+            call.object.text("name")?;
+            seen.fetch_add(1, Ordering::SeqCst);
+            Ok(json!("secret"))
+        }
+    });
+    let node = NodeResolver::new(|_, _| async { Err(failure("no such node")) });
+    let runner = module(sdl)
+        .object("Query.denied", json!({"name": "foo"}))
+        .checker("Query.denied", Checker::denying("denied"))
+        .field("Query.broken", failing("broken"))
+        .value("Query.empty", json!(null))
+        .field("Query.missing", Resolver::new(|call| async move { Ok(call.node("Foo", "9")) }))
+        .node("Foo", node)
+        .field("Query.toDenied", refer("Foo", "denied"))
+        .field("Query.toBroken", refer("Foo", "broken"))
+        .field("Query.toEmpty", refer("Foo", "empty"))
+        .field("Query.toMissing", refer("Foo", "missing"))
+        .field("Query.twice", refer("Foo", "toDenied"))
+        .field("Foo.secret", secret.object(required("Foo", "name")))
+        .engine();
+    for (field, message) in [
+        ("toDenied", Some("denied")),
+        ("toBroken", Some("broken")),
+        ("toEmpty", None),
+        ("toMissing", Some("no such node")),
+        ("twice", Some("denied")),
+    ] {
+        let result = runner.run(&format!("{{ {field} {{ __typename secret }} }}")).await;
+        assert_eq!(json!({ field: null }), data(&result), "{field}");
+        let errors = errors(&result);
+        assert_eq!(errors.len(), message.iter().count(), "{errors:?}");
+        for (error, message) in errors.iter().zip(message) {
+            assert!(error.starts_with(&format!("/{field}: ")) && error.contains(message), "{error}");
+        }
+    }
+    assert_eq!(0, calls.load(Ordering::SeqCst));
+}
+
 /// The callers that the resolvers saw, by the name of the resolver.
 type Callers = Arc<Mutex<BTreeMap<&'static str, Vec<Option<String>>>>>;
 fn note(callers: &Callers, name: &'static str, call: &Call) {
@@ -403,8 +453,8 @@ async fn references_that_lead_in_a_circle_are_errors() {
     for field in ["own", "first", "into"] {
         let result = runner.run(&format!("{{ {field} {{ x y }} good {{ x }} }}")).await;
         let errors = errors(&result);
-        assert_eq!(errors.len(), 2, "{errors:?}");
-        assert!(errors.iter().all(|error| error.contains("leads to itself")), "{errors:?}");
+        let [error] = &errors[..] else { panic!("{errors:?}") };
+        assert!(error.starts_with(&format!("/{field}: ")) && error.contains("leads to itself"), "{error}");
     }
 }
 

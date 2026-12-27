@@ -33,9 +33,11 @@ use crate::dataloader::loader::{BatchLoader, DataLoader, Loaded};
 use crate::dataloader::waits::{CallId, Waits};
 use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
 use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::select::covers;
+use crate::runtime::value::Value;
 
 /// The execution context of one call.
 type Context = Arc<dyn EngineExecutionContext>;
@@ -105,6 +107,12 @@ impl BatchLoader for FieldBatchLoader {
     }
     fn caller(&self, context: &Context) -> Option<CallId> {
         caller(context)
+    }
+    /// How many operations the field is within. The batch waits for the required data of all its items. If a resolver
+    /// needs an operation for that, and the operation needs this field too, both would wait for each other in one batch.
+    fn group(&self, context: &Context) -> usize {
+        let context = EngineExecutionContextImpl::of(context).ok();
+        context.and_then(|context| context.execution.as_ref()).map_or(0, |place| place.plan.operation_depth)
     }
     fn describe(&self, _selector: &Arc<FieldSelector>) -> String {
         format!("The field {}", self.0.resolver_id())
@@ -298,7 +306,7 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
         async move {
             let context = resolver_context(context, self.resolver_metadata())?;
             if self.resolver.is_batching() && self.object_selection_set.is_some() {
-                wait_for_object(&context, &*object_value).await;
+                wait_for_object(&context, &*object_value).await?;
             }
             let resolver = ResolverCall {
                 metadata: self.resolver_metadata(),
@@ -326,11 +334,20 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
 ///
 /// The batch waits for the required data of all its items. If an item that still needs its object were in it, the batch
 /// would hang when that object needs another item of the same batch, for its access check for example.
-async fn wait_for_object(context: &EngineExecutionContextImpl, required: &dyn EngineObjectDataFactory) {
-    if let Some(parameters) = &context.execution {
-        let resolution = parameters.current_object_engine_result.resolution();
-        // The resolver gets the failure of either when it reads the object.
-        select(pin!(resolution.wait()), required.create()).await;
+///
+/// Fails if there is no object. Nobody sees the field then, and reading the object would fail for the whole batch.
+async fn wait_for_object(
+    context: &EngineExecutionContextImpl,
+    required: &dyn EngineObjectDataFactory,
+) -> Result<(), Throwable> {
+    let Some(parameters) = &context.execution else { return Ok(()) };
+    let object = &parameters.current_object_engine_result;
+    // The resolver gets the failure of what it requires when it reads that.
+    select(pin!(object.resolution().wait()), required.create()).await;
+    match object.resolution() {
+        Value::Failed(failure) => Err(failure),
+        Value::Ready(LazyResolutionResult::Null) => Err(illegal_state("There is no object to resolve the field for")),
+        Value::Ready(LazyResolutionResult::Value) | Value::Pending(_) => Ok(()),
     }
 }
 /// Wraps a factory as the getter that a selector carries.

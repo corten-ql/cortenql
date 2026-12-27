@@ -1,4 +1,5 @@
 //! Turns the arguments of a connection field into an offset and a limit.
+use cortenql_errors::exceptions::shortened;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::api::support::offset_cursor_codec::{decode, is_valid};
@@ -24,8 +25,8 @@ pub fn validate_forward(first: Option<i32>, after: Option<&str>) -> Result<(), T
     }
     let Some(after) = after else { return Ok(()) };
     match decode(after) {
-        Err(_) => invalid(format!("Invalid after cursor: {after}")),
-        Ok(i32::MAX) => invalid(format!("after cursor cannot advance beyond Int.MAX_VALUE: {after}")),
+        Err(_) => invalid(format!("Invalid after cursor: {}", shortened(after))),
+        Ok(i32::MAX) => invalid(format!("after cursor cannot advance beyond Int.MAX_VALUE: {}", shortened(after))),
         Ok(_) => Ok(()),
     }
 }
@@ -36,7 +37,7 @@ pub fn validate_backward(last: Option<i32>, before: Option<&str>) -> Result<(), 
         return invalid(format!("last must be positive, got: {last}"));
     }
     match before.filter(|before| !is_valid(before)) {
-        Some(before) => invalid(format!("Invalid before cursor: {before}")),
+        Some(before) => invalid(format!("Invalid before cursor: {}", shortened(before))),
         None => Ok(()),
     }
 }

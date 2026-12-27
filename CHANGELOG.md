@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Security
+- The error about a wrong cursor or global ID shows at most 200 characters of it. Before, each object of a list repeated the whole text, so variables of 117 KB could give a response of 391 MB.
+- A resolver that returns `ctx.root_field_ref` gives null or the error if the root field returns a reference itself, and that one leads to nothing, to a failure or to an object that an access check denied. Before, the object counted as there, so the client saw it as an object without data.
+- A request no longer waits forever if a batch resolver requires a field that is computed with `ctx.query`, and that query needs the same batch resolver for another object. The loads of a query within the request are now a batch of their own.
 - A query about the schema can only have two long lists within each other, such as `types { fields { name } }`. Before, `types { interfaces { possibleTypes { fields { name } } } }` listed all node types once for each node type: 69 bytes took 8 seconds with 200 types, and with many aliases all memory. The query of GraphiQL still works.
 - Required selections can copy at most as many bytes of arguments as `with_max_argument_bytes` allows, by default 32 MiB. This is about a resolver that takes one variable from an argument and another one from the object, because each object of a list then has its own copy. Before, a variable of 15 KB for 1,000 objects took 7 GB.
 - A query that reaches the same node through hundreds of required selections no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 21 KB took 44 seconds. After 3 million compared fields in a request, the node is loaded again instead.
@@ -13,6 +16,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A node that fails or is missing no longer makes a batch field null for all other objects of the list. The batch resolver is only called for the objects that exist.
 - `cortenql new` also refuses a service whose module `greetings` is a member of a workspace above, as with `**/modules/*`. Cargo refused the whole workspace after that.
 - `cortenql new` also refuses a service that a workspace above has as a member by its full path and excludes at the same time. Cargo counts it as a member, so it could not be built.
 - `cortenql add module` ends if a schema folder has links to a folder above. Before, it could run forever.

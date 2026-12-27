@@ -46,6 +46,10 @@ pub trait BatchLoader: Send + Sync + 'static {
     fn caller(&self, _context: &Self::Context) -> Option<CallId> {
         None
     }
+    /// Only loads with the same group go into one batch.
+    fn group(&self, _context: &Self::Context) -> usize {
+        0
+    }
     /// What the key stands for, for error messages.
     fn describe(&self, key: &Self::Key) -> String;
     /// Whether loads are collected into batches. Otherwise each key is loaded on its own right away, which leaves
@@ -144,13 +148,18 @@ impl<L: BatchLoader> DataLoader<L> {
         }
         let inner = self.0.clone();
         let scheduled = next_tick(async move {
-            let mut waiting = std::mem::take(&mut *lock(&inner.waiting));
-            let mut batches = Vec::with_capacity(waiting.len().div_ceil(MAX_BATCH_SIZE));
-            while waiting.len() > MAX_BATCH_SIZE {
-                let rest = waiting.split_off(MAX_BATCH_SIZE);
-                batches.push(inner.load(std::mem::replace(&mut waiting, rest)));
+            let mut groups: IndexMap<usize, Vec<_>> = IndexMap::default();
+            for entry in std::mem::take(&mut *lock(&inner.waiting)) {
+                groups.entry(inner.loader.group(&entry.context)).or_default().push(entry);
             }
-            batches.push(inner.load(waiting));
+            let mut batches = Vec::with_capacity(groups.len());
+            for mut waiting in groups.into_values() {
+                while waiting.len() > MAX_BATCH_SIZE {
+                    let rest = waiting.split_off(MAX_BATCH_SIZE);
+                    batches.push(inner.load(std::mem::replace(&mut waiting, rest)));
+                }
+                batches.push(inner.load(waiting));
+            }
             join_all(batches).await;
         });
         if let Err(failure) = scheduled {
