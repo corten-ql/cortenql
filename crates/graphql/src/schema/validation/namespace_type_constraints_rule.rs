@@ -2,42 +2,15 @@
 use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::cortenql_schema::{Definition, Field, TypeDef};
 
-/// The names of those directives on the field that are in the list, each once, like `@a, @b`.
-pub(super) fn conflicting_directives(field: Field<'_>, conflicting: &[String]) -> Option<String> {
-    let mut names: Vec<String> = vec![];
-    for applied in field.applied_directives() {
-        let name = format!("@{}", applied.name);
-        if conflicting.contains(&applied.name) && !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    (!names.is_empty()).then(|| names.join(", "))
-}
-
 /// Exactly one field returns a namespace. That field is in a root type or another namespace, is
 /// nullable, and has no list, arguments or resolver. A namespace is in no union, it is neither a
 /// connection nor an edge, and it does not contain itself.
-pub struct NamespaceTypeConstraintsRule {
-    /// The directives that would give the field another resolver than that of the engine.
-    pub conflicting_field_directives: Vec<String>,
-}
-impl Default for NamespaceTypeConstraintsRule {
-    fn default() -> Self {
-        Self { conflicting_field_directives: vec!["resolver".into()] }
-    }
-}
+pub struct NamespaceTypeConstraintsRule;
 /// Whether the type has `@namespaceType`.
 fn is_namespace(def: TypeDef<'_>) -> bool {
     def.has_applied_directive("namespaceType")
 }
 impl ValidationRule for NamespaceTypeConstraintsRule {
-    fn id(&self) -> &'static str {
-        "NamespaceTypeConstraints"
-    }
-    fn description(&self) -> &'static str {
-        "@namespaceType types must have no-arg, non-list, nullable fields, a single namespace/root parent, no \
-         conflicting resolver directives, and must not also be @connection or @edge types"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         let def = field.base_type();
         if !is_namespace(def) {
@@ -65,14 +38,13 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
                 format!(", but '{}' is not the root query/mutation type nor a @namespaceType type.", parent.name());
             report("NAMESPACE_TYPE_INVALID_PARENT", &rest);
         }
-        if let Some(names) = conflicting_directives(field, &self.conflicting_field_directives) {
-            let rest = format!(
-                " but also carries directive(s) that conflict with synthetic namespace resolution: {names}. Remove \
+        if field.has_applied_directive("resolver") {
+            let rest =
+                " but also carries directive(s) that conflict with synthetic namespace resolution: @resolver. Remove \
                  the conflicting directive(s) — fields returning a namespace type are resolved by an \
                  engine-registered synthetic namespace resolver. Apply these directives to a concrete child field \
-                 instead."
-            );
-            report("NAMESPACE_TYPE_FIELD_HAS_CONFLICTING_RESOLVER", &rest);
+                 instead.";
+            report("NAMESPACE_TYPE_FIELD_HAS_CONFLICTING_RESOLVER", rest);
         }
     }
     fn visit_union<'s>(&self, context: &mut ValidationContext<'s>, union: TypeDef<'s>) {
@@ -98,7 +70,9 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
             let location = SchemaLocation::of_type(object);
             context.report_error("NAMESPACE_TYPE_HAS_CONFLICTING_DIRECTIVE", message, location);
         }
-        let users = context.reverse_schema().inbound_fields(object).expect("the type is in this schema");
+        let fields_by_type = context.fields_by_type();
+        let users_of = |def: TypeDef<'s>| fields_by_type.get(def.name()).map_or(&[][..], Vec::as_slice);
+        let users = users_of(object);
         if users.len() != 1 {
             let start = format!("@namespaceType type '{name}' must be referenced by exactly one field, but is");
             let message = if users.is_empty() {
@@ -111,7 +85,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
         }
         // Up through the only parent of each namespace. Where one does not have a single parent is reported there.
         let (mut current, mut path) = (object, vec![]);
-        while let [field] = context.reverse_schema().inbound_fields(current).expect("the type is in this schema")[..] {
+        while let [field] = users_of(current) {
             current = field.containing_def();
             path.push(field.coordinate());
             if current == object {

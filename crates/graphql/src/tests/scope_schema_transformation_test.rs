@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use apollo_compiler::ast::DirectiveDefinition;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
@@ -21,19 +20,15 @@ fn scope_aware(sdl: &str, scopes: &[&str]) -> ScopedSchemaBuilder {
 }
 
 fn try_scoped(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> Result<GraphQLSchema, Throwable> {
-    Ok(builder.build(&SchemaView::scoped(scopes.iter().copied())?)?.filtered)
+    builder.build(&SchemaView::scoped(scopes.iter().copied())?)
 }
 
 fn scoped(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> GraphQLSchema {
     try_scoped(builder, scopes).unwrap()
 }
 
-fn scoped_full(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> GraphQLSchema {
-    builder.build_scoped_full(scopes.iter().copied()).unwrap().filtered
-}
-
 fn view(builder: &ScopedSchemaBuilder, view: SchemaView) -> GraphQLSchema {
-    builder.build(&view).unwrap().filtered
+    builder.build(&view).unwrap()
 }
 
 fn assert_query_fields(schema: &GraphQLSchema, present: &[&str], absent: &[&str]) {
@@ -46,7 +41,7 @@ fn assert_query_fields(schema: &GraphQLSchema, present: &[&str], absent: &[&str]
 }
 
 /// Everything except the order of types and members, without scalars and `@scope`.
-fn print(schema: &GraphQLSchema, include_scope_directives: bool) -> String {
+fn print(schema: &GraphQLSchema) -> String {
     let mut types: Vec<String> = Vec::new();
     for (name, ty) in schema.types.iter().filter(|(_, ty)| !ty.is_built_in() && !ty.is_scalar()) {
         let mut members: Vec<String> = get_children_for_type(ty)
@@ -61,12 +56,8 @@ fn print(schema: &GraphQLSchema, include_scope_directives: bool) -> String {
             })
             .collect();
         members.sort();
-        let directives: Vec<String> = ty
-            .directives()
-            .iter()
-            .filter(|d| include_scope_directives || d.name != "scope")
-            .map(|d| d.to_string())
-            .collect();
+        let directives: Vec<String> =
+            ty.directives().iter().filter(|d| d.name != "scope").map(|d| d.to_string()).collect();
         let description = ty.description().map(|d| d.to_string()).unwrap_or_default();
         types.push(format!("# {description}\n{name} {}\n  {}\n", directives.join(" "), members.join("\n  ")));
     }
@@ -81,28 +72,7 @@ macro_rules! fixture {
 }
 
 fn assert_equals_fixture(actual: &GraphQLSchema, expected: &str) {
-    assert_eq!(print(actual, false), print(&schema_with_defaults(expected), false));
-}
-
-#[test]
-fn full_view_preserves_an_unscoped_schema_without_validation() {
-    let builder = unscoped("type Query { publicField: String hidden: String @inaccessible }");
-    assert_query_fields(&view(&builder, SchemaView::Full), &["publicField", "hidden"], &[]);
-}
-
-#[test]
-fn does_not_transform_the_full_schema() {
-    let builder = scope_aware(fixture!("simple/source"), &FIXTURE_SCOPES);
-    let full = view(&builder, SchemaView::Full);
-    assert_equals_fixture(&full, fixture!("simple/test-scope__all"));
-
-    let expected = schema_with_defaults(fixture!("simple/test-scope-with-directives__all"));
-    assert_eq!(print(&full, true), print(&expected, true));
-    let directives = |schema: &GraphQLSchema| -> BTreeSet<String> {
-        let locations = |d: &DirectiveDefinition| d.locations.iter().map(|l| l.name()).collect::<BTreeSet<_>>();
-        schema.directive_definitions.values().map(|d| format!("{} {:?}", d.name, locations(d))).collect()
-    };
-    assert_eq!(directives(&full), directives(&expected));
+    assert_eq!(print(actual), print(&schema_with_defaults(expected)));
 }
 
 #[test]
@@ -173,21 +143,11 @@ const SHARED_AND_INTERNAL: &str = r#"
 "#;
 
 #[test]
-fn semantic_views_distinguish_full_base_and_scoped_schemas() {
+fn base_and_scoped_views_show_different_fields() {
     let builder = scope_aware(SHARED_AND_INTERNAL, &["public", "internal"]);
-    assert_query_fields(&view(&builder, SchemaView::Full), &["hidden", "internal"], &[]);
     assert_query_fields(&view(&builder, SchemaView::Base), &["internal"], &["hidden"]);
     assert_query_fields(&scoped(&builder, &["public"]), &["shared"], &["hidden", "internal"]);
     assert_query_fields(&scoped(&builder, &["public", "internal"]), &["internal"], &["hidden"]);
-}
-
-#[test]
-fn build_scoped_full_includes_inaccessible_fields_for_requested_scopes() {
-    let builder = scope_aware(SHARED_AND_INTERNAL, &["public", "internal"]);
-    let public = scoped_full(&builder, &["public"]);
-    assert_query_fields(&public, &["hidden"], &["internal", "internalHidden"]);
-    let internal = scoped_full(&builder, &["internal"]);
-    assert_query_fields(&internal, &["hidden", "internal", "internalHidden"], &[]);
 }
 
 #[test]
@@ -229,22 +189,8 @@ const UNSCOPED_INACCESSIBLE_EXTENSION: &str = r#"
 #[test]
 fn unscoped_inaccessible_extensions_are_omitted() {
     let builder = scope_aware(UNSCOPED_INACCESSIBLE_EXTENSION, &["public"]);
-    for schema in [scoped(&builder, &["public"]), scoped_full(&builder, &["public"])] {
-        assert_query_fields(&schema, &["publicField"], &["internalOnly", "backingData", "parent"]);
-    }
-}
-
-#[test]
-fn build_scoped_full_requires_explicit_scopes_for_inaccessible_only_extensions() {
-    let builder = scope_aware(
-        r#"
-        type Query @scope(to: ["public"]) { publicField: String }
-        extend type Query { internalOnly: String @inaccessible }
-        extend type Query @scope(to: ["public"]) { scopedInternalOnly: String @inaccessible }
-        "#,
-        &["public"],
-    );
-    assert_query_fields(&scoped_full(&builder, &["public"]), &["scopedInternalOnly"], &["internalOnly"]);
+    let public = scoped(&builder, &["public"]);
+    assert_query_fields(&public, &["publicField"], &["internalOnly", "backingData", "parent"]);
 }
 
 /// The message of the scope validation error that filtering to "public" fails with.
@@ -272,8 +218,7 @@ fn mixed_unscoped_extensions_still_require_scope_directives() {
 #[test]
 fn all_views_retain_the_defer_directive() {
     let builder = scope_aware(r#"type Query @scope(to: ["public"]) { publicField: String }"#, &["public"]);
-    let views = [view(&builder, SchemaView::Full), view(&builder, SchemaView::Base), scoped(&builder, &["public"])];
-    for schema in views {
+    for schema in [view(&builder, SchemaView::Base), scoped(&builder, &["public"])] {
         let locations: Vec<&str> =
             schema.directive_definitions["defer"].locations.iter().map(|location| location.name()).collect();
         assert_eq!(locations, ["FRAGMENT_SPREAD", "INLINE_FRAGMENT"]);

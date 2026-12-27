@@ -140,8 +140,6 @@ pub struct FilterChildrenVisitor<'a> {
     pub applied_scopes: &'a BTreeSet<String>,
     /// Where to get the scopes of a type. A type without metadata is left unchanged.
     pub metadata: &'a MetadataLookup<'a>,
-    /// Whether inaccessible members of the applied scopes are kept as well.
-    pub include_inaccessible_fields: bool,
 }
 
 impl SchemaVisitor for FilterChildrenVisitor<'_> {
@@ -150,9 +148,6 @@ impl SchemaVisitor for FilterChildrenVisitor<'_> {
         let mut in_scope: HashSet<&ChildKey> = HashSet::new();
         for scope in self.applied_scopes {
             in_scope.extend(metadata.elements_for_scopes.get(scope).into_iter().flatten());
-            if self.include_inaccessible_fields {
-                in_scope.extend(metadata.inaccessible_elements_for_scopes.get(scope).into_iter().flatten());
-            }
         }
         let mut children = get_children_for_type(visited.ty).unwrap_or_default();
         children.retain(|child| in_scope.contains(&child.key()));
@@ -199,17 +194,6 @@ fn maybe_remove(name: &Name, result: &mut SchemaTransformations) {
     };
     if result.element_children.get(name).is_none_or(|children| children.iter().all(is_useless)) {
         result.types_to_remove.insert(name.clone());
-    }
-}
-
-/// The root types must declare their scopes. Used for the full view, which is not filtered.
-pub struct ValidateRequiredScopesVisitor<'a>(pub &'a ScopeDirectiveParser<'a>);
-impl SchemaVisitor for ValidateRequiredScopesVisitor<'_> {
-    fn enter(&mut self, visited: &VisitedType, _: &mut SchemaTransformations) -> Result<(), Throwable> {
-        if visited.ty.is_object() && ["Query", "Mutation", "Subscription"].contains(&visited.name.as_str()) {
-            self.0.metadata_for_type(visited.name)?;
-        }
-        Ok(())
     }
 }
 

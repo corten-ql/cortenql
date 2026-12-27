@@ -269,7 +269,7 @@ fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static 
         (Err(_), Ok(_)) if is_excluded && scoping.loses_circle(&case.schema, &selected) => return Ok("lost_circle"),
         (Err(error), Ok(_)) => return Err(with_schema(format!("there is a view, but: {error}"))),
     };
-    let view = shape(&actual.filtered, &case.schema);
+    let view = shape(&actual, &case.schema);
     for (name, members) in &view {
         let all = &complete[name];
         if !members.is_subset(all) {
@@ -289,7 +289,7 @@ fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static 
             return Err(with_schema(format!("{name} shows {hidden}")));
         }
     }
-    check_text(&actual.filtered, &case.schema, true).map_err(with_schema)?;
+    check_text(&actual, &case.schema, true).map_err(with_schema)?;
     Ok(if view == complete { "everything" } else { "a_part" })
 }
 /// Whether the member refers to a type that the engine kept although nothing but such types can be reached from it.
@@ -342,7 +342,7 @@ fn clients_with_scopes() {
         let is_allowed = validity::check_document(&view, &document).is_ok();
         let result = without_panic(case, || {
             on_one_thread(async {
-                let engine = adapter::engine_for(case, schema, EngineSchema::new(visible.filtered));
+                let engine = adapter::engine_for(case, schema, EngineSchema::new(visible));
                 let engine = engine.map_err(|error| NoAnswer::NotBuilt(error.to_string()))?;
                 Service::of(engine).answer(case, &document).await
             })

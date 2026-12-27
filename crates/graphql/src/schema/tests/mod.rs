@@ -1,5 +1,4 @@
 mod connection_rules_test;
-mod cortenql_reverse_schema_test;
 mod cortenql_schema_test;
 mod default_schema_validator_test;
 mod inaccessible_fields_rule_test;
@@ -15,7 +14,7 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 use cortenql_errors::throwable::Throwable;
 
 use crate::schema::cortenql_schema::{CortenQLSchema, Definition, TypeDef};
-use crate::schema::validation::{SchemaValidationError, SchemaValidator, ValidationRule};
+use crate::schema::validation::{self, SchemaValidationError, ValidationRule};
 
 fn try_schema(sdl: &str) -> Result<CortenQLSchema, Throwable> {
     CortenQLSchema::from_type_definition_registry(&TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)
@@ -37,7 +36,7 @@ fn names<'s, D: Definition<'s>>(defs: impl IntoIterator<Item = D>) -> Vec<&'s st
 }
 
 fn validate(rule: impl ValidationRule + 'static, schema: &CortenQLSchema) -> Vec<SchemaValidationError> {
-    SchemaValidator::new(vec![vec![Box::new(rule)]]).validate(schema)
+    validation::validate(schema, &[Box::new(rule)])
 }
 /// An error that a test expects: its code, and what its message should contain.
 type Expected<'a> = (&'a str, &'a [&'a str]);

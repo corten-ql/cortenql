@@ -658,7 +658,11 @@ impl<'s> Arg<'s> {
     }
     /// The named type inside the argument's type.
     pub fn base_type(self) -> TypeDef<'s> {
-        Def::from(self).schema().known_type(&self.data.ty.base_type)
+        let schema = match self.owner {
+            ArgOwner::Field(field) => field.containing_def().schema,
+            ArgOwner::Directive(directive) => directive.schema,
+        };
+        schema.known_type(&self.data.ty.base_type)
     }
     /// The default value that the schema declares.
     pub fn default_value(self) -> Option<&'s Literal> {
@@ -768,75 +772,5 @@ impl<'s> Definition<'s> for Directive<'s> {
         let repeatable = if self.is_repeatable() { "repeatable on" } else { "" };
         let locations: Vec<_> = self.allowed_locations().iter().map(ToString::to_string).collect();
         format!("Directive<{}>[{repeatable} {}]", self.name(), locations.join("| "))
-    }
-}
-
-/// Any named part of a schema.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Def<'s> {
-    /// A type.
-    Type(TypeDef<'s>),
-    /// A directive definition.
-    Directive(Directive<'s>),
-    /// A field of a type.
-    Field(Field<'s>),
-    /// A value of an enum.
-    EnumValue(EnumValue<'s>),
-    /// An argument of a field or directive.
-    Arg(Arg<'s>),
-}
-/// Implements `From` for [`Def`] for each kind of part, and [`Definition`] for `Def` by delegating to it.
-macro_rules! def_from {
-    ($($name:ident = $part:ident),*) => {
-        $(impl<'s> From<$part<'s>> for Def<'s> {
-            fn from(part: $part<'s>) -> Self {
-                Self::$name(part)
-            }
-        })*
-        impl<'s> Definition<'s> for Def<'s> {
-            fn name(self) -> &'s str {
-                match self { $(Self::$name(part) => part.name()),* }
-            }
-            fn description(self) -> Option<&'s str> {
-                match self { $(Self::$name(part) => part.description()),* }
-            }
-            fn applied_directives(self) -> Vec<&'s AppliedDirective> {
-                match self { $(Self::$name(part) => part.applied_directives()),* }
-            }
-            fn source_name(self) -> Option<&'s str> {
-                match self { $(Self::$name(part) => part.source_name()),* }
-            }
-            fn describe(self) -> String {
-                match self { $(Self::$name(part) => part.describe()),* }
-            }
-        }
-    };
-}
-def_from!(Type = TypeDef, Directive = Directive, Field = Field, EnumValue = EnumValue, Arg = Arg);
-impl<'s> Def<'s> {
-    /// The schema this part belongs to.
-    pub fn schema(self) -> &'s CortenQLSchema {
-        match self {
-            Self::Type(def) => def.schema,
-            Self::Directive(directive) => directive.schema,
-            Self::Field(field) => field.containing_def().schema,
-            Self::EnumValue(value) => value.containing_def().schema,
-            Self::Arg(arg) => match arg.owner {
-                ArgOwner::Field(field) => field.containing_def().schema,
-                ArgOwner::Directive(directive) => directive.schema,
-            },
-        }
-    }
-    /// The type or directive that this is a part of.
-    pub fn top_level(self) -> Self {
-        match self {
-            Self::Type(_) | Self::Directive(_) => self,
-            Self::Field(field) => field.containing_def().into(),
-            Self::EnumValue(value) => value.containing_def().into(),
-            Self::Arg(arg) => match arg.owner {
-                ArgOwner::Field(field) => field.containing_def().into(),
-                ArgOwner::Directive(directive) => directive.into(),
-            },
-        }
     }
 }

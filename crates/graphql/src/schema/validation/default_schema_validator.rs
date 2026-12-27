@@ -16,7 +16,7 @@ use super::type_rules::{
     NodeInterfaceIdConsistencyRule, NodesRequireResolverRule, SelectiveResolverNeedsSubfieldsRule,
     StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
-use super::{SchemaValidationError, SchemaValidator};
+use super::{validate, SchemaValidationError, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
 use crate::graphql_schema::{GraphQLSchema, SchemaProblem};
 use crate::schema::cortenql_schema::CortenQLSchema;
@@ -27,16 +27,16 @@ fn allowed_scalars() -> NoCustomScalarsRule {
     NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS.into_iter().chain(DEFAULT_SCALARS))
 }
 
-/// The validator behind [`validate_schema_extensions`], built once.
-static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(|| {
-    SchemaValidator::new(vec![vec![
+/// All rules, created once.
+static RULES: LazyLock<Vec<Box<dyn ValidationRule>>> = LazyLock::new(|| {
+    vec![
         Box::new(SubscriptionFieldsRule),
         Box::new(allowed_scalars()),
         Box::new(BackingDataFieldsRule),
         Box::new(IdOfTypeValidationRule),
         Box::new(IdOfConsistencyRule),
-        Box::new(NamespaceTypeConstraintsRule::default()),
-        Box::new(ParentFieldConstraintsRule::default()),
+        Box::new(NamespaceTypeConstraintsRule),
+        Box::new(ParentFieldConstraintsRule),
         Box::new(FieldArgumentsRequireResolverRule),
         Box::new(ConnectionTypeStructureRule),
         Box::new(ConnectionEdgeStructureRule),
@@ -50,12 +50,12 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(SelectiveResolverNeedsSubfieldsRule),
         Box::new(InaccessibleFieldsRule),
         Box::new(NodeInterfaceIdConsistencyRule),
-    ]])
+    ]
 });
 
 /// For the schema that an application adds to CortenQL's own.
 pub fn validate_schema_extensions(schema: &CortenQLSchema) -> Vec<SchemaValidationError> {
-    SCHEMA_EXTENSIONS_VALIDATOR.validate(schema)
+    validate(schema, &RULES)
 }
 
 /// Fails if a schema breaks one of the rules that schemas have to follow beyond those of GraphQL, such as that a field
