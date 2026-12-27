@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A request with thousands of mutations no longer stops the whole server. Before, 2,500 mutations in 26 KB overflowed the stack if their resolver waits for something, such as a database.
 - Two requests that run at the same time do not share what a reference leads to. Before, if a resolver kept a `ctx.root_field_ref` for all requests, one user could get the data of another one.
 - The error about a wrong cursor or global ID shows at most 200 characters of it. Before, each object of a list repeated the whole text, so variables of 117 KB could give a response of 391 MB.
 - A resolver that returns `ctx.root_field_ref` gives null or the error if the root field returns a reference itself, and that one leads to nothing, to a failure or to an object that an access check denied. Before, the object counted as there, so the client saw it as an object without data.

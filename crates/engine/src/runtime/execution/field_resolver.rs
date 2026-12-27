@@ -226,53 +226,33 @@ fn wait_for_all<T: Clone + Send + Sync + 'static>(scope: &RequestScope, dispatch
 /// Each field starts when the one before it is done, with everything below it that is not deferred.
 /// If one fails or makes the object null, the fields after it are not executed. Each has a query result of its own,
 /// because the field before it can have changed what is in there.
+///
+/// This is a loop in one task. A client decides how many fields there are, so they must not be nested in each other.
 fn dispatch_serially(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
-    fields: VecDeque<Arc<CollectedField>>,
-) -> Outcome<Dispatch<()>> {
-    let all = serial_step(parameters, object_type, fields, Vec::new())?;
-    Dispatch::flatten(all)
-}
-/// Starts fields from the front of `fields` until one has to wait, then goes on when that one is done.
-/// `dispatches` are the fields that were started so far.
-fn serial_step(
-    parameters: Arc<ExecutionParameters>,
-    object_type: GraphQLObjectType,
     mut fields: VecDeque<Arc<CollectedField>>,
-    mut dispatches: Vec<Dispatch<SlotValue>>,
-) -> Outcome<Value<Dispatch<()>>> {
-    while let Some(field) = fields.pop_front() {
-        let mut dispatch =
-            resolve_field(&parameters.with_new_query_result().for_field(&object_type, &field)?, &field, true)?;
-        // What is deferred goes on while the next field runs.
-        dispatch.deep = parameters.scope().drive(dispatch.deep);
-        let non_deferred = dispatch.non_deferred.clone();
-        dispatches.push(dispatch);
-        // A resolver that runs a mutation reads each field on its own, so there is no object that becomes null.
-        let decides = !fields.is_empty() && !parameters.is_child_plan;
-        let object_is_null = {
-            let parameters = parameters.clone();
-            non_deferred.and_then(move |()| match decides {
-                true => makes_object_null(&parameters, &field),
-                false => Ok(Value::Ready(false)),
-            })?
-        };
-        match object_is_null {
-            Value::Ready(false) => {}
-            Value::Ready(true) => skip_fields(&parameters, &object_type, &mut fields)?,
-            Value::Failed(failure) => return Ok(Value::Failed(failure)),
-            pending => {
-                return pending.and_then(move |object_is_null| {
-                    if object_is_null {
-                        skip_fields(&parameters, &object_type, &mut fields)?;
-                    }
-                    serial_step(parameters, object_type, fields, dispatches)
-                })
+) -> Outcome<Dispatch<()>> {
+    let scope = parameters.scope().clone();
+    let all = scope.start(async move {
+        let mut dispatches = Vec::with_capacity(fields.len());
+        while let Some(field) = fields.pop_front() {
+            let field_parameters = parameters.with_new_query_result().for_field(&object_type, &field)?;
+            let mut dispatch = resolve_field(&field_parameters, &field, true)?;
+            // What is deferred goes on while the next field runs.
+            dispatch.deep = parameters.scope().drive(dispatch.deep);
+            let non_deferred = dispatch.non_deferred.clone();
+            dispatches.push(dispatch);
+            non_deferred.wait().await?;
+            // A resolver that runs a mutation reads each field on its own, so there is no object that becomes null.
+            let decides = !fields.is_empty() && !parameters.is_child_plan;
+            if decides && makes_object_null(&parameters, &field)?.wait().await? {
+                skip_fields(&parameters, &object_type, &mut fields)?;
             }
         }
-    }
-    Ok(Value::Ready(wait_for_all(parameters.scope(), &dispatches)))
+        Ok(wait_for_all(parameters.scope(), &dispatches))
+    });
+    Dispatch::flatten(all)
 }
 /// Leaves out the fields of the current object that are left, because the object is null without them. Completion may
 /// wait for them already, so each gets a value.
