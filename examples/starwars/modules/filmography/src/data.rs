@@ -79,9 +79,13 @@ impl Characters {
     pub fn get(&self, id: &str) -> Option<Character> {
         self.by_id.lock().unwrap().get(&parse(id)?).cloned()
     }
-    /// Like [`get`](Self::get), but fails if there is none.
-    pub fn require(&self, id: &str) -> Result<Character> {
-        self.get(id).ok_or_else(|| not_found(id))
+    /// Adds the character to the cast of a film, and gives it. Fails if there is no such character.
+    pub fn add_to_film(&self, id: &str, cast: &Cast, film_id: &str) -> Result<Character> {
+        // Locked until the end, so that another request cannot delete the character in between.
+        let characters = self.by_id.lock().unwrap();
+        let character = parse(id).and_then(|id| characters.get(&id)).ok_or_else(|| not_found(id))?;
+        cast.add(film_id, id)?;
+        Ok(character.clone())
     }
     /// All characters with their IDs, in the order of the IDs.
     pub fn all(&self) -> Vec<(String, Character)> {
@@ -104,10 +108,12 @@ impl Characters {
         character.name = name;
         Ok(character.clone())
     }
-    /// Fails if there is no such character.
-    pub fn remove(&self, id: &str) -> Result<()> {
-        let removed = parse(id).and_then(|id| self.by_id.lock().unwrap().remove(&id));
-        removed.map(|_| ()).ok_or_else(|| not_found(id))
+    /// Also takes the character out of all films. Fails if there is no such character.
+    pub fn remove(&self, id: &str, cast: &Cast) -> Result<()> {
+        let mut characters = self.by_id.lock().unwrap();
+        parse(id).and_then(|id| characters.remove(&id)).ok_or_else(|| not_found(id))?;
+        cast.remove_character(id);
+        Ok(())
     }
 }
 /// The number in an ID. Nothing for another spelling, such as `01`: the cast of a film compares IDs as text, so it would
@@ -141,7 +147,7 @@ impl Cast {
         self.0.lock().unwrap().iter().filter(|(_, character)| character == character_id).count() as i32
     }
     /// Fails if the character is already in the film.
-    pub fn add(&self, film_id: &str, character_id: &str) -> Result<()> {
+    fn add(&self, film_id: &str, character_id: &str) -> Result<()> {
         let mut cast = self.0.lock().unwrap();
         let entry = (film_id.to_owned(), character_id.to_owned());
         if cast.contains(&entry) {
@@ -152,7 +158,7 @@ impl Cast {
         Ok(())
     }
     /// Takes a character out of all films.
-    pub fn remove_character(&self, character_id: &str) {
+    fn remove_character(&self, character_id: &str) {
         self.0.lock().unwrap().retain(|(_, character)| character != character_id);
     }
 }

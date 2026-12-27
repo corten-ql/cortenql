@@ -41,7 +41,7 @@ Each module is a crate with its schema in the folder `schema`, and `cortenql::mo
     edges { node {
       byline
       author { name postCount }
-      comments { text author { name } }
+      comments { edges { node { text author { name } } } }
     } }
   }
 }
@@ -63,7 +63,7 @@ It runs at most five SQL statements, whether there are two posts or a hundred. W
 { posts(first: 2) { edges { node { title } } pageInfo { hasNextPage endCursor } } }
 ```
 
-The resolver reads only that page from the database. `ConnectionBuilder` makes the edges and cursors.
+The resolver reads only that page from the database. The comments of a post have pages too, and one statement reads the first page for all posts. A page has at most 100 items. `ConnectionBuilder` makes the edges and cursors.
 
 **Global IDs.** Copy the `id` of a post or an author. `node` finds it, whatever its type:
 

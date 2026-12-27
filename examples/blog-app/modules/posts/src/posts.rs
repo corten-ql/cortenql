@@ -2,13 +2,11 @@
 use cortenql::prelude::*;
 use std::collections::HashMap;
 
-use blog_errors::{bad_input, internal, key, not_found};
+use blog_errors::{internal, key, not_found};
 use sqlx::SqlitePool;
 
 use crate::schema::{author, mutation, post, query, Author, Post, PostConnection};
-use crate::{required, viewer_key, with_keys};
-
-const MAX_PAGE_SIZE: i32 = 100;
+use crate::{page_of, required, viewer_key, with_keys};
 
 #[derive(sqlx::FromRow)]
 struct PostRow {
@@ -45,18 +43,15 @@ async fn post_node(contexts: BatchNodeContext<Post>, database: &SqlitePool) -> B
 /// Reads only the page from the database, and one post more to see whether there is a next page.
 #[resolver]
 async fn posts(ctx: FieldContext<query::Posts>, database: &SqlitePool) -> FieldResult<query::Posts> {
-    let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;
-    if page.limit > MAX_PAGE_SIZE {
-        return Err(bad_input(format!("A page has at most {MAX_PAGE_SIZE} posts")));
-    }
+    let (offset, limit) = page_of(ctx.arguments())?;
     let rows: Vec<PostRow> =
         sqlx::query_as("SELECT id, author_id, title, body FROM posts ORDER BY id DESC LIMIT ? OFFSET ?")
-            .bind(page.limit + 1)
-            .bind(page.offset)
+            .bind(limit + 1)
+            .bind(offset)
             .fetch_all(database)
             .await
             .map_err(internal)?;
-    let has_next_page = rows.len() > page.limit as usize;
+    let has_next_page = rows.len() > limit as usize;
     PostConnection::builder(&ctx)
         .from_slice(ctx.arguments(), rows, has_next_page, |row| row.to_post(&ctx).map(Some))
         .build()

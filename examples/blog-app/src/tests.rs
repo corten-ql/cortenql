@@ -62,7 +62,7 @@ fn error(code: &str, message: &str) -> (String, String) {
 async fn more_posts_do_not_need_more_statements() {
     let app = App::new().await;
     let query = "query ($first: Int) { posts(first: $first) { edges { node {
-        byline author { name postCount } comments { text author { name } }
+        byline author { name postCount } comments { edges { node { text author { name } } } }
     } } } }";
     // The posts, their comments, the authors of the posts, those of the comments, and the counts. The five posts have
     // all authors, so those of the comments are there already.
@@ -73,10 +73,10 @@ async fn more_posts_do_not_need_more_statements() {
         let expected = json!({
             "byline": "Nanoseconds, by Grace",
             "author": { "name": "Grace", "postCount": 2 },
-            "comments": [
-                { "text": "May I have one?", "author": { "name": "Ada" } },
-                { "text": "Elegant.", "author": { "name": "Edsger" } },
-            ],
+            "comments": { "edges": [
+                { "node": { "text": "May I have one?", "author": { "name": "Ada" } } },
+                { "node": { "text": "Elegant.", "author": { "name": "Edsger" } } },
+            ] },
         });
         assert_eq!(expected, data["posts"]["edges"][0]["node"]);
         assert_eq!(statements, app.statements() - before, "{first} posts");
@@ -104,7 +104,40 @@ async fn pages_of_posts() {
         after = page["pageInfo"]["endCursor"].clone();
     }
     let too_many = app.error(None, "{ posts(first: 101) { edges { cursor } } }", json!({})).await;
-    assert_eq!(error("BAD_USER_INPUT", "A page has at most 100 posts"), too_many);
+    assert_eq!(error("BAD_USER_INPUT", "A page has at most 100 items"), too_many);
+}
+
+#[tokio::test]
+async fn pages_of_comments() {
+    let app = App::new().await;
+    let query = "query ($after: String) { posts(first: 2) { edges { node {
+        comments(first: 1, after: $after) { edges { node { text } } pageInfo { hasNextPage endCursor } }
+        all: comments { edges { node { text } } }
+    } } } }";
+    let mut after = Value::Null;
+    for (comments, has_next_page) in
+        [([Some("May I have one?"), Some("How often?")], true), ([Some("Elegant."), None], false)]
+    {
+        let before = app.statements();
+        let data = app.data(None, query, json!({ "after": after })).await;
+        // The posts, this page of their comments, and the page of `all`.
+        assert_eq!(3, app.statements() - before);
+        let posts = data["posts"]["edges"].as_array().unwrap();
+        for (post, comment) in posts.iter().zip(comments) {
+            let edges: Vec<_> = comment.iter().map(|text| json!({ "node": { "text": text } })).collect();
+            assert_eq!(json!(edges), post["node"]["comments"]["edges"]);
+        }
+        assert_eq!(2, posts[0]["node"]["all"]["edges"].as_array().unwrap().len());
+        let page = &posts[0]["node"]["comments"]["pageInfo"];
+        assert_eq!(has_next_page, page["hasNextPage"]);
+        after = page["endCursor"].clone();
+    }
+    // The other pages are still there.
+    let query = "{ posts(first: 1) { edges { node {
+        comments(first: 101) { edges { cursor } } all: comments { edges { node { text } } }
+    } } } }";
+    let response = app.send(None, query, json!({})).await;
+    assert_eq!("A page has at most 100 items", response["errors"][0]["message"]);
 }
 
 #[tokio::test]
@@ -135,8 +168,9 @@ async fn only_signed_in_clients_see_emails_and_publish() {
     let comment = "mutation ($id: ID!) { addComment(input: { postId: $id, text: \"First!\" }) { author { name } } }";
     let id = json!({ "id": created["id"] });
     assert_eq!("Ada", app.data(Some("1"), comment, id.clone()).await["addComment"]["author"]["name"]);
-    let node = "query ($id: ID!) { node(id: $id) { id ... on Post { title comments { text } } } }";
-    let expected = json!({ "id": created["id"], "title": "Mine", "comments": [{ "text": "First!" }] });
+    let node = "query ($id: ID!) { node(id: $id) { id ... on Post { title comments { edges { node { text } } } } } }";
+    let expected =
+        json!({ "id": created["id"], "title": "Mine", "comments": { "edges": [{ "node": { "text": "First!" } }] } });
     assert_eq!(expected, app.data(None, node, id).await["node"]);
 }
 
@@ -145,7 +179,7 @@ async fn errors_do_not_tell_clients_about_the_database() {
     let app = App::new().await;
     // The statement fails without its table.
     sqlx::query("DROP TABLE comments").execute(&*app.database).await.unwrap();
-    let comments = "{ posts(first: 1) { edges { node { comments { text } } } } }";
+    let comments = "{ posts(first: 1) { edges { node { comments { edges { cursor } } } } } }";
     assert_eq!(error("INTERNAL", "Something went wrong"), app.error(None, comments, json!({})).await);
 }
 
