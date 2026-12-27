@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A request no longer waits forever if a batch resolver requires a field that is computed with `ctx.query`, and that query needs the same batch resolver for another object. The loads of a query within the request are now a batch of their own.
 - A query about the schema can only have two long lists within each other, such as `types { fields { name } }`. Before, `types { interfaces { possibleTypes { fields { name } } } }` listed all node types once for each node type: 69 bytes took 8 seconds with 200 types, and with many aliases all memory. The query of GraphiQL still works.
 - Required selections can copy at most as many bytes of arguments as `with_max_argument_bytes` allows, by default 32 MiB. This is about a resolver that takes one variable from an argument and another one from the object, because each object of a list then has its own copy. Before, a variable of 15 KB for 1,000 objects took 7 GB.
 - A query that reaches the same node through hundreds of required selections no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 21 KB took 44 seconds. After 3 million compared fields in a request, the node is loaded again instead.

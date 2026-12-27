@@ -106,6 +106,12 @@ impl BatchLoader for FieldBatchLoader {
     fn caller(&self, context: &Context) -> Option<CallId> {
         caller(context)
     }
+    /// How many operations the field is within. The batch waits for the required data of all its items. If a resolver
+    /// needs an operation for that, and the operation needs this field too, both would wait for each other in one batch.
+    fn group(&self, context: &Context) -> usize {
+        let context = EngineExecutionContextImpl::of(context).ok();
+        context.and_then(|context| context.execution.as_ref()).map_or(0, |place| place.plan.operation_depth)
+    }
     fn describe(&self, _selector: &Arc<FieldSelector>) -> String {
         format!("The field {}", self.0.resolver_id())
     }
