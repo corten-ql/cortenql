@@ -5,14 +5,16 @@ use crate::api::context::Context;
 use crate::api::input::Arguments;
 use crate::api::resolver::VariablesProvider;
 use crate::api::resolver_context::VariablesContext;
-use apollo_compiler::ast::Type;
+use apollo_compiler::ast::{Type, VariableDefinition};
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use apollo_compiler::{InvalidNameError, Name, Node};
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::required_selection_set_support::parse_variable_type_entries;
 use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
 use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::handle_module_errors_async;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_graphql::values_resolver::check_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
 
 /// Computes variables with a function of the module.
@@ -21,6 +23,8 @@ pub(crate) struct VariablesProviderExecutor<A> {
     provider: VariablesProvider<A>,
     /// The variables that the provider declares, with their types.
     types: IndexMap<String, Type>,
+    /// The same, to check the values.
+    definitions: Vec<VariableDefinition>,
 }
 impl<A: Arguments> VariablesProviderExecutor<A> {
     /// Fails if a declared type, such as `"first: Int"`, does not parse. Whether it fits is checked with the schema.
@@ -31,17 +35,24 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
             _ => Err(IllegalArgumentException(format!("The variable '{name}' has the invalid type '{text}'"))),
         };
         let types = parse_variable_type_entries(provider.types())?.into_iter().map(parse).collect::<Result<_, _>>()?;
-        Ok(Self { provider, types })
+        let types: IndexMap<String, Type> = types;
+        let define = |(name, ty): (&String, &Type)| {
+            let ty = Node::new(ty.clone());
+            Ok(VariableDefinition { name: Name::new(name)?, ty, default_value: None, directives: Default::default() })
+        };
+        let definitions = types.iter().map(define).collect::<Result<_, InvalidNameError>>();
+        let definitions = definitions.map_err(|error| IllegalArgumentException(error.to_string()))?;
+        Ok(Self { provider, types, definitions })
     }
 
     /// Calls the provider with the arguments of the field. Fails if it fails, and with an `IllegalStateException`
-    /// if it does not return exactly the declared variables.
+    /// if it does not return exactly the declared variables, or a value does not have the declared type.
     async fn provide(
         &self,
         arguments: Arc<JsonMap>,
-        context: &Arc<dyn EngineExecutionContext>,
+        engine_context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<JsonMap, Throwable> {
-        let context = Context::from_engine(&**context);
+        let context = Context::from_engine(&**engine_context);
         let provider_context = VariablesContext::new(context.clone(), arguments)?;
         let variables =
             handle_module_errors_async("VariablesProvider", async { self.provider.provide(provider_context).await });
@@ -58,6 +69,8 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
             ))
             .into());
         }
+        // The argument that gets the value can accept a null, or have a default value for it.
+        check_variable_values(engine_context.full_schema().schema(), &self.definitions, &variables)?;
         Ok(variables)
     }
 }
