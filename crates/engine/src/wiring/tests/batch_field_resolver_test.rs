@@ -226,3 +226,20 @@ async fn an_operation_for_a_batch_needs_the_same_field_of_another_object() {
     let answer = tokio::time::timeout(Duration::from_secs(10), engine.run(query)).await;
     assert_eq!(json!({"a": first, "b": {"role": "role of user 2"}}), data(&answer.expect("it waits forever")));
 }
+
+#[tokio::test]
+async fn a_missing_node_does_not_fail_the_batch_of_the_others() {
+    let users = Resolver::new(|call| async move { Ok(["1", "2", "3", "4"].map(|id| call.node("User", id)).to_vec()) });
+    let user = NodeResolver::new(|selector, context| async move {
+        match &selector.id[..] {
+            "2" => Err(failure("no such user")),
+            id => Ok(object(context.full_schema(), "User", json!({"name": format!("user {id}")})) as _),
+        }
+    });
+    let sdl = "extend type Query { users: [User] } type User implements Node { id: ID! name: String role: String }";
+    let engine = module(sdl).field("Query.users", users).node("User", user).field("User.role", roles()).engine();
+    let result = engine.run("{ users { role } }").await;
+    let role = |id| json!({"role": format!("role of user {id}")});
+    assert_eq!(json!({"users": [role(1), null, role(3), role(4)]}), data(&result));
+    assert_eq!(vec!["/users[1]"], error_paths(&result));
+}
