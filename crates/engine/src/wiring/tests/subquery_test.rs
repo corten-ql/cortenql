@@ -463,3 +463,18 @@ async fn resolvers_can_nest_operations_up_to_a_limit() {
     let errors = errors(&runner.run("{ refer(left: 1000000) { x } }").await);
     assert!(errors[0].contains("100 operations within each other"), "{errors:?}");
 }
+
+/// Each level starts two operations, so there would be 2^100 before the limit for the depth.
+#[tokio::test]
+async fn a_resolver_that_leads_to_itself_twice_ends() {
+    let twice = Resolver::new(|call| async move {
+        call.run_query("a: twice", json!({}))
+            .await?
+            .int("a")
+            .and(call.run_query("b: twice", json!({})).await?.int("b"))?;
+        Ok(json!(1))
+    });
+    let errors =
+        errors(&module("extend type Query { twice: Int }").field("Query.twice", twice).engine().run("{ twice }").await);
+    assert!(errors[0].contains("operations within each other"), "{errors:?}");
+}

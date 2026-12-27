@@ -56,6 +56,12 @@ fn valid_variables_from_arguments() {
     let cases: &[ArgumentCase] = &[
         (simple, "Query.foo", "bar(y: $x)", &[("x", "x")]),
         (simple, "Query.foo", "bar(y: $myVar)", &[("myVar", "x")]),
+        (
+            "scalar Any  type Query { foo(x: Int!): Int, bar(y: Any): Int }",
+            "Query.foo",
+            "bar(y: { a: $x })",
+            &[("x", "x")],
+        ),
         (nested, "Query.foo", "bar(name: $userName)", &[("userName", "input.user.name")]),
         (
             nested,
@@ -254,6 +260,8 @@ fn check_path(sdl: &str, coordinate: &str, object: &str, path: &str) -> Result<(
 fn valid_variables_from_fields() {
     let cases = [
         ("type Query { x: Int, y(a: Int): Int, z: Int }", "y(a: $var), z", "z"),
+        // Any type fits inside a value of a custom scalar.
+        ("scalar Any  type Query { y(a: Any): Int, z: String }", "y(a: { b: [$var] }), z", "z"),
         ("type Query { x: Int, y(a: Int): Int, z: Query, w: Int }", "y(a: $var), z { w }", "z.w"),
         ("type Query { x: Int, y(a: [Int]): Int, z: [Int] }", "y(a: $var), z", "z"),
         ("type Query { x: Int, y(a: [E]): Int, z: [E] }, enum E { A }", "y(a: $var), z", "z"),
