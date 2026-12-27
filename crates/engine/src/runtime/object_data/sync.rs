@@ -105,6 +105,9 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
         let is_plain = selection == field_name && self.has_plain(field_name, arguments);
         is_plain || self.renamed.get(selection).is_some_and(|it| it.is_of(field_name, arguments))
     }
+    fn is_other_field(&self, selection: &str, field_name: &str) -> bool {
+        self.renamed.get(selection).is_some_and(|it| it.field_name != field_name)
+    }
     /// A resolver that returns an object from `ctx.query` can have left out a field, or asked for it with other
     /// arguments. A null would hide that, so it is an error.
     fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
