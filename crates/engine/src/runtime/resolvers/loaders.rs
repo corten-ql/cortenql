@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::pin::pin;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -144,7 +144,11 @@ struct NodeBatchLoader {
     resolver: Arc<dyn NodeResolverExecutor>,
     /// How many selections were compared so far, see [`covers`].
     comparisons: AtomicUsize,
+    /// How many fields were compared so far to find equal selections.
+    compared_fields: AtomicUsize,
 }
+/// Above this, a node is loaded again.
+const MAX_COMPARED_FIELDS: usize = 3_000_000;
 impl BatchLoader for NodeBatchLoader {
     type Key = NodeSelector;
     type Value = Result<ObjectData, Throwable>;
@@ -180,7 +184,15 @@ impl BatchLoader for NodeBatchLoader {
     /// top-level `id` are always covered). If this cannot be decided, loading once more does no harm.
     fn can_share(&self, new: &NodeSelector, cached: &NodeSelector) -> bool {
         let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"], &self.comparisons);
-        !self.resolver.is_selective() || *new.selections == *cached.selections || covers().unwrap_or(false)
+        // Fields of equal selections are compared one by one, for each result that there is of the node.
+        let is_equal = || {
+            if self.compared_fields.load(Relaxed) > MAX_COMPARED_FIELDS {
+                return false;
+            }
+            self.compared_fields.fetch_add(new.selections.selections().len(), Relaxed);
+            *new.selections == *cached.selections
+        };
+        !self.resolver.is_selective() || is_equal() || covers().unwrap_or(false)
     }
 }
 
@@ -190,7 +202,9 @@ pub struct NodeDataLoader(DataLoader<NodeBatchLoader>);
 impl NodeDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>, waits: Arc<Waits>) -> Self {
-        Self(DataLoader::new(NodeBatchLoader { resolver, comparisons: AtomicUsize::new(0) }, waits))
+        let loader =
+            NodeBatchLoader { resolver, comparisons: AtomicUsize::new(0), compared_fields: AtomicUsize::new(0) };
+        Self(DataLoader::new(loader, waits))
     }
     /// Resolves one node, in a batch with the other loads of the same tick.
     ///

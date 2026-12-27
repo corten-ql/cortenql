@@ -1,6 +1,7 @@
 // Ported from ObjectEngineResultImplTest.kt. The tests of `newFromMap` come with that function, which
 // needs the query plan. What only concerns cells is in cell_test.rs.
 use std::collections::HashSet;
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
@@ -216,4 +217,27 @@ async fn fetch_for_resolver() {
 
     let swapped = with(&value, SlotValue::Raw(value.clone())).fetch_for_resolver(&test, None).await;
     failure::<IllegalStateException>(swapped);
+}
+
+/// Only the start of large arguments is hashed.
+#[test]
+fn keys_with_large_arguments() {
+    let hash = |key: &Key| BuildHasherDefault::<DefaultHasher>::default().hash_one(key);
+    let key = |arguments: serde_json::Value| {
+        let serde_json::Value::Object(arguments) = arguments else { panic!() };
+        Key::new(apollo_compiler::name!("a"), None, arguments)
+    };
+    let long = "x".repeat(5_000);
+    let (one, other) = (key(json!({"text": long, "n": [1, 2]})), key(json!({"n": [1, 2], "text": long})));
+    assert_eq!(one, other);
+    assert_eq!(hash(&one), hash(&other));
+    for (one, other) in [
+        (json!({"text": long.clone() + "a"}), json!({"text": long.clone() + "b"})),
+        (json!({"list": vec![1; 5_000]}), json!({"list": ([vec![1; 4_999], vec![2]].concat())})),
+    ] {
+        let (one, other) = (key(one), key(other));
+        assert_ne!(one, other);
+        assert_eq!(hash(&one), hash(&other), "the end is not looked at");
+    }
+    assert_ne!(hash(&key(json!({"a": {"b": "1"}}))), hash(&key(json!({"a": {"b": "2"}}))));
 }

@@ -190,6 +190,8 @@ impl CortenQLBuilder {
     /// arguments, so a variable counts wherever it is used. An operation with more is refused with an error.
     ///
     /// A client that sends little is allowed less: 1 MiB, and 8 bytes for each byte of the query and its variables.
+    /// The same number limits what required selections copy: each object of a list has its own copy of an argument if
+    /// another variable of the selections comes from the object.
     pub fn with_max_argument_bytes(mut self, bytes: usize) -> Self {
         self.engine_configuration.query_limits.max_argument_bytes = bytes;
         self

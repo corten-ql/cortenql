@@ -3,12 +3,17 @@
 ## Unreleased
 
 ### Security
+- Required selections can copy at most as many bytes of arguments as `with_max_argument_bytes` allows, by default 32 MiB. This is about a resolver that takes one variable from an argument and another one from the object, because each object of a list then has its own copy. Before, a variable of 15 KB for 1,000 objects took 7 GB.
+- A query that reaches the same node through hundreds of required selections no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 21 KB took 44 seconds. After 3 million compared fields in a request, the node is loaded again instead.
+- A field of a list that has a very large argument no longer takes seconds. Before, the whole argument was read several times for each object: 100 KB for 1,000 objects with six such fields took 45 seconds, and now half a second.
 - The limit for the memory of arguments also counts the default value of an input field or an argument if the query gives it a variable that has no value. Before, such a query could take more memory than the limit allows.
 - A query that asks for the same node under many names no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 8 KB took more than 30 seconds, because all names were compared with each other. After 100,000 comparisons in a request, the node is loaded again instead.
 - The check of a subscription for `@defer` takes little memory for a deeply nested document. Before, 59 KB took 750 MB, also in a service without subscriptions, because each selection got a copy of the path to it.
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A resolver that leads to itself through a list fails with the same error as one that leads to itself through an object. Before, the request went on until the memory was full. A request can have 10,000 operations that are started within three others.
+- A resolver can use a typed variable inside a JSON value of its required selections, as in `log(event: { kind: $kind })`. Before, the service did not start, because the type of the variable was compared with `JSON`.
 - `object_to_json` fails for an object that was selected with aliases, and says what to do instead. Before, `{ name: email }` became JSON that gives the email as the name, and any other alias was left out.
 - A selective resolver is told every required field if a field is selected through an interface whose argument has another default value than the type. Before, this only worked for required fields of the same object, and others failed with "A required value could not be read".
 - A reference to a root field that several places share is resolved for each of them if the resolver of the field has `isSelective: true`. Before, the resolver was told only what the first place selects, so a field of another place was null without an error.

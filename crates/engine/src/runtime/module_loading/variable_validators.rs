@@ -69,17 +69,20 @@ fn variables_of<T: VariablesResolver>(required: &RequiredSelectionSet) -> impl I
     required.variables_resolvers().iter().filter_map(|resolver| (&**resolver as &dyn Any).downcast_ref())
 }
 
-/// Where each variable is used in the selections, with the type that is expected there.
+/// Where each variable is used in the selections, with the type that is expected there. Without the places inside a
+/// value of a custom scalar, where any type fits.
 ///
 /// Fails with an illegal state if the usages cannot be collected.
 fn variable_usages(schema: &EngineSchema, required: &RequiredSelectionSet) -> Result<VariableUsages, Throwable> {
     let ParsedSelections { type_name, selections, fragments } = required.selections();
     let usages = collect_all_variable_usages(AstNode::SelectionSet(selections), schema.schema(), type_name, fragments);
-    usages.map_err(|cause| {
+    let mut usages = usages.map_err(|cause| {
         let attribution = required.attribution().and_then(ExecutionAttribution::to_tag_string).unwrap_or_default();
         let message = format!("Variable usage collection failed for RSS with attribution {attribution}: {cause}");
-        IllegalStateException(message).into()
-    })
+        IllegalStateException(message)
+    })?;
+    usages.values_mut().for_each(|usages| usages.retain(|usage| !usage.in_scalar));
+    Ok(usages)
 }
 
 /// Validates that variables from arguments name an argument, or an input field in one, and that its
