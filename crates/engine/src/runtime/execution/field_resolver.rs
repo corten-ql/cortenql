@@ -689,7 +689,14 @@ struct ResultBuilder {
 }
 impl ResultBuilder {
     /// Builds the result for a value of type `ty`. `is_item` tells whether the value is in a list.
-    fn build(&self, ty: &Type, fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
+    fn build(&self, ty: &Type, mut fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
+        // From here on, everybody reads the reference that this request uses, and nobody has to look for it again.
+        if let Some(lazy) = as_object_data(&fetched.value).as_ref().and_then(LazyEngineObjectData::of) {
+            let used = lazy.clone().in_request(&self.parameters.request);
+            if used.address() != lazy.address() {
+                fetched.value = EngineValue::Object(used.data());
+            }
+        }
         let engine_result = self.engine_result(ty, &fetched, is_item)?;
         Ok(Value::Ready(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched))))
     }
@@ -768,7 +775,6 @@ impl ResultBuilder {
     /// A reference that still has to be resolved gives a pending store.
     fn object(&self, object_type: GraphQLObjectType, fetched: &FetchedValue) -> ObjectEngineResult {
         if let Some(lazy) = as_object_data(&fetched.value).as_ref().and_then(LazyEngineObjectData::of) {
-            let lazy = lazy.in_request(&self.parameters.request);
             return resolve_lazy_object(&self.parameters, object_type, lazy);
         }
         let result = ObjectEngineResult::new(object_type);

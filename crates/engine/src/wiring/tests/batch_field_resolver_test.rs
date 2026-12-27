@@ -6,6 +6,7 @@ use futures_util::future::join_all;
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
+use crate::api::engine_value::EngineValue;
 use crate::api::field_resolver_executor::FieldSelector;
 use crate::api::selection_set_variable::SelectionSetVariable;
 
@@ -156,6 +157,41 @@ async fn the_check_of_a_referenced_object_needs_the_same_batch() {
         .type_checker("User", Checker::allowing().requiring("user", required("User", "role")))
         .engine();
     engine.assert_data("{ me { role } }", json!({"me": {"role": "role of Ada"}})).await;
+}
+
+/// The batch of the operation has `me` and `other`. That of `other` waits for a reference, which needs the role of `me`.
+#[tokio::test]
+async fn a_reference_needs_the_same_batch_for_another_object() {
+    let sdl = "extend type Query { me: User other: User team: Team }
+        type User { name: String team: Team role: String } type Team { name: String }";
+    let role = Resolver::batch(|selectors, _| async move {
+        let mut roles = Vec::new();
+        for selector in selectors {
+            let user = (selector.sync_object_value_getter)().await?;
+            let of_team = if user.get("team")?.is_null() { "" } else { " in a team" };
+            roles.push((selector, Ok(json!(format!("role of {}{of_team}", user.text("name")?)).into())));
+        }
+        Ok(roles.into_iter().collect())
+    });
+    let team = Resolver::new(|call| async move {
+        let name = child(&call.query, "me")?.text("role")?;
+        Ok(call.new_object("Team", json!({ "name": name })))
+    });
+    let team_of = Resolver::new(|call| async move {
+        Ok(match call.object.text("name")? == "Ada" {
+            true => EngineValue::Null,
+            false => call.root_field("Team", "team", json!({})),
+        })
+    });
+    let engine = module(sdl)
+        .object("Query.me", json!({"name": "Ada"}))
+        .object("Query.other", json!({"name": "Bob"}))
+        .field("Query.team", team.query(required("Query", "me { role }")))
+        .field("User.team", team_of.object(required("User", "name")))
+        .field("User.role", role.object(required("User", "name team { name }")))
+        .engine();
+    let expected = json!({"me": {"role": "role of Ada"}, "other": {"role": "role of Bob in a team"}});
+    engine.assert_data("{ me { role } other { role } }", expected).await;
 }
 
 #[tokio::test]

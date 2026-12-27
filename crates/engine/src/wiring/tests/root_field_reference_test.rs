@@ -8,6 +8,7 @@ use futures_util::future::join;
 use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
+use super::selective_helpers::{pick, selective_node};
 use crate::api::caller::Caller;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
@@ -421,6 +422,89 @@ async fn a_reference_that_a_resolver_keeps_is_loaded_again_after_a_mutation() {
     let runner = module(sdl).field("Mutation.rename", rename).field("Query.viewer", viewer).engine();
     let expected = json!({"a": {"name": "1"}, "b": {"name": "2"}});
     runner.assert_data("mutation { a: rename { name } b: rename { name } }", expected).await;
+}
+
+/// The second mutation makes the first one's reference old while its access check still runs.
+#[tokio::test]
+async fn a_mutation_gives_a_reference_while_the_next_one_runs() {
+    let sdl = "extend type Query { user: User other: Int }
+        type User implements Node { id: ID! name: String level: Int }
+        extend type Mutation { rename: User touch: Int }";
+    let level = Resolver::new(|_| async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        Ok(json!(3))
+    });
+    let touch = Resolver::new(|call| async move {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        call.run_query("other", json!({})).await?.json("other")
+    });
+    let runner = module(sdl)
+        .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+        .node(
+            "User",
+            NodeResolver::new(|_, context| async move {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Ok(object(context.full_schema(), "User", json!({ "name": "Ada" })) as _)
+            }),
+        )
+        .value("Query.other", json!(1))
+        .field("Mutation.rename", refer("User", "user"))
+        .field("Mutation.touch", touch)
+        .field("User.level", level.object(required("User", "name")))
+        .type_checker("User", Checker::allowing().requiring("user", required("User", "level")))
+        .engine();
+    let expected = json!({"rename": {"__typename": "User"}, "touch": 1});
+    runner.assert_data("mutation { rename { __typename } touch }", expected).await;
+}
+
+/// The operation does not know what the root field behind the reference requires of the same node.
+#[tokio::test]
+async fn a_reference_requires_other_fields_of_a_selective_node_than_the_operation() {
+    let sdl = "extend type Query { user: User top: Item item: Item }
+        type User implements Node { id: ID! name: String level: Int }
+        type Item { text: String }";
+    let item = Resolver::new(|call| async move {
+        let name = child(&call.query, "user")?.text("name")?;
+        Ok(call.new_object("Item", json!({ "text": name })))
+    });
+    let fields = json!({ "name": "Ada", "level": 3 });
+    let runner = module(sdl)
+        .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+        .node("User", selective_node("User", move |_, selections| Ok(pick(selections, "User", fields.clone()))))
+        .field("Query.top", refer("Item", "item"))
+        .field("Query.item", item.query(required("Query", "user { name }")))
+        .engine();
+    for query in ["{ user { level } top { text } }", "{ top { text } user { level } }"] {
+        runner.assert_data(query, json!({ "user": { "level": 3 }, "top": { "text": "Ada" } })).await;
+    }
+}
+
+/// Reads of the query type are shared by all references to a root field.
+#[tokio::test]
+async fn a_list_of_references_loads_what_they_require_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let viewer = Resolver::new(move |call| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        std::future::ready(Ok(call.new_object("User", json!({ "name": "Ada" }))))
+    });
+    let item = Resolver::new(|call| async move {
+        let text = format!("{} {}", child(&call.query, "viewer")?.text("name")?, call.args.int("at")?);
+        Ok(call.new_object("Item", json!({ "text": text })))
+    });
+    let items = |call: Call| async move {
+        Ok((0..20).map(|at| call.root_field("Item", "item", json!({ "at": at }))).collect::<Vec<_>>())
+    };
+    let sdl = "extend type Query { viewer: User items: [Item] item(at: Int): Item }
+        type User { name: String } type Item { text: String }";
+    let runner = module(sdl)
+        .field("Query.viewer", viewer)
+        .field("Query.items", Resolver::new(items))
+        .field("Query.item", item.query(required("Query", "viewer { name }")))
+        .engine();
+    let result = runner.run("{ items { text } }").await;
+    assert_eq!("Ada 19", data(&result)["items"][19]["text"]);
+    assert_eq!(1, calls.load(Ordering::SeqCst));
 }
 
 #[tokio::test]
