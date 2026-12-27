@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType, Selection};
 use apollo_compiler::diagnostic::ToCliReport;
+use apollo_compiler::parser::Parser;
 use cortenql_graphql::source_location::SourceLocation;
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 
+use crate::api::document_parser::MAX_DEPTH;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::ExecutionInput;
@@ -75,7 +77,7 @@ pub(crate) fn parse_and_validate(
 /// Parses the text of an operation. A document without definitions is a syntax error, and of several
 /// syntax errors only the first is kept.
 fn parse(text: &str) -> Result<Arc<Document>, GraphQLError> {
-    match Document::parse(text, "document.graphql") {
+    match Parser::new().recursion_limit(MAX_DEPTH).parse_ast(text, "document.graphql") {
         Ok(document) if !document.definitions.is_empty() => Ok(Arc::new(document)),
         Ok(_) => Err(invalid_syntax("Invalid syntax : the document is empty".into(), Vec::new())),
         Err(failure) => {

@@ -180,7 +180,7 @@ impl CortenQLBuilder {
         self.engine_configuration.query_limits.max_fields = fields;
         self
     }
-    /// How many fields a query can nest in each other. By default, only the engine's own limit applies: about 600,
+    /// How many fields a query can nest in each other. By default, only the engine's own limit applies: 250,
     /// where fragments count as well.
     pub fn with_max_query_depth(mut self, depth: usize) -> Self {
         self.engine_configuration.query_limits.max_depth = depth;

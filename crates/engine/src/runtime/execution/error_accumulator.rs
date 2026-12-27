@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::api::graphql_error::GraphQLError;
-use crate::api::resolver_error::PathSegment;
 
 /// Collects the errors of an execution. It keeps only the first error for each path, and errors without a
 /// path count as one path. Safe to share between threads.
@@ -35,9 +34,10 @@ impl ErrorAccumulator {
 
 /// The path as text, with `/` around each segment. `/` for an error without a path.
 fn sort_key(error: &GraphQLError) -> String {
-    let segments = error.path.iter().flat_map(|path| path.to_vec());
-    segments.fold("/".to_owned(), |key, segment| match segment {
-        PathSegment::Key(name) => format!("{key}{name}/"),
-        PathSegment::Index(index) => format!("{key}{index}/"),
-    })
+    let mut key = "/".to_owned();
+    for segment in error.path.iter().flat_map(|path| path.to_vec()) {
+        key.push_str(&segment.to_string());
+        key.push('/');
+    }
+    key
 }

@@ -4,6 +4,7 @@
 //! The initial execution leaves `Work`: one task per deferred part of an object, each for one or more
 //! `DeliveryGroup`s. `incremental::delivery` drives a [`WorkGraph`] in a loop: it claims tasks, runs them, hands
 //! back their results and turns the [`WorkEvent`]s into the updates that the client receives.
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -286,13 +287,17 @@ impl WorkGraph {
     /// Marks the group as failed and reports it, if one of its tasks has failed.
     fn fail(&mut self, group: usize, events: &mut Vec<WorkEvent>) {
         let mut errors: Vec<GraphQLError> = Vec::new();
+        // Tasks can fail with the same error. Only errors at the same path are compared, since there can be thousands.
+        let mut by_path: HashMap<&Option<ResultPath>, Vec<&GraphQLError>> = HashMap::new();
         let mut has_failed = false;
         for &task in &self.groups[group].tasks {
             let TaskStatus::Completed(result) = &self.tasks[task].status else { continue };
             if result.data.is_none() {
                 has_failed = true;
                 for error in &result.errors {
-                    if !errors.contains(error) {
+                    let known = by_path.entry(&error.path).or_default();
+                    if !known.contains(&error) {
+                        known.push(error);
                         errors.push(error.clone());
                     }
                 }

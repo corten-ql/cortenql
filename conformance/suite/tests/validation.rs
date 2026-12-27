@@ -141,7 +141,7 @@ fn depth_limit() {
         &|depth| nested("{ a ", depth - 1, "{ b }"),
         &|depth| format!("{{ {} }}", nested("... {", depth - 1, "b")),
         &|depth| {
-            let (first, second) = (nested("a {", 200, "...G"), nested("a {", depth - 204, "b"));
+            let (first, second) = (nested("a {", 100, "...G"), nested("a {", depth - 104, "b"));
             format!("{{ a {{ ...F }} }} fragment G on Query {{ {second} }} fragment F on Query {{ {first} }}")
         },
         // The fragment that nobody uses does not count, and the one that is used twice counts where it is deeper.

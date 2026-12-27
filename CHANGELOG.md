@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Security
+- A deferred part of a response that fails with thousands of errors no longer blocks a thread. Before, each error was compared with all others: a query of 5 KB took 8 seconds longer than without `@defer`, and now 2.
+- Thousands of fields inside hundreds of nested `@include` and `@skip` take little memory. Before, each field had its own copy of all the conditions around it: 45 KB took 616 MB, and the cache kept them.
 - A request with thousands of mutations no longer stops the whole server. Before, 2,500 mutations in 26 KB overflowed the stack if their resolver waits for something, such as a database.
 - Two requests that run at the same time do not share what a reference leads to. Before, if a resolver kept a `ctx.root_field_ref` for all requests, one user could get the data of another one.
 - The error about a wrong cursor or global ID shows at most 200 characters of it. Before, each object of a list repeated the whole text, so variables of 117 KB could give a response of 391 MB.
@@ -19,11 +21,8 @@
 
 ### Fixed
 - If two places of a query have the same reference to a root field, each of them gets the fields that it selects, also if the root field gives another reference. Before, a field could be null without an error if a resolver behind the reference has `isSelective: true`.
-- A resolver can keep a reference and give it again for another request. So a subscription can send the same one for each event, such as one `ctx.node_ref` that is made before the events start. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
-- If two places of a query have the same reference to a root field, each of them gets the fields that it selects, also if the root field gives another reference. Before, a field could be null without an error if a resolver behind the reference has `isSelective: true`.
 - A resolver can keep a reference and give it again for another request, or for the next mutation of the same one. So a subscription can send the same one for each event, such as one `ctx.node_ref` that is made before the events start. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
 - An object from `ctx.query` or from required selections knows if an alias has the name of another field, as in `{ film { title: director } }`. `title()` and `object_to_json` fail for it. Before, both gave the director as the title. Use `get_alias(film::Director, "title")` or another alias.
-- A subscription can send the same reference for each event, such as one `ctx.node_ref` that is made before the events start. Each event loads it again. Before, a reference to a root field failed from the second event on, and a field of a node with an access check failed or had old data.
 - A field with an access check waits until the node is loaded for its place in the query. Before, it could be null if another place had the same reference and the resolver of the node has `isSelective: true`.
 - A node that fails or is missing no longer makes a batch field null for all other objects of the list. The batch resolver is only called for the objects that exist.
 - `cortenql new` also refuses a service whose module `greetings` is a member of a workspace above, as with `**/modules/*`. Cargo refused the whole workspace after that.
@@ -40,6 +39,9 @@
 - A query that selects a field of an interface many times no longer takes the memory of all required selections for each time. With 200 types, 104 KB took 770 MB, and now 86 MB.
 - `ctx.query` and `ctx.mutation` accept a text with one fragment that uses a `#[fragment]` of the module, as the required selections of a resolver do. Before, the fragment had to be called `Main`.
 - A schema file that starts with a comment and whose lines end with a single `\r` is read. Before, it was skipped as if it had only comments.
+
+### Changed
+- Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.
 
 ## 0.2.0 - 2026-12-26
 
