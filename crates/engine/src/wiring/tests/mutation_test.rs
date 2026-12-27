@@ -210,3 +210,24 @@ async fn the_next_mutation_runs_after_a_failure_that_the_schema_allows() {
 fn as_text(values: &[String]) -> Vec<&str> {
     values.iter().map(String::as_str).collect()
 }
+
+/// A client decides how many there are. When each was nested in the one before it, 600 overflowed the stack here.
+#[tokio::test]
+async fn thousands_of_mutations_run_one_after_the_other() {
+    let like = || {
+        Resolver::new(|_| async {
+            tokio::task::yield_now().await;
+            Ok(json!(1))
+        })
+    };
+    let sdl = "extend type Query { empty: Int } extend type Mutation { like: Int admin: Admin }
+        type Admin @namespaceType { like: Int }";
+    let runner = module(sdl).field("Mutation.like", like()).field("Admin.like", like()).engine();
+    let likes: String = (0..3_000).map(|index| format!("a{index}: like ")).collect();
+    for query in [format!("mutation {{ {likes} }}"), format!("mutation {{ admin {{ {likes} }} }}")] {
+        let result = runner.run(&query).await;
+        assert_eq!(Vec::<String>::new(), errors(&result));
+        let data = data(&result);
+        assert_eq!(1, data.get("admin").unwrap_or(&data)["a2999"]);
+    }
+}
