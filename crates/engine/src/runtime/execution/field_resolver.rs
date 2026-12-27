@@ -788,6 +788,7 @@ impl ResultBuilder {
     /// A reference that still has to be resolved gives a pending store.
     fn object(&self, object_type: GraphQLObjectType, fetched: &FetchedValue) -> ObjectEngineResult {
         if let Some(lazy) = as_object_data(&fetched.value).as_ref().and_then(LazyEngineObjectData::of) {
+            let lazy = lazy.in_request(&self.parameters.request);
             return resolve_lazy_object(&self.parameters, object_type, lazy);
         }
         let result = ObjectEngineResult::new(object_type);
@@ -894,10 +895,7 @@ async fn resolve_lazy_data(
     let is_root_field = matches!(lazy, LazyEngineObjectData::RootField(_));
     let selections = engine_selection_set(parameters, &context, is_root_field)?;
     let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
-    match lazy.resolve_data(&selections, &context).await? {
-        Some(data) => LazyEngineObjectData::existing(data).await,
-        None => Ok(None),
-    }
+    lazy.resolve_to_object(&selections, &context).await
 }
 
 /// Fetches the fields of the objects in a list, or in lists in it.

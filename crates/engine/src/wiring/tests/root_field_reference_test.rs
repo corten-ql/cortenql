@@ -1,13 +1,15 @@
 // Ported from RootFieldReferenceResolutionContract.kt
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use futures_util::future::join;
 use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
 use crate::api::caller::Caller;
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::runtime::object_data::lazy::as_object_data;
@@ -278,6 +280,147 @@ async fn a_selective_resolver_is_told_what_each_place_needs() {
     let runner = posts().field("Query.person", person.selective()).engine();
     let expected = json!({"a": {"owner": {"name": "NAME"}}, "b": {"owner": {"email": "EMAIL"}}});
     runner.assert_data("{ a: post(at: 1) { owner { name } } b: post(at: 2) { owner { email } } }", expected).await;
+}
+
+/// Both places have the same reference, and its root field gives another one, or a node.
+#[tokio::test]
+async fn a_selective_resolver_behind_other_references_is_told_what_each_place_needs() {
+    let sdl = "extend type Query { pair: Pair me: User same: User user: User byId: User } type Pair { a: User b: User }
+        type User implements Node { id: ID! name: String email: String }";
+    // The user with the email takes longer.
+    async fn user(selections: Arc<dyn EngineSelectionSet>, id: Option<&str>) -> Outcome<JsonValue> {
+        let has_email = selections.contains_field("User", "email")?;
+        if has_email {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        let user = if has_email { json!({"email": "EMAIL"}) } else { json!({"name": "NAME"}) };
+        Ok(id.map_or(user.clone(), |id| json!({"id": id, "name": user["name"], "email": user["email"]})))
+    }
+    for target in ["user", "byId"] {
+        let pair = Resolver::new(|call| async move {
+            let me = call.root_field("User", "me", json!({}));
+            let pair = call.context.full_schema().schema().get_object("Pair").unwrap().clone();
+            Ok(EngineValue::from(EngineObjectDataBuilder::from(pair).put("a", me.clone()).put("b", me).build()))
+        });
+        let by_field = Resolver::new(|call| async move {
+            let user = user(call.selections.clone().unwrap(), Some("1")).await?;
+            Ok(call.new_object("User", user))
+        });
+        let by_id = NodeResolver::new(|selector, context| async move {
+            let user = user(selector.selections.clone(), None).await?;
+            Ok(object(context.full_schema(), "User", user) as _)
+        });
+        let runner = module(sdl)
+            .field("Query.pair", pair)
+            .field("Query.me", refer("User", "same"))
+            .field("Query.same", refer("User", target))
+            .field("Query.user", by_field.selective())
+            .field("Query.byId", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+            .node("User", by_id.selective())
+            .engine();
+        let expected = json!({"pair": {"a": {"name": "NAME", "id": "1"}, "b": {"id": "1", "email": "EMAIL"}}});
+        runner.assert_data("{ pair { a { name id } b { id email } } }", expected).await;
+    }
+}
+
+/// The place that comes first gets an error, because of what it selects.
+#[tokio::test]
+async fn a_failure_of_one_place_is_not_that_of_the_others() {
+    let sdl = "extend type Query { pair: Pair me: User user: User } type Pair { a: User b: User }
+        type User { name: String email: String }";
+    let pair = Resolver::new(|call| async move {
+        let me = call.root_field("User", "me", json!({}));
+        let pair = call.context.full_schema().schema().get_object("Pair").unwrap().clone();
+        Ok(EngineValue::from(EngineObjectDataBuilder::from(pair).put("a", me.clone()).put("b", me).build()))
+    });
+    let user = Resolver::new(|call| async move {
+        if call.selections.clone().unwrap().contains_field("User", "email")? {
+            return Err(failure("no email"));
+        }
+        Ok(call.new_object("User", json!({"name": "Ada"})))
+    });
+    let runner = module(sdl).field("Query.pair", pair).field("Query.me", refer("User", "user"));
+    let runner = runner.field("Query.user", user.selective()).engine();
+    for query in ["{ pair { a { name } b { email } } }", "{ pair { b { email } a { name } } }"] {
+        let result = runner.run(query).await;
+        assert_eq!(json!({"pair": {"a": {"name": "Ada"}, "b": null}}), data(&result));
+        assert_eq!(vec!["/pair/b"], error_paths(&result));
+    }
+}
+
+/// The resolvers make their references once and give them for each request.
+#[tokio::test]
+async fn references_that_a_resolver_keeps() {
+    let sdl = "extend type Query { one: User two: User three: User user: User }
+        type User implements Node { id: ID! name: String }";
+    let keep = |path: Option<&'static str>| {
+        let kept = Arc::new(OnceLock::new());
+        Resolver::new(move |call| {
+            let make = || path.map_or_else(|| call.node("User", "1"), |path| call.root_field("User", path, json!({})));
+            std::future::ready(Ok(kept.get_or_init(make).clone()))
+        })
+    };
+    let user = NodeResolver::new(|_, context| async move {
+        Ok(object(context.full_schema(), "User", json!({"name": "Ada"})) as _)
+    });
+    let runner = module(sdl)
+        .field("Query.one", keep(Some("two")))
+        .field("Query.two", keep(Some("three")))
+        .field("Query.three", keep(Some("user")))
+        .field("Query.user", keep(None))
+        .node("User", user)
+        .engine();
+    for query in ["{ user: one { name } }", "{ user: one { name } two { name } }", "{ user: two { id name } }"] {
+        let result = runner.run(query).await;
+        assert_eq!(Vec::<String>::new(), errors(&result), "{query}");
+        assert_eq!("Ada", data(&result)["user"]["name"], "{query}");
+    }
+}
+
+/// The viewer is the user of the request. The first one takes longer, so the requests overlap.
+#[tokio::test]
+async fn a_reference_that_a_resolver_keeps_is_not_shared_by_requests() {
+    let kept = Arc::new(OnceLock::new());
+    let page = Resolver::new(move |call| {
+        let page = kept.get_or_init(|| {
+            let page = call.context.full_schema().schema().get_object("Page").unwrap().clone();
+            let viewer = call.root_field("User", "viewer", json!({}));
+            EngineValue::from(EngineObjectDataBuilder::from(page).put("viewer", viewer).build())
+        });
+        std::future::ready(Ok(page.clone()))
+    });
+    let viewer = Resolver::new(|call| async move {
+        let context = call.context.request_context().unwrap().clone();
+        let name = *context.downcast_ref::<&'static str>().unwrap();
+        tokio::time::sleep(Duration::from_millis(if name == "Ada" { 60 } else { 30 })).await;
+        Ok(call.new_object("User", json!({ "name": name })))
+    });
+    let sdl = "extend type Query { page: Page viewer: User } type Page { viewer: User } type User { name: String }";
+    let runner = module(sdl).field("Query.page", page).field("Query.viewer", viewer).engine();
+    let query = "{ page { a: viewer { name } b: viewer { name } } }";
+    let results = join(runner.run_for(query, "Ada"), runner.run_for(query, "Bob")).await;
+    for (result, name) in [(results.0, "Ada"), (results.1, "Bob")] {
+        assert_eq!(json!({"page": {"a": {"name": name}, "b": {"name": name}}}), data(&result));
+    }
+}
+
+/// The second mutation gives the same reference as the first one.
+#[tokio::test]
+async fn a_reference_that_a_resolver_keeps_is_loaded_again_after_a_mutation() {
+    let (kept, name) = (Arc::new(OnceLock::new()), Arc::new(AtomicUsize::new(0)));
+    let current = name.clone();
+    let rename = Resolver::new(move |call| {
+        name.fetch_add(1, Ordering::SeqCst);
+        std::future::ready(Ok(kept.get_or_init(|| call.root_field("User", "viewer", json!({}))).clone()))
+    });
+    let viewer = Resolver::new(move |call| {
+        let name = current.load(Ordering::SeqCst).to_string();
+        std::future::ready(Ok(call.new_object("User", json!({ "name": name }))))
+    });
+    let sdl = "extend type Query { viewer: User } type User { name: String } extend type Mutation { rename: User }";
+    let runner = module(sdl).field("Mutation.rename", rename).field("Query.viewer", viewer).engine();
+    let expected = json!({"a": {"name": "1"}, "b": {"name": "2"}});
+    runner.assert_data("mutation { a: rename { name } b: rename { name } }", expected).await;
 }
 
 #[tokio::test]

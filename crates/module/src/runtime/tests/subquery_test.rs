@@ -1,4 +1,5 @@
 // Ported from KotlinSubqueryExecutionContractTest.kt and EngineExecutionContextWrapperImplTest.kt
+use crate::api::json::object_to_json;
 use crate::api::object_builder::ObjectBuilder;
 use crate::api::variables::Variables;
 
@@ -262,4 +263,23 @@ async fn an_object_of_a_query_can_be_the_answer() {
     assert_eq!(json!({ "film": { "title": "A", "type": null } }), result.data);
     let error = &result.errors[0];
     assert!(error.contains("type"), "{error}");
+}
+
+/// The alias of a query must not decide which field a value is taken for.
+#[tokio::test]
+async fn an_alias_with_the_name_of_another_field() {
+    let module = with_summary(|ctx| async move {
+        let query = "{ statistics { latestFilm { title: type director: title } } }";
+        let query: Query = ctx.query(query, Variables::new()).await?;
+        let film = query.statistics()?.unwrap().latest_film()?.unwrap();
+        let title = film.title().unwrap_err().to_string();
+        let json = object_to_json(&ctx, film).unwrap_err().to_string();
+        Ok(Some(format!("{title} | {json}")))
+    });
+    let module = module.field::<statistics::LatestFilm, _>(|ctx| async move {
+        Film::builder(&ctx).title("A").type_("B").build().map(Some)
+    });
+    let summary = data(module, &summary()).await["film"]["summary"].to_string();
+    let expected = ["the selection with this name is another field", "is an alias"];
+    assert!(expected.iter().all(|part| summary.contains(part)), "{summary}");
 }

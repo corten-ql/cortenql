@@ -1,6 +1,7 @@
 // Ported from SelectiveNodeExecutionContract.kt: what is specific to nodes.
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value as JsonValue};
 
@@ -9,6 +10,7 @@ use super::selective_helpers::*;
 use crate::api::engine_value::EngineValue;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
+use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 
 /// `Foo` nodes with those of the fields that are selected.
 fn giving(fields: JsonValue) -> NodeResolver {
@@ -523,6 +525,33 @@ async fn one_reference_is_used_twice() {
         .node("Foo", giving(json!({ "x": 2, "y": 3 })))
         .engine();
     engine.assert_data("{ x }", json!({ "x": 2 })).await;
+}
+
+/// Both places have the same reference. The first one loads a node without the field of the second one.
+#[tokio::test]
+async fn a_checked_field_waits_for_the_node_of_its_place() {
+    let foo = NodeResolver::new(|selector, context| async move {
+        let has_y = selector.selections.contains_field("Foo", "y")?;
+        if has_y {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        let fields = if has_y { json!({ "y": 2 }) } else { json!({ "x": 1 }) };
+        Ok(object(context.full_schema(), "Foo", fields) as _)
+    });
+    let holder = Resolver::new(|call| async move {
+        let holder = call.context.full_schema().schema().get_object("Holder").unwrap().clone();
+        let mut data = EngineObjectDataBuilder::from(holder);
+        Ok(EngineValue::from(data.put("foo", call.node("Foo", "foo")).build()))
+    });
+    let sdl = "extend type Query { holder: Holder } type Holder { foo: Foo }
+        type Foo implements Node { id: ID!, x: Int, y: Int }";
+    let engine = module(sdl)
+        .field("Query.holder", holder)
+        .node("Foo", foo.selective())
+        .checker("Foo.y", Checker::allowing())
+        .engine();
+    let expected = json!({ "holder": { "a": { "x": 1 }, "b": { "y": 2 } } });
+    engine.assert_data("{ holder { a: foo { x } b: foo { y } } }", expected).await;
 }
 
 #[tokio::test]
