@@ -149,6 +149,7 @@ fn failures() {
     let mut graph = started(vec![task(&[&a]), task(&[&a]), task(&[&a, &b]), task(&[&child])]);
     assert_after(&mut graph, vec![(0, failed(&["no"]))], &["a failed: no"]);
     assert!(graph.can_discard(1) && graph.can_discard(3) && !graph.can_discard(2));
+    assert_eq!((vec![1], vec![]), (graph.take_discarded(), graph.take_discarded()));
 
     // Errors are reported once.
     let mut graph = started(vec![task(&[&a]), task(&[&a])]);
@@ -161,6 +162,20 @@ fn failures() {
     let mut graph = started(vec![task_at(&[&a, &below], &below), task(&[&below])]);
     let results = vec![(0, done("shared", vec![])), (1, failed(&["no"]))];
     assert_after(&mut graph, results, &["below failed: no", "a: shared", "a done", "end"]);
+}
+
+/// A list with a `@defer` has a group for each item, and they can all finish at another moment.
+#[test]
+fn a_step_does_not_go_through_all_groups() {
+    const GROUPS: usize = 30_000;
+    let groups: Vec<_> = (0..GROUPS).map(|_| group("a", None)).collect();
+    let mut graph = started(groups.iter().map(|group| task(&[group])).collect());
+    let start = std::time::Instant::now();
+    for id in 0..GROUPS - 1 {
+        assert!(claim(&mut graph).is_empty());
+        assert_after(&mut graph, vec![(id, done("x", vec![]))], &["a: x", "a done"]);
+    }
+    assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
 }
 
 #[test]
