@@ -18,6 +18,7 @@ use apollo_compiler::{Name, Node, Schema};
 use cortenql_errors::throwable::IllegalStateException;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::validation::MAX_SELECTION_DEPTH;
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::{argument_values, coerce_variable_values};
 
@@ -33,9 +34,9 @@ use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, Se
 use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
 
-/// How many levels below a resolver it is told about. Deeper objects have resolvers of their own, and syntax that is
-/// nested without a limit could overflow the stack.
-const MAX_LEVELS: usize = 100;
+/// How many levels below a resolver it can be told about: as many as a query can have. Only required selections can
+/// make it more. Syntax that is nested without a limit could overflow the stack.
+const MAX_LEVELS: usize = MAX_SELECTION_DEPTH;
 
 /// How many fields a resolver is told about. The same field on two types is written twice, with everything below it, so
 /// a query of a kilobyte could stand for billions.
@@ -169,7 +170,7 @@ impl Told {
     /// The selections on `type_name`, as syntax without variables and fragments.
     ///
     /// `None` if all of them are selected on the field in its own plan, so that the syntax there is enough. Fails if
-    /// there are more than [`MAX_TOLD_FIELDS`].
+    /// there are more than [`MAX_TOLD_FIELDS`] or [`MAX_LEVELS`].
     pub fn selections(&self, field: &ExecutionParameters, type_name: &Name) -> Outcome<Option<Vec<ast::Selection>>> {
         if self.needed.is_selected_in(self.object, &field.plan) {
             return Ok(None);
@@ -225,8 +226,12 @@ impl Told {
                 }
                 // Another type can have a field with this name that is an object, while this one has nothing below it.
                 if let Some(below) = needed.object.filter(|_| !syntax.selection_set.is_empty()) {
+                    if levels == 0 {
+                        let message = format!("More than {MAX_LEVELS} levels are needed below a selective resolver");
+                        return Err(IllegalStateException(message).into());
+                    }
                     let mut selections = match schema.type_field(on, name) {
-                        Ok(definition) if levels > 0 => {
+                        Ok(definition) => {
                             self.syntax(field, below, definition.ty.inner_named_type(), levels - 1, written)?
                         }
                         _ => Vec::new(),

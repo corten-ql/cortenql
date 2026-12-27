@@ -23,6 +23,7 @@
 - A query that asks for the same node under many names no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 8 KB took more than 30 seconds, because all names were compared with each other. After 100,000 comparisons in a request, the node is loaded again instead.
 - The check of a subscription for `@defer` takes little memory for a deeply nested document. Before, 59 KB took 750 MB, also in a service without subscriptions, because each selection got a copy of the path to it.
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
+- The limit for the memory of arguments counts the default values of the type that takes the most, if a field is selected on an interface. A type can have other defaults than its interface, and more arguments. Before, only those of the interface counted, so a query could take more memory than `with_max_argument_bytes` allows.
 
 ### Fixed
 - `ctx.selections()` of a selective resolver has a name of its own for each field. Before, if a client gave a field the name of another one that a resolver or an access check requires (`{ user { name: email label } }`, where `label` requires `name`), both had the same name, so `selected_object_to_json` left one of them out. Now the required one has a number, such as `name_2: name`.
@@ -54,6 +55,8 @@
 - A query that selects a field of an interface many times no longer takes the memory of all required selections for each time. With 200 types, 104 KB took 770 MB, and now 86 MB.
 - `ctx.query` and `ctx.mutation` accept a text with one fragment that uses a `#[fragment]` of the module, as the required selections of a resolver do. Before, the fragment had to be called `Main`.
 - A schema file that starts with a comment and whose lines end with a single `\r` is read. Before, it was skipped as if it had only comments.
+- A selective resolver is told everything that is needed of an object that is up to 250 levels deep, which is as deep as a query can be. Before, it was told only 100 levels if something was required that the client did not select, and the fields below were missing. If required selections go deeper than 250 levels, the field fails with an error that says so.
+- A selective resolver is told the right default value of an argument if the client gives it a variable without a value, and the type has another default than the interface that the field is selected on. Before, the selections had the default of the interface if something was required that the client did not select, while the field itself was resolved with that of the type.
 
 ### Changed
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.

@@ -24,7 +24,7 @@ use crate::runtime::value::Outcome;
 ///
 /// Not those below the field. They may belong to another plan, with other variables.
 ///
-/// An argument is coerced as a whole and then turned back into a literal. This way defaults, missing
+/// An argument is coerced as a whole and then turned back into a literal. This way defaults of input fields, missing
 /// variables, nulls and nested inputs get the values that they have in an execution.
 pub struct VariableInliner {
     /// The schema that has the definitions of the directives and the types of the arguments.
@@ -70,8 +70,8 @@ impl VariableInliner {
         variable.is_some_and(|name| self.variables.get(name.as_str()).is_some_and(JsonValue::is_null))
     }
 
-    /// The arguments with literals instead of variables. An argument that gets no value, because its variable
-    /// is not set, is left out.
+    /// The arguments with literals instead of variables. An argument whose variable is not set is left out. Its default
+    /// is not written, because the type of the object can have another one than the interface that has the field here.
     fn arguments(
         &self,
         arguments: &[Node<Argument>],
@@ -87,7 +87,9 @@ impl VariableInliner {
                 inlined.push(argument.clone());
                 continue;
             }
-            // An argument whose variable is not set is the same as no argument.
+            if matches!(&*argument.value, Value::Variable(name) if !self.variables.contains_key(name.as_str())) {
+                continue;
+            }
             let Some(value) = values.get(argument.name.as_str()) else { continue };
             let definition = definitions.iter().find(|definition| definition.name == argument.name);
             let definition = definition
