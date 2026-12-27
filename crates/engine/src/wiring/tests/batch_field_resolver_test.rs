@@ -444,3 +444,52 @@ async fn data_for_a_batch_behind_references_needs_the_same_field_of_another_obje
     let expected = json!({"employee": {"team": {"name": "2 of 1"}}, "lead": {"text": "3 of 2 of 1"}});
     assert_eq!(expected, data(&answer.expect("it waits forever")));
 }
+
+/// The title of employee 3 needs the boss of employee 2, and that is a reference which the operation resolves as well.
+/// It leads to the title of employee 1, which is in the same batch as that of employee 3.
+#[tokio::test]
+async fn a_query_for_a_batch_needs_a_reference_that_waits_for_the_batch() {
+    let sdl = "extend type Query { emp(id: Int): Emp lead(of: Int): Lead top: Lead }
+        type Emp implements Node { id: ID! boss: Lead title: String } type Lead { text: String }";
+    let title = Resolver::batch(|selectors, context| async move {
+        let mut titles = Vec::new();
+        for selector in selectors {
+            let id = (selector.sync_object_value_getter)().await?.text("id")?;
+            let title = match id == "3" {
+                true => {
+                    let emp = execute_selections(&context, "Query", "emp(id: 2) { boss { text } }", json!({})).await?;
+                    format!("3 below {}", child(&child(&emp, "emp")?, "boss")?.text("text")?)
+                }
+                false => id,
+            };
+            titles.push((selector, Ok(json!(title).into())));
+        }
+        Ok(titles.into_iter().collect())
+    });
+    let node = NodeResolver::new(|_, context| async move {
+        let boss = EngineValue::RootFieldReference(root_field_reference(&context, "Lead", "lead", json!({ "of": 1 })));
+        let emp = context.full_schema().schema().get_object("Emp").unwrap().clone();
+        Ok(EngineObjectDataBuilder::from(emp).put("boss", boss).build() as _)
+    });
+    let lead = Resolver::new(|call| async move {
+        let text = child(&call.query, "emp")?.text("title")?;
+        Ok(call.new_object("Lead", json!({ "text": text })))
+    });
+    let engine = module(sdl)
+        .field(
+            "Query.emp",
+            Resolver::new(|call| async move { Ok(call.node("Emp", &call.args.int("id")?.to_string())) }),
+        )
+        .field("Query.lead", lead.query(required("Query", "emp(id: $of) { title }").argument("of", "of")))
+        .field(
+            "Query.top",
+            Resolver::new(|call| async move { Ok(call.root_field("Lead", "lead", json!({ "of": 3 }))) }),
+        )
+        .field("Emp.title", title.object(required("Emp", "id")))
+        .node("Emp", node)
+        .engine();
+    let answer =
+        tokio::time::timeout(Duration::from_secs(9), engine.run("{ top { text } emp(id: 2) { boss { text } } }"));
+    let expected = json!({"top": {"text": "3 below 1"}, "emp": {"boss": {"text": "1"}}});
+    assert_eq!(expected, data(&answer.await.expect("it waits forever")));
+}

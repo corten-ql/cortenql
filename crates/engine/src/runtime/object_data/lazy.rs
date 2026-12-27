@@ -573,6 +573,11 @@ impl ObjectRootFieldReference {
         let field = field.map(|place| Awaited::value(place)).transpose()?;
         let resolving = || self.resolving.lock().unwrap_or_else(PoisonError::into_inner);
         let other = resolving().clone().filter(|other| field.as_ref() != Some(other));
+        // The other place can wait for a batch that the resolver around this place is in.
+        let is_called = context.execution.as_ref().is_some_and(|place| place.plan.for_call.is_some());
+        if is_called && other.is_some() && !self.ready.initialized() {
+            return Ok((self.resolve(selections, context).await?, false));
+        }
         let waiting = field.clone().zip(other);
         let waiting = waiting.map(|(field, other)| context.request.caches.check_waits.wait(vec![field], other));
         let waiting = waiting.transpose()?;
