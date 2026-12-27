@@ -74,6 +74,9 @@ fn wrong_values_fail_when_they_are_read() {
     assert_usage_error("Failed to parse value 5 for scalar type String", filter.text());
     assert_usage_error("Invalid GlobalID: \"nonsense\"", filter.ids());
     assert_usage_error("Got value 1 for input type SearchFilter", filter.nested());
+    // The response has the error once for each object with the field.
+    let filter = from_data::<SearchFilter>(&context(), map(json!({ "ids": ["?".repeat(100_000)] }))).unwrap();
+    assert_usage_error(&format!("Invalid GlobalID: \"{}...\"", "?".repeat(200)), filter.ids());
 }
 
 #[test]

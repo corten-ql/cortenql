@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- The error about a wrong cursor or global ID shows at most 200 characters of it. Before, each object of a list repeated the whole text, so variables of 117 KB could give a response of 391 MB.
 - A resolver that returns `ctx.root_field_ref` gives null or the error if the root field returns a reference itself, and that one leads to nothing, to a failure or to an object that an access check denied. Before, the object counted as there, so the client saw it as an object without data.
 - A request no longer waits forever if a batch resolver requires a field that is computed with `ctx.query`, and that query needs the same batch resolver for another object. The loads of a query within the request are now a batch of their own.
 - A query about the schema can only have two long lists within each other, such as `types { fields { name } }`. Before, `types { interfaces { possibleTypes { fields { name } } } }` listed all node types once for each node type: 69 bytes took 8 seconds with 200 types, and with many aliases all memory. The query of GraphiQL still works.

@@ -2,6 +2,7 @@
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::Engine;
+use cortenql_errors::exceptions::shortened;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
@@ -26,7 +27,7 @@ impl GlobalIDCodec for GlobalIDCodecDefault {
 
     fn deserialize(&self, global_id: &str) -> Result<DecodedGlobalID, Throwable> {
         decode(global_id).map_err(|reason| {
-            let message = format!("Failed to deserialize GlobalID: \"{global_id}\". {reason}");
+            let message = format!("Failed to deserialize GlobalID: \"{}\". {reason}", shortened(global_id));
             IllegalArgumentException(message).into()
         })
     }
@@ -43,7 +44,9 @@ fn decode(global_id: &str) -> Result<DecodedGlobalID, String> {
     let Some((type_name, local_id)) = decoded.split_once(':') else {
         return Err(format!(
             "Expected GlobalID to have format '<typeName>:<localID>' after Base64 decoding, \
-             but got: \"{decoded}\" (from input: \"{global_id}\")"
+             but got: \"{}\" (from input: \"{}\")",
+            shortened(&decoded),
+            shortened(global_id),
         ));
     };
     Ok(DecodedGlobalID::new(type_name, form_decode(local_id)?))
