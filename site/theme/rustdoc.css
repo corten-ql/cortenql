@@ -9,27 +9,27 @@
 
 :root[data-theme="light"],
 :root:not([data-theme]) {
-  --cq-raised: #fdfaf3;
-  --cq-sunken: #efe8da;
-  --cq-muted: #6b5f55;
+  --cq-raised: #f8f1e3;
+  --cq-sunken: #e5dac4;
+  --cq-muted: #62564c;
   --cq-accent: #b4532a;
-  --main-background-color: #f7f2e8;
+  --main-background-color: #efe5d2;
   --main-color: #2a2420;
-  --sidebar-background-color: #f7f2e8;
-  --sidebar-background-color-hover: #efe8da;
-  --sidebar-border-color: #e4dccd;
-  --code-block-background-color: #fdfaf3;
+  --sidebar-background-color: #efe5d2;
+  --sidebar-background-color-hover: #e5dac4;
+  --sidebar-border-color: #d8ccb5;
+  --code-block-background-color: #f8f1e3;
   --scrollbar-track-background-color: transparent;
-  --scrollbar-thumb-background-color: #cfc5b4;
-  --scrollbar-color: #cfc5b4 transparent;
-  --headings-border-bottom-color: #e4dccd;
-  --border-color: #e4dccd;
-  --button-background-color: #fdfaf3;
-  --right-side-color: #6b5f55;
-  --code-attribute-color: #8a7f73;
-  --toggles-color: #8a7f73;
+  --scrollbar-thumb-background-color: #bfb298;
+  --scrollbar-color: #bfb298 transparent;
+  --headings-border-bottom-color: #d8ccb5;
+  --border-color: #d8ccb5;
+  --button-background-color: #f8f1e3;
+  --right-side-color: #62564c;
+  --code-attribute-color: #776c60;
+  --toggles-color: #776c60;
   --search-input-focused-border-color: #b4532a;
-  --copy-path-button-color: #8a7f73;
+  --copy-path-button-color: #776c60;
   --type-link-color: #9a3f7a;
   --trait-link-color: #6549b0;
   --assoc-item-link-color: #a44a24;
@@ -40,22 +40,22 @@
   --mod-link-color: #a44a24;
   --link-color: #a44a24;
   --sidebar-link-color: #3d352f;
-  --sidebar-current-link-background-color: #efe8da;
-  --search-result-link-focus-background-color: #efe8da;
-  --search-result-border-color: #e4dccd;
-  --search-tab-button-not-selected-border-top-color: #efe8da;
-  --search-tab-button-not-selected-background: #efe8da;
+  --sidebar-current-link-background-color: #e5dac4;
+  --search-result-link-focus-background-color: #e5dac4;
+  --search-result-border-color: #d8ccb5;
+  --search-tab-button-not-selected-border-top-color: #e5dac4;
+  --search-tab-button-not-selected-background: #e5dac4;
   --search-tab-button-selected-border-top-color: #b4532a;
-  --search-tab-button-selected-background: #fdfaf3;
-  --stab-background-color: #f6e7c8;
-  --target-background-color: #f6e7c8;
+  --search-tab-button-selected-background: #f8f1e3;
+  --stab-background-color: #f3dcae;
+  --target-background-color: #f3dcae;
   --target-border-color: #b4532a;
-  --src-line-number-highlighted-background-color: #f6e7c8;
-  --src-sidebar-background-selected: #efe8da;
-  --src-sidebar-background-hover: #efe8da;
-  --table-alt-row-background-color: #f1ebde;
-  --codeblock-link-background: #efe8da;
-  --kbd-background: #fdfaf3;
+  --src-line-number-highlighted-background-color: #f3dcae;
+  --src-sidebar-background-selected: #e5dac4;
+  --src-sidebar-background-hover: #e5dac4;
+  --table-alt-row-background-color: #e9dfcb;
+  --codeblock-link-background: #e5dac4;
+  --kbd-background: #f8f1e3;
 }
 
 :root[data-theme="dark"],

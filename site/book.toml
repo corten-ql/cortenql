@@ -19,7 +19,8 @@ git-repository-url = "https://github.com/corten-ql/cortenql"
 additional-css = ["theme/site.css"]
 additional-js = ["theme/site.js"]
 default-theme = "light"
-preferred-dark-theme = "coal"
+# Also for readers whose system is dark. They can choose the dark theme in the menu.
+preferred-dark-theme = "light"
 no-section-label = true
 
 [output.html.redirect]
