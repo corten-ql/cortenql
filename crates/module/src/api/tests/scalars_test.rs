@@ -69,6 +69,8 @@ fn dates_and_times() {
         "10:15+01:99",
         "10:15+19",
         "10:15+01:00:00:00",
+        "10:15Z01",
+        "10:15z01:30",
     ] {
         assert!(wrong.parse::<OffsetTime>().is_err(), "{wrong}");
     }
