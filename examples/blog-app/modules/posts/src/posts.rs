@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use blog_errors::{internal, key, not_found};
 use sqlx::SqlitePool;
 
-use crate::schema::{author, mutation, post, query, Author, Post, PostConnection};
-use crate::{page_of, required, viewer_key, with_keys};
+use crate::schema::{author, mutation, post, query, Author, Post, PostConnection, PostEdge};
+use crate::{required, viewer_key, with_keys, Page};
 
 #[derive(sqlx::FromRow)]
 struct PostRow {
@@ -43,18 +43,19 @@ async fn post_node(contexts: BatchNodeContext<Post>, database: &SqlitePool) -> B
 /// Reads only the page from the database, and one post more to see whether there is a next page.
 #[resolver]
 async fn posts(ctx: FieldContext<query::Posts>, database: &SqlitePool) -> FieldResult<query::Posts> {
-    let (offset, limit) = page_of(ctx.arguments())?;
-    let rows: Vec<PostRow> =
-        sqlx::query_as("SELECT id, author_id, title, body FROM posts ORDER BY id DESC LIMIT ? OFFSET ?")
-            .bind(limit + 1)
-            .bind(offset)
+    let page = Page::new(ctx.arguments().first()?, ctx.arguments().after()?)?;
+    let mut rows: Vec<PostRow> =
+        sqlx::query_as("SELECT id, author_id, title, body FROM posts WHERE id < ? ORDER BY id DESC LIMIT ?")
+            .bind(page.after.unwrap_or(i64::MAX))
+            .bind(page.limit + 1)
             .fetch_all(database)
             .await
             .map_err(internal)?;
-    let has_next_page = rows.len() > limit as usize;
-    PostConnection::builder(&ctx)
-        .from_slice(ctx.arguments(), rows, has_next_page, |row| row.to_post(&ctx).map(Some))
-        .build()
+    let has_next_page = rows.len() > page.limit as usize;
+    rows.truncate(page.limit as usize);
+    let edge = |row: &PostRow| PostEdge::builder(&ctx).node(row.to_post(&ctx)?).cursor(row.id.to_string()).build();
+    let edges = rows.iter().map(edge).collect::<Result<Vec<_>>>()?;
+    PostConnection::builder(&ctx).from_edges(edges, has_next_page, page.after.is_some()).build()
 }
 
 /// Needs other fields, whether or not the client selects them. One of them comes from the accounts module.

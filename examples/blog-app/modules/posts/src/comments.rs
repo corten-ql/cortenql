@@ -3,13 +3,14 @@ use cortenql::prelude::*;
 use std::collections::HashMap;
 
 use blog_errors::{internal, key, not_found};
-use sqlx::SqlitePool;
+use sqlx::{QueryBuilder, SqlitePool};
 
-use crate::schema::{mutation, post, Author, Comment, CommentConnection};
-use crate::{page_of, required, viewer_key, with_keys};
+use crate::schema::{mutation, post, Author, Comment, CommentConnection, CommentEdge};
+use crate::{push_keys, required, viewer_key, Page};
 
 #[derive(sqlx::FromRow)]
 struct CommentRow {
+    id: i64,
     post_id: i64,
     author_id: i64,
     text: String,
@@ -31,10 +32,10 @@ async fn comments_of_post(
     let posts = contexts.object_values().await?;
     let keys = posts.iter().map(|post| key(&post.id_or_throw()?)).collect::<Result<Vec<_>>>()?;
     // A query can ask for other pages under another name, as in `more: comments(after: "...")`.
-    let mut posts_by_page: HashMap<(i32, i32), Vec<i64>> = HashMap::new();
+    let mut posts_by_page: HashMap<Page, Vec<i64>> = HashMap::new();
     for (ctx, key) in contexts.iter().zip(&keys) {
         // A wrong page is an error of its own field, below.
-        if let Ok(page) = page_of(ctx.arguments()) {
+        if let Ok(page) = page_of(ctx) {
             posts_by_page.entry(page).or_default().push(*key);
         }
     }
@@ -45,27 +46,30 @@ async fn comments_of_post(
         }
     }
     contexts.resolve_with(keys, |ctx, key| {
-        let page = page_of(ctx.arguments())?;
+        let page = page_of(ctx)?;
         let rows = comments.get(&(page, key)).map_or(&[][..], Vec::as_slice);
-        let has_next_page = rows.len() > page.1 as usize;
-        CommentConnection::builder(ctx)
-            .from_slice(ctx.arguments(), rows, has_next_page, |row| row.to_comment(ctx).map(Some))
-            .build()
+        let has_next_page = rows.len() > page.limit as usize;
+        let edge =
+            |row: &CommentRow| CommentEdge::builder(ctx).node(row.to_comment(ctx)?).cursor(row.id.to_string()).build();
+        let edges = rows.iter().take(page.limit as usize).map(edge).collect::<Result<Vec<_>>>()?;
+        CommentConnection::builder(ctx).from_edges(edges, has_next_page, page.after.is_some()).build()
     })
 }
 
-/// The comments on this page of each post, and one more to see whether there is a next page.
-async fn comments_on_page(
-    (offset, limit): (i32, i32),
-    posts: &[i64],
-    database: &SqlitePool,
-) -> Result<Vec<CommentRow>> {
-    let numbered = "SELECT post_id, author_id, text, ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY id) AS number
-        FROM comments WHERE post_id IN";
-    let mut query = with_keys(&format!("SELECT post_id, author_id, text FROM ({numbered}"), posts);
-    query.push(") WHERE number > ").push_bind(offset);
-    query.push(" AND number <= ").push_bind(i64::from(offset) + i64::from(limit) + 1);
-    query.push(" ORDER BY post_id, number").build_query_as().fetch_all(database).await.map_err(internal)
+fn page_of(ctx: &FieldContext<post::Comments>) -> Result<Page> {
+    Page::new(ctx.arguments().first()?, ctx.arguments().after()?)
+}
+
+/// The comments on this page of each post, and one more to see whether there is a next page. The inner query stops
+/// there, so a post with a million comments takes no longer than one with a hundred.
+async fn comments_on_page(page: Page, posts: &[i64], database: &SqlitePool) -> Result<Vec<CommentRow>> {
+    let mut query = QueryBuilder::new(
+        "SELECT comments.id, post_id, comments.author_id, text FROM posts JOIN comments ON comments.id IN
+            (SELECT id FROM comments WHERE post_id = posts.id AND id > ",
+    );
+    query.push_bind(page.after.unwrap_or(0)).push(" ORDER BY id LIMIT ").push_bind(page.limit + 1);
+    push_keys(query.push(") WHERE posts.id IN"), posts);
+    query.push(" ORDER BY comments.id").build_query_as().fetch_all(database).await.map_err(internal)
 }
 
 /// Only runs for a client that is signed in, see `src/access.rs` of the app.
@@ -80,7 +84,7 @@ async fn add_comment(
     // Inserts nothing if there is no such post.
     let row: Option<CommentRow> = sqlx::query_as(
         "INSERT INTO comments (post_id, author_id, text) SELECT id, ?, ? FROM posts WHERE id = ?
-         RETURNING post_id, author_id, text",
+         RETURNING id, post_id, author_id, text",
     )
     .bind(viewer_key(&ctx).await?)
     .bind(text)
