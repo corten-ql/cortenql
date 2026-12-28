@@ -130,35 +130,38 @@ impl ObjectBase {
         let field = field.ok_or_else(|| {
             FrameworkException::new(format!("Field {field_name} not found on type {type_name}"), None)
         })?;
-        let unset = |details| Err(UnsetFieldException::new(selection, &TypeInfo(object_type), Some(details)).into());
         handle_framework_errors(&format!("{type_name}.{selection}"), || {
-            let value = match &self.object {
-                EngineObjectRef::Node(node) if selection == "id" => EngineValue::Scalar(node.id().into()),
-                EngineObjectRef::Node(_) => {
-                    return unset(
-                        "only id can be accessed on an unresolved Node reference created using Context.node_ref",
-                    )
-                }
-                EngineObjectRef::RootField(_) => {
-                    return unset(
-                        "fields cannot be accessed on an unresolved root field reference created using \
-                         Context.root_field_ref",
-                    )
-                }
-                EngineObjectRef::Data(data) => match data.as_sync() {
-                    // Objects from JSON can have the aliases of a client, which must not decide what a resolver reads.
-                    Some(data) if data.is_other_field(selection, field_name) => {
-                        return unset("the selection with this name is another field")
-                    }
-                    Some(data) => data.get(selection)?,
-                    None => {
-                        let message = format!("Expected resolved data for {type_name}.{field_name}");
-                        return Err(FrameworkException::new(message, None).into());
-                    }
-                },
-            };
+            let value = self.engine_value(selection, field_name)?;
             T::read(&self.context, &field.ty, &value)
         })
+    }
+
+    /// The value that the object has for the selection. Fails if it has none, or one of another field.
+    fn engine_value(&self, selection: &str, field_name: &str) -> Result<EngineValue, Throwable> {
+        let object_type = self.object.object_type();
+        let unset = |details| Err(UnsetFieldException::new(selection, &TypeInfo(object_type), Some(details)).into());
+        let data = match &self.object {
+            EngineObjectRef::Node(node) if selection == "id" => return Ok(EngineValue::Scalar(node.id().into())),
+            EngineObjectRef::Node(_) => {
+                return unset("only id can be accessed on an unresolved Node reference created using Context.node_ref")
+            }
+            EngineObjectRef::RootField(_) => {
+                return unset(
+                    "fields cannot be accessed on an unresolved root field reference created using \
+                     Context.root_field_ref",
+                )
+            }
+            EngineObjectRef::Data(data) => data,
+        };
+        let Some(data) = data.as_sync() else {
+            let message = format!("Expected resolved data for {}.{field_name}", object_type.name);
+            return Err(FrameworkException::new(message, None).into());
+        };
+        // Objects from JSON can have the aliases of a client, which must not decide what a resolver reads.
+        if data.is_other_field(selection, field_name) {
+            return unset("the selection with this name is another field");
+        }
+        data.get(selection)
     }
 }
 
