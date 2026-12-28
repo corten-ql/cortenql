@@ -94,43 +94,64 @@ impl CortenQLDataFetcherExceptionHandler {
         environment: &DataFetchingEnvironment,
         metadata: &Metadata,
     ) -> Vec<GraphQLError> {
-        let path_or_own = |path: Option<Vec<PathSegment>>| {
-            let path = path.map(|path| path.into_iter().fold(ResultPath::root(), |path, next| path.segment(next)));
-            Some(path.unwrap_or_else(|| environment.path().clone()))
-        };
         let build = || self.error_builder.exception_to_graph_ql_error(exception, metadata);
         let built = match guard_error_handling("The error builder", build) {
             Ok(built) => built,
             Err(panic) => return vec![environment.error(panic.to_string())],
         };
         if let Some(errors) = built {
-            let to_engine_error = |error: crate::api::resolver_error::GraphQLError| GraphQLError {
-                path: path_or_own(error.path),
-                locations: Some(error.locations.unwrap_or_default()),
-                extensions: Some(error.extensions),
-                ..GraphQLError::new(error.message)
-            };
-            return errors.into_iter().map(to_engine_error).collect();
+            return errors.into_iter().map(|error| error_of_builder(error, environment)).collect();
         }
         if let Some(fetching) = exception.downcast_ref::<FieldFetchingException>() {
             return vec![fetching.to_graph_ql_error(&environment.parameters)];
         }
-        let erroneous = exception.downcast_ref::<ErroneousFieldException>();
-        // Without an error, the client could not tell the failure from a null.
-        if let Some(erroneous) = erroneous.filter(|erroneous| !erroneous.field_errors.is_empty()) {
-            let errors = erroneous.field_errors.iter();
-            let to_engine_error = |error: &cortenql_errors::exceptions::FieldError| GraphQLError {
-                path: path_or_own(error.path.as_ref().map(|path| path.iter().map(to_segment).collect())),
-                extensions: Some(error.extensions.clone()),
-                ..environment.error(&error.message)
-            };
-            return errors.map(to_engine_error).collect();
+        if let Some(erroneous) = exception.downcast_ref::<ErroneousFieldException>() {
+            // Without an error, the client could not tell the failure from a null.
+            if !erroneous.field_errors.is_empty() {
+                return erroneous.field_errors.iter().map(|error| error_of_field(error, environment)).collect();
+            }
         }
         vec![GraphQLError {
             extensions: Some(metadata.to_extensions()),
             ..environment.error(message_for_client(exception, environment.path(), &environment.parameters))
         }]
     }
+}
+
+/// An error that the error builder of the application made, for the response.
+fn error_of_builder(
+    error: crate::api::resolver_error::GraphQLError,
+    environment: &DataFetchingEnvironment,
+) -> GraphQLError {
+    GraphQLError {
+        path: Some(path_or_own(error.path, environment)),
+        locations: Some(error.locations.unwrap_or_default()),
+        extensions: Some(error.extensions),
+        ..GraphQLError::new(error.message)
+    }
+}
+
+/// One of the errors of an `ErroneousFieldException`, for the response.
+fn error_of_field(
+    error: &cortenql_errors::exceptions::FieldError,
+    environment: &DataFetchingEnvironment,
+) -> GraphQLError {
+    let path = error.path.as_ref().map(|path| path.iter().map(to_segment).collect());
+    GraphQLError {
+        path: Some(path_or_own(path, environment)),
+        extensions: Some(error.extensions.clone()),
+        ..environment.error(&error.message)
+    }
+}
+
+/// The path that an error has itself, or else the one of the field.
+fn path_or_own(path: Option<Vec<PathSegment>>, environment: &DataFetchingEnvironment) -> ResultPath {
+    let Some(segments) = path else { return environment.path().clone() };
+    let mut path = ResultPath::root();
+    for segment in segments {
+        path = path.segment(segment);
+    }
+    path
 }
 
 /// Converts a path segment of `cortenql_errors` to the one of the engine API.
