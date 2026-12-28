@@ -7,7 +7,14 @@
 
 # CortenQL
 
-CortenQL lets several teams build one GraphQL service. Each team owns a Rust library with its schema and resolvers. The host selects the libraries to serve.
+CortenQL is a GraphQL framework for Rust that lets several teams build one service. Each team writes a *module*: a Rust library with its part of the schema and the resolvers that get the data. CortenQL puts the modules together and answers the queries.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/src/images/how-it-works-dark.svg">
+  <img src="site/src/images/how-it-works-light.svg" alt="A client sends a query to the engine. The engine checks it, plans it, runs the resolvers of the modules and builds the answer. A resolver reads its data from a database or a service, and can ask the engine for more.">
+</picture>
+
+The engine plans each query before it runs it. If a resolver needs data of another team, it asks the engine and not the other team's code. [How CortenQL works](docs/how-it-works.md) follows one query through these steps.
 
 A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It is not affiliated with or endorsed by Airbnb, and it has not been used in production.
 
@@ -172,7 +179,7 @@ crates/
   cli/             the command `cortenql`, which creates services and modules
 conformance/       the tests that compare the engine with the specification and an app with Viaduct, not published
 examples/          services that you can run, the tutorials and the benchmarks, with the released CortenQL
-docs/              getting started, the architecture, and the differences from upstream
+docs/              how it works, getting started, the architecture, and the differences from upstream
 ```
 
 [The architecture](docs/architecture.md) describes what each crate does, which crate may depend on which, and how a request runs.

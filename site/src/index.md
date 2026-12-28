@@ -31,6 +31,13 @@
 
 Each team owns a *module*: a part of the schema and the resolvers for it. The service puts the modules together. For every request, CortenQL plans which resolvers have to run, collects what can be fetched together into batches, and puts the response together.
 
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/how-it-works-dark.svg">
+<img src="images/how-it-works-light.svg" alt="A client sends a query to the engine. The engine checks it, plans it, runs the resolvers of the modules and builds the answer. A resolver reads its data from a database or a service, and can ask the engine for more.">
+</picture>
+
+[How it works](how-it-works.md) follows one query through these steps.
+
 `module!` reads the schema while the code compiles, so a resolver for a field that does not exist, or with the wrong type, is a compile error. A field that has no resolver stops the service when it starts, and not a request later.
 
 ## Where to go next
