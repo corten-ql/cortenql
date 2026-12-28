@@ -56,28 +56,36 @@ struct Service {
     argument: Tokens,
 }
 impl Service {
+    /// Reads the parameter, and fails if it is neither a `&T` nor an `Arc<T>`.
     fn read(position: usize, ty: &Type) -> Result<Self> {
         refuse_impl_trait(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
         let variable = format_ident!("__service_{position}");
-        match plain(ty) {
-            Type::Reference(reference) if reference.mutability.is_none() => {
-                if let Some(lifetime) = reference.lifetime.as_ref().filter(|lifetime| lifetime.ident == "static") {
-                    let message =
-                        "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
-                    return Err(Error::new_spanned(lifetime, message));
-                }
-                let service = plain(&reference.elem);
-                if is_arc(service) {
-                    let message =
-                        "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
-                    return Err(Error::new_spanned(ty, message));
-                }
-                let argument = quote!(&*#variable);
-                Ok(Self { variable, ty: quote_spanned!(service.span()=> ::std::sync::Arc<#service>), argument })
-            }
-            ty if is_arc(ty) => Ok(Self { argument: quote!(#variable), ty: quote!(#ty), variable }),
-            ty => Err(Error::new_spanned(ty, "a service is shared by all resolvers, so it is a `&T` or an `Arc<T>`")),
+        let plain_type = plain(ty);
+        if is_arc(plain_type) {
+            return Ok(Self { argument: quote!(#variable), ty: quote!(#plain_type), variable });
         }
+
+        let not_shared = "a service is shared by all resolvers, so it is a `&T` or an `Arc<T>`";
+        let Type::Reference(reference) = plain_type else {
+            return Err(Error::new_spanned(plain_type, not_shared));
+        };
+        if reference.mutability.is_some() {
+            return Err(Error::new_spanned(plain_type, not_shared));
+        }
+        if let Some(lifetime) = &reference.lifetime {
+            if lifetime.ident == "static" {
+                let message = "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
+                return Err(Error::new_spanned(lifetime, message));
+            }
+        }
+        let service = plain(&reference.elem);
+        if is_arc(service) {
+            let message = "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
+            return Err(Error::new_spanned(ty, message));
+        }
+
+        let argument = quote!(&*#variable);
+        Ok(Self { variable, ty: quote_spanned!(service.span()=> ::std::sync::Arc<#service>), argument })
     }
 }
 fn is_arc(ty: &Type) -> bool {
