@@ -171,23 +171,27 @@ macro_rules! emit {
 
 impl<'a> Generator<'a> {
     fn new(schema: &'a GraphQLSchema, query: &'a Name, api: &'static str, foreign: HashSet<FileId>) -> Self {
-        let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
-        let types: Vec<_> = schema.types.values().filter(is_generated).collect();
+        let mut types = vec![];
+        for ty in schema.types.values() {
+            // Those that start with `__` describe the schema itself, and scalars become types that Rust has already.
+            if !ty.name().starts_with("__") && !ty.is_scalar() {
+                types.push(ty);
+            }
+        }
+
         let mut scope = Scope::default();
         // The constant with the text of the schema, and the crates that code with `use schema::*` needs by name. The
         // module of a type called `Std` would hide `std`.
         for name in ["SDL", "cortenql", "std"] {
             scope.add(name.into());
         }
-        let type_names = types.iter().map(|ty| ty.name());
-        let rust_names = scope.add_all(type_names.clone().map(Name::as_str), pascal_case);
-        let names: HashMap<_, _> = type_names.cloned().zip(rust_names).collect();
-        let mut with_fields: Vec<_> = types.iter().filter(|ty| !ty.is_enum()).map(|ty| &names[ty.name()]).collect();
-        with_fields.sort();
-        let modules = with_fields.into_iter().map(|name| (name.clone(), scope.add(snake_case(name)))).collect();
-        let field_names = types.iter().flat_map(|ty| field_names(ty)).map(|name| pascal_case(name));
-        let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
-        let shadowed = STANDARD_NAMES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
+        let rust_names = scope.add_all(types.iter().map(|ty| ty.name().as_str()), pascal_case);
+        let mut names = HashMap::new();
+        for (ty, rust_name) in types.iter().zip(rust_names) {
+            names.insert(ty.name().clone(), rust_name);
+        }
+        let modules = name_modules(&types, &names, &mut scope);
+        let shadowed = shadowed_standard_names(&types, &names);
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
         let mut generator = Self {
             schema,
@@ -216,15 +220,20 @@ impl<'a> Generator<'a> {
             let Some(name) = self.names.get(&object.name) else { continue };
             let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
             let markers = Scope::default().add_all(fields.iter().map(|field| field.name.as_str()), pascal_case);
-            for (field, marker) in fields.into_iter().zip(markers).filter(|(field, _)| !field.arguments.is_empty()) {
-                wanted.push(((object.name.clone(), field.name.clone()), format!("{name}{marker}Arguments")));
+            for (field, marker) in fields.into_iter().zip(markers) {
+                if field.arguments.is_empty() {
+                    continue;
+                }
+                let coordinate = (object.name.clone(), field.name.clone());
+                wanted.push((coordinate, format!("{name}{marker}Arguments")));
             }
         }
         wanted.sort();
-        for (field, name) in wanted {
-            let name = self.scope.add(name);
-            self.modules.insert(name.clone(), self.scope.add(snake_case(&name)));
-            self.arguments.insert(field, name);
+        for (coordinate, wanted_name) in wanted {
+            let name = self.scope.add(wanted_name);
+            let module = self.scope.add(snake_case(&name));
+            self.modules.insert(name.clone(), module);
+            self.arguments.insert(coordinate, name);
         }
     }
 
@@ -248,11 +257,18 @@ impl<'a> Generator<'a> {
     /// library, also if a type of the schema has the same name.
     fn backing_class(&self, class: &str) -> String {
         let ends_name = |c: char| matches!(c, '<' | '>' | '(' | ')' | ',') || c.is_whitespace();
-        let full = |name: &str| {
-            let standard = STANDARD_NAMES.iter().find(|(short, _)| *short == name.trim_end_matches(ends_name));
-            standard.map_or_else(|| name.to_owned(), |(short, _)| name.replacen(short, self.standard(short), 1))
-        };
-        class.split_inclusive(ends_name).map(full).collect()
+        let mut result = String::new();
+        // Each part is a name with the character that ends it, as `Vec<` in `Vec<String>`.
+        for part in class.split_inclusive(ends_name) {
+            let name = part.trim_end_matches(ends_name);
+            let end = &part[name.len()..];
+            match STANDARD_NAMES.iter().find(|(short, _)| *short == name) {
+                Some((short, _)) => result += self.standard(short),
+                None => result += name,
+            }
+            result += end;
+        }
+        result
     }
 
     /// The Rust text of a base type, as seen from `place`.
@@ -312,25 +328,28 @@ impl<'a> Generator<'a> {
     }
     /// The base type of an output field: global IDs and backing data have their own.
     fn output_base(&self, parent: &ExtendedType, field: &FieldDefinition) -> Result<Base, Throwable> {
-        let api = self.api;
-        match field.ty.inner_named_type().as_str() {
-            "ID" => {
-                if let Some(target) = global_id_target(self.schema, parent, field)? {
-                    return Ok(Base::GlobalID(self.names[&target].clone()));
-                }
+        let name = field.ty.inner_named_type();
+        if name == "BackingData" {
+            return self.backing_data_base(field);
+        }
+        if name == "ID" {
+            if let Some(target) = global_id_target(self.schema, parent, field)? {
+                return Ok(Base::GlobalID(self.names[&target].clone()));
             }
-            "BackingData" => {
-                let directive = field.directives.get("backingData");
-                let class = directive.and_then(|it| it.specified_argument_by_name("class")?.as_str());
-                let class = class.ok_or_else(|| {
-                    let name = &field.name;
-                    invalid(format!("Backing data field {name} must have @backingData directive defined in schema."))
-                })?;
-                return Ok(Base::Fixed(format!("{api}::scalars::BackingData<{}>", self.backing_class(class))));
-            }
-            _ => {}
         }
         Ok(self.scalar_or_generated(&field.ty))
+    }
+    /// The base type of a field with backing data. Fails if `@backingData` does not name its Rust type.
+    fn backing_data_base(&self, field: &FieldDefinition) -> Result<Base, Throwable> {
+        let directive = field.directives.get("backingData");
+        let Some(class) = directive.and_then(|it| it.specified_argument_by_name("class")?.as_str()) else {
+            let name = &field.name;
+            let message = format!("Backing data field {name} must have @backingData directive defined in schema.");
+            return Err(invalid(message));
+        };
+        let api = self.api;
+        let class = self.backing_class(class);
+        Ok(Base::Fixed(format!("{api}::scalars::BackingData<{class}>")))
     }
     /// The base type of an argument or of a field of an input type.
     fn input_base(&self, field: &InputValueDefinition) -> Result<Base, Throwable> {
@@ -354,17 +373,19 @@ impl<'a> Generator<'a> {
         // After all fields, since one can be called `filmOrThrow`.
         let or_throw = |name: &str| snake_case(name) + "_or_throw";
         let strict_functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), or_throw);
-        let accessor = |((field, function), strict_function): ((&'f FieldDefinition, String), String)| {
-            Ok(Accessor {
+
+        let mut accessors = vec![];
+        for ((field, function), strict_function) in fields.into_iter().zip(functions).zip(strict_functions) {
+            accessors.push(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
                 function,
                 strict_function,
                 ty: &field.ty,
                 base: self.output_base(parent, field)?,
-            })
-        };
-        fields.into_iter().zip(functions).zip(strict_functions).map(accessor).collect()
+            });
+        }
+        Ok(accessors)
     }
     /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types. `scope` has the
     /// names that no getter can have.
@@ -375,8 +396,10 @@ impl<'a> Generator<'a> {
     ) -> Result<Vec<Accessor<'f>>, Throwable> {
         let fields: Vec<_> = fields.into_iter().collect();
         let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
-        let accessor = |(field, function): (&'f InputValueDefinition, String)| {
-            Ok(Accessor {
+
+        let mut accessors = vec![];
+        for (field, function) in fields.into_iter().zip(functions) {
+            accessors.push(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
                 function,
@@ -384,9 +407,9 @@ impl<'a> Generator<'a> {
                 strict_function: String::new(),
                 ty: &field.ty,
                 base: self.input_base(field)?,
-            })
-        };
-        fields.into_iter().zip(functions).map(accessor).collect()
+            });
+        }
+        Ok(accessors)
     }
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
@@ -395,27 +418,9 @@ impl<'a> Generator<'a> {
             emit!(self, "{indent}/// {fallback}");
             return;
         };
-        // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
-        let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
-        // What the block of code that a line is in started with.
-        let mut fence: Option<&str> = None;
-        for line in description.lines() {
-            // `rustdoc` takes indented lines and code without a language for Rust, and warns that it is not valid.
-            let line = line.trim();
-            let (marks, language) = code_fence(line).unwrap_or_default();
-            let mut text = line.to_owned();
-            match fence {
-                Some(open) if marks.starts_with(open) && language.is_empty() => fence = None,
-                None if !marks.is_empty() => {
-                    fence = Some(marks);
-                    if language.is_empty() {
-                        text += "text";
-                    }
-                }
-                _ => {}
-            }
+        for line in documentation_lines(description) {
             // `cargo test` runs the code in documentation. Descriptions are not written for that, so it does not see them.
-            emit!(self, "{indent}#[cfg_attr(not(doctest), doc = {text:?})]");
+            emit!(self, "{indent}#[cfg_attr(not(doctest), doc = {line:?})]");
         }
     }
 
@@ -485,18 +490,7 @@ impl<'a> Generator<'a> {
         let markers = scope.add_all(accessors.iter().map(|accessor| accessor.name.as_str()), pascal_case);
         for (Accessor { name, ty, base, .. }, marker) in accessors.iter().zip(&markers) {
             emit!(self, "        /// The field `{name}` of [`{parent}`](super::{parent}).");
-            let value = if is_output {
-                let value = self.type_text(ty, base, Place::FieldModule);
-                let composite = match self.schema.types.get(ty.inner_named_type()) {
-                    Some(ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_)) => {
-                        format!(", composite {}", self.base_text(base, Place::FieldModule))
-                    }
-                    _ => String::new(),
-                };
-                format!(" => {value}{composite}")
-            } else {
-                String::new()
-            };
+            let value = if is_output { self.marker_value(ty, base) } else { String::new() };
             emit!(self, "        pub {marker}: super::{parent}, \"{name}\"{value};");
         }
         if is_output {
@@ -505,6 +499,20 @@ impl<'a> Generator<'a> {
         }
         emit!(self, "    }}\n}}");
         (module, markers)
+    }
+
+    /// What a marker says about the value of its field: the Rust type, and the type to select from if it has fields.
+    fn marker_value(&self, ty: &Type, base: &Base) -> String {
+        let value = self.type_text(ty, base, Place::FieldModule);
+        let has_fields = match self.schema.types.get(ty.inner_named_type()) {
+            Some(ty) => ty.is_object() || ty.is_interface() || ty.is_union(),
+            None => false,
+        };
+        if !has_fields {
+            return format!(" => {value}");
+        }
+        let composite = self.base_text(base, Place::FieldModule);
+        format!(" => {value}, composite {composite}")
     }
 
     /// An implementation of a trait of `cortenql_module` with this body.
@@ -828,6 +836,43 @@ impl<'a> Generator<'a> {
     }
 }
 
+/// Names the modules with the markers of the types, by the Rust name of the type. Enums have no fields, so they need none.
+///
+/// They go by the alphabet, since two types can want the same module, and who gets it must not depend on the order in the
+/// schema.
+fn name_modules(types: &[&ExtendedType], names: &HashMap<Name, String>, scope: &mut Scope) -> HashMap<String, String> {
+    let mut types_with_fields = vec![];
+    for ty in types {
+        if !ty.is_enum() {
+            types_with_fields.push(&names[ty.name()]);
+        }
+    }
+    types_with_fields.sort();
+
+    let mut modules = HashMap::new();
+    for name in types_with_fields {
+        modules.insert(name.clone(), scope.add(snake_case(name)));
+    }
+    modules
+}
+
+/// The standard names that a type, a field or an argument of the schema has too.
+fn shadowed_standard_names(types: &[&ExtendedType], names: &HashMap<Name, String>) -> HashSet<&'static str> {
+    let mut taken: HashSet<String> = names.values().cloned().collect();
+    for ty in types {
+        for name in field_names(ty) {
+            taken.insert(pascal_case(name));
+        }
+    }
+    let mut shadowed = HashSet::new();
+    for (name, _) in STANDARD_NAMES {
+        if taken.contains(name) {
+            shadowed.insert(name);
+        }
+    }
+    shadowed
+}
+
 /// Whether this is the root type that the schema names, such as its query type.
 fn is_root(root: &Option<ComponentName>, object: &ObjectType) -> bool {
     root.as_ref().is_some_and(|root| root.name == object.name)
@@ -858,6 +903,34 @@ fn edges_of_connection<'a>(
         return Err(invalid(format!("Connection type '{name}' has @connection directive but no edge type")));
     };
     Ok(Some(edges))
+}
+
+/// The lines of a description in the way that Rust and `rustdoc` need them.
+fn documentation_lines(description: &str) -> Vec<String> {
+    // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
+    let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
+    let mut lines = vec![];
+    // What the block of code that a line is in started with.
+    let mut fence: Option<&str> = None;
+    for line in description.lines() {
+        // `rustdoc` takes indented lines and code without a language for Rust, and warns that it is not valid.
+        let line = line.trim();
+        let (marks, language) = code_fence(line).unwrap_or_default();
+        let starts_block = fence.is_none() && !marks.is_empty();
+        let ends_block = fence.is_some_and(|open| marks.starts_with(open)) && language.is_empty();
+        if starts_block {
+            fence = Some(marks);
+        }
+        if ends_block {
+            fence = None;
+        }
+        if starts_block && language.is_empty() {
+            lines.push(format!("{line}text"));
+        } else {
+            lines.push(line.to_owned());
+        }
+    }
+    lines
 }
 
 /// The marks that a block of code starts or ends with, and what follows them. The block can be in a quote or a list.

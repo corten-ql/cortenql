@@ -111,22 +111,34 @@ pub fn path_from_query_root(schema: &GraphQLSchema, object: &ObjectType) -> Resu
         if !has_directive(current, DefaultDirective::NamespaceType) {
             return Ok(None);
         }
-        let objects = schema.types.values().filter_map(ExtendedType::as_object);
-        let fields = objects.flat_map(|object| object.fields.values().map(move |field| (object, field)));
-        let inbound: Vec<_> = fields.filter(|(_, field)| *field.ty.inner_named_type() == current.name).collect();
-        let [(parent, field)] = inbound[..] else {
-            return Err(IllegalStateException(format!(
-                "Expected exactly one inbound field for namespace type '{}', found {}",
-                current.name,
-                inbound.len()
-            ))
-            .into());
-        };
+        let (parent, field) = only_field_with_type(schema, &current.name)?;
         path.push(field.name.clone());
         current = parent;
     }
     path.reverse();
     Ok(Some(path))
+}
+
+/// The field that gives the namespace type `name`, with the type that the field is in. Fails unless there is exactly one,
+/// because the path to the namespace would not be clear.
+fn only_field_with_type<'a>(
+    schema: &'a GraphQLSchema,
+    name: &Name,
+) -> Result<(&'a ObjectType, &'a FieldDefinition), Throwable> {
+    let mut found = vec![];
+    for object in schema.types.values().filter_map(ExtendedType::as_object) {
+        for field in object.fields.values() {
+            if field.ty.inner_named_type() == name {
+                found.push((object, &***field));
+            }
+        }
+    }
+    let [field] = found[..] else {
+        let count = found.len();
+        let message = format!("Expected exactly one inbound field for namespace type '{name}', found {count}");
+        return Err(IllegalStateException(message).into());
+    };
+    Ok(field)
 }
 
 /// The mutation type and the types with `@namespaceType` within it, whose fields run as mutations.
