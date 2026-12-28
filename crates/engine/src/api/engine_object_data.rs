@@ -7,7 +7,7 @@ use std::any::Any;
 
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::Node;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::throwable::{Kind, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine_value::EngineValue;
@@ -60,7 +60,7 @@ pub trait EngineObjectData: EngineObject {
             }
             match self.fetch_selections().await {
                 Ok(selections) => Ok(selections.iter().any(|selection| selection == field_name).then_some(value)),
-                Err(failure) if failure.is_cancellation() => Err(failure),
+                Err(failure) if failure.kind() == Kind::Cancelled => Err(failure),
                 // Nobody can say whether the field is missing.
                 Err(_) => Ok(Some(value)),
             }

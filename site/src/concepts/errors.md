@@ -20,7 +20,15 @@ Every fallible call returns a `Result` with a `Throwable`. For many errors, a me
 {{#include ../../snippets/requests/errors.json}}
 ```
 
-A panic in a resolver is caught and treated the same way. For errors of other libraries there is `Throwable::from_error`.
+A panic in a resolver is caught and treated the same way.
+
+An error of another library needs nothing more than `?`. Here `parse` fails if the text is not a number, and the same works for a query to a database:
+
+```rust,ignore
+{{#include ../../snippets/src/errors.rs:library}}
+```
+
+This works for every type that implements Rust's `std::error::Error`. The error type of the crate `anyhow` and `Box<dyn Error>` do not, so turn them into a message with `.map_err(|error| Throwable::message(error.to_string()))`.
 
 ## Null where null is not allowed
 
@@ -52,7 +60,7 @@ A function that makes such an error saves the repetition, as in [`errors/src/lib
 
 ## Errors with a type
 
-If code has to tell errors apart, give them a type of their own:
+If code has to tell errors apart, give them a type of their own. Any type that implements `std::error::Error` will do:
 
 ```rust,ignore
 {{#include ../../snippets/src/errors.rs:exception}}
@@ -71,6 +79,8 @@ The default shows more than some services want. An error builder decides for all
 ```
 
 Logs still have the original error, through the [error reporter](instrumentation.md#get-every-failure).
+
+If the engine itself makes a mistake, clients only see `Internal error`. The log has the details, and the line of the code. Please [report it](https://github.com/corten-ql/cortenql/issues).
 
 ## Errors that stop more
 

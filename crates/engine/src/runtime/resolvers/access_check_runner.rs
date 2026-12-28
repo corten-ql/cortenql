@@ -17,7 +17,7 @@ use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::JsonMap;
-use crate::runtime::execution::field_helpers::{illegal_state, ResolvedVariables, VariableSource};
+use crate::runtime::execution::field_helpers::{internal_error, ResolvedVariables, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::launch_query_plan;
 use crate::runtime::execution::object_engine_result::{LazyResolutionResult, ObjectEngineResult, SlotValue};
@@ -129,7 +129,7 @@ pub fn combine_with_type_check(
             EngineResult::Null => return Ok(field_check),
             other => {
                 let message = format!("Expected engineResult to be instance of ObjectEngineResultImpl, got {other:?}");
-                return Err(illegal_state(message));
+                return Err(internal_error(message));
             }
         };
         let type_check = type_check(&parameters, &environment, object, &result)?;
@@ -144,7 +144,7 @@ pub fn combine_with_type_check(
                 (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {
                     Ok(SlotValue::Checker(type_result.combine(&field_result)))
                 }
-                _ => Err(illegal_state("Expected non-null field and type checker results")),
+                _ => Err(internal_error("Expected non-null field and type checker results")),
             })
         })
     })?;

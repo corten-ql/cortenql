@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub use cortenql_engine::api::services::Services;
-use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Kind, Throwable};
 
 use crate::runtime::resolvers::Resolvers;
 
@@ -215,10 +215,10 @@ impl fmt::Display for ProviderFailed {
         write!(f, "The provider {} failed: {}", self.provider, self.cause)
     }
 }
-impl std::error::Error for ProviderFailed {}
-impl CortenQLException for ProviderFailed {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.cause)
+impl From<ProviderFailed> for Throwable {
+    fn from(error: ProviderFailed) -> Self {
+        let cause = error.cause.clone();
+        Self::of_kind(Kind::Resolver, error, cause)
     }
 }
 

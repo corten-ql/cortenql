@@ -3,7 +3,7 @@
 //! This check is optional, so that a service can start with a schema that is larger than its modules.
 use std::fmt;
 
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::DefaultDirective;
 use cortenql_graphql::extensions::is_parent_field;
 
@@ -83,4 +83,3 @@ impl fmt::Display for MissingResolversException {
     }
 }
 impl std::error::Error for MissingResolversException {}
-impl CortenQLException for MissingResolversException {}

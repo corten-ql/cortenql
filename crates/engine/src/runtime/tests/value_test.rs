@@ -1,5 +1,6 @@
 // Ported from ValueTest.kt, with tests of the same method combined.
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::exceptions::InternalError;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::FutureExt;
 use tokio::sync::oneshot;
 
@@ -59,7 +60,7 @@ fn failed_values() {
 #[tokio::test]
 async fn pending_values() {
     let (complete, value) = pending();
-    failure::<IllegalStateException>(value.get_completed());
+    failure::<InternalError>(value.get_completed());
     let derived = [
         value.clone().map(|v| Ok(v * 3)).unwrap(),
         value.clone().and_then(|v| Ok(Ready(v * 3))).unwrap(),

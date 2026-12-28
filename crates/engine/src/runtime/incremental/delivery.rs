@@ -21,7 +21,7 @@ use crate::api::execution_result::{
     IncrementalUpdate, PendingEntry,
 };
 use crate::api::result_path::ResultPath;
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::group::Work;
 use crate::runtime::incremental::defer::{DeliveryGroup, GroupIds};
 use crate::runtime::value::cancellation;
@@ -59,7 +59,7 @@ impl WorkQueue {
             }
             if self.graph.has_pending_groups() {
                 let first = running.next().await;
-                let mut done = vec![first.ok_or_else(|| illegal_state("Pending groups have no runnable tasks"))?];
+                let mut done = vec![first.ok_or_else(|| internal_error("Pending groups have no runnable tasks"))?];
                 while let Some(Some(next)) = running.next().now_or_never() {
                     done.push(next);
                 }
@@ -209,7 +209,7 @@ impl Delivered {
 
 /// The result of a request that delivered nothing. Fails if the request has no result either.
 fn complete(result: Outcome<Option<ExecutionResult>>) -> Outcome<EngineExecutionResult> {
-    let result = result?.ok_or_else(|| illegal_state("The request has no result"))?;
+    let result = result?.ok_or_else(|| internal_error("The request has no result"))?;
     Ok(EngineExecutionResult::Complete(result))
 }
 

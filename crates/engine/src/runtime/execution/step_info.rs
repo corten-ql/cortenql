@@ -17,7 +17,7 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::value::Outcome;
@@ -166,7 +166,7 @@ impl ExecutionStepInfo {
     pub fn for_list_item(self: &Arc<Self>, index: usize) -> Result<Arc<Self>, Throwable> {
         let item_type = match &self.ty {
             Type::List(item) | Type::NonNullList(item) => (**item).clone(),
-            ty => return Err(illegal_state(format!("Expected a list type, got '{ty}'"))),
+            ty => return Err(internal_error(format!("Expected a list type, got '{ty}'"))),
         };
         Ok(Arc::new(Self {
             ty: item_type,
@@ -215,7 +215,7 @@ impl ExecutionStepInfo {
         values.get_or_init(compute).clone()
     }
     fn field(&self) -> Result<&FieldInfo, Throwable> {
-        self.field.as_deref().ok_or_else(|| illegal_state("The root of an operation is not a field"))
+        self.field.as_deref().ok_or_else(|| internal_error("The root of an operation is not a field"))
     }
 }
 

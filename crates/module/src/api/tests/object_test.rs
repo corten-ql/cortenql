@@ -1,12 +1,15 @@
 // Ported from ObjectBaseTest.kt, ViaductObjectBuilderTest.kt, DynamicValueBuilderTypeCheckerTest.kt and
 // EODBuilderWrapperTest.kt
 use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::exceptions::FieldErrorsException;
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
+use cortenql_errors::throwable::CancellationException;
 
 use super::starwars::*;
 use super::*;
 use crate::api::global_id::GlobalID;
-use crate::api::object::{to_object, EngineObjectRef, Object};
+use crate::api::object::{null_if_the_field_failed, to_object, EngineObjectRef, Object};
 use crate::api::object_builder::ObjectBuilder;
 use crate::api::scalars::BackingData;
 
@@ -48,6 +51,29 @@ fn values_can_be_read_back() {
     assert_eq!(Some("R2".to_owned()), character.name().unwrap());
     assert!(matches!(character, Character::Droid(_)));
     assert_eq!("Droid", character.base().type_name());
+}
+
+/// A failed field reads as null, but only if the field itself is what failed.
+#[test]
+fn failed_fields() {
+    let failed = |failure: Throwable| {
+        null_if_the_field_failed(failure).map(|value: Option<()>| assert_eq!(None, value)).map_err(|e| e.to_string())
+    };
+    let plain = || Throwable::message("broken");
+    let framework = |cause| FrameworkException::new("Film.title", Some(cause)).into();
+    let resolver: Throwable = ResolverException::new(plain(), "Film.title").into();
+    let errors: Throwable = ErroneousFieldException::new(Vec::new()).into();
+    let raised: Throwable = FieldErrorsException { errors: Vec::new() }.into();
+    for failure in [resolver, errors, raised] {
+        assert_eq!(Ok(()), failed(failure.clone()));
+        assert_eq!(Ok(()), failed(framework(failure)));
+    }
+    let usage: Throwable = UsageException::new("misuse", None).into();
+    let cancelled: Throwable = CancellationException::new("stopped").into();
+    for failure in [plain(), usage, cancelled] {
+        assert!(failed(failure.clone()).is_err());
+        assert!(failed(framework(failure)).is_err());
+    }
 }
 
 #[test]

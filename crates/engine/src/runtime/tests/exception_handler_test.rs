@@ -3,13 +3,15 @@
 use std::sync::{Arc, Mutex};
 
 use cortenql_errors::exceptions::{
-    ErroneousFieldException, FieldError, FrameworkException, PathSegment as ErrorPathSegment, ResolverException,
+    ErroneousFieldException, FieldError, FrameworkException, InternalError, PathSegment as ErrorPathSegment,
+    ResolverException,
 };
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{error, Setup};
 use crate::api::error_reporter::{ErrorReporter, Metadata};
+use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
@@ -120,6 +122,29 @@ async fn failures_of_resolvers_and_of_the_framework() {
     assert_eq!("true", errors[0].extensions.as_ref().unwrap()["isFrameworkError"]);
 }
 
+/// The client must not see how the engine works, wherever the failure comes from.
+#[tokio::test]
+async fn mistakes_of_the_engine_do_not_tell_the_client_what_happened() {
+    let internal: Throwable = InternalError::new("secret").into();
+    let place = || ResultPath::root().segment("field");
+    for exception in [
+        internal.clone(),
+        ResolverException::new(internal.clone(), "Test.field").into(),
+        FieldFetchingException::wrap(internal.clone(), place(), None),
+        InternalEngineException::wrap(internal.clone(), place(), None),
+        FrameworkException::new(format!("Reading failed: {internal}"), Some(internal.clone())).into(),
+        SubqueryExecutionException::field_resolution_failed(internal.clone()).into(),
+    ] {
+        let (errors, ..) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
+        let response = format!("{:?}", errors.iter().map(GraphQLError::to_specification).collect::<Vec<_>>());
+        assert!(response.contains("Internal error") && !response.contains("secret"), "{response}");
+    }
+    let (errors, reported, _, metadata) = fail(&internal, Arc::new(NoopResolverErrorBuilder)).await;
+    assert_eq!(("Internal error", Some(true)), (&*errors[0].message, metadata.is_framework_error));
+    // The error reporter can see it.
+    assert_eq!("secret", reported.downcast_ref::<InternalError>().unwrap().detail());
+}
+
 #[tokio::test]
 async fn nested_failures() {
     let actual = error("actual");
@@ -175,11 +200,11 @@ async fn built_errors() {
 #[test]
 fn exceptions_are_not_wrapped_twice() {
     let place = || ResultPath::root().segment("a");
-    let is_mistake = |exception: Throwable| exception.is::<IllegalArgumentException>();
+    let is_mistake = |exception: Throwable| exception.is::<InternalError>();
     let fetching = FieldFetchingException::wrap(error("x"), place(), None);
-    assert!(fetching.is::<FieldFetchingException>() && fetching.is_passthrough());
+    assert!(fetching.is::<FieldFetchingException>() && fetching.is_attributed());
     let twice = FieldFetchingException::wrap(fetching.clone(), place(), None);
-    assert!(twice.throwable_cause().is_some_and(|cause| !cause.is::<FieldFetchingException>()));
+    assert!(twice.cause().is_some_and(|cause| !cause.is::<FieldFetchingException>()));
     // Another field can fail because of this one.
     assert!(FieldFetchingException::wrap(fetching, ResultPath::root(), None).is::<FieldFetchingException>());
 

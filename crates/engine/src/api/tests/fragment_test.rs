@@ -37,7 +37,7 @@ fn unbound_variables() {
     }";
     let fragment = Fragment::new(text, map(json!({ "var1": "some value" })));
     let error = failure::<FragmentException>(fragment.definition());
-    let cause = error.throwable_cause().unwrap();
+    let cause = error.cause().unwrap();
     assert!(cause.is::<IllegalStateException>());
     assert_eq!(
         "Fragment 'Foo' has unbound variables:\n* var2\n* var3\n\
@@ -50,7 +50,7 @@ fn unbound_variables() {
 fn invalid_fragments() {
     let cause = |text: &str| {
         let error = failure::<FragmentException>(Fragment::new(text, JsonMap::new()).definition());
-        error.throwable_cause().unwrap().clone()
+        error.cause().unwrap().clone()
     };
     assert!(cause("fragment Foo on").is::<InvalidSyntaxException>());
     assert!(cause("{ x }").is::<IllegalArgumentException>());

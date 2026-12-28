@@ -10,6 +10,7 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::time::Duration;
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
@@ -34,8 +35,7 @@ use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetO
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::dataloader::waits::{CallId, Waits};
-use crate::runtime::execution::check_waits::CheckWaits;
+use crate::dataloader::loader::CallId;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
@@ -74,6 +74,8 @@ pub struct RequestState {
     pub engine: Arc<dyn RuntimeEngine>,
     /// How many bytes the arguments of the operation can take together, where a variable counts for each use.
     pub max_argument_bytes: usize,
+    /// How long the operation can take, including its deferred parts.
+    pub timeout: Option<Duration>,
     /// Encodes and decodes global IDs.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
     /// The data loaders and results of this request.
@@ -90,10 +92,6 @@ pub struct RequestCaches {
     field_loaders: Mutex<HashMap<String, Arc<FieldDataLoader>>>,
     /// By the name of the node type.
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
-    /// What the calls of all these loaders wait for.
-    waits: Arc<Waits>,
-    /// What waits for references to root fields.
-    pub check_waits: Arc<CheckWaits>,
     /// How many bytes of arguments were copied into the variables of required selections, see `VariableSource::resolve`.
     pub copied_argument_bytes: AtomicUsize,
     /// How many operations resolvers started deep within others, see `ExecutionParameters::for_operation`.
@@ -128,14 +126,14 @@ impl RequestState {
     pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
         let mut loaders = lock(&self.caches.field_loaders);
         let loader = loaders.entry(resolver.resolver_id().to_owned());
-        loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
+        loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone()))).clone()
     }
     /// The loader that batches the calls of a node resolver in this request, created on first use. There is
     /// one per node type.
     pub fn node_data_loader(&self, resolver: &Arc<dyn NodeResolverExecutor>) -> Arc<NodeDataLoader> {
         let mut loaders = lock(&self.caches.node_loaders);
         let loader = loaders.entry(resolver.type_name().to_owned());
-        loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
+        loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone()))).clone()
     }
 
     /// Forgets what the data loaders and kept references have loaded, since a mutation may have changed it. Loads that are running go on,

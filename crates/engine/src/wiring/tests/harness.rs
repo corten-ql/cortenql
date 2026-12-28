@@ -669,6 +669,7 @@ impl CheckerExecutor for Checker {
 }
 
 /// A schema with its resolvers and checkers. Coordinates are like `Type.field`.
+#[derive(Clone)]
 pub struct Module {
     pub schema: EngineSchema,
     fields: FieldExecutors,
@@ -736,6 +737,14 @@ impl Module {
         change(&mut self.config);
         self
     }
+    /// Accepts queries of any size, up to what the engine itself can execute.
+    pub fn any_query_size(self) -> Self {
+        self.config(|config| (config.query_limits.max_fields, config.query_limits.max_depth) = (usize::MAX, usize::MAX))
+    }
+    /// For requests that only end because they take too long.
+    pub fn short_timeout(self) -> Self {
+        self.config(|config| config.request_timeout = Some(Duration::from_millis(100)))
+    }
     pub fn engine(self) -> Runner {
         let schema = self.schema.clone();
         self.engine_for(schema)
@@ -763,7 +772,7 @@ impl Module {
 }
 
 /// The checkers by `Type.field` or `Type`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Checkers(HashMap<String, Arc<dyn CheckerExecutor>>);
 impl CheckerExecutorFactory for Checkers {
     fn checker_executor_for_field(
@@ -833,6 +842,10 @@ impl Runner {
 /// The data of the response, or null.
 pub fn data(result: &ExecutionResult) -> JsonValue {
     result.data.clone().map_or(JsonValue::Null, JsonValue::Object)
+}
+/// Whether the request was stopped, because it took too long.
+pub fn is_too_long(result: &ExecutionResult) -> bool {
+    result.data.is_none() && errors(result) == [": The request took too long."]
 }
 /// The path and message of each error, like `/a[0]/b: message`.
 pub fn errors(result: &ExecutionResult) -> Vec<String> {

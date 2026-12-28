@@ -13,7 +13,7 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::ExecutionInput;
 use crate::runtime::incremental::directive_validation::validate_incremental_directives;
-use crate::wiring::query_limits::QueryLimits;
+use crate::wiring::query_limits::{has_nested_lists, QueryLimits};
 
 /// A parsed document and what is wrong with it. Cheap to clone.
 /// graphql-java: `PreparsedDocumentEntry`.
@@ -63,23 +63,34 @@ pub(crate) fn parse_and_validate(
             return PreparsedDocument { document: None, errors: [error].into() };
         }
     };
-    let mut errors = validate_document(schema.schema(), &document);
-    if !errors.iter().any(|error| error.error_type.is_limit()) {
-        errors.extend(validate_incremental_directives(&document, schema));
-    }
-    if errors.is_empty() {
-        errors.extend(limits.check(&document));
-    }
+    let errors = match limits.check(&document) {
+        Some(error) => vec![error],
+        None => mistakes(schema, &document),
+    };
     let errors: Vec<_> = errors.into_iter().map(to_graph_ql_error).collect();
     PreparsedDocument { errors: errors.into(), document: Some(document) }
+}
+
+/// What is wrong with a document that is not too large.
+fn mistakes(schema: &EngineSchema, document: &Document) -> Vec<ValidationError> {
+    let mut errors = validate_document(schema.schema(), document);
+    if !errors.iter().any(|error| error.error_type.is_limit()) {
+        errors.extend(validate_incremental_directives(document, schema));
+    }
+    if errors.is_empty() && has_nested_lists(document) {
+        errors.push(ValidationError::too_large());
+    }
+    errors
 }
 
 /// Parses the text of an operation. A document without definitions is a syntax error, and of several
 /// syntax errors only the first is kept.
 fn parse(text: &str) -> Result<Arc<Document>, GraphQLError> {
-    match Parser::new().recursion_limit(MAX_DEPTH).parse_ast(text, "document.graphql") {
+    let mut parser = Parser::new().recursion_limit(MAX_DEPTH);
+    match parser.parse_ast(text, "document.graphql") {
         Ok(document) if !document.definitions.is_empty() => Ok(Arc::new(document)),
         Ok(_) => Err(invalid_syntax("Invalid syntax : the document is empty".into(), Vec::new())),
+        Err(_) if parser.recursion_reached() > MAX_DEPTH => Err(to_graph_ql_error(ValidationError::too_deep())),
         Err(failure) => {
             let first = failure.errors.iter().next().expect("a failure has an error");
             let span = first.error.location();

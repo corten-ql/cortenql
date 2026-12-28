@@ -1,5 +1,6 @@
 //! [`CortenQLBuilder`]: the settings of a service, and how a `CortenQL` is built from them.
 use std::sync::Arc;
+use std::time::Duration;
 
 use cortenql_engine::api::checker_executor::CheckerExecutorFactory;
 use cortenql_engine::api::engine_schema::EngineSchema;
@@ -185,14 +186,14 @@ impl CortenQLBuilder {
         self.document_provider_factory = Some(factory);
         self
     }
-    /// How many fields an operation can select, by default 10,000. Every fragment counts wherever it is spread, and the
+    /// How many fields an operation can select, by default 2,000. Every fragment counts wherever it is spread, and the
     /// items of a list count once. A query with more is refused with an error.
     pub fn with_max_query_fields(mut self, fields: usize) -> Self {
         self.engine_configuration.query_limits.max_fields = fields;
         self
     }
-    /// How many fields a query can nest in each other. By default, only the engine's own limit applies: 250,
-    /// where fragments count as well.
+    /// How many fields a query can nest in each other, by default 50. Whatever the limit is, fields and fragments together
+    /// can have at most 250 levels.
     pub fn with_max_query_depth(mut self, depth: usize) -> Self {
         self.engine_configuration.query_limits.max_depth = depth;
         self
@@ -205,6 +206,15 @@ impl CortenQLBuilder {
     /// another variable of the selections comes from the object.
     pub fn with_max_argument_bytes(mut self, bytes: usize) -> Self {
         self.engine_configuration.query_limits.max_argument_bytes = bytes;
+        self
+    }
+    /// How long a request can take, by default 30 seconds. After that its resolvers are cancelled, and the client gets the
+    /// error `The request took too long.` The log names the operation. What a mutation has changed until then stays.
+    ///
+    /// Parts with `@defer` have to be there within the same time. A subscription can go on for longer: the time is for its
+    /// start, and for each event. `None` turns this off, and a Tokio runtime without timers needs that.
+    pub fn with_request_timeout(mut self, timeout: impl Into<Option<Duration>>) -> Self {
+        self.engine_configuration.request_timeout = timeout.into();
         self
     }
     /// Whether clients can ask about the schema with `__schema` and `__type`, as GraphiQL does. They can by default.

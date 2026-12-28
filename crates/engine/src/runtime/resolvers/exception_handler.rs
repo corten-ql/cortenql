@@ -7,7 +7,9 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException};
+use cortenql_errors::exceptions::{
+    is_module_error, ErroneousFieldException, FrameworkException, InternalError, ResolverException,
+};
 use cortenql_errors::throwable::{PanicException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 
@@ -82,7 +84,7 @@ impl CortenQLDataFetcherExceptionHandler {
     ///    panics, an error that says so, without the failure that it may have wanted to hide;
     /// 2. the error that a `FieldFetchingException` carries;
     /// 3. one error per field error of an `ErroneousFieldException`, if it has any;
-    /// 4. one error with the class name and message, and the metadata as extensions.
+    /// 4. one error with the class name and message, and the metadata as extensions. A mistake of the engine has no class name.
     fn errors(
         &self,
         exception: &Throwable,
@@ -126,6 +128,7 @@ impl CortenQLDataFetcherExceptionHandler {
         extensions.insert("fullyQualifiedErrorClass".into(), class_name.into());
         let message = match erroneous {
             Some(_) => format!("{class_name}: The field failed without saying why"),
+            None if exception.is::<InternalError>() => (**exception).to_string(),
             None => format!("{class_name}: {}", &**exception),
         };
         vec![GraphQLError { extensions: Some(extensions), ..environment.error(message) }]
@@ -146,9 +149,9 @@ fn to_segment(segment: &cortenql_errors::exceptions::PathSegment) -> PathSegment
 /// module, and `None` if neither is known.
 fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Metadata {
     let resolver_failure = exception.downcast_ref::<ResolverException>();
-    let is_framework_error = if exception.is::<FrameworkException>() {
+    let is_framework_error = if exception.is::<FrameworkException>() || exception.is::<InternalError>() {
         Some(true)
-    } else if resolver_failure.is_some() || exception.is_module_error() || exception.is::<ModuleException>() {
+    } else if resolver_failure.is_some() || is_module_error(exception) || exception.is::<ModuleException>() {
         Some(false)
     } else {
         None

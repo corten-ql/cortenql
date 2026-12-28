@@ -1,4 +1,5 @@
 //! Not ported: the tests of incremental delivery, and those of how JVM exceptions are wrapped.
+use cortenql_errors::throwable::Kind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -98,7 +99,7 @@ async fn a_panic_in_a_pending_fetcher_cancels_the_request_and_its_siblings() {
             }))
         });
     let failure = setup.try_run("{ failed sibling }").await.unwrap_err();
-    assert!(failure.is_cancellation(), "{failure:?}");
+    assert!(failure.kind() == Kind::Cancelled, "{failure:?}");
     assert!(format!("{failure:?}").contains("broken resolver"), "{failure:?}");
     assert!(was_dropped.load(Ordering::SeqCst));
 }

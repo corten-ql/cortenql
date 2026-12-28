@@ -2,7 +2,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use cortenql_errors::throwable::IllegalStateException;
+use cortenql_errors::throwable::{IllegalStateException, Kind};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{join, BoxFuture, FutureExt};
 use futures_util::poll;
@@ -199,7 +199,7 @@ async fn readers_do_not_wait_for_a_dropped_resolution() {
     let node = Node::new(|_| std::future::pending());
     assert!(node.resolve("name").now_or_never().is_none());
     let error = node.read("name").now_or_never().expect("still waits").unwrap_err();
-    assert!(error.is_cancellation(), "{error:?}");
+    assert!(error.kind() == Kind::Cancelled, "{error:?}");
 }
 
 /// The data refers to the request, so nothing keeps it after the end.
@@ -209,10 +209,10 @@ async fn reads_after_the_request_ended_are_cancelled() {
     node.resolve("name").await.unwrap();
     node.context.request.release();
     let error = node.read("name").await.unwrap_err();
-    assert!(error.is_cancellation(), "{error:?}");
+    assert!(error.kind() == Kind::Cancelled, "{error:?}");
 
     // A resolution can also end after the request.
     node.resolve("age").await.unwrap();
     let error = node.read("age").await.unwrap_err();
-    assert!(error.is_cancellation(), "{error:?}");
+    assert!(error.kind() == Kind::Cancelled, "{error:?}");
 }

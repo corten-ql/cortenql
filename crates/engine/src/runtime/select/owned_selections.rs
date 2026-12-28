@@ -7,6 +7,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{InlineFragment, Selection};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_graphql::validation::TOO_LARGE;
 
 use super::extensions::typename_syntax;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
@@ -73,8 +74,7 @@ impl Owner<'_> {
     fn project(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Throwable> {
         self.size.set(self.size.get() + 1 + set.field_selections().len());
         if self.size.get() > MAX_TOLD_FIELDS {
-            let message = format!("More than {MAX_TOLD_FIELDS} fields are needed below a selective resolver");
-            return Err(IllegalStateException(message).into());
+            return Err(IllegalStateException(TOO_LARGE.into()).into());
         }
         let type_name = set.type_condition();
         if !self.is_object(type_name) {

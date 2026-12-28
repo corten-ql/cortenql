@@ -3,7 +3,6 @@
 //! Code at the border between the framework and module code runs inside one of the `handle_*` functions.
 //! A failure that is already classified passes through unchanged. Any other failure is wrapped: in a
 //! [`FrameworkException`] when framework code ran, or in a [`ResolverException`] when a resolver ran.
-//! [`null_on_data_failure`] is for callers that treat a failed field as a missing value.
 //
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/Exceptions.kt
 //
@@ -15,13 +14,13 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::future::Future;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{catch_unwind, AssertUnwindSafe, Location};
 use std::pin::pin;
 use std::task::Poll;
 
 use serde_json::{Map, Value};
 
-use crate::throwable::{CortenQLException, PanicException, Throwable};
+use crate::throwable::{Kind, PanicException, Throwable};
 
 /// The most characters that [`shortened`] keeps.
 const LONGEST_VALUE: usize = 200;
@@ -37,7 +36,7 @@ pub fn shortened(value: &str) -> Cow<'_, str> {
 }
 
 macro_rules! message_and_cause_exception {
-    ($(#[$doc:meta])* $name:ident { $($marker:ident),* }) => {
+    ($(#[$doc:meta])* $name:ident, $kind:expr) => {
         $(#[$doc])*
         #[derive(Debug, Clone)]
         pub struct $name {
@@ -57,11 +56,10 @@ macro_rules! message_and_cause_exception {
                 f.write_str(&self.message)
             }
         }
-        impl std::error::Error for $name {}
-        impl CortenQLException for $name {
-            $(fn $marker(&self) -> bool { true })*
-            fn throwable_cause(&self) -> Option<&Throwable> {
-                self.cause.as_ref()
+        impl From<$name> for Throwable {
+            fn from(error: $name) -> Self {
+                let cause = error.cause.clone();
+                Self::of_kind($kind, error, cause)
             }
         }
     };
@@ -69,11 +67,45 @@ macro_rules! message_and_cause_exception {
 
 message_and_cause_exception! {
     /// An error due to framework code that must not be attributed to module code.
-    FrameworkException { is_passthrough }
+    FrameworkException, Kind::Internal
 }
 message_and_cause_exception! {
     /// An error due to invalid usage of the module API by module code.
-    UsageException { is_module_error, is_usage_error }
+    UsageException, Kind::Usage
+}
+
+/// A mistake in the engine itself. Neither the client nor a module can do anything about it.
+///
+/// Its message is always `Internal error`, wherever it goes, so no part of a response can tell a client what is inside
+/// of the engine. What went wrong is in the log, with the line of the code. An error reporter can ask for
+/// [`detail`](Self::detail).
+#[derive(Debug, Clone)]
+pub struct InternalError {
+    detail: String,
+}
+impl InternalError {
+    /// Logs what went wrong, and gives the error for it. Only for what cannot happen if the engine is right.
+    #[track_caller]
+    pub fn new(detail: impl Into<String>) -> Self {
+        let detail = detail.into();
+        log::error!("Internal error at {}: {detail}", Location::caller());
+        Self { detail }
+    }
+    /// What went wrong. Not for clients.
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+impl fmt::Display for InternalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Internal error")
+    }
+}
+/// It is nobody else's, so it is never attributed to the resolver that ran.
+impl From<InternalError> for Throwable {
+    fn from(error: InternalError) -> Self {
+        Self::of_kind(Kind::Internal, error, None)
+    }
 }
 
 /// Wraps a non-framework failure raised while executing a specific resolver.
@@ -105,16 +137,10 @@ impl fmt::Display for ResolverException {
         self.cause.fmt(f)
     }
 }
-impl std::error::Error for ResolverException {}
-impl CortenQLException for ResolverException {
-    fn is_passthrough(&self) -> bool {
-        true
-    }
-    fn is_data_failure(&self) -> bool {
-        true
-    }
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.cause)
+impl From<ResolverException> for Throwable {
+    fn from(error: ResolverException) -> Self {
+        let cause = error.cause.clone();
+        Self::attributed(Kind::Resolver, error, cause)
     }
 }
 
@@ -165,19 +191,16 @@ impl fmt::Display for ErroneousFieldException {
     }
 }
 impl std::error::Error for ErroneousFieldException {}
-impl CortenQLException for ErroneousFieldException {
-    fn is_module_error(&self) -> bool {
-        true
-    }
-    fn is_data_failure(&self) -> bool {
-        true
-    }
+
+/// Whether the error comes from the code of a module: a wrong use of CortenQL, or a field that it set to an error.
+pub fn is_module_error(e: &Throwable) -> bool {
+    e.kind() == Kind::Usage || e.is::<ErroneousFieldException>()
 }
 
-/// Leaves a classified error (passthrough or module) as it is, and wraps any other in a [`FrameworkException`]
+/// Leaves a classified error (attributed or of a module) as it is, and wraps any other in a [`FrameworkException`]
 /// with the message `"{message} ({e})"`.
 fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
-    if e.is_passthrough() || e.is_module_error() {
+    if e.is_attributed() || is_module_error(&e) {
         e
     } else {
         FrameworkException::new(format!("{message} ({e})"), Some(e)).into()
@@ -195,7 +218,7 @@ pub fn handle_framework_errors<T>(message: &str, block: impl FnOnce() -> Result<
 /// Framework attribution for generated accessors, where cancellation must
 /// remain cancellation.
 pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
-    handle_framework_errors(message, block).map_err(|e| cancellation_in_passthrough_chain(&e).unwrap_or(e))
+    handle_framework_errors(message, block).map_err(|e| cancellation_in_attributed_chain(&e).unwrap_or(e))
 }
 
 /// The asynchronous form of [`handle_framework_errors`]: awaits `block` and attributes its failure to the
@@ -207,52 +230,19 @@ pub async fn handle_framework_errors_async<T>(
     block.await.map_err(|e| attributed_to_framework(message, e))
 }
 
-/// Turns data-side failures into `None`. Module bugs, framework bugs and
-/// cancellation propagate.
-pub fn null_on_data_failure<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<Option<T>, Throwable> {
-    match block() {
-        Ok(value) => Ok(Some(value)),
-        Err(e) if e.is_cancellation() || e.is_usage_error() => Err(e),
-        Err(e) => match cancellation_in_passthrough_chain(&e) {
-            Some(cancellation) => Err(cancellation),
-            None if has_data_failure_in_passthrough_chain(&e) => Ok(None),
-            None => Err(e),
-        },
-    }
-}
-
-/// The first cancellation in the chain of causes, looking only through passthrough errors.
-fn cancellation_in_passthrough_chain(exception: &Throwable) -> Option<Throwable> {
+/// The first cancellation in the chain of causes, looking only through attributed errors.
+fn cancellation_in_attributed_chain(exception: &Throwable) -> Option<Throwable> {
     let mut current = Some(exception);
     while let Some(e) = current {
-        if e.is_cancellation() {
+        if e.kind() == Kind::Cancelled {
             return Some(e.clone());
         }
-        if !e.is_passthrough() {
+        if !e.is_attributed() {
             return None;
         }
-        current = e.throwable_cause();
+        current = e.cause();
     }
     None
-}
-
-/// Whether the chain of causes reaches a data failure or module error through passthrough errors only.
-/// A module usage error on the way makes it false: that is a bug, not missing data.
-fn has_data_failure_in_passthrough_chain(exception: &Throwable) -> bool {
-    let mut current = Some(exception);
-    while let Some(e) = current {
-        if e.is_usage_error() {
-            return false;
-        }
-        if e.is_data_failure() || e.is_module_error() {
-            return true;
-        }
-        if !e.is_passthrough() {
-            return false;
-        }
-        current = e.throwable_cause();
-    }
-    false
 }
 
 /// Wraps calls into module code: awaits `block`, catches a panic at any poll, and wraps an unclassified
@@ -277,9 +267,9 @@ pub async fn result_of_module_call_async<T>(block: impl Future<Output = Result<T
     .await
 }
 
-/// Leaves a passthrough error as it is, and wraps any other in a [`ResolverException`] for `op_name`.
+/// Leaves an attributed error as it is, and wraps any other in a [`ResolverException`] for `op_name`.
 fn attributed_to_module(e: Throwable, op_name: &str) -> Throwable {
-    if e.is_passthrough() {
+    if e.is_attributed() {
         e
     } else {
         ResolverException::new(e, op_name).into()
@@ -292,7 +282,7 @@ pub async fn handle_module_errors_result_async<T>(
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
     result_of_module_call_async(block).await.map_err(|e| {
-        if e.is_module_error() {
+        if is_module_error(&e) {
             e
         } else {
             attributed_to_module(e, op_name)
@@ -361,22 +351,6 @@ mod tests {
         assert!(e.unwrap_err().same(&original));
         let e = ready(handle_module_errors_result_async::<()>("A.b", async { Err(plain()) }));
         assert!(e.unwrap_err().is::<ResolverException>());
-    }
-
-    #[test]
-    fn null_on_data_failure_distinguishes_data_from_bugs() {
-        let field: Throwable = ErroneousFieldException::new(vec![FieldError::new("bad")]).into();
-        assert_eq!(Ok(None), null_on_data_failure::<()>(|| Err(field.clone())));
-        let wrapped: Throwable = FrameworkException::new("w", Some(field)).into();
-        assert_eq!(Ok(None), null_on_data_failure::<()>(|| Err(wrapped)));
-        assert_eq!(Ok(Some(1)), null_on_data_failure(|| Ok(1)));
-        let wrapped_usage: Throwable = FrameworkException::new("w", Some(usage())).into();
-        let stop: Throwable = CancellationException::new("stop").into();
-        let cancelled: Throwable = FrameworkException::new("w", Some(stop)).into();
-        assert!(null_on_data_failure::<()>(|| Err(plain())).is_err());
-        assert!(null_on_data_failure::<()>(|| Err(usage())).is_err());
-        assert!(null_on_data_failure::<()>(|| Err(wrapped_usage)).is_err());
-        assert!(null_on_data_failure::<()>(|| Err(cancelled)).unwrap_err().is_cancellation());
     }
 
     #[test]

@@ -8,7 +8,8 @@
 use std::fmt;
 use std::future::Future;
 
-use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
+use cortenql_errors::exceptions::InternalError;
+use cortenql_errors::throwable::{CancellationException, Kind, Throwable};
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 
@@ -84,7 +85,7 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
     /// a cancellation: there is nothing to go on for.
     pub fn or_else(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
         self.then(|outcome| match outcome {
-            Err(failure) if !failure.is_cancellation() => block(failure),
+            Err(failure) if failure.kind() != Kind::Cancelled => block(failure),
             outcome => Ok(Value::from_outcome(outcome)),
         })
     }
@@ -110,7 +111,7 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
         }
     }
 
-    /// The result of a value that is ready. Fails with an `IllegalStateException` if it is still pending.
+    /// The result of a value that is ready. Fails with an `InternalError` if it is still pending.
     pub fn get_completed(&self) -> Outcome<T> {
         self.clone().into_completed()
     }
@@ -119,7 +120,7 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
         match self.settled() {
             Ready(value) => Ok(value),
             Failed(failure) => Err(failure),
-            Pending(_) => Err(IllegalStateException("The value is still pending".into()).into()),
+            Pending(_) => Err(InternalError::new("The value is still pending").into()),
         }
     }
 

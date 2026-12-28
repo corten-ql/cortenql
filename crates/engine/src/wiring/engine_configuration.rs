@@ -1,5 +1,6 @@
 //! The settings and hooks of an engine. The service fills them in from its builder.
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
 use crate::api::global_id_codec::GlobalIDCodec;
@@ -27,6 +28,9 @@ pub struct EngineConfiguration {
     pub query_plan_cache_bytes: u64,
     /// What the queries of clients may ask for.
     pub query_limits: QueryLimits,
+    /// How long a request can take. A subscription can take this long to start, and for each of its events. `None` is
+    /// for a runtime without timers.
+    pub request_timeout: Option<Duration>,
     /// Several can be combined with `ChainedInstrumentation`.
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Shared by all module APIs, so they can read each other's IDs. The default is the standard format.
@@ -47,6 +51,7 @@ impl Default for EngineConfiguration {
             meter_registry: None,
             query_plan_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             query_limits: QueryLimits::default(),
+            request_timeout: Some(Duration::from_secs(30)),
             instrumentation: Arc::new(NoInstrumentation),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
             #[cfg(test)]

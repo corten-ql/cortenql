@@ -6,7 +6,7 @@ use serde_json::json;
 use super::harness::*;
 use super::selective_helpers::*;
 use crate::api::variables_resolver::ResolveContext;
-use cortenql_graphql::validation::MAX_SELECTION_DEPTH;
+use cortenql_graphql::query_size::MAX_LEVELS;
 
 /// What the calls of a resolver were told, one text for each call.
 type Told = Arc<Mutex<Vec<String>>>;
@@ -297,7 +297,7 @@ async fn the_same_field_on_two_types_at_every_level() {
     // An object with `J` need not have `I`, so both are needed.
     let (a, _) = giving_told("A", fields);
     let result = engine(a).run(&query(20, "J")).await;
-    let message = "/a: IllegalStateException: More than 50000 fields are needed below a selective resolver";
+    let message = "/a: IllegalStateException: The query is too large.";
     assert_eq!(vec![message], errors(&result));
 }
 
@@ -389,11 +389,12 @@ async fn an_alias_of_the_client_that_is_the_name_of_a_required_field() {
 async fn as_deep_as_a_query_can_be() {
     let sdl = "extend type Query { a: A } type A { next: A, name: String, full: String }";
     // Validation counts the field `a`, and the fields of the last object.
-    let levels = MAX_SELECTION_DEPTH - 2;
+    let levels = MAX_LEVELS - 2;
     let nest = |last: serde_json::Value| (0..levels).fold(last, |below, _| json!({ "next": below }));
     let (a, _) = giving_told("A", nest(json!({ "name": "Ada" })));
     let full = Resolver::new(|call| async move { call.object.json("name") });
-    let engine = module(sdl).field("Query.a", a).field("A.full", full.object(required("A", "name"))).engine();
+    let engine =
+        module(sdl).field("Query.a", a).field("A.full", full.object(required("A", "name"))).any_query_size().engine();
     let query = |last: &str| format!("{{ a {{ {}{last}{} }} }}", "next { ".repeat(levels), " }".repeat(levels));
     engine.assert_data(&query("full"), json!({ "a": nest(json!({ "full": "Ada" })) })).await;
 }
