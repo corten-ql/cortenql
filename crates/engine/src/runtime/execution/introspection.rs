@@ -7,7 +7,8 @@
 use std::sync::Arc;
 
 use apollo_compiler::ast::{
-    DirectiveDefinition, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type, Value as Literal,
+    DirectiveDefinition, DirectiveList, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type,
+    Value as Literal,
 };
 use apollo_compiler::schema::{Component, ExtendedType};
 use apollo_compiler::{Name, Node, Schema};
@@ -126,73 +127,122 @@ fn read_schema(field_name: &str, schema: &Schema) -> EngineValue {
     }
 }
 
-/// A field of `__Type`. List and non-null types only have `kind` and `ofType`. A field that the kind of
-/// type does not have is null, and so is every field of a type that the schema does not know.
+/// A field of `__Type`. A field that the kind of type does not have is null, and so is every field of a type that
+/// the schema does not know.
 fn read_type(ty: &Type, field_name: &str, schema: &Schema, include_deprecated: bool) -> EngineValue {
-    let name = match ty {
-        Type::Named(name) => name,
-        Type::List(item_type) => {
-            return match field_name {
-                "kind" => text("LIST"),
-                "ofType" => item(Item::Type((**item_type).clone())),
-                _ => EngineValue::Null,
-            }
-        }
-        non_null => {
-            return match field_name {
-                "kind" => text("NON_NULL"),
-                "ofType" => item(Item::Type(non_null.clone().nullable())),
-                _ => EngineValue::Null,
-            }
-        }
-    };
-    let Some(definition) = schema.types.get(name) else { return EngineValue::Null };
-    let is_visible =
-        |directives: &apollo_compiler::ast::DirectiveList| include_deprecated || !directives.has("deprecated");
-    match (field_name, definition) {
-        ("kind", _) => text(match definition {
-            ExtendedType::Scalar(_) => "SCALAR",
-            ExtendedType::Object(_) => "OBJECT",
-            ExtendedType::Interface(_) => "INTERFACE",
-            ExtendedType::Union(_) => "UNION",
-            ExtendedType::Enum(_) => "ENUM",
-            ExtendedType::InputObject(_) => "INPUT_OBJECT",
-        }),
-        ("name", _) => text(name),
-        ("description", _) => definition.description().map_or(EngineValue::Null, |description| text(description)),
-        ("specifiedByURL", ExtendedType::Scalar(scalar)) => {
-            let directive = scalar.directives.get("specifiedBy");
-            let url = directive.and_then(|directive| directive.specified_argument_by_name("url"));
-            url.and_then(|url| url.as_str()).map_or(EngineValue::Null, text)
-        }
-        ("fields", ExtendedType::Object(_) | ExtendedType::Interface(_)) => {
-            let fields = match definition {
-                ExtendedType::Object(object) => &object.fields,
-                ExtendedType::Interface(interface) => &interface.fields,
-                _ => return EngineValue::Null,
-            };
-            let fields = fields.values().filter(|field| is_visible(&field.directives));
-            list(fields.map(|field| item(Item::Field(field.clone()))))
-        }
-        ("interfaces", ExtendedType::Object(object)) => list(object.implements_interfaces.iter().map(|i| named(i))),
-        ("interfaces", ExtendedType::Interface(interface)) => {
-            list(interface.implements_interfaces.iter().map(|i| named(i)))
-        }
-        ("possibleTypes", ExtendedType::Interface(_)) => {
-            sorted_types(schema, |ty| ty.is_object() && schema.is_subtype(name, ty.name()))
-        }
-        ("possibleTypes", ExtendedType::Union(union)) => list(union.members.iter().map(|member| named(member))),
-        ("enumValues", ExtendedType::Enum(definition)) => {
-            let values = definition.values.values().filter(|value| is_visible(&value.directives));
-            list(values.map(|value| item(Item::EnumValue(value.clone()))))
-        }
-        ("isOneOf", ExtendedType::InputObject(input)) => EngineValue::Scalar(input.directives.has("oneOf").into()),
-        ("inputFields", ExtendedType::InputObject(input)) => {
-            let fields = input.fields.values().filter(|field| is_visible(&field.directives));
-            list(fields.map(|field| item(Item::InputValue(field.node.clone()))))
-        }
+    match ty {
+        Type::Named(name) => match schema.types.get(name) {
+            Some(definition) => read_named_type(definition, field_name, schema, include_deprecated),
+            None => EngineValue::Null,
+        },
+        Type::List(item_type) => read_wrapping_type("LIST", item_type, field_name),
+        non_null => read_wrapping_type("NON_NULL", &non_null.clone().nullable(), field_name),
+    }
+}
+
+/// A field of a list or non-null type. These only have `kind` and `ofType`, the type that they are around.
+fn read_wrapping_type(kind: &str, inner: &Type, field_name: &str) -> EngineValue {
+    match field_name {
+        "kind" => text(kind),
+        "ofType" => item(Item::Type(inner.clone())),
         _ => EngineValue::Null,
     }
+}
+
+/// A field of a type that has a name.
+fn read_named_type(
+    definition: &ExtendedType,
+    field_name: &str,
+    schema: &Schema,
+    include_deprecated: bool,
+) -> EngineValue {
+    match field_name {
+        "kind" => text(kind_of(definition)),
+        "name" => text(definition.name()),
+        "description" => definition.description().map_or(EngineValue::Null, |description| text(description)),
+        "specifiedByURL" => specified_by_url(definition),
+        "fields" => fields_of(definition, include_deprecated),
+        "interfaces" => interfaces_of(definition),
+        "possibleTypes" => possible_types_of(definition, schema),
+        "enumValues" => enum_values_of(definition, include_deprecated),
+        "inputFields" => input_fields_of(definition, include_deprecated),
+        "isOneOf" => match definition {
+            ExtendedType::InputObject(input) => EngineValue::Scalar(input.directives.has("oneOf").into()),
+            _ => EngineValue::Null,
+        },
+        _ => EngineValue::Null,
+    }
+}
+
+/// The value of the enum `__TypeKind` for a type that has a name.
+fn kind_of(definition: &ExtendedType) -> &'static str {
+    match definition {
+        ExtendedType::Scalar(_) => "SCALAR",
+        ExtendedType::Object(_) => "OBJECT",
+        ExtendedType::Interface(_) => "INTERFACE",
+        ExtendedType::Union(_) => "UNION",
+        ExtendedType::Enum(_) => "ENUM",
+        ExtendedType::InputObject(_) => "INPUT_OBJECT",
+    }
+}
+
+/// The argument of `@specifiedBy` on a scalar.
+fn specified_by_url(definition: &ExtendedType) -> EngineValue {
+    let ExtendedType::Scalar(scalar) = definition else { return EngineValue::Null };
+    let Some(directive) = scalar.directives.get("specifiedBy") else { return EngineValue::Null };
+    let url = directive.specified_argument_by_name("url");
+    url.and_then(|url| url.as_str()).map_or(EngineValue::Null, text)
+}
+
+/// The fields of an object or an interface.
+fn fields_of(definition: &ExtendedType, include_deprecated: bool) -> EngineValue {
+    let fields = match definition {
+        ExtendedType::Object(object) => &object.fields,
+        ExtendedType::Interface(interface) => &interface.fields,
+        _ => return EngineValue::Null,
+    };
+    let fields = fields.values().filter(|field| is_listed(&field.directives, include_deprecated));
+    list(fields.map(|field| item(Item::Field(field.clone()))))
+}
+
+/// The interfaces that an object or an interface implements.
+fn interfaces_of(definition: &ExtendedType) -> EngineValue {
+    let interfaces = match definition {
+        ExtendedType::Object(object) => &object.implements_interfaces,
+        ExtendedType::Interface(interface) => &interface.implements_interfaces,
+        _ => return EngineValue::Null,
+    };
+    list(interfaces.iter().map(|interface| named(interface)))
+}
+
+/// The objects that a value of an interface or a union can be.
+fn possible_types_of(definition: &ExtendedType, schema: &Schema) -> EngineValue {
+    match definition {
+        ExtendedType::Interface(interface) => {
+            sorted_types(schema, |ty| ty.is_object() && schema.is_subtype(&interface.name, ty.name()))
+        }
+        ExtendedType::Union(union) => list(union.members.iter().map(|member| named(member))),
+        _ => EngineValue::Null,
+    }
+}
+
+/// The values of an enum.
+fn enum_values_of(definition: &ExtendedType, include_deprecated: bool) -> EngineValue {
+    let ExtendedType::Enum(definition) = definition else { return EngineValue::Null };
+    let values = definition.values.values().filter(|value| is_listed(&value.directives, include_deprecated));
+    list(values.map(|value| item(Item::EnumValue(value.clone()))))
+}
+
+/// The fields of an input object.
+fn input_fields_of(definition: &ExtendedType, include_deprecated: bool) -> EngineValue {
+    let ExtendedType::InputObject(input) = definition else { return EngineValue::Null };
+    let fields = input.fields.values().filter(|field| is_listed(&field.directives, include_deprecated));
+    list(fields.map(|field| item(Item::InputValue(field.node.clone()))))
+}
+
+/// Whether a part of the schema with these directives is listed. Deprecated ones only are if they are asked for.
+fn is_listed(directives: &DirectiveList, include_deprecated: bool) -> bool {
+    include_deprecated || !directives.has("deprecated")
 }
 
 /// The types of the schema that pass the filter, sorted by name.
@@ -204,7 +254,7 @@ fn sorted_types(schema: &Schema, filter: impl Fn(&ExtendedType) -> bool) -> Engi
 
 /// The arguments as a list of `__InputValue`, without deprecated ones unless they are asked for.
 fn input_values(values: &[Node<InputValueDefinition>], include_deprecated: bool) -> EngineValue {
-    let values = values.iter().filter(|value| include_deprecated || !value.directives.has("deprecated"));
+    let values = values.iter().filter(|value| is_listed(&value.directives, include_deprecated));
     list(values.map(|value| item(Item::InputValue(value.clone()))))
 }
 
