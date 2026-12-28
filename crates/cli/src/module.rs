@@ -9,7 +9,7 @@ use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprCall, ExprPath, Item as Code, ItemMod, UseTree};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
-use crate::files::{fill, open, read, replace, write, write_new};
+use crate::files::{check_is_new, fill, open, read, replace, write, write_new};
 use crate::{name, schema, Result};
 
 /// Adds a module to the app that `folder` is in, and says what to do next.
@@ -46,6 +46,7 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     }
 
     let module = app.join("modules").join(name);
+    check_is_new(&module)?;
     write_new(&module, &module_files(name))?;
     let written = write_app(&manifest_file, &manifest_path, &manifest, &main_path, main.as_deref());
     if let Err(error) = written {

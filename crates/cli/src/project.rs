@@ -1,7 +1,7 @@
 //! `cortenql new`: a service with one module that runs right away.
 use std::path::{Component, Path, PathBuf};
 
-use crate::files::{fill, write_new};
+use crate::files::{check_is_new, fill, write_new};
 use crate::{name, Result};
 
 /// All packages of CortenQL have the same version, so this framework fits the templates.
@@ -25,7 +25,9 @@ pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result
         ("modules/greetings/schema/greetings.graphqls", include_str!("../templates/app/greetings.graphqls").to_owned()),
         ("modules/greetings/src/lib.rs", include_str!("../templates/app/greetings.rs.txt").to_owned()),
     ];
-    write_new(&parent.join(name), &files.map(|(path, text)| (path.to_owned(), text)))?;
+    let folder = parent.join(name);
+    check_is_new(&folder)?;
+    write_new(&folder, &files.map(|(path, text)| (path.to_owned(), text)))?;
     Ok(format!(
         "Created the service {name}. To run it:
 
