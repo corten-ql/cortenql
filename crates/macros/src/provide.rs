@@ -3,7 +3,7 @@ use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
 use syn::{Error, FnArg, GenericArgument, Item, ItemFn, ItemStruct, PathArguments, Result, ReturnType, Type};
 
-use crate::types::{always_there, has_name, only_lifetimes, plain};
+use crate::types::{plain, refuse_cfg, refuse_generics, refuse_impl_trait};
 
 const USAGE: &str = "#[provide] needs a struct that has Default, or a function that returns the service";
 
@@ -57,11 +57,11 @@ fn read_function(function: &ItemFn) -> Result<ProvidedService> {
         let message = "a function with #[provide] cannot be async: modules are put together before anything runs";
         return Err(Error::new_spanned(asyncness, message));
     }
-    only_lifetimes(&signature.generics, "a function with #[provide] cannot be generic")?;
+    refuse_generics(&signature.generics, "a function with #[provide] cannot be generic")?;
     let ReturnType::Type(_, return_type) = &signature.output else {
         return Err(Error::new_spanned(signature, USAGE));
     };
-    has_name(return_type, "`Arc<dyn Trait>`")?;
+    refuse_impl_trait(return_type, "`Arc<dyn Trait>`")?;
     for parameter in &signature.inputs {
         check_parameter(parameter)?;
     }
@@ -89,8 +89,8 @@ fn check_parameter(parameter: &FnArg) -> Result<()> {
     if matches!(plain(&parameter.ty), Type::Reference(_)) {
         return Err(Error::new_spanned(&parameter.ty, "a service that another one is made of is an `Arc<T>`"));
     }
-    has_name(&parameter.ty, "`Arc<dyn Trait>`")?;
-    always_there(&parameter.attrs)
+    refuse_impl_trait(&parameter.ty, "`Arc<dyn Trait>`")?;
+    refuse_cfg(&parameter.attrs)
 }
 
 /// `Inner` if `ty` is written as `name<Inner>`, also with a path in front, such as `std::sync::Arc<Inner>`.
