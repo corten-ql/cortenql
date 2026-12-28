@@ -18,6 +18,7 @@ use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalStateException, Kind, Throwable};
 use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
 
@@ -492,7 +493,7 @@ pub async fn resolve_shallow_field_result(
     in_background(|waiters| resolve_field(parameters, field, false, None, waiters))?;
     let object = &parameters.current_object_engine_result;
     let type_name = object.object_type().name.as_str();
-    let selections = cortenql_graphql::parsed_selections::ParsedSelections {
+    let selections = ParsedSelections {
         type_name: type_name.to_owned(),
         selections: parameters.selection_set.to_ast(parameters.schema().schema()),
         fragments: (*parameters.plan.query_plan.fragments.source).clone(),
@@ -532,14 +533,16 @@ fn launch_field_child_plans(
         if !is_wanted(&plan) {
             continue;
         }
-        if Some(id) == object_selections {
-            if let Some(object) = required_in_memory(parameters, &plan)? {
-                environment.set_known_object(object);
-                seen.push(id);
-                continue;
-            }
+        let is_for_object = Some(id) == object_selections;
+        let known_object = if is_for_object { required_in_memory(parameters, &plan)? } else { None };
+        if let Some(object) = known_object {
+            // The resolver reads what it requires from there, so nothing has to be fetched.
+            environment.set_known_object(object);
+            seen.push(id);
+            continue;
         }
-        let target = if Some(id) == object_selections {
+
+        let target = if is_for_object {
             ChildQueryPlanTarget::CurrentObjectResult
         } else if Some(id) == query_selections {
             ChildQueryPlanTarget::CurrentQueryResult
@@ -578,26 +581,30 @@ pub fn launch_query_plan(
         seen_here.push(child_id);
     }
 
-    let (parameters, plan, resolved) = (parameters.clone(), plan.clone(), resolved.clone());
-    parameters.scope().clone().launch(async move {
-        let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target);
-        let source = VariableSource {
-            context: parameters.engine_execution_context(),
-            arguments: match &target {
-                // The check of a type does not know the field that gave the object.
-                ChildQueryPlanTarget::ResolvedFieldObjectResult { .. } => Arc::default(),
-                _ => parameters.step_info.arguments()?,
-            },
-            current_result,
-            query_result,
-            resolved,
-        };
-        let variables = source.resolve(&plan).await?;
-        let child = parameters.for_child_plan(&plan, variables, target)?;
-        let mode = mode_for(&child, child.current_object_engine_result.object_type());
-        fetch_object(&child, mode)?.wait().await
-    });
+    let scope = parameters.scope();
+    scope.launch(run_query_plan(parameters.clone(), plan.clone(), target, resolved.clone()));
     Ok(())
+}
+
+/// Resolves the variables of a plan and then fetches its fields, with everything below them.
+async fn run_query_plan(
+    parameters: Arc<ExecutionParameters>,
+    plan: Arc<QueryPlan>,
+    target: ChildQueryPlanTarget,
+    resolved: Arc<ResolvedVariables>,
+) -> Outcome<()> {
+    let arguments = match &target {
+        // The check of a type does not know the field that gave the object.
+        ChildQueryPlanTarget::ResolvedFieldObjectResult { .. } => Arc::default(),
+        _ => parameters.step_info.arguments()?,
+    };
+    let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target);
+    let context = parameters.engine_execution_context();
+    let source = VariableSource { context, arguments, current_result, query_result, resolved };
+    let variables = source.resolve(&plan).await?;
+    let child = parameters.for_child_plan(&plan, variables, target)?;
+    let mode = mode_for(&child, child.current_object_engine_result.object_type());
+    fetch_object(&child, mode)?.wait().await
 }
 
 /// Gives the cell the access check, and the result if it is there at once. Otherwise returns the future for the value.
@@ -1082,6 +1089,23 @@ pub(crate) fn fetch_plain_list(
     in_background(|waiters| fetch_list_items(&cells, &list.item_type, field, parameters, true, waiters))
 }
 
+/// The parameters to execute the fields of an object that a field resolved to. A `@parent` field goes back to the
+/// place of the object that contains the current one.
+fn parameters_of_object(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    object: &ObjectEngineResult,
+    source: &EngineValue,
+) -> Outcome<Arc<ExecutionParameters>> {
+    if !is_parent_field(parameters.step_info.field_definition()?) {
+        return parameters.for_object_traversal(field, object, source);
+    }
+    let Some(parent) = ParentFieldValue::of(source) else {
+        return Err(internal_error(format!("Expected ParentFieldValue but got {}", kind_of(source))));
+    };
+    parameters.for_parent_field_traversal(field, &parent.parameters)
+}
+
 /// Fetches the fields of the object, or of the objects in the list, that a field resolved to.
 ///
 /// Leaves, nulls and lists that are in memory have nothing below them that has to be fetched.
@@ -1106,13 +1130,7 @@ fn fetch_nested_object(
         }
         (EngineResult::Object(object), _) => {
             let source = &result.original_source;
-            let object_parameters = if is_parent_field(parameters.step_info.field_definition()?) {
-                let parent = ParentFieldValue::of(source)
-                    .ok_or_else(|| internal_error(format!("Expected ParentFieldValue but got {}", kind_of(source))))?;
-                parameters.for_parent_field_traversal(field, &parent.parameters)?
-            } else {
-                parameters.for_object_traversal(field, object, source)?
-            };
+            let object_parameters = parameters_of_object(parameters, field, object, source)?;
             let mode = mode_for(parameters, object.object_type());
             if !needs_new_stack(parameters) {
                 return dispatch_object(&object_parameters, mode, waiters);
