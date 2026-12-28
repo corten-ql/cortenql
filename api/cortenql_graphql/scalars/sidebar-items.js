@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CoercionStage"],"fn":["java_string","parse_enum_literal","parse_enum_value","scalar_type"],"static":["BACKING_DATA","BIG_DECIMAL","BIG_INTEGER","BOOLEAN","BYTE","CORTENQL_STANDARD_SCALARS","DATE","DATE_TIME","FLOAT","ID","INT","JSON","LONG","SHORT","STRING","TIME"],"struct":["CoercingException","ScalarType"]};

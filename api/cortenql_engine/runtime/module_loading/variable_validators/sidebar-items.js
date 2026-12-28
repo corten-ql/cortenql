@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["validate_conditions_use_no_fields","validate_declared_types","validate_variables_from_arguments","validate_variables_from_fields","validate_variables_have_one_type"]};

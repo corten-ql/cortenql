@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"macro":[["graphql_abstract",1],["graphql_enum",1],["graphql_fields",1],["graphql_input",1],["graphql_object",1],["resolvers",1]],"mod":["api","runtime"]};

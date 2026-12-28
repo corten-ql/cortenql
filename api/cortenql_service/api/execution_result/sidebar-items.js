@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ExecutionResult","IncrementalEntry"],"struct":["CompletedEntry","InitialResult","ObjectIncrementalEntry","OperationResult","PendingEntry","StandardResult","UpdateResult"]};

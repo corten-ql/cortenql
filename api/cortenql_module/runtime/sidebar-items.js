@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"attr":["fragment","provide","resolver"],"macro":[["resolvers",1]],"mod":["access_checks","registration","resolvers"]};

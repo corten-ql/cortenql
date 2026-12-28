@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["traverse"],"struct":["FilterChildrenVisitor","FilterInaccessibleFieldsVisitor","SchemaTransformations","TypeRemovalVisitor","ValidateScopesVisitor","VisitedType"],"trait":["SchemaVisitor"],"type":["MetadataLookup"]};

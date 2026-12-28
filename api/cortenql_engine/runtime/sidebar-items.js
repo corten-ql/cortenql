@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["cache_weight","instrumentation","module_loading","query_plan","resolvers","select"]};

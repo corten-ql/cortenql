@@ -1,0 +1,168 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/graphql/src/schema/validation.rs`."><title>validation.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="cortenql_graphql" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../../../theme.css"><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, and light if there is none, as there.
+(function () {
+  var theme = "";
+  try {
+    theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+  } catch (error) {}
+  var dark = theme === "coal" || theme === "navy" || theme === "ayu";
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+})();
+</script>
+
+<nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">cortenql_graphql/schema/</div>validation.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Walks a schema and lets rules report what is wrong with it.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! [`validate`] runs [`ValidationRule`]s over a `CortenQLSchema` and returns the [`SchemaValidationError`]s they
+<a href=#4 id=4 data-nosnippet>4</a>//! report through the [`ValidationContext`]. The submodules hold the rules, and [`default_schema_validator`] has the
+<a href=#5 id=5 data-nosnippet>5</a>//! list of all of them.
+<a href=#6 id=6 data-nosnippet>6</a></span><span class="kw">pub mod </span>connection_rules;
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">pub mod </span>default_schema_validator;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">pub mod </span>inaccessible_fields_rule;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">pub mod </span>namespace_type_constraints_rule;
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">pub mod </span>parent_field_constraints_rule;
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">pub mod </span>type_rules;
+<a href=#12 id=12 data-nosnippet>12</a>
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>std::collections::HashMap;
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>std::fmt;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>std::rc::Rc;
+<a href=#16 id=16 data-nosnippet>16</a>
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span><span class="kw">crate</span>::schema::cortenql_schema::{Arg, CortenQLSchema, Definition, Field, TypeDef, TypeDefKind};
+<a href=#18 id=18 data-nosnippet>18</a>
+<a href=#19 id=19 data-nosnippet>19</a><span class="doccomment">/// Something a [`ValidationRule`] found wrong with a schema.
+<a href=#20 id=20 data-nosnippet>20</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+<a href=#21 id=21 data-nosnippet>21</a></span><span class="kw">pub struct </span>SchemaValidationError {
+<a href=#22 id=22 data-nosnippet>22</a>    <span class="doccomment">/// A stable identifier of the kind of problem, chosen by the rule.
+<a href=#23 id=23 data-nosnippet>23</a>    </span><span class="kw">pub </span>code: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#24 id=24 data-nosnippet>24</a>    <span class="doccomment">/// What is wrong, for people.
+<a href=#25 id=25 data-nosnippet>25</a>    </span><span class="kw">pub </span>message: String,
+<a href=#26 id=26 data-nosnippet>26</a>    <span class="doccomment">/// The part of the schema the problem is in.
+<a href=#27 id=27 data-nosnippet>27</a>    </span><span class="kw">pub </span>location: SchemaLocation,
+<a href=#28 id=28 data-nosnippet>28</a>}
+<a href=#29 id=29 data-nosnippet>29</a>
+<a href=#30 id=30 data-nosnippet>30</a><span class="doccomment">/// A part of the schema, such as `Type.field`, and the file it is in.
+<a href=#31 id=31 data-nosnippet>31</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+<a href=#32 id=32 data-nosnippet>32</a></span><span class="kw">pub struct </span>SchemaLocation {
+<a href=#33 id=33 data-nosnippet>33</a>    <span class="doccomment">/// The names that lead to the part, such as `["Type", "field", "arg"]`.
+<a href=#34 id=34 data-nosnippet>34</a>    </span><span class="kw">pub </span>path: Vec&lt;String&gt;,
+<a href=#35 id=35 data-nosnippet>35</a>    <span class="doccomment">/// The name of the file the part is in, if known.
+<a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">pub </span>source_name: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#37 id=37 data-nosnippet>37</a>}
+<a href=#38 id=38 data-nosnippet>38</a><span class="kw">impl </span>SchemaLocation {
+<a href=#39 id=39 data-nosnippet>39</a>    <span class="doccomment">/// A location with the given path and no file.
+<a href=#40 id=40 data-nosnippet>40</a>    </span><span class="kw">pub fn </span>new(path: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str]) -&gt; <span class="self">Self </span>{
+<a href=#41 id=41 data-nosnippet>41</a>        <span class="self">Self </span>{ path: path.iter().map(|it| (<span class="kw-2">*</span>it).to_owned()).collect(), source_name: <span class="prelude-val">None </span>}
+<a href=#42 id=42 data-nosnippet>42</a>    }
+<a href=#43 id=43 data-nosnippet>43</a>    <span class="doccomment">/// The location of a type, in the file of its base definition.
+<a href=#44 id=44 data-nosnippet>44</a>    </span><span class="kw">pub fn </span>of_type(def: TypeDef&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="self">Self </span>{
+<a href=#45 id=45 data-nosnippet>45</a>        <span class="self">Self</span>::new(<span class="kw-2">&amp;</span>[def.name()]).in_file(def.source_name())
+<a href=#46 id=46 data-nosnippet>46</a>    }
+<a href=#47 id=47 data-nosnippet>47</a>    <span class="doccomment">/// The location `Type.field`, in the file of the definition or extension that declares the field.
+<a href=#48 id=48 data-nosnippet>48</a>    </span><span class="kw">pub fn </span>of_field(field: Field&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="self">Self </span>{
+<a href=#49 id=49 data-nosnippet>49</a>        <span class="self">Self</span>::new(<span class="kw-2">&amp;</span>[field.containing_def().name(), field.name()]).in_file(field.source_name())
+<a href=#50 id=50 data-nosnippet>50</a>    }
+<a href=#51 id=51 data-nosnippet>51</a>    <span class="doccomment">/// The location `Type.field.arg`, in the file of the field.
+<a href=#52 id=52 data-nosnippet>52</a>    </span><span class="kw">pub fn </span>of_field_arg(field: Field&lt;<span class="lifetime">'_</span>&gt;, arg: Arg&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="self">Self </span>{
+<a href=#53 id=53 data-nosnippet>53</a>        <span class="self">Self</span>::new(<span class="kw-2">&amp;</span>[field.containing_def().name(), field.name(), arg.name()]).in_file(arg.source_name())
+<a href=#54 id=54 data-nosnippet>54</a>    }
+<a href=#55 id=55 data-nosnippet>55</a>    <span class="doccomment">/// The same path in another file, or in none.
+<a href=#56 id=56 data-nosnippet>56</a>    </span><span class="kw">pub fn </span>in_file(<span class="self">self</span>, source_name: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;) -&gt; <span class="self">Self </span>{
+<a href=#57 id=57 data-nosnippet>57</a>        <span class="self">Self </span>{ source_name: source_name.map(Into::into), ..<span class="self">self </span>}
+<a href=#58 id=58 data-nosnippet>58</a>    }
+<a href=#59 id=59 data-nosnippet>59</a>}
+<a href=#60 id=60 data-nosnippet>60</a><span class="kw">impl </span>fmt::Display <span class="kw">for </span>SchemaLocation {
+<a href=#61 id=61 data-nosnippet>61</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href=#62 id=62 data-nosnippet>62</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(file) = <span class="kw-2">&amp;</span><span class="self">self</span>.source_name {
+<a href=#63 id=63 data-nosnippet>63</a>            <span class="macro">write!</span>(f, <span class="string">"{file}:"</span>)<span class="question-mark">?</span>;
+<a href=#64 id=64 data-nosnippet>64</a>        }
+<a href=#65 id=65 data-nosnippet>65</a>        f.write_str(<span class="kw-2">&amp;</span><span class="self">self</span>.path.join(<span class="string">"."</span>))
+<a href=#66 id=66 data-nosnippet>66</a>    }
+<a href=#67 id=67 data-nosnippet>67</a>}
+<a href=#68 id=68 data-nosnippet>68</a>
+<a href=#69 id=69 data-nosnippet>69</a><span class="doccomment">/// Is called for each part of a schema. A rule implements the methods it needs.
+<a href=#70 id=70 data-nosnippet>70</a></span><span class="kw">pub trait </span>ValidationRule: Send + Sync {
+<a href=#71 id=71 data-nosnippet>71</a>    <span class="doccomment">/// Called once per walk, before any part of the schema.
+<a href=#72 id=72 data-nosnippet>72</a>    </span><span class="kw">fn </span>visit_schema(<span class="kw-2">&amp;</span><span class="self">self</span>, _context: <span class="kw-2">&amp;mut </span>ValidationContext&lt;<span class="lifetime">'_</span>&gt;) {}
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="doccomment">/// Called for every scalar type.
+<a href=#74 id=74 data-nosnippet>74</a>    </span><span class="kw">fn </span>visit_scalar&lt;<span class="lifetime">'s</span>&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, _context: <span class="kw-2">&amp;mut </span>ValidationContext&lt;<span class="lifetime">'s</span>&gt;, _scalar: TypeDef&lt;<span class="lifetime">'s</span>&gt;) {}
+<a href=#75 id=75 data-nosnippet>75</a>    <span class="doccomment">/// Called for every union type.
+<a href=#76 id=76 data-nosnippet>76</a>    </span><span class="kw">fn </span>visit_union&lt;<span class="lifetime">'s</span>&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, _context: <span class="kw-2">&amp;mut </span>ValidationContext&lt;<span class="lifetime">'s</span>&gt;, _union: TypeDef&lt;<span class="lifetime">'s</span>&gt;) {}
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="doccomment">/// Called for every interface type.
+<a href=#78 id=78 data-nosnippet>78</a>    </span><span class="kw">fn </span>visit_interface&lt;<span class="lifetime">'s</span>&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, _context: <span class="kw-2">&amp;mut </span>ValidationContext&lt;<span class="lifetime">'s</span>&gt;, _interface: TypeDef&lt;<span class="lifetime">'s</span>&gt;) {}
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="doccomment">/// Called for every object type.
+<a href=#80 id=80 data-nosnippet>80</a>    </span><span class="kw">fn </span>visit_object&lt;<span class="lifetime">'s</span>&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, _context: <span class="kw-2">&amp;mut </span>ValidationContext&lt;<span class="lifetime">'s</span>&gt;, _object: TypeDef&lt;<span class="lifetime">'s</span>&gt;) {}
+<a href=#81 id=81 data-nosnippet>81</a>    <span class="doccomment">/// Called for every field of an object, interface or input, after the type itself.
+<a href=#82 id=82 data-nosnippet>82</a>    </span><span class="kw">fn </span>visit_field&lt;<span class="lifetime">'s</span>&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, _context: <span class="kw-2">&amp;mut </span>ValidationContext&lt;<span class="lifetime">'s</span>&gt;, _field: Field&lt;<span class="lifetime">'s</span>&gt;) {}
+<a href=#83 id=83 data-nosnippet>83</a>    <span class="doccomment">/// Called for every argument of a field, after the field itself.
+<a href=#84 id=84 data-nosnippet>84</a>    </span><span class="kw">fn </span>visit_field_arg&lt;<span class="lifetime">'s</span>&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, _context: <span class="kw-2">&amp;mut </span>ValidationContext&lt;<span class="lifetime">'s</span>&gt;, _field: Field&lt;<span class="lifetime">'s</span>&gt;, _arg: Arg&lt;<span class="lifetime">'s</span>&gt;) {}
+<a href=#85 id=85 data-nosnippet>85</a>}
+<a href=#86 id=86 data-nosnippet>86</a>
+<a href=#87 id=87 data-nosnippet>87</a><span class="doccomment">/// The fields of a schema by the name of the type that they return, without lists.
+<a href=#88 id=88 data-nosnippet>88</a></span><span class="kw">pub type </span>FieldsByType&lt;<span class="lifetime">'s</span>&gt; = HashMap&lt;<span class="kw-2">&amp;</span><span class="lifetime">'s </span>str, Vec&lt;Field&lt;<span class="lifetime">'s</span>&gt;&gt;&gt;;
+<a href=#89 id=89 data-nosnippet>89</a>
+<a href=#90 id=90 data-nosnippet>90</a><span class="doccomment">/// The schema, and the errors found so far.
+<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">pub struct </span>ValidationContext&lt;<span class="lifetime">'s</span>&gt; {
+<a href=#92 id=92 data-nosnippet>92</a>    schema: <span class="kw-2">&amp;</span><span class="lifetime">'s </span>CortenQLSchema,
+<a href=#93 id=93 data-nosnippet>93</a>    fields_by_type: Rc&lt;FieldsByType&lt;<span class="lifetime">'s</span>&gt;&gt;,
+<a href=#94 id=94 data-nosnippet>94</a>    errors: Vec&lt;SchemaValidationError&gt;,
+<a href=#95 id=95 data-nosnippet>95</a>}
+<a href=#96 id=96 data-nosnippet>96</a><span class="kw">impl</span>&lt;<span class="lifetime">'s</span>&gt; ValidationContext&lt;<span class="lifetime">'s</span>&gt; {
+<a href=#97 id=97 data-nosnippet>97</a>    <span class="doccomment">/// A context for `schema` without errors.
+<a href=#98 id=98 data-nosnippet>98</a>    </span><span class="kw">fn </span>new(schema: <span class="kw-2">&amp;</span><span class="lifetime">'s </span>CortenQLSchema) -&gt; <span class="self">Self </span>{
+<a href=#99 id=99 data-nosnippet>99</a>        <span class="kw">let </span><span class="kw-2">mut </span>fields_by_type = FieldsByType::new();
+<a href=#100 id=100 data-nosnippet>100</a>        <span class="kw">for </span>field <span class="kw">in </span>schema.types().flat_map(|def| def.fields()) {
+<a href=#101 id=101 data-nosnippet>101</a>            fields_by_type.entry(field.base_type().name()).or_default().push(field);
+<a href=#102 id=102 data-nosnippet>102</a>        }
+<a href=#103 id=103 data-nosnippet>103</a>        <span class="self">Self </span>{ schema, fields_by_type: Rc::new(fields_by_type), errors: <span class="macro">vec!</span>[] }
+<a href=#104 id=104 data-nosnippet>104</a>    }
+<a href=#105 id=105 data-nosnippet>105</a>    <span class="doccomment">/// The schema being validated.
+<a href=#106 id=106 data-nosnippet>106</a>    </span><span class="kw">pub fn </span>schema(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'s </span>CortenQLSchema {
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="self">self</span>.schema
+<a href=#108 id=108 data-nosnippet>108</a>    }
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="doccomment">/// Which fields lead to a type.
+<a href=#110 id=110 data-nosnippet>110</a>    </span><span class="kw">pub fn </span>fields_by_type(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Rc&lt;FieldsByType&lt;<span class="lifetime">'s</span>&gt;&gt; {
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="self">self</span>.fields_by_type.clone()
+<a href=#112 id=112 data-nosnippet>112</a>    }
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="doccomment">/// Reports a problem. Nothing is deduplicated.
+<a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub fn </span>report_error(<span class="kw-2">&amp;mut </span><span class="self">self</span>, code: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, message: <span class="kw">impl </span>Into&lt;String&gt;, location: SchemaLocation) {
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="self">self</span>.errors.push(SchemaValidationError { code, message: message.into(), location });
+<a href=#116 id=116 data-nosnippet>116</a>    }
+<a href=#117 id=117 data-nosnippet>117</a>
+<a href=#118 id=118 data-nosnippet>118</a>    <span class="doccomment">/// Calls all rules for a part of the schema before it goes on to the next part.
+<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="kw">fn </span>walk_schema(<span class="kw-2">&amp;mut </span><span class="self">self</span>, rules: <span class="kw-2">&amp;</span>[Box&lt;<span class="kw">dyn </span>ValidationRule&gt;]) {
+<a href=#120 id=120 data-nosnippet>120</a>        rules.iter().for_each(|rule| rule.visit_schema(<span class="self">self</span>));
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw">for </span>def <span class="kw">in </span><span class="self">self</span>.schema.types() {
+<a href=#122 id=122 data-nosnippet>122</a>            rules.iter().for_each(|rule| <span class="kw">match </span>def.kind() {
+<a href=#123 id=123 data-nosnippet>123</a>                TypeDefKind::Scalar =&gt; rule.visit_scalar(<span class="self">self</span>, def),
+<a href=#124 id=124 data-nosnippet>124</a>                TypeDefKind::Union =&gt; rule.visit_union(<span class="self">self</span>, def),
+<a href=#125 id=125 data-nosnippet>125</a>                TypeDefKind::Interface =&gt; rule.visit_interface(<span class="self">self</span>, def),
+<a href=#126 id=126 data-nosnippet>126</a>                TypeDefKind::Object =&gt; rule.visit_object(<span class="self">self</span>, def),
+<a href=#127 id=127 data-nosnippet>127</a>                TypeDefKind::Enum | TypeDefKind::Input =&gt; {}
+<a href=#128 id=128 data-nosnippet>128</a>            });
+<a href=#129 id=129 data-nosnippet>129</a>            <span class="kw">for </span>field <span class="kw">in </span>def.fields() {
+<a href=#130 id=130 data-nosnippet>130</a>                rules.iter().for_each(|rule| rule.visit_field(<span class="self">self</span>, field));
+<a href=#131 id=131 data-nosnippet>131</a>                <span class="kw">for </span>arg <span class="kw">in </span>field.args() {
+<a href=#132 id=132 data-nosnippet>132</a>                    rules.iter().for_each(|rule| rule.visit_field_arg(<span class="self">self</span>, field, arg));
+<a href=#133 id=133 data-nosnippet>133</a>                }
+<a href=#134 id=134 data-nosnippet>134</a>            }
+<a href=#135 id=135 data-nosnippet>135</a>        }
+<a href=#136 id=136 data-nosnippet>136</a>    }
+<a href=#137 id=137 data-nosnippet>137</a>}
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a><span class="doccomment">/// What the rules report about the schema, in the order they report it.
+<a href=#140 id=140 data-nosnippet>140</a></span><span class="kw">pub fn </span>validate(schema: <span class="kw-2">&amp;</span>CortenQLSchema, rules: <span class="kw-2">&amp;</span>[Box&lt;<span class="kw">dyn </span>ValidationRule&gt;]) -&gt; Vec&lt;SchemaValidationError&gt; {
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">let </span><span class="kw-2">mut </span>context = ValidationContext::new(schema);
+<a href=#142 id=142 data-nosnippet>142</a>    context.walk_schema(rules);
+<a href=#143 id=143 data-nosnippet>143</a>    context.errors
+<a href=#144 id=144 data-nosnippet>144</a>}
+</code></pre></div></section></main></body></html>

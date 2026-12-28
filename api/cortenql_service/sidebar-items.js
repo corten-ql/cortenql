@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["api","builder","cortenql","document_provider","engine_registry","graphiql_html","schema_configuration","schema_registry"]};

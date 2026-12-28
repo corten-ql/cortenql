@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["from_files","from_sdl","from_sources"],"struct":["CortenQLSchemaLoadException"]};

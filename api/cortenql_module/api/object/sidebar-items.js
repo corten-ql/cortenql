@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["EngineObjectRef"],"fn":["to_object"],"struct":["ObjectBase"],"trait":["Object"]};

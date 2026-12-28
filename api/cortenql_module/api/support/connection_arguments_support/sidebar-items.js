@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["backward_offset_limit","backward_requires_total_count","forward_offset_limit","multidirectional_offset_limit","multidirectional_requires_total_count","validate_backward","validate_forward","validate_multidirectional"],"struct":["OffsetLimit"]};

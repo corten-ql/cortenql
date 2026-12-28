@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ResolverType"],"struct":["ModuleMetadata","ResolverMetadata"]};

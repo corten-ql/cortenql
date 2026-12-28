@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["validate_mutation_is_not_selective","validate_resolver_selection_types"]};

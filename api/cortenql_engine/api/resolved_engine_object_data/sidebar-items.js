@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["find_selection"],"struct":["EngineObjectDataBuilder","RenamedSelection","ResolvedEngineObjectData","TypeInfo"],"type":["RenamedSelections"]};

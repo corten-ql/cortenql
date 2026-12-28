@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["document_weight","text_key"],"struct":["Weighed"]};

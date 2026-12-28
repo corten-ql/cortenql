@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["ModuleResolvers"],"type":["CreateExecutor","FieldExecutors","NodeExecutors"]};

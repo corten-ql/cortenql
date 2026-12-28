@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["validate"],"mod":["connection_rules","default_schema_validator","inaccessible_fields_rule","namespace_type_constraints_rule","parent_field_constraints_rule","type_rules"],"struct":["SchemaLocation","SchemaValidationError","ValidationContext"],"trait":["ValidationRule"],"type":["FieldsByType"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_LEVELS"],"fn":["is_introspection"],"struct":["Measure","QuerySize"]};

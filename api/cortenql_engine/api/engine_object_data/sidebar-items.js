@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["NodeReference","RootFieldReference"],"trait":["EngineObject","EngineObjectData","SyncEngineObjectData"],"type":["GraphQLObjectType"]};

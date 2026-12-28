@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["create_selections","create_selections_from_text","project_owned_selections","relation","to_document","to_fragment_definition"],"struct":["EngineSelectionSetImpl","ProjectedEngineSelectionSet"]};

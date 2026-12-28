@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Selection","VariableUse"],"fn":["flatten_index"],"mod":["cached","factory"],"struct":["Field","FieldChildPlan","FragmentDefinition","FragmentSpread","Fragments","InlineFragment","NoChildPlans","QueryPlan","SelectionSet","SelectionVariableReference"],"trait":["FieldTypeChildPlans"],"type":["QueryPlanIndex"]};

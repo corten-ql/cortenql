@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["graphiql_html","graphiql_resource"],"struct":["GraphiQLHtmlConfig"]};

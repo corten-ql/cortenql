@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ScopeConfig"],"fn":["scopes_of"],"struct":["SchemaConfiguration"]};

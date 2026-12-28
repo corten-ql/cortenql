@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["FieldContext","NodeContext","ResolverContext","SubscriptionContext","VariablesContext"]};

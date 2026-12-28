@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["validate_checker_is_not_on_parent_field","validate_checker_selection_types","validate_checker_selects_no_parent_fields"]};
