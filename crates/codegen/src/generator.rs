@@ -86,21 +86,21 @@ pub(crate) fn generate_with(
     let mut generator = Generator::new(schema, api.text(), foreign);
     for ty in generator.types.clone() {
         match ty {
-            ExtendedType::Object(object) => generator.object(ty, object)?,
+            ExtendedType::Object(object) => generator.write_object(ty, object)?,
             ExtendedType::Interface(interface) => {
                 let objects = schema.types.values().filter_map(ExtendedType::as_object);
                 let members = objects.filter(|object| implements(&object.implements_interfaces, &interface.name));
                 let members = members.map(|object| object.name.clone()).collect();
                 let fields = interface.fields.values().filter(|field| generator.is_usable(field));
                 let fields = fields.map(|field| &***field).collect();
-                generator.abstract_type(ty, members, fields)?;
+                generator.write_abstract_type(ty, members, fields)?;
             }
             ExtendedType::Union(union) => {
                 let members = union.members.iter().map(|member| member.name.clone()).collect();
-                generator.abstract_type(ty, members, vec![])?;
+                generator.write_abstract_type(ty, members, vec![])?;
             }
-            ExtendedType::Enum(definition) => generator.enum_type(definition),
-            ExtendedType::InputObject(input) => generator.input_object(input)?,
+            ExtendedType::Enum(definition) => generator.write_enum(definition),
+            ExtendedType::InputObject(input) => generator.write_input_object(input)?,
             ExtendedType::Scalar(_) => {}
         }
     }
@@ -108,6 +108,8 @@ pub(crate) fn generate_with(
 }
 
 /// The state while the code is written: the names that are taken, and the code so far.
+///
+/// Functions called `write_...` append to the code. All others only look something up.
 struct Generator<'a> {
     schema: &'a GraphQLSchema,
     /// The types to generate code for.
@@ -390,7 +392,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
-    fn docs(&mut self, indent: &str, description: Option<&str>, fallback: &str) {
+    fn write_docs(&mut self, indent: &str, description: Option<&str>, fallback: &str) {
         let Some(description) = description.filter(|text| !text.trim().is_empty()) else {
             emit!(self, "{indent}/// {fallback}");
             return;
@@ -420,22 +422,26 @@ impl<'a> Generator<'a> {
     }
 
     /// An enum with its values in PascalCase.
-    fn enum_type(&mut self, definition: &EnumType) {
+    fn write_enum(&mut self, definition: &EnumType) {
         let api = self.api;
         emit!(self, "\n{api}::graphql_enum! {{");
-        self.docs("    ", definition.description.as_deref(), &format!("The enum `{}` of the schema.", definition.name));
+        self.write_docs(
+            "    ",
+            definition.description.as_deref(),
+            &format!("The enum `{}` of the schema.", definition.name),
+        );
         emit!(self, "    pub enum {} = \"{}\" {{", self.names[&definition.name], definition.name);
         let names = definition.values.keys().map(Name::as_str);
         let names = Scope::default().add_all(names, enum_value_name);
         for (value, name) in definition.values.values().zip(names) {
-            self.docs("        ", value.description.as_deref(), &format!("`{}` in the schema.", value.value));
+            self.write_docs("        ", value.description.as_deref(), &format!("`{}` in the schema.", value.value));
             emit!(self, "        {} = \"{}\",", name, value.value);
         }
         emit!(self, "    }}\n}}");
     }
 
     /// A setter on the builder for each field.
-    fn builder_setters(&mut self, builder: &str, accessors: &[Accessor]) {
+    fn write_builder_setters(&mut self, builder: &str, accessors: &[Accessor]) {
         let api = self.api;
         emit!(self, "impl {builder} {{");
         for Accessor { name, function, ty, base, .. } in accessors {
@@ -449,11 +455,11 @@ impl<'a> Generator<'a> {
     }
 
     /// Two getters for each field: one that gives `None` for a failed field, and one that gives the failure.
-    fn output_getters(&mut self, name: &str, base: &str, accessors: &[Accessor]) {
+    fn write_output_getters(&mut self, name: &str, base: &str, accessors: &[Accessor]) {
         let (api, none) = (self.api, self.standard("None"));
         emit!(self, "impl {name} {{");
         for Accessor { name, description, function, strict_function, ty, base: base_type } in accessors {
-            self.docs("    ", *description, &format!("The field `{name}`."));
+            self.write_docs("    ", *description, &format!("The field `{name}`."));
             emit!(self, "    ///\n    /// `None` if the value is null or the field failed.");
             emit!(self, "    /// Fails if the field is not there, as when it was not selected.");
             let soft = format!("{}<{}>", self.standard("Option"), self.non_null_text(ty, base_type, Place::TopLevel));
@@ -469,7 +475,7 @@ impl<'a> Generator<'a> {
 
     /// Opens the module with the markers for the fields of a type. Gives its name, and the names of
     /// the markers.
-    fn field_module(&mut self, parent: &str, accessors: &[Accessor], is_output: bool) -> (String, Vec<String>) {
+    fn write_field_module(&mut self, parent: &str, accessors: &[Accessor], is_output: bool) -> (String, Vec<String>) {
         let api = self.api;
         let module = self.modules[parent].clone();
         emit!(
@@ -504,14 +510,14 @@ impl<'a> Generator<'a> {
     }
 
     /// An implementation of a trait of `cortenql_module` with this body.
-    fn implement(&mut self, trait_name: &str, name: &str, body: &str) {
+    fn write_impl(&mut self, trait_name: &str, name: &str, body: &str) {
         let api = self.api;
         let body = if body.is_empty() { "{}".to_owned() } else { format!("{{\n{body}\n}}") };
         emit!(self, "impl {api}::{trait_name} for {name} {body}");
     }
 
     /// An interface or union: an enum of its object types, with getters for the fields of an interface.
-    fn abstract_type(
+    fn write_abstract_type(
         &mut self,
         ty: &ExtendedType,
         members: Vec<Name>,
@@ -522,34 +528,38 @@ impl<'a> Generator<'a> {
         let accessors = self.output_accessors(ty, fields)?;
         emit!(self, "\n{api}::graphql_abstract! {{");
         let kind = if matches!(ty, ExtendedType::Union(_)) { "union" } else { "interface" };
-        self.docs("    ", ty.description().map(|it| &**it), &format!("The {kind} `{}` of the schema.", ty.name()));
+        self.write_docs(
+            "    ",
+            ty.description().map(|it| &**it),
+            &format!("The {kind} `{}` of the schema.", ty.name()),
+        );
         let members: Vec<_> = members.iter().map(|member| &*self.names[member]).collect();
         let members = members.join(", ");
         emit!(self, "    pub enum {name} = \"{}\" {{ {members} }}\n}}", ty.name());
         if is_node(ty) {
-            self.implement("reflect::NodeOutput", &name, "");
+            self.write_impl("reflect::NodeOutput", &name, "");
         }
         if !accessors.is_empty() {
-            self.output_getters(&name, "self.base()", &accessors);
+            self.write_output_getters(&name, "self.base()", &accessors);
         }
-        self.field_module(&name, &accessors, true);
+        self.write_field_module(&name, &accessors, true);
         Ok(())
     }
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
-    fn object(&mut self, ty: &ExtendedType, object: &ObjectType) -> Result<(), Throwable> {
+    fn write_object(&mut self, ty: &ExtendedType, object: &ObjectType) -> Result<(), Throwable> {
         let api = self.api;
         let name = self.names[&object.name].clone();
         let builder = self.scope.add(format!("{name}Builder"));
         let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
         let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field))?;
         emit!(self, "\n{api}::graphql_object! {{");
-        self.docs("    ", object.description.as_deref(), &format!("The type `{}` of the schema.", object.name));
+        self.write_docs("    ", object.description.as_deref(), &format!("The type `{}` of the schema.", object.name));
         emit!(self, "    pub struct {name} = \"{}\", {builder};\n}}", object.name);
-        self.output_getters(&name, "self.0", &accessors);
-        self.builder_setters(&builder, &accessors);
-        self.object_traits(ty, object, &name, &builder, &accessors)?;
-        let (module, markers) = self.field_module(&name, &accessors, true);
+        self.write_output_getters(&name, "self.0", &accessors);
+        self.write_builder_setters(&builder, &accessors);
+        self.write_object_traits(ty, object, &name, &builder, &accessors)?;
+        let (module, markers) = self.write_field_module(&name, &accessors, true);
         let path = path_from_query_root(self.schema, object)?;
         for (field, marker) in fields.into_iter().zip(markers) {
             let marker = format!("{module}::{marker}");
@@ -559,7 +569,7 @@ impl<'a> Generator<'a> {
             let arguments = if field.arguments.is_empty() {
                 format!("{api}::input::NoArguments")
             } else {
-                self.arguments(object, field)?
+                self.write_arguments(object, field)?
             };
             if let Some(path) = root_path {
                 let path: Vec<_> = path.iter().chain([&field.name]).map(|name| format!("\"{name}\"")).collect();
@@ -567,17 +577,17 @@ impl<'a> Generator<'a> {
                     "    type Arguments = {arguments};\n    const PATH: &'static [&'static str] = &[{}];",
                     path.join(", ")
                 );
-                self.implement("reflect::RootObjectField", &marker, &body);
+                self.write_impl("reflect::RootObjectField", &marker, &body);
             }
             if let Some(resolver) = resolver {
-                self.resolver_field(object, field, &marker, &arguments, resolver)?;
+                self.write_resolver_field(object, field, &marker, &arguments, resolver)?;
             }
         }
         Ok(())
     }
 
     /// The traits that say what an object is: a node, a root type, an edge or a connection.
-    fn object_traits(
+    fn write_object_traits(
         &mut self,
         ty: &ExtendedType,
         object: &ObjectType,
@@ -587,15 +597,15 @@ impl<'a> Generator<'a> {
     ) -> Result<(), Throwable> {
         let api = self.api;
         if is_node(ty) {
-            self.implement("reflect::NodeOutput", name, "");
-            self.implement("reflect::NodeObject", name, "");
+            self.write_impl("reflect::NodeOutput", name, "");
+            self.write_impl("reflect::NodeObject", name, "");
             if let Some(resolver) = ResolverConfig::of(&object.directives.0) {
                 let body = format!("    const IS_SELECTIVE: bool = {};", resolver.is_selective);
-                self.implement("resolver::ResolverNode", name, &body);
+                self.write_impl("resolver::ResolverNode", name, &body);
                 let kind = if resolver.is_batching { "BatchedNode" } else { "UnbatchedNode" };
-                self.implement(&format!("resolver::{kind}"), name, "");
+                self.write_impl(&format!("resolver::{kind}"), name, "");
                 if resolver.is_selective {
-                    self.implement("resolver::SelectiveNode", name, "");
+                    self.write_impl("resolver::SelectiveNode", name, "");
                 }
             }
         }
@@ -603,37 +613,37 @@ impl<'a> Generator<'a> {
         let (is_query, is_mutation) =
             (is_root(&self.schema.schema_definition.query), is_root(&self.schema.schema_definition.mutation));
         if is_query {
-            self.implement("reflect::Query", name, "");
+            self.write_impl("reflect::Query", name, "");
         }
         if is_mutation {
-            self.implement("reflect::Mutation", name, "");
+            self.write_impl("reflect::Mutation", name, "");
         }
         let find = |field: &str| accessors.iter().find(|accessor| accessor.name == field);
         if is_edge(object) {
             let node =
                 find("node").ok_or_else(|| invalid(format!("@edge type {} has no `node` field.", object.name)))?;
             let node = self.non_null_text(node.ty, &node.base, Place::TopLevel);
-            self.implement("reflect::Edge", name, &format!("    type Node = {node};"));
+            self.write_impl("reflect::Edge", name, &format!("    type Node = {node};"));
         }
         if is_connection(object) {
             let edges = find("edges").ok_or_else(|| {
                 invalid(format!("Connection type '{}' has @connection directive but no edge type", object.name))
             })?;
             let edge = self.base_text(&edges.base, Place::TopLevel);
-            self.implement("reflect::Connection", name, &format!("    type Edge = {edge};"));
+            self.write_impl("reflect::Connection", name, &format!("    type Edge = {edge};"));
             let object_builder = format!("{api}::object_builder::ObjectBuilder<{name}>");
             let body = format!(
                 "    type Connection = {name};\n    \
                  fn object_builder(&mut self) -> &mut {object_builder} {{\n        \
                  &mut self.0\n    }}"
             );
-            self.implement("connection::ConnectionBuilder", builder, &body);
+            self.write_impl("connection::ConnectionBuilder", builder, &body);
         }
         Ok(())
     }
 
     /// The traits of a field marker with `@resolver`, which decide the kind of resolver that fits it.
-    fn resolver_field(
+    fn write_resolver_field(
         &mut self,
         object: &ObjectType,
         field: &Node<FieldDefinition>,
@@ -663,9 +673,9 @@ impl<'a> Generator<'a> {
             "    type Query = {};\n    type Arguments = {arguments};\n    const IS_SELECTIVE: bool = {};",
             self.names[&query.name], resolver.is_selective
         );
-        self.implement("resolver::ResolverField", marker, &body);
+        self.write_impl("resolver::ResolverField", marker, &body);
         if is_subscription {
-            self.implement("resolver::SubscriptionField", marker, "");
+            self.write_impl("resolver::SubscriptionField", marker, "");
             return Ok(());
         }
         let is_mutation = self.mutation_types.contains(&object.name);
@@ -677,17 +687,17 @@ impl<'a> Generator<'a> {
             traits.push("SelectiveField");
         }
         for name in traits {
-            self.implement(&format!("resolver::{name}"), marker, "");
+            self.write_impl(&format!("resolver::{name}"), marker, "");
         }
         Ok(())
     }
 
     /// A getter for each field of an input.
-    fn input_getters(&mut self, name: &str, accessors: &[Accessor]) {
+    fn write_input_getters(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
         emit!(self, "impl {name} {{");
         for Accessor { name, description, function, ty, base, .. } in accessors {
-            self.docs("    ", *description, &format!("The value of `{name}`."));
+            self.write_docs("    ", *description, &format!("The value of `{name}`."));
             let ty = self.type_text(ty, base, Place::TopLevel);
             emit!(self, "    pub fn {function}(&self) -> {api}::Result<{ty}> {{");
             emit!(self, "        self.0.read(\"{name}\")\n    }}");
@@ -696,15 +706,15 @@ impl<'a> Generator<'a> {
     }
 
     /// An input object type.
-    fn input_object(&mut self, input: &InputObjectType) -> Result<(), Throwable> {
+    fn write_input_object(&mut self, input: &InputObjectType) -> Result<(), Throwable> {
         let name = self.names[&input.name].clone();
         let accessors = self.input_accessors(Scope::default(), input.fields.values().map(|field| &***field))?;
-        self.input(&name, &format!("\"{}\"", input.name), input.description.as_deref(), &accessors, "");
+        self.write_input(&name, &format!("\"{}\"", input.name), input.description.as_deref(), &accessors, "");
         Ok(())
     }
 
     /// The struct, builder, getters, setters and markers of an input type or of the arguments of a field.
-    fn input(
+    fn write_input(
         &mut self,
         name: &str,
         schema_name: &str,
@@ -715,15 +725,19 @@ impl<'a> Generator<'a> {
         let api = self.api;
         let builder = self.scope.add(format!("{name}Builder"));
         emit!(self, "\n{api}::graphql_input! {{");
-        self.docs("    ", description, &format!("The input type `{}` of the schema.", schema_name.trim_matches('"')));
+        self.write_docs(
+            "    ",
+            description,
+            &format!("The input type `{}` of the schema.", schema_name.trim_matches('"')),
+        );
         emit!(self, "    pub struct {name} = {schema_name}, {builder}{arguments_of};\n}}");
-        self.input_getters(name, accessors);
-        self.builder_setters(&builder, accessors);
-        self.field_module(name, accessors, false);
+        self.write_input_getters(name, accessors);
+        self.write_builder_setters(&builder, accessors);
+        self.write_field_module(name, accessors, false);
     }
 
     /// Generates the type for the arguments of a field, and gives its name.
-    fn arguments(&mut self, object: &ObjectType, field: &FieldDefinition) -> Result<String, Throwable> {
+    fn write_arguments(&mut self, object: &ObjectType, field: &FieldDefinition) -> Result<String, Throwable> {
         let name = self.arguments[&(object.name.clone(), field.name.clone())].clone();
         let mut scope = Scope::default();
         let result = self.schema.get_object(field.ty.inner_named_type());
@@ -739,15 +753,15 @@ impl<'a> Generator<'a> {
         let description = format!("The arguments of `{}.{}`.", object.name, field.name);
         let schema_name = format!("\"{}_{}_Arguments\"", object.name, capitalized(&field.name));
         let arguments_of = format!(", arguments of \"{}\", \"{}\"", object.name, field.name);
-        self.input(&name, &schema_name, Some(&description), &accessors, &arguments_of);
+        self.write_input(&name, &schema_name, Some(&description), &accessors, &arguments_of);
         if is_for_pages {
-            self.connection_arguments(&name, &accessors);
+            self.write_page_arguments(&name, &accessors);
         }
         Ok(name)
     }
 
     /// Only for a field that has arguments for pages.
-    fn connection_arguments(&mut self, name: &str, accessors: &[Accessor]) {
+    fn write_page_arguments(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
         let (some, none, ok) = (self.standard("Some"), self.standard("None"), self.standard("Ok"));
         let find = |argument: &str| accessors.iter().find(|accessor| accessor.name == argument);
@@ -768,7 +782,7 @@ impl<'a> Generator<'a> {
              {ok}({api}::input::Paging::{kind} {{\n{}        }})\n    }}",
             arguments.collect::<String>()
         );
-        self.implement("input::ConnectionArguments", name, &body);
+        self.write_impl("input::ConnectionArguments", name, &body);
     }
 }
 
