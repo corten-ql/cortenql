@@ -27,7 +27,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::variables_resolver::{FromArgument, FromField, VariablesResolver};
 use crate::api::JsonMap;
-use crate::runtime::select::{create_selections, relation, SelectionDirectives};
+use crate::runtime::select::{create_selections, directives_of, relation};
 
 /// A variable of required selections is declared in a way that cannot work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,7 +300,7 @@ fn is_always_selected(lists: &[&[Selection]], fragments: &FragmentDefinitions, p
                 ["skip", "include"].contains(&directive.name.as_str())
                     && directive.specified_argument_by_name("if").is_some_and(|value| value.as_variable().is_some())
             };
-            if selection.directives().iter().any(depends_on_variable) {
+            if directives_of(selection).iter().any(depends_on_variable) {
                 continue;
             }
             match selection {

@@ -419,7 +419,7 @@ impl EngineSelectionSetImpl {
     ) -> Result<Option<Selection>, Throwable> {
         // Types were taken into account when the selections were added. They would be wrong here,
         // because the constraints are about the type of this selection set and not about nested types.
-        let constraints = constraints.with_directives(selection.directives())?.clear_types();
+        let constraints = constraints.with_directives(directives_of(selection))?.clear_types();
         if constraints.solve(self.0.ctx.constraints_ctx()).is_drop() {
             return Ok(None);
         }
@@ -500,7 +500,7 @@ impl Inner {
     ) -> Result<(), Throwable> {
         self.requested_types.insert(type_name.clone());
         for selection in selections {
-            let with_directives = constraints.with_directives(selection.directives())?;
+            let with_directives = constraints.with_directives(directives_of(selection))?;
             if with_directives.clear_types().solve(ctx.constraints_ctx()).is_drop() {
                 let types = applicable_types(ctx, type_name, constraints)?;
                 collect_dropped(ctx, types, selection, &mut self.excluded, spreads)?;
@@ -801,17 +801,11 @@ pub(crate) fn no_selection(selection_name: &str) -> Throwable {
     illegal(format!("No selection found for selectionName `{selection_name}`"))
 }
 
-/// Gives the directives of any kind of selection.
-pub(crate) trait SelectionDirectives {
-    /// The directives on the field, spread or inline fragment.
-    fn directives(&self) -> &DirectiveList;
-}
-impl SelectionDirectives for Selection {
-    fn directives(&self) -> &DirectiveList {
-        match self {
-            Selection::Field(field) => &field.directives,
-            Selection::FragmentSpread(spread) => &spread.directives,
-            Selection::InlineFragment(fragment) => &fragment.directives,
-        }
+/// The directives on a selection, which is a field, a fragment spread or an inline fragment.
+pub(crate) fn directives_of(selection: &Selection) -> &DirectiveList {
+    match selection {
+        Selection::Field(field) => &field.directives,
+        Selection::FragmentSpread(spread) => &spread.directives,
+        Selection::InlineFragment(fragment) => &fragment.directives,
     }
 }
