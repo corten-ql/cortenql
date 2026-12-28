@@ -17,7 +17,7 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::conditional_directive_variable_name;
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::value::Outcome;
 
 /// Replaces the variables in the arguments and directives of a field with their values.
@@ -121,7 +121,7 @@ impl VariableInliner {
             Some(ExtendedType::InputObject(definition)) => {
                 let values = value.as_object();
                 let values =
-                    values.ok_or_else(|| illegal_state(format!("Expected {name} to be represented as a map")))?;
+                    values.ok_or_else(|| internal_error(format!("Expected {name} to be represented as a map")))?;
                 let mut fields = Vec::new();
                 for field in definition.fields.values() {
                     if let Some(value) = values.get(field.name.as_str()) {
@@ -132,11 +132,11 @@ impl VariableInliner {
             }
             Some(ExtendedType::Enum(_)) => {
                 let value = value.as_str().and_then(|value| Name::new(value).ok());
-                let value = value.ok_or_else(|| illegal_state(format!("Expected {name} to be an enum value")))?;
+                let value = value.ok_or_else(|| internal_error(format!("Expected {name} to be an enum value")))?;
                 Ok(Node::new(Value::Enum(value)))
             }
             Some(ExtendedType::Scalar(_)) => scalar_type(name).value_to_literal(value),
-            _ => Err(illegal_state(format!("Unsupported input type {ty}"))),
+            _ => Err(internal_error(format!("Unsupported input type {ty}"))),
         }
     }
 }

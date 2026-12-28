@@ -26,8 +26,8 @@ use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, engine_selection_set, find_required_plan, illegal_state, needs_new_stack, result_key,
-    result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
+    collect_fields, engine_selection_set, find_required_plan, illegal_state, internal_error, needs_new_stack,
+    result_key, result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
@@ -349,7 +349,7 @@ pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>>
         SlotValue::Raw(result) => Ok(result),
         SlotValue::Null => Ok(Arc::default()),
         SlotValue::Skipped => Err(illegal_state("The field was not executed, because a field before it failed")),
-        SlotValue::Checker(_) => Err(illegal_state("Expected raw slot to contain a FieldResolutionResult")),
+        SlotValue::Checker(_) => Err(internal_error("Expected raw slot to contain a FieldResolutionResult")),
     }
 }
 
@@ -600,7 +600,7 @@ pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
         Ok(SlotValue::Null) | Ok(SlotValue::Checker(CheckerResult::Success)) => None,
         Ok(SlotValue::Checker(CheckerResult::Error(error))) => Some(error.error()),
         // Whatever else is there, nobody allowed access.
-        Ok(SlotValue::Raw(_) | SlotValue::Skipped) => Some(illegal_state("Expected the result of an access check")),
+        Ok(SlotValue::Raw(_) | SlotValue::Skipped) => Some(internal_error("Expected the result of an access check")),
         Err(failure) => Some(failure),
     }
 }
@@ -759,7 +759,7 @@ impl ResultBuilder {
                     UnresolvedTypeException(format!("Runtime Object type{found} is not a possible type for '{name}'."))
                 })?
             }
-            _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
+            _ => return Err(internal_error("ObjectEngineResult must wrap a GraphQLObjectType.")),
         };
         Ok(EngineResult::Object(self.object(object_type, fetched)))
     }
@@ -879,7 +879,7 @@ async fn resolve_lazy_data(
     let context = parameters.engine_execution_context();
     let is_root_field = matches!(lazy, LazyEngineObjectData::RootField(_));
     let selections = engine_selection_set(parameters, &context, is_root_field)?;
-    let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
+    let selections = selections.ok_or_else(|| internal_error("Expected selections for an object"))?;
     lazy.resolve_to_object(&selections, &context).await
 }
 
@@ -962,7 +962,7 @@ fn fetch_nested_object(
             let source = &result.original_source;
             let object_parameters = if is_parent_field(parameters.step_info.field_definition()?) {
                 let parent = ParentFieldValue::of(source)
-                    .ok_or_else(|| illegal_state(format!("Expected ParentFieldValue but got {}", kind_of(source))))?;
+                    .ok_or_else(|| internal_error(format!("Expected ParentFieldValue but got {}", kind_of(source))))?;
                 parameters.for_parent_field_traversal(field, &parent.parameters)?
             } else {
                 parameters.for_object_traversal(field, object, source)?
@@ -980,7 +980,7 @@ fn fetch_nested_object(
             }))
         }
         (EngineResult::List(_) | EngineResult::PlainList(_), _) => {
-            Err(illegal_state("Expected iterable engineResult only for a list type"))
+            Err(internal_error("Expected iterable engineResult only for a list type"))
         }
         (EngineResult::Null | EngineResult::Leaf(_), _) => Ok(Dispatch::done()),
     }

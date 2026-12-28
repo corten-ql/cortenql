@@ -76,7 +76,7 @@ use crate::api::JsonMap;
 use crate::runtime::argument_size::{json_bytes, ArgumentSize};
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
-use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
+use crate::runtime::execution::field_helpers::{collect_fields, internal_error};
 use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
 use crate::runtime::execution::group::Work;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
@@ -347,7 +347,7 @@ fn root_parameters(
     let new_result = |operation_type| {
         let object_type = schema.root_operation(operation_type).and_then(|root| schema.get_object(root)).cloned();
         let object_type =
-            object_type.ok_or_else(|| illegal_state(format!("Schema does not have a {operation_type} type")))?;
+            object_type.ok_or_else(|| internal_error(format!("Schema does not have a {operation_type} type")))?;
         Ok::<_, Throwable>(ObjectEngineResult::new(object_type))
     };
     let root_result = new_result(definition.operation_type)?;

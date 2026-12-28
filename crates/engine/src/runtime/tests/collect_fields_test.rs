@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::Name;
+use cortenql_errors::exceptions::InternalError;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::ast_node::parse_document;
 use serde_json::{json, Value as JsonValue};
@@ -194,8 +195,11 @@ fn merged_selection_sets() {
     let leaf = Arc::new(leaf);
     assert!(merge(&[&leaf, &leaf]).selection_set().unwrap().is_none());
     for occurrences in [[&leaf, &found[0]], [&found[0], &leaf]] {
-        let error = failure::<IllegalStateException>(merge(&occurrences).selection_set());
-        assert_eq!((*error).to_string(), "Cannot merge fields with different subselection flavors");
+        let error = failure::<InternalError>(merge(&occurrences).selection_set());
+        assert_eq!(
+            error.downcast_ref::<InternalError>().unwrap().detail(),
+            "Cannot merge fields with different subselection flavors"
+        );
     }
 }
 

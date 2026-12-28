@@ -2,6 +2,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use cortenql_errors::exceptions::InternalError;
 use cortenql_errors::throwable::IllegalStateException;
 use futures_util::future::{join, FutureExt};
 use tokio::sync::Notify;
@@ -95,7 +96,7 @@ async fn failures_are_for_the_whole_batch_and_not_cached() {
 #[tokio::test]
 async fn a_batch_that_cannot_be_scheduled_fails_instead_of_hanging() {
     let loader = DataLoader::new(Tens::default());
-    assert!(loader.load(1, "").await.unwrap_err().is::<IllegalStateException>());
+    assert!(loader.load(1, "").await.unwrap_err().is::<InternalError>());
 }
 
 #[tokio::test]

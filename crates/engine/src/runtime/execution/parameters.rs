@@ -27,7 +27,7 @@ use crate::dataloader::loader::CallId;
 use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::field_helpers::ResolverSelections;
 use crate::runtime::execution::needed_fields::NeededFields;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
@@ -265,7 +265,7 @@ impl ExecutionParameters {
     }
     /// The field that is executed. Fails at the root of a plan.
     pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
-        self.field.as_ref().ok_or_else(|| illegal_state("Expected parameters.field to be non-null."))
+        self.field.as_ref().ok_or_else(|| internal_error("Expected parameters.field to be non-null."))
     }
     /// The context for the module code that runs at this place.
     pub fn engine_execution_context(self: &Arc<Self>) -> EngineExecutionContextImpl {
@@ -327,7 +327,7 @@ impl ExecutionParameters {
     pub fn nearest_object_ancestor(&self) -> Result<Option<Arc<Self>>, Throwable> {
         let owner_of_field = |parameters: &Self, what: &str| match &parameters.origin {
             ExecutionOrigin::Field(owner) => Ok(Some(owner.clone())),
-            _ => Err(illegal_state(format!("Expected {what} to start from field execution parameters"))),
+            _ => Err(internal_error(format!("Expected {what} to start from field execution parameters"))),
         };
         match &self.origin {
             ExecutionOrigin::Root => Ok(None),
@@ -372,7 +372,7 @@ impl ExecutionParameters {
         source: &EngineValue,
     ) -> Result<Arc<Self>, Throwable> {
         if !matches!(self.origin, ExecutionOrigin::Field(_)) {
-            return Err(illegal_state("Expected object traversal to start from field execution parameters"));
+            return Err(internal_error("Expected object traversal to start from field execution parameters"));
         }
         Ok(Arc::new(Self {
             current_object_engine_result: engine_result.clone(),
@@ -472,7 +472,7 @@ impl ExecutionParameters {
             let parent = parent.ok_or_else(|| {
                 let message = "Expected parent ExecutionStepInfo to be non-null for object-type child QueryPlan not \
                                on root query type";
-                illegal_state(message)
+                internal_error(message)
             })?;
             parent.with_nullable_object_type(object_type)
         };
@@ -531,5 +531,5 @@ fn caller(resolver: &ResolverMetadata, type_name: &Name, field_name: Option<&Nam
 /// The selections on a field. Fails if it has none.
 fn selection_set(field: &CollectedField) -> Result<Arc<SelectionSet>, Throwable> {
     let selection_set = field.selection_set()?;
-    selection_set.cloned().ok_or_else(|| illegal_state("Expected selection set to be non-null."))
+    selection_set.cloned().ok_or_else(|| internal_error("Expected selection set to be non-null."))
 }
