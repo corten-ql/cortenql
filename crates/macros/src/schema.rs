@@ -1,39 +1,64 @@
-//! The expansion of `schema!`: the generated types of the schema files, and the text of the module's own as `SDL`.
+//! `schema!`: the generated types of the schema files, and the text of the module's own as `SDL`.
 use std::path::{Component, Path, PathBuf};
 
-use cortenql_codegen::{generate_package, generate_with_sdl, Source};
+use cortenql_codegen::{generate_package, generate_with_sdl, source_fingerprint, Source};
 use proc_macro2::{Span, TokenStream as Tokens};
 use syn::punctuated::Punctuated;
 use syn::{Error, LitStr, Result, Token};
 
-/// Generates the code for the listed files, or for the schema folders if none is listed.
-pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
+/// The types of the listed files, or of the schema folders if none is listed.
+pub(crate) fn generate_schema_types(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
     if paths.is_empty() {
-        return parse(generate_package(manifest_dir));
+        return read_generated(generate_package(manifest_dir));
     }
+
     let mut sources = Vec::new();
     for path in &paths {
-        let file = PathBuf::from(path.value());
-        // A drive-relative Windows path (C:query.graphqls) also replaces the base on join.
-        if file.has_root() || matches!(file.components().next(), Some(Component::Prefix(_))) {
-            let message = format!(
-                "`{}` is an absolute path or has a drive prefix: give the path of the schema file relative to the Cargo.toml of this \
-                 package, such as \"schema/query.graphqls\"",
-                file.display()
-            );
-            return Err(Error::new_spanned(path, message));
-        }
-        let source = Source::read(manifest_dir, path.value(), true).map_err(|error| Error::new_spanned(path, error))?;
-        sources.push(source);
+        sources.push(read_schema_file(path, manifest_dir)?);
     }
-    parse(generate_with_sdl(&sources))
+    read_generated(generate_with_sdl(&sources))
+}
+
+/// The file at `path`, which is relative to the `Cargo.toml` of the package.
+fn read_schema_file(path: &LitStr, manifest_dir: &Path) -> Result<Source> {
+    let file = PathBuf::from(path.value());
+    // A drive-relative Windows path (C:query.graphqls) also replaces the base on join.
+    let has_drive = matches!(file.components().next(), Some(Component::Prefix(_)));
+    if file.has_root() || has_drive {
+        let message = format!(
+            "`{}` is an absolute path or has a drive prefix: give the path of the schema file relative to the Cargo.toml of this \
+             package, such as \"schema/query.graphqls\"",
+            file.display()
+        );
+        return Err(Error::new_spanned(path, message));
+    }
+
+    Source::read(manifest_dir, path.value(), true).map_err(|error| Error::new_spanned(path, error))
 }
 
 /// The generated code as tokens.
-fn parse(code: std::result::Result<String, String>) -> Result<Tokens> {
-    let failure = |message| Error::new(Span::call_site(), message);
-    let code = code.map_err(failure)?;
-    code.parse().map_err(|error| failure(format!("the code generated for the schema is not valid Rust: {error}")))
+fn read_generated(code: std::result::Result<String, String>) -> Result<Tokens> {
+    let code = code.map_err(|message| Error::new(Span::call_site(), message))?;
+    code.parse().map_err(|error| {
+        let message = format!("the code generated for the schema is not valid Rust: {error}");
+        Error::new(Span::call_site(), message)
+    })
+}
+
+/// Whether `cortenql::build` wrote the types in the build script, for the schema files that are there now. If there
+/// is no way to compare the files, the types of the build script are taken.
+pub(crate) fn build_script_types_are_current() -> bool {
+    // `CORTENQL_SCHEMA` alone can also be a variable of the user, so the others that Cargo sets with a build script have
+    // to be there too.
+    for name in ["CORTENQL_SCHEMA", "CORTENQL_SCHEMA_SOURCES", "OUT_DIR"] {
+        if std::env::var_os(name).is_none() {
+            return false;
+        }
+    }
+    let Some(manifest_dir) = std::env::var_os("CARGO_MANIFEST_DIR") else { return true };
+    let Ok(fingerprint_of_build) = std::env::var("CORTENQL_SCHEMA_SOURCES") else { return true };
+    let Ok(fingerprint_now) = source_fingerprint(Path::new(&manifest_dir)) else { return true };
+    fingerprint_now == fingerprint_of_build
 }
 
 #[cfg(test)]
@@ -61,7 +86,9 @@ mod tests {
         /// Calls the macro in the package in this folder.
         fn expand_in(&self, package: &str, arguments: &str) -> std::result::Result<String, String> {
             let paths = Punctuated::<LitStr, Token![,]>::parse_terminated.parse_str(arguments).unwrap();
-            expand(paths, &self.0.join(package)).map(|tokens| tokens.to_string()).map_err(|error| error.to_string())
+            generate_schema_types(paths, &self.0.join(package))
+                .map(|tokens| tokens.to_string())
+                .map_err(|error| error.to_string())
         }
     }
     impl Drop for Package {

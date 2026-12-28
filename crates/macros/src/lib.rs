@@ -51,26 +51,20 @@ use syn::{parse_macro_input, Error, LitStr, Token};
 #[proc_macro]
 pub fn schema(input: TokenStream) -> TokenStream {
     let paths = parse_macro_input!(input with Punctuated::<LitStr, Token![,]>::parse_terminated);
-    let expanded = match std::env::var_os("CARGO_MANIFEST_DIR") {
-        Some(manifest_dir) => schema::expand(paths, std::path::Path::new(&manifest_dir)),
-        None => Err(Error::new(proc_macro2::Span::call_site(), "schema! needs Cargo: CARGO_MANIFEST_DIR is not set")),
+    let Some(manifest_dir) = std::env::var_os("CARGO_MANIFEST_DIR") else {
+        let message = "schema! needs Cargo: CARGO_MANIFEST_DIR is not set";
+        return Error::new(proc_macro2::Span::call_site(), message).into_compile_error().into();
     };
-    expanded.unwrap_or_else(Error::into_compile_error).into()
+    let types = schema::generate_schema_types(paths, std::path::Path::new(&manifest_dir));
+    types.unwrap_or_else(Error::into_compile_error).into()
 }
 
 /// The types for `cortenql::module!`: the file that `cortenql::build` wrote in the build script, or the same as
-/// `schema!()` if there is none, or if it was written before a new `schema` folder was there. `CORTENQL_SCHEMA` alone
-/// can also be a variable of the user, so the others that Cargo sets with a build script have to be there too.
+/// `schema!()` if there is none, or if it was written before a new `schema` folder was there.
 #[doc(hidden)]
 #[proc_macro]
 pub fn __module_types(input: TokenStream) -> TokenStream {
-    let is_current = || {
-        let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")?;
-        let known = std::env::var("CORTENQL_SCHEMA_SOURCES").ok()?;
-        Some(cortenql_codegen::source_fingerprint(std::path::Path::new(&manifest_dir)).ok()? == known)
-    };
-    let built = ["CORTENQL_SCHEMA", "CORTENQL_SCHEMA_SOURCES", "OUT_DIR"];
-    if built.iter().any(|name| std::env::var_os(name).is_none()) || is_current() == Some(false) {
+    if !schema::build_script_types_are_current() {
         return schema(input);
     }
     quote!(::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/schema.rs"));).into()
