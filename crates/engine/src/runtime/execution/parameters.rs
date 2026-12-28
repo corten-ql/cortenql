@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::OperationType;
+use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 
 use crate::api::caller::Caller;
@@ -451,20 +452,14 @@ impl ExecutionParameters {
         target: ChildQueryPlanTarget,
     ) -> Result<Arc<Self>, Throwable> {
         let ChildPlanResults { is_query_plan, current, query } = self.child_plan_results(plan, &target);
-        let object_type = plan.parent_type();
-        let operation = &self.constants.operation;
-        let step_info = if is_query_plan {
-            ExecutionStepInfo::root(object_type)
-        } else {
-            let is_at_object = matches!(target, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
-                || matches!(self.origin, ExecutionOrigin::ObjectTraversal(_));
-            let parent = if is_at_object { Some(&self.step_info) } else { self.step_info.parent.as_ref() };
-            let parent = parent.ok_or_else(|| {
-                let message = "Expected parent ExecutionStepInfo to be non-null for object-type child QueryPlan not \
-                               on root query type";
-                internal_error(message)
-            })?;
-            parent.with_nullable_object_type(object_type)
+        let step_info = match is_query_plan {
+            true => ExecutionStepInfo::root(plan.parent_type()),
+            false => self.step_info_of_object(plan.parent_type(), &target)?,
+        };
+        let source = match &target {
+            _ if is_query_plan => self.constants.operation.root.clone(),
+            ChildQueryPlanTarget::ResolvedFieldObjectResult { source, .. } => source.clone(),
+            _ => self.source.clone(),
         };
         let mut constants = self.constants.clone();
         if let ChildQueryPlanTarget::IsolatedRootResults { root_result, .. } = &target {
@@ -474,31 +469,28 @@ impl ExecutionParameters {
             Ok(own) => self.plan.arguments.of_child(plan, &own, &variables),
             Err(_) => Arc::default(),
         };
+        let plan_parameters = PlanParameters {
+            query_plan: plan.clone(),
+            query_plan_index: self.plan.query_plan_index.layer(&plan.index()),
+            is_from_client: false,
+            coerced_variables: variables,
+            query_engine_result: query,
+            error_accumulator: Arc::default(),
+            attribution: plan.attribution.clone(),
+            caller_override: self.plan.caller_override.clone(),
+            needed_fields: Arc::default(),
+            arguments,
+            for_call: self.plan.for_call,
+            operation_depth: self.plan.operation_depth,
+        };
         Ok(Arc::new(Self {
             constants,
-            plan: Arc::new(PlanParameters {
-                query_plan: plan.clone(),
-                query_plan_index: self.plan.query_plan_index.layer(&plan.index()),
-                is_from_client: false,
-                coerced_variables: variables,
-                query_engine_result: query,
-                error_accumulator: Arc::default(),
-                attribution: plan.attribution.clone(),
-                caller_override: self.plan.caller_override.clone(),
-                needed_fields: Arc::default(),
-                arguments,
-                for_call: self.plan.for_call,
-                operation_depth: self.plan.operation_depth,
-            }),
+            plan: Arc::new(plan_parameters),
             selection_set: plan.selection_set.clone(),
             step_info,
             current_object_engine_result: current,
             is_from_resolver: !is_query_plan && self.is_from_resolver,
-            source: match &target {
-                _ if is_query_plan => operation.root.clone(),
-                ChildQueryPlanTarget::ResolvedFieldObjectResult { source, .. } => source.clone(),
-                _ => self.source.clone(),
-            },
+            source,
             field: None,
             origin: ExecutionOrigin::ChildQueryPlan(self.clone(), target),
             is_child_plan: true,
@@ -506,6 +498,23 @@ impl ExecutionParameters {
             defer_map: DeferMap::default(),
             ..Self::clone(self)
         }))
+    }
+
+    /// The place of the object that a child plan on `object_type` reads from. Fails if the current field is in no object.
+    fn step_info_of_object(
+        &self,
+        object_type: &Name,
+        target: &ChildQueryPlanTarget,
+    ) -> Result<Arc<ExecutionStepInfo>, Throwable> {
+        let is_at_object = matches!(target, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
+            || matches!(self.origin, ExecutionOrigin::ObjectTraversal(_));
+        let object = if is_at_object { Some(&self.step_info) } else { self.step_info.parent.as_ref() };
+        let Some(object) = object else {
+            let message = "Expected parent ExecutionStepInfo to be non-null for object-type child QueryPlan not on \
+                           root query type";
+            return Err(internal_error(message));
+        };
+        Ok(object.with_nullable_object_type(object_type))
     }
 }
 

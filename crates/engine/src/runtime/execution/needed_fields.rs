@@ -87,6 +87,9 @@ struct Occurrence {
     is_through_parent: bool,
 }
 
+/// The coerced arguments of a field on each object type of an interface, whose defaults can differ.
+type ArgumentsByType = Vec<(Name, JsonMap)>;
+
 /// Selections that still have to be looked at.
 #[derive(Clone)]
 struct Todo {
@@ -96,6 +99,13 @@ struct Todo {
     /// The variables of the plan. `None` if one of them depends on data.
     variables: Option<Arc<JsonMap>>,
     is_through_parent: bool,
+}
+
+impl Todo {
+    /// The same, for other selections.
+    fn with_set(&self, set: &Arc<SelectionSet>) -> Self {
+        Self { set: set.clone(), ..self.clone() }
+    }
 }
 
 impl NeededFields {
@@ -114,9 +124,14 @@ impl NeededFields {
                 known.get_or_init(|| new).clone()
             }
         };
-        let start = if is_below_query { needed.query } else { 0 };
-        let object = path.iter().rev().try_fold(start, |object, key| needed.objects[object].fields.get(key)?.object);
-        Ok(object.map(|object| (needed, object)))
+        // From the root down to the object.
+        let mut object = if is_below_query { needed.query } else { 0 };
+        for key in path.iter().rev() {
+            let below = needed.objects[object].fields.get(key).and_then(|field| field.object);
+            let Some(below) = below else { return Ok(None) };
+            object = below;
+        }
+        Ok(Some((needed, object)))
     }
 
     /// Whether everything that is needed of the object is selected in this plan, where the object is.
@@ -172,11 +187,12 @@ impl Told {
         if self.needed.is_selected_in(self.object, &field.plan) {
             return Ok(None);
         }
-        self.syntax(field, self.object, type_name, MAX_LEVELS, &mut 0).map(Some)
+        self.selections_on(field, self.object, type_name, MAX_LEVELS, &mut 0).map(Some)
     }
 
-    /// `written` counts the fields so far.
-    fn syntax(
+    /// Everything that is needed of `object`, as selections on `type_name`. `levels` says how many more can be below
+    /// each other, and `written` counts the fields so far.
+    fn selections_on(
         &self,
         field: &ExecutionParameters,
         object: usize,
@@ -192,27 +208,12 @@ impl Told {
             if field.request.probe.forgotten.contains(name.as_str()) {
                 continue;
             }
-            let mut by_type = IndexMap::default();
-            for occurrence in &needed.occurrences {
-                let on = &occurrence.on;
-                let syntax = match occurrence.is_known {
-                    true => Some(occurrence.syntax.clone()),
-                    // The variables of the plan that runs now have values already.
-                    false if Arc::ptr_eq(&occurrence.plan, &field.plan.query_plan) => {
-                        with_values(field, on, &occurrence.syntax, &field.plan.coerced_variables).map(|(it, _)| it)
-                    }
-                    false => None,
-                };
-                if let Some(syntax) = syntax {
-                    by_type.entry(on.clone()).or_insert(syntax);
-                }
-            }
+            let by_type = syntax_by_type(field, needed);
             for (on, syntax) in &by_type {
                 // The field of an interface is also that of the types that implement it, unless it has other arguments.
-                let is_same = |(other, it): (&Name, &Node<ast::Field>)| {
-                    schema.is_subtype(other, on) && it.arguments == syntax.arguments
-                };
-                if by_type.iter().any(is_same) {
+                let is_covered =
+                    by_type.iter().any(|(other, it)| schema.is_subtype(other, on) && it.arguments == syntax.arguments);
+                if is_covered {
                     continue;
                 }
                 *written += 1;
@@ -228,30 +229,56 @@ impl Told {
                     if levels == 0 {
                         return Err(IllegalStateException(TOO_DEEP.into()).into());
                     }
-                    let mut selections = match schema.type_field(on, name) {
+                    let mut selections_below = match schema.type_field(on, name) {
                         Ok(definition) => {
-                            self.syntax(field, below, definition.ty.inner_named_type(), levels - 1, written)?
+                            let type_below = definition.ty.inner_named_type();
+                            self.selections_on(field, below, type_below, levels - 1, written)?
                         }
-                        _ => Vec::new(),
+                        Err(_) => Vec::new(),
                     };
-                    if selections.is_empty() {
-                        selections.push(ast::Selection::Field(typename_syntax()));
+                    if selections_below.is_empty() {
+                        selections_below.push(ast::Selection::Field(typename_syntax()));
                     }
-                    syntax.make_mut().selection_set = selections;
+                    syntax.make_mut().selection_set = selections_below;
                 }
-                let syntax = ast::Selection::Field(syntax);
                 selections.push(match on == type_name {
-                    true => syntax,
-                    false => ast::Selection::InlineFragment(Node::new(ast::InlineFragment {
-                        type_condition: Some(on.clone()),
-                        directives: Default::default(),
-                        selection_set: vec![syntax],
-                    })),
+                    true => ast::Selection::Field(syntax),
+                    false => in_fragment_on(on, syntax),
                 });
             }
         }
         Ok(selections)
     }
+}
+
+/// How a field is written for each type that it is selected on. A field whose variables are not known is left out.
+fn syntax_by_type(parameters: &ExecutionParameters, needed: &NeededField) -> IndexMap<Name, Node<ast::Field>> {
+    let mut by_type = IndexMap::default();
+    for occurrence in &needed.occurrences {
+        let on = &occurrence.on;
+        let syntax = if occurrence.is_known {
+            Some(occurrence.syntax.clone())
+        } else if Arc::ptr_eq(&occurrence.plan, &parameters.plan.query_plan) {
+            // The variables of the plan that runs now have values already.
+            let variables = &parameters.plan.coerced_variables;
+            with_values(parameters, on, &occurrence.syntax, variables).map(|(syntax, _)| syntax)
+        } else {
+            None
+        };
+        if let Some(syntax) = syntax {
+            by_type.entry(on.clone()).or_insert(syntax);
+        }
+    }
+    by_type
+}
+
+/// The field in `... on Type { }`.
+fn in_fragment_on(on: &Name, field: Node<ast::Field>) -> ast::Selection {
+    ast::Selection::InlineFragment(Node::new(ast::InlineFragment {
+        type_condition: Some(on.clone()),
+        directives: Default::default(),
+        selection_set: vec![ast::Selection::Field(field)],
+    }))
 }
 
 /// The response names in the selections on one object, with the fields that have them.
@@ -447,52 +474,37 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// Writes down that a field is read on the type `on`, and adds what it leads to: the plans that it requires, the
+    /// selections below it, and the plans of the access checks for the types that it can give.
     fn add_field(&mut self, todo: &Todo, on: &Name, field: &Field) -> Outcome<()> {
         let schema = self.root.schema();
         let Ok(definition) = schema.schema().type_field(on, &field.field.name) else { return Ok(()) };
+
         let mut syntax = field.field.clone();
         syntax.make_mut().directives.retain(|directive| !is_conditional_directive(directive));
-        // Without variables, it does not matter that they are not known. Those of the fields below only matter there.
-        let has_variables = {
-            let mut own = syntax.clone();
-            own.make_mut().selection_set.clear();
-            !collect_variable_references(AstNode::Field(&own)).is_empty()
+        // Without variables, it does not matter that they are not known.
+        let variables = match &todo.variables {
+            None if !has_own_variables(&syntax) => Some(self.no_variables.clone()),
+            variables => variables.clone(),
         };
-        let variables = todo.variables.clone().or_else(|| (!has_variables).then(|| self.no_variables.clone()));
         let known = variables.as_ref().and_then(|variables| with_values(self.root, on, &syntax, variables));
-        // The types of an interface can have other defaults than it.
-        let mut by_type = Vec::new();
-        if let Some(variables) = variables.filter(|_| known.is_some() && !definition.arguments.is_empty()) {
-            for object_type in schema.rels().possible_object_types(on)?.iter() {
-                let Ok(own) = schema.schema().type_field(object_type, &field.field.name) else { continue };
-                // If they are not valid for this type, the field fails where it is executed.
-                if let Ok(own) = argument_values(schema.schema(), &own.arguments, &syntax.arguments, &variables) {
-                    by_type.push((object_type.clone(), own));
-                }
+        let arguments_by_type = match &variables {
+            Some(variables) if known.is_some() && !definition.arguments.is_empty() => {
+                self.arguments_by_type(on, &syntax, variables)?
             }
-        }
+            _ => Vec::new(),
+        };
         let (syntax, arguments) = match known {
             Some((syntax, arguments)) => (syntax, Some(arguments)),
             None => (syntax, None),
         };
+        self.add_required_plans(todo, field, &arguments_by_type, arguments.as_ref());
 
-        for child in field.child_plans.iter() {
-            let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
-            // What a checker reads is not checked.
-            if !(todo.plan.is_for_checker && plan.is_for_checker) {
-                let own = by_type.iter().find(|(object_type, _)| **object_type == *child.origin_coordinate.0);
-                self.add_plan(todo.object, &plan, own.map(|(_, own)| own).or(arguments.as_ref()));
-            }
-        }
-        let below = |object, set: &Arc<SelectionSet>, is_through_parent| Todo {
-            object,
-            set: set.clone(),
-            is_through_parent,
-            ..todo.clone()
-        };
         if is_parent_field(definition) {
             let parent = self.needed.objects[todo.object].parent;
-            self.todo.extend(parent.zip(field.selection_set.as_ref()).map(|(parent, set)| below(parent, set, true)));
+            if let (Some(parent), Some(set)) = (parent, &field.selection_set) {
+                self.todo.push_back(Todo { object: parent, is_through_parent: true, ..todo.with_set(set) });
+            }
             return Ok(());
         }
 
@@ -512,17 +524,71 @@ impl<'a> Builder<'a> {
         if object == next {
             self.needed.objects.push(NeededObject { parent: Some(todo.object), ..NeededObject::default() });
         }
-        self.todo.push_back(below(object, set, todo.is_through_parent));
-        if !todo.plan.is_for_checker {
-            for object_type in schema.rels().possible_object_types(definition.ty.inner_named_type())?.iter() {
-                for plan in field.field_type_child_plans.plans_for(object_type)? {
-                    if plan.required_selection_set_id.is_none_or(|id| self.added.insert(id)) {
-                        self.index.add(&plan.index());
-                    }
-                    self.add_plan(object, &plan, None);
+        self.todo.push_back(Todo { object, ..todo.with_set(set) });
+        // What a checker reads is not checked.
+        if todo.plan.is_for_checker {
+            return Ok(());
+        }
+        self.add_plans_of_type_checks(object, definition.ty.inner_named_type(), field)
+    }
+
+    /// The arguments of a field on each object type that `on` stands for. The types of an interface can have other
+    /// defaults than it.
+    fn arguments_by_type(
+        &self,
+        on: &Name,
+        field: &Node<ast::Field>,
+        variables: &Arc<JsonMap>,
+    ) -> Outcome<ArgumentsByType> {
+        let schema = self.root.schema();
+        let mut by_type = Vec::new();
+        for object_type in schema.rels().possible_object_types(on)?.iter() {
+            let Ok(own) = schema.schema().type_field(object_type, &field.name) else { continue };
+            // If they are not valid for this type, the field fails where it is executed.
+            if let Ok(values) = argument_values(schema.schema(), &own.arguments, &field.arguments, variables) {
+                by_type.push((object_type.clone(), values));
+            }
+        }
+        Ok(by_type)
+    }
+
+    /// Adds what the resolvers and access checks of a field require. They get the arguments that the field has on their
+    /// type, or else `arguments`.
+    fn add_required_plans(
+        &mut self,
+        todo: &Todo,
+        field: &Field,
+        arguments_by_type: &ArgumentsByType,
+        arguments: Option<&JsonMap>,
+    ) {
+        for child in field.child_plans.iter() {
+            let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
+            // What a checker reads is not checked.
+            if todo.plan.is_for_checker && plan.is_for_checker {
+                continue;
+            }
+            let of_type = arguments_by_type.iter().find(|(object_type, _)| **object_type == *child.origin_coordinate.0);
+            self.add_plan(todo.object, &plan, of_type.map(|(_, arguments)| arguments).or(arguments));
+        }
+    }
+
+    /// Adds what the access checks of all object types require that a field of type `field_type` can give.
+    fn add_plans_of_type_checks(&mut self, object: usize, field_type: &Name, field: &Field) -> Outcome<()> {
+        for object_type in self.root.schema().rels().possible_object_types(field_type)?.iter() {
+            for plan in field.field_type_child_plans.plans_for(object_type)? {
+                if plan.required_selection_set_id.is_none_or(|id| self.added.insert(id)) {
+                    self.index.add(&plan.index());
                 }
+                self.add_plan(object, &plan, None);
             }
         }
         Ok(())
     }
+}
+
+/// Whether the field has variables in its arguments or directives. Those of the fields below it do not count.
+fn has_own_variables(field: &Node<ast::Field>) -> bool {
+    let mut own = field.clone();
+    own.make_mut().selection_set.clear();
+    !collect_variable_references(AstNode::Field(&own)).is_empty()
 }

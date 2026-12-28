@@ -173,26 +173,13 @@ pub(crate) fn build_document_plan(
     let schema = &parameters.schema;
     let (selections, parent_type) = match key {
         DocumentKey::Operation(name) => {
-            let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
-            let is_match = |operation: &&Node<ast::OperationDefinition>| {
-                name.is_none() || operation.name.as_deref() == name.as_deref()
-            };
-            let operation = operations.find(is_match).ok_or_else(|| {
-                internal_error(format!("Operation `{}` not found in document", name.as_deref().unwrap_or("null")))
-            })?;
-            let roots = &schema.schema().schema_definition;
-            let (kind, root) = match operation.operation_type {
-                OperationType::Query => ("query", &roots.query),
-                OperationType::Mutation => ("mutation", &roots.mutation),
-                OperationType::Subscription => ("subscription", &roots.subscription),
-            };
-            let root = root.as_ref().ok_or_else(|| internal_error(format!("The schema has no {kind} type")))?;
-            (operation.selection_set.clone(), root.name.clone())
+            let operation = operation_named(document, name.as_deref())?;
+            (operation.selection_set.clone(), root_type_name(schema, operation.operation_type)?)
         }
         DocumentKey::Fragment(name) => {
-            let fragment = fragments
-                .get(name)
-                .ok_or_else(|| internal_error(format!("Fragment `{name}` not found in document")))?;
+            let Some(fragment) = fragments.get(name) else {
+                return Err(internal_error(format!("Fragment `{name}` not found in document")));
+            };
             (fragment.selection_set.clone(), composite_type(schema, &fragment.type_condition)?)
         }
     };
@@ -200,6 +187,28 @@ pub(crate) fn build_document_plan(
     let mut builder = QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut building);
     builder.fragment_schema = &parameters.client_schema;
     builder.build(&selections, parent_type, attribution, None)
+}
+
+/// The operation with this name, or the first one of the document without a name.
+fn operation_named<'a>(
+    document: &'a Document,
+    name: Option<&str>,
+) -> Result<&'a Node<ast::OperationDefinition>, Throwable> {
+    let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+    let found = operations.find(|operation| name.is_none() || operation.name.as_deref() == name);
+    found.ok_or_else(|| internal_error(format!("Operation `{}` not found in document", name.unwrap_or("null"))))
+}
+
+/// The name of the type that operations of this kind start on. Fails if the schema has none.
+fn root_type_name(schema: &EngineSchema, operation_type: OperationType) -> Result<Name, Throwable> {
+    let roots = &schema.schema().schema_definition;
+    let (kind, root) = match operation_type {
+        OperationType::Query => ("query", &roots.query),
+        OperationType::Mutation => ("mutation", &roots.mutation),
+        OperationType::Subscription => ("subscription", &roots.subscription),
+    };
+    let root = root.as_ref().ok_or_else(|| internal_error(format!("The schema has no {kind} type")))?;
+    Ok(root.name.clone())
 }
 
 /// Builds the plan for selections on a type that are not part of a document.
@@ -512,12 +521,18 @@ impl<'a> QueryPlanBuilder<'a> {
         Ok(result)
     }
 
-    /// The plans for what the resolvers and checkers of a field require on these types, with all plans that they need.
-    fn child_plans(
+    /// The plans for what the resolvers and checkers of a field require, with all plans that they need. There can be
+    /// some for each of the object types that `parent_type` stands for. They are planned once for each field.
+    fn child_plans_of(
         &mut self,
+        parent_type: &Name,
         parent_types: &MaskedSet<Name>,
         field_name: &Name,
     ) -> Result<(Arc<[FieldChildPlan]>, QueryPlanIndex), Throwable> {
+        let key = (parent_type.clone(), field_name.clone());
+        if let Some(known) = self.child_plans.get(&key) {
+            return Ok(known.clone());
+        }
         let mut child_plans = Vec::new();
         let mut needed = Dependencies::default();
         for object_type in parent_types.iter() {
@@ -529,7 +544,9 @@ impl<'a> QueryPlanBuilder<'a> {
                 });
             }
         }
-        Ok((child_plans.into(), needed.index))
+        let planned = (Arc::from(child_plans), needed.index);
+        self.child_plans.insert(key, planned.clone());
+        Ok(planned)
     }
 
     /// Plans a field with what is below it and adds it to `result`.
@@ -546,14 +563,13 @@ impl<'a> QueryPlanBuilder<'a> {
         dependencies: &mut Dependencies,
     ) -> Result<(), Throwable> {
         let parameters = self.parameters;
+        let schema = &parameters.schema;
         let parent_type = &scope.parent_type;
-        let definition = parameters
-            .schema
-            .schema()
-            .type_field(parent_type, &field.name)
-            .map_err(|_| internal_error(format!("Field {parent_type}.{} not found in schema.", field.name)))?;
+        let Ok(definition) = schema.schema().type_field(parent_type, &field.name) else {
+            return Err(internal_error(format!("Field {parent_type}.{} not found in schema.", field.name)));
+        };
         let field_type = definition.ty.inner_named_type();
-        let possible_parent_types = parameters.schema.rels().possible_object_types(parent_type)?;
+        let possible_parent_types = schema.rels().possible_object_types(parent_type)?;
 
         let by_directives = scope.constraints.with_directives(&field.directives)?;
         let constraints = by_directives.narrow_types(possible_parent_types);
@@ -569,37 +585,29 @@ impl<'a> QueryPlanBuilder<'a> {
 
         let variable_references = variable_references(&field.arguments, &field.directives)?;
         self.plan_variables(&variable_references, dependencies)?;
-        let key = (parent_type.clone(), field.name.clone());
-        let (child_plans, needed) = match self.child_plans.get(&key) {
-            Some(known) => known.clone(),
-            None => {
-                let planned = self.child_plans(possible_parent_types, &field.name)?;
-                self.child_plans.entry(key).or_insert(planned).clone()
-            }
-        };
+        let (child_plans, needed) = self.child_plans_of(parent_type, possible_parent_types, &field.name)?;
         dependencies.index.add(&needed);
         let has_resolver = parameters.dispatcher_registry.field_resolver(parent_type, &field.name).is_some();
         let resolved_by_coordinate = match has_resolver {
             true => Some((parent_type.to_string(), field.name.to_string())),
             false => scope.resolved_by_coordinate.clone(),
         };
-        let selection_set = if field.selection_set.is_empty() {
-            None
-        } else {
-            let possible_types = parameters.schema.rels().possible_object_types(field_type)?.clone();
+        let mut selection_set = None;
+        if !field.selection_set.is_empty() {
+            let possible_types = schema.rels().possible_object_types(field_type)?.clone();
             let below = Scope {
                 parent_type: field_type.clone(),
                 constraints: Constraints::new(&field.directives, Some(possible_types))?,
                 enclosing_variable_references: conditional(&variable_references).collect(),
                 resolved_by_coordinate: resolved_by_coordinate.clone(),
             };
-            Some(Arc::new(self.selection_set(&field.selection_set, &below, dependencies)?))
+            selection_set = Some(Arc::new(self.selection_set(&field.selection_set, &below, dependencies)?));
+        }
+        let can_be_object = find_composite_type(schema, field_type).is_some();
+        let field_type_child_plans: Arc<dyn FieldTypeChildPlans> = match can_be_object {
+            true => self.lazy_child_plans.clone(),
+            false => Arc::new(NoChildPlans),
         };
-        let field_type_child_plans: Arc<dyn FieldTypeChildPlans> =
-            match find_composite_type(&parameters.schema, field_type).is_some() {
-                true => self.lazy_child_plans.clone(),
-                false => Arc::new(NoChildPlans),
-            };
         result.selections.push(Selection::Field(Arc::new(Field {
             result_key: field.response_name().clone(),
             constraints,
