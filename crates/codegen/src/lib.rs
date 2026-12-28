@@ -39,7 +39,7 @@ pub use sources::{find_sources, source_fingerprint, Source};
 /// For build scripts. The code refers to the `cortenql` crate, like the code of `cortenql::schema!`.
 pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
     let schema = checked(TypeDefinitionRegistry::parse_files(schema_files)?)?;
-    let code = generate_with(&schema, ApiPath::Facade, HashSet::new())?;
+    let code = generate_with(&schema, ApiPath::Facade, HashSet::new());
     Ok(std::fs::write(output, code)?)
 }
 
@@ -71,7 +71,7 @@ pub fn generate_for_module<N: AsRef<Path>>(
         }
     }
     let schema = checked(registry)?;
-    generate_with(&schema, ApiPath::Facade, foreign)
+    Ok(generate_with(&schema, ApiPath::Facade, foreign))
 }
 
 /// The code for a package with its schema in the folder `schema`: what `cortenql::schema!()` generates without files.
@@ -140,7 +140,7 @@ pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
 /// application code, use [`generate_from_sources`] or [`generate_from_files`].
 pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
     check_schema(schema)?;
-    generate_with(schema, ApiPath::Internal, HashSet::new())
+    Ok(generate_with(schema, ApiPath::Internal, HashSet::new()))
 }
 
 /// The code for one schema text. It refers to `cortenql_module` directly, as the tests of the crates need it.
