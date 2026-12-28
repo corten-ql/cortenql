@@ -1,7 +1,7 @@
 //! [`Throwable`], the error value of CortenQL, and [`CortenQLException`], the trait of the errors behind it.
 //!
 //! The framework decides what to do with a failure from its class: whether it was already attributed
-//! (passthrough), whether module code is to blame, whether it is a failure of data, or a cancellation.
+//! (passthrough), whether module code is to blame, or a cancellation.
 //! [`CortenQLException`] carries this classification as `is_*` methods, and errors form chains through
 //! [`CortenQLException::throwable_cause`]. [`Throwable`] is the cheaply clonable value stored in results, cells
 //! and error lists.
@@ -38,10 +38,6 @@ pub trait CortenQLException: Error + Any + Send + Sync {
     }
     /// Whether the error is attributed to module code.
     fn is_module_error(&self) -> bool {
-        false
-    }
-    /// Whether the error was produced while resolving the data of a field, as opposed to a bug.
-    fn is_data_failure(&self) -> bool {
         false
     }
     /// Whether module code used the module API in an invalid way. Such an error is never turned into a null.

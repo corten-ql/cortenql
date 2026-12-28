@@ -14,10 +14,11 @@ use super::{failure, key, key_with, object_type, plain_schema, TestException};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::engine_value::EngineValue;
+use crate::api::exceptions::FieldErrorsException;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
 use crate::runtime::cell::CellComputeException;
-use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
     Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };

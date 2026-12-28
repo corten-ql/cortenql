@@ -7,7 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
@@ -75,24 +75,5 @@ impl FieldResolutionResult {
     pub fn from_fetched_value(engine_result: EngineResult, fetched: FetchedValue) -> Self {
         let FetchedValue { value, errors, missing } = fetched;
         Self { engine_result, errors, original_source: value, missing }
-    }
-}
-
-/// A resolver read a field that has errors. A data failure, not a mistake in the code.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldErrorsException {
-    /// The errors of the field. The message joins their messages with `; `.
-    pub errors: Vec<GraphQLError>,
-}
-impl fmt::Display for FieldErrorsException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let messages: Vec<_> = self.errors.iter().map(|error| error.message.as_str()).collect();
-        f.write_str(&messages.join("; "))
-    }
-}
-impl std::error::Error for FieldErrorsException {}
-impl CortenQLException for FieldErrorsException {
-    fn is_data_failure(&self) -> bool {
-        true
     }
 }

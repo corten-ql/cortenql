@@ -3,7 +3,6 @@
 //! Code at the border between the framework and module code runs inside one of the `handle_*` functions.
 //! A failure that is already classified passes through unchanged. Any other failure is wrapped: in a
 //! [`FrameworkException`] when framework code ran, or in a [`ResolverException`] when a resolver ran.
-//! [`null_on_data_failure`] is for callers that treat a failed field as a missing value.
 //
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/Exceptions.kt
 //
@@ -145,9 +144,6 @@ impl CortenQLException for ResolverException {
     fn is_passthrough(&self) -> bool {
         true
     }
-    fn is_data_failure(&self) -> bool {
-        true
-    }
     fn throwable_cause(&self) -> Option<&Throwable> {
         Some(&self.cause)
     }
@@ -204,9 +200,6 @@ impl CortenQLException for ErroneousFieldException {
     fn is_module_error(&self) -> bool {
         true
     }
-    fn is_data_failure(&self) -> bool {
-        true
-    }
 }
 
 /// Leaves a classified error (passthrough or module) as it is, and wraps any other in a [`FrameworkException`]
@@ -242,20 +235,6 @@ pub async fn handle_framework_errors_async<T>(
     block.await.map_err(|e| attributed_to_framework(message, e))
 }
 
-/// Turns data-side failures into `None`. Module bugs, framework bugs and
-/// cancellation propagate.
-pub fn null_on_data_failure<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<Option<T>, Throwable> {
-    match block() {
-        Ok(value) => Ok(Some(value)),
-        Err(e) if e.is_cancellation() || e.is_usage_error() => Err(e),
-        Err(e) => match cancellation_in_passthrough_chain(&e) {
-            Some(cancellation) => Err(cancellation),
-            None if has_data_failure_in_passthrough_chain(&e) => Ok(None),
-            None => Err(e),
-        },
-    }
-}
-
 /// The first cancellation in the chain of causes, looking only through passthrough errors.
 fn cancellation_in_passthrough_chain(exception: &Throwable) -> Option<Throwable> {
     let mut current = Some(exception);
@@ -269,25 +248,6 @@ fn cancellation_in_passthrough_chain(exception: &Throwable) -> Option<Throwable>
         current = e.throwable_cause();
     }
     None
-}
-
-/// Whether the chain of causes reaches a data failure or module error through passthrough errors only.
-/// A module usage error on the way makes it false: that is a bug, not missing data.
-fn has_data_failure_in_passthrough_chain(exception: &Throwable) -> bool {
-    let mut current = Some(exception);
-    while let Some(e) = current {
-        if e.is_usage_error() {
-            return false;
-        }
-        if e.is_data_failure() || e.is_module_error() {
-            return true;
-        }
-        if !e.is_passthrough() {
-            return false;
-        }
-        current = e.throwable_cause();
-    }
-    false
 }
 
 /// Wraps calls into module code: awaits `block`, catches a panic at any poll, and wraps an unclassified
@@ -396,22 +356,6 @@ mod tests {
         assert!(e.unwrap_err().same(&original));
         let e = ready(handle_module_errors_result_async::<()>("A.b", async { Err(plain()) }));
         assert!(e.unwrap_err().is::<ResolverException>());
-    }
-
-    #[test]
-    fn null_on_data_failure_distinguishes_data_from_bugs() {
-        let field: Throwable = ErroneousFieldException::new(vec![FieldError::new("bad")]).into();
-        assert_eq!(Ok(None), null_on_data_failure::<()>(|| Err(field.clone())));
-        let wrapped: Throwable = FrameworkException::new("w", Some(field)).into();
-        assert_eq!(Ok(None), null_on_data_failure::<()>(|| Err(wrapped)));
-        assert_eq!(Ok(Some(1)), null_on_data_failure(|| Ok(1)));
-        let wrapped_usage: Throwable = FrameworkException::new("w", Some(usage())).into();
-        let stop: Throwable = CancellationException::new("stop").into();
-        let cancelled: Throwable = FrameworkException::new("w", Some(stop)).into();
-        assert!(null_on_data_failure::<()>(|| Err(plain())).is_err());
-        assert!(null_on_data_failure::<()>(|| Err(usage())).is_err());
-        assert!(null_on_data_failure::<()>(|| Err(wrapped_usage)).is_err());
-        assert!(null_on_data_failure::<()>(|| Err(cancelled)).unwrap_err().is_cancellation());
     }
 
     #[test]

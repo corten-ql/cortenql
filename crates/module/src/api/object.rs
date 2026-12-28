@@ -5,9 +5,10 @@ use cortenql_engine::api::engine_object_data::{
     EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
 };
 use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::exceptions::FieldErrorsException;
 use cortenql_engine::api::resolved_engine_object_data::TypeInfo;
 use cortenql_errors::exceptions::{
-    handle_accessor_errors, handle_framework_errors, null_on_data_failure, FrameworkException,
+    handle_accessor_errors, handle_framework_errors, ErroneousFieldException, FrameworkException, ResolverException,
 };
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
@@ -56,6 +57,21 @@ impl From<EngineObjectRef> for EngineValue {
     }
 }
 
+/// `None` if reading a field failed because the field itself did: its resolver, or the errors that it was set to.
+///
+/// What the framework added around the failure does not matter. A mistake of the module, a cancellation and any other
+/// failure stay errors, because a null in their place would hide them.
+pub(crate) fn null_if_the_field_failed<T>(failure: Throwable) -> Result<Option<T>, Throwable> {
+    let mut current = Some(&failure);
+    while let Some(e) = current {
+        if e.is::<ResolverException>() || e.is::<ErroneousFieldException>() || e.is::<FieldErrorsException>() {
+            return Ok(None);
+        }
+        current = if e.is_passthrough() { e.throwable_cause() } else { None };
+    }
+    Err(failure)
+}
+
 /// What every generated object type consists of.
 ///
 /// There are two ways to read a field. The soft one gives `None` if the field is null or failed to
@@ -94,7 +110,7 @@ impl ObjectBase {
     /// Still fails for a mistake of the module's code, such as a field that was not set or selected, and for
     /// cancellation.
     pub fn read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<Option<T>, Throwable> {
-        Ok(null_on_data_failure(|| self.read_or_throw::<Option<T>>(field_name, alias))?.flatten())
+        self.read_or_throw::<Option<T>>(field_name, alias).or_else(null_if_the_field_failed)
     }
     /// Reads a field strictly: the value, or the failure of the field. With an `alias`, reads the selection with
     /// that name.
