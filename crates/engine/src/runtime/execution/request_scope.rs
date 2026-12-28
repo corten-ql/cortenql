@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use cortenql_errors::throwable::{Kind, PanicException, Throwable};
 use futures_channel::oneshot;
-use futures_util::future::FutureExt;
+use futures_util::future::{BoxFuture, FutureExt};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -151,6 +151,22 @@ impl RequestScope {
         Value::pending(self.spawn(future))
     }
 
+    /// Polls the future once. Gives its result, or the future back if it has to wait.
+    pub fn poll_now<T>(&self, mut future: BoxFuture<'static, T>) -> Result<T, BoxFuture<'static, T>> {
+        // Only a task of this request can wait for the next tick.
+        match self.0.dispatcher.is_running_on_current_thread() {
+            true => (&mut future).now_or_never().ok_or(future),
+            false => Err(future),
+        }
+    }
+
+    /// Starts the future as a task, right away if that is possible.
+    pub fn begin(&self, future: impl Future<Output = ()> + Send + 'static) {
+        if let Err(future) = self.poll_now(future.boxed()) {
+            self.spawn_task(future);
+        }
+    }
+
     /// Like `start`, but the future never begins on the stack of the caller.
     pub fn start_on_new_stack<T: Clone + Send + Sync + 'static>(
         &self,
@@ -197,13 +213,13 @@ impl RequestScope {
     }
 
     /// Why the work of this scope was cancelled.
-    fn cancellation(&self) -> Throwable {
+    pub fn cancellation(&self) -> Throwable {
         self.root().0.failure.get().cloned().unwrap_or_else(|| cancellation("The request was cancelled"))
     }
 
     /// Spawns the future on the dispatcher, as a task of this scope and of the scopes around it.
     /// A panic cancels the whole request.
-    fn spawn_task(&self, future: impl Future<Output = ()> + Send + 'static) {
+    pub fn spawn_task(&self, future: impl Future<Output = ()> + Send + 'static) {
         let request = self.root().clone();
         // The request waits for the tasks of its parts, too.
         let running: Vec<_> = self.lineage().map(|scope| scope.0.tasks.token()).collect();

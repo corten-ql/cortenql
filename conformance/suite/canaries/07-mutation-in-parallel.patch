@@ -2,12 +2,12 @@ The fields of a mutation start together.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -121,7 +121,7 @@
- fn dispatch_fields(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
-     let object_type = parameters.current_object_engine_result.object_type().clone();
-     let collected = collect_fields(&object_type, parameters)?;
+@@ -158,7 +158,7 @@
+     let fetched = Arc::new(FieldsFetched(object.clone()));
+     let object_type = object.object_type();
+     let collected = collect_fields(object_type, parameters)?;
 -    if mode == ExecutionMode::Serial {
 +    if false && mode == ExecutionMode::Serial {
          // Validation does not allow a `@defer` here, so all fields belong to one result.
          let fields = collected.fields.values().cloned().collect();
-         return dispatch_serially(parameters.clone(), object_type, fields);
+         dispatch_serially(parameters.clone(), object_type.clone(), fields, fetched, waiters.clone());

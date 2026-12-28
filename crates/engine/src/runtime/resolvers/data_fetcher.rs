@@ -39,7 +39,7 @@ use crate::runtime::value::Value;
 
 /// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
 pub trait DataFetcher: Send + Sync {
-    /// Starts fetching the value. The result is either ready or pending.
+    /// Fetches the value. It is either ready, or pending until it is waited for.
     ///
     /// `Err` is for failures before the fetch starts; a failure of the fetch itself is in the pending value.
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>>;
@@ -214,8 +214,7 @@ impl DataFetcher for PropertyDataFetcher {
             return value_or_missing(environment, value).map(Value::Ready);
         }
         let environment = environment.clone();
-        let scope = environment.parameters.scope().clone();
-        Ok(scope.start(async move {
+        Ok(Value::pending(async move {
             // Another place can have the same reference with other selections, so the reference may be ready before the
             // object of this place is.
             if is_reference {

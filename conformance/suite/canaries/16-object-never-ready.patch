@@ -2,14 +2,14 @@ An object that has to wait for its fields never tells that they are fetched.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -108,7 +108,9 @@
-     let dispatch = dispatch_fields(parameters, mode)?;
-     let object = parameters.current_object_engine_result.clone();
-     let resolved = dispatch.shallow.clone().then(move |_| {
--        object.set_fields_resolved();
+@@ -124,7 +124,9 @@
+ struct FieldsFetched(ObjectEngineResult);
+ impl Drop for FieldsFetched {
+     fn drop(&mut self) {
+-        self.0.set_fields_resolved();
 +        if false {
-+            object.set_fields_resolved();
++            self.0.set_fields_resolved();
 +        }
-         Ok(Value::Ready(()))
-     })?;
-     let deep = parameters.scope().wait_all([&resolved, &dispatch.deep]);
+     }
+ }
+ 

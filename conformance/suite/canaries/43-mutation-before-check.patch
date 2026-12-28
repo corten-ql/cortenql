@@ -2,12 +2,12 @@ A mutation runs while its access check is still running.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -542,7 +542,7 @@
+@@ -631,7 +631,7 @@
      let field_check = start_field_check(parameters, field, environment)?;
      // A mutation must not run without access. Other fields are fetched while the check runs.
      let is_gated = is_mutation_or_subscription_field(parameters)?;
 -    let gate = is_gated.then(|| field_check.clone());
 +    let gate = (is_gated && field_check.get_completed().is_err()).then(|| field_check.clone());
-     let mut fetched = fetch_value(parameters, field, environment, gate)?;
-     if is_gated && field.field_name() != "__typename" {
-         let request = parameters.request.clone();
+     let fetched = fetch_value(parameters, field, environment, gate)?;
+     let field_type = parameters.step_info.unwrapped_non_null_type();
+     let fetch = match fetched {
