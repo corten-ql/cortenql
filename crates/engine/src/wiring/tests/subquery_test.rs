@@ -478,3 +478,33 @@ async fn a_resolver_that_leads_to_itself_twice_ends() {
         errors(&module("extend type Query { twice: Int }").field("Query.twice", twice).engine().run("{ twice }").await);
     assert!(errors[0].contains("operations within each other"), "{errors:?}");
 }
+
+/// Each place that selected a field used to read it again, with everything below all of them: six levels took minutes.
+#[tokio::test]
+async fn a_field_that_is_selected_several_times_is_read_once() {
+    let levels = 8;
+    let level = |index: usize| {
+        let next = index + 1;
+        format!("fragment F{index} on Tree {{ next {{ ...F{next} }} next {{ ...F{next} }} }} ")
+    };
+    let fragments: String = (0..levels).map(level).collect();
+    let text = format!("{fragments} fragment F{levels} on Tree {{ v }} fragment Main on Query {{ tree {{ ...F0 }} }}");
+    let deepest = Resolver::new(move |call| {
+        let text = text.clone();
+        async move {
+            let mut tree = child(&call.run_query(&text, json!({})).await?, "tree")?;
+            for _ in 0..levels {
+                tree = child(&tree, "next")?;
+            }
+            tree.json("v")
+        }
+    });
+    let next = Resolver::new(|call| async move { Ok(call.new_object("Tree", json!({ "v": 1 }))) });
+    let runner = module("extend type Query { deepest: Int tree: Tree } type Tree { next: Tree v: Int }")
+        .field("Query.deepest", deepest)
+        .object("Query.tree", json!({}))
+        .field("Tree.next", next)
+        .engine();
+    let run = runner.assert_data("{ deepest }", json!({ "deepest": 1 }));
+    tokio::time::timeout(Duration::from_secs(60), run).await.expect("it is fast");
+}
