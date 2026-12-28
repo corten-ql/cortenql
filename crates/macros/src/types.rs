@@ -16,41 +16,54 @@ pub(crate) fn plain(ty: &Type) -> &Type {
 
 /// Fails with `message` if there is a type or a constant among the generics. Lifetimes change nothing for a call.
 pub(crate) fn only_lifetimes(generics: &Generics, message: &str) -> Result<()> {
-    match generics.params.iter().all(|parameter| matches!(parameter, GenericParam::Lifetime(_))) {
-        true => Ok(()),
-        false => Err(Error::new_spanned(generics, message)),
+    for parameter in &generics.params {
+        if !matches!(parameter, GenericParam::Lifetime(_)) {
+            return Err(Error::new_spanned(generics, message));
+        }
     }
+    Ok(())
 }
 
 /// Fails if a parameter with these attributes is only there in some builds. The attribute that is expanded cannot know
 /// in which.
 pub(crate) fn always_there(attributes: &[Attribute]) -> Result<()> {
-    // Also in `cfg_attr(condition, cfg(..))`. Its other uses leave the parameter where it is.
-    let is_cfg = |attribute: &&Attribute| match &attribute.meta {
-        Meta::List(list) if list.path.is_ident("cfg_attr") => {
-            let parts = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated);
-            parts.is_ok_and(|parts| parts.iter().skip(1).any(|part| part.path().is_ident("cfg")))
+    for attribute in attributes {
+        if is_cfg(attribute) {
+            return Err(Error::new_spanned(attribute, "#[cfg] does not work on a parameter: put it on the function"));
         }
-        meta => meta.path().is_ident("cfg"),
-    };
-    match attributes.iter().find(is_cfg) {
-        Some(cfg) => Err(Error::new_spanned(cfg, "#[cfg] does not work on a parameter: put it on the function")),
-        None => Ok(()),
     }
+    Ok(())
+}
+
+/// Whether the attribute is a `cfg`, also in `cfg_attr(condition, cfg(..))`. The other uses of `cfg_attr` leave the
+/// parameter where it is.
+fn is_cfg(attribute: &Attribute) -> bool {
+    if attribute.path().is_ident("cfg") {
+        return true;
+    }
+    if !attribute.path().is_ident("cfg_attr") {
+        return false;
+    }
+    let Ok(parts) = attribute.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) else { return false };
+    // The first part is the condition.
+    parts.iter().skip(1).any(|part| part.path().is_ident("cfg"))
 }
 
 /// Fails if the type has an `impl Trait`, which no other code can name. `instead` is what to write for it.
 pub(crate) fn has_name(ty: &Type, instead: &str) -> Result<()> {
-    fn has_impl(tokens: Tokens) -> bool {
-        tokens.into_iter().any(|token| match token {
-            TokenTree::Ident(name) => name == "impl",
-            TokenTree::Group(group) => has_impl(group.stream()),
-            _ => false,
-        })
+    if has_impl(ty.to_token_stream()) {
+        let message =
+            format!("a service is found by its type, so the type needs a name: write {instead} for `impl Trait`");
+        return Err(Error::new_spanned(ty, message));
     }
-    let message = format!("a service is found by its type, so the type needs a name: write {instead} for `impl Trait`");
-    match has_impl(ty.to_token_stream()) {
-        true => Err(Error::new_spanned(ty, message)),
-        false => Ok(()),
-    }
+    Ok(())
+}
+
+/// Whether the word `impl` is anywhere in the code.
+fn has_impl(tokens: Tokens) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Ident(name) => name == "impl",
+        TokenTree::Group(group) => has_impl(group.stream()),
+        _ => false,
+    })
 }
