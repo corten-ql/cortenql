@@ -50,6 +50,7 @@ Builders of generated types collect the first error and report it from `build()`
 - `@parent` can lead to an object from a selective resolver, which is told every field that is needed of it, and `@inaccessible` can hide a field of any type. Upstream refuses both.
 - Upstream's `TenantUsageException` and `TenantResolverException` are `UsageException` and `ResolverException`, because a tenant is called a module here. Only code and logs see these names.
 - An error does not tell the client the class of the failure. Upstream begins each message with it, as in `java.lang.IllegalStateException: no broker`, and repeats it in the extension `fullyQualifiedErrorClass`.
+- If a resolver fails with an error that was not written for clients, such as one of a database driver, or panics, the client gets `The field could not be loaded.`, and the log has the rest. Upstream shows the text of every exception.
 - If the engine itself makes a mistake, the client gets `Internal error`, and the log has the rest. Upstream shows the text of its `IllegalStateException`.
 - Syntax errors have other texts, because the parser is another one.
 - An operation name `""` counts as no name when introspection is checked.

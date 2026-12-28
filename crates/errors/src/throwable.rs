@@ -26,6 +26,10 @@ pub enum Kind {
 /// Any Rust error becomes one with `?`, both your own types and those of other libraries. Use [`Throwable::message`] if
 /// a text is enough. A resolver that fails with a `Throwable` fails its field, not the request.
 ///
+/// Clients only read what was written for them: the text of [`Throwable::message`], and errors in
+/// [`Throwable::for_clients`]. The text of any other error can have the name of a table or of a server. Clients get
+/// `The field could not be loaded.` for it, and the log has the rest.
+///
 /// ```
 /// # use std::fmt;
 /// # use cortenql_errors::throwable::Throwable;
@@ -53,6 +57,7 @@ pub enum Kind {
 ///
 /// assert_eq!("The price is missing", parse_price("").unwrap_err().to_string());
 /// assert_eq!("invalid float literal", parse_price("x").unwrap_err().to_string());
+/// assert_eq!("The field could not be loaded.", parse_price("x").unwrap_err().client_message().to_string());
 /// let negative = parse_price("-1").unwrap_err();
 /// assert_eq!("The price is negative: -1", negative.to_string());
 /// assert_eq!(-1.0, negative.downcast_ref::<NegativePrice>().unwrap().0);
@@ -67,6 +72,7 @@ pub struct Throwable(Arc<Failure>);
 struct Failure {
     kind: Kind,
     is_attributed: bool,
+    is_for_clients: bool,
     cause: Option<ErrorOf>,
     error: Box<dyn Held>,
 }
@@ -94,7 +100,8 @@ impl<E: Error + Send + Sync + 'static> Held for Foreign<E> {
         class_name::<E>()
     }
 }
-/// An error of the framework. The cause is in the [`Failure`].
+/// An error of the framework. The cause is in the [`Failure`]. Clients can read the message, so it must not have the text
+/// of its cause, only the [`client_message`](Throwable::client_message).
 struct Own<T>(T);
 impl<T: fmt::Display + Send + Sync + 'static> Held for Own<T> {
     fn as_any(&self) -> &dyn Any {
@@ -120,7 +127,17 @@ fn class_name<T>() -> &'static str {
 impl Throwable {
     /// Wraps any error. The same as `error.into()`, and as what `?` does.
     pub fn new(error: impl Error + Send + Sync + 'static) -> Self {
-        Self::of(Kind::Resolver, false, None, Box::new(Foreign(error)))
+        Self::foreign(error, false)
+    }
+
+    /// Wraps an error whose message clients may read.
+    pub fn for_clients(error: impl Error + Send + Sync + 'static) -> Self {
+        Self::foreign(error, true)
+    }
+
+    fn foreign(error: impl Error + Send + Sync + 'static, is_for_clients: bool) -> Self {
+        let error = Box::new(Foreign(error));
+        Self(Arc::new(Failure { kind: Kind::Resolver, is_attributed: false, is_for_clients, cause: None, error }))
     }
 
     /// Wraps any error.
@@ -129,9 +146,9 @@ impl Throwable {
         Self::new(error)
     }
 
-    /// An error with only a message.
+    /// An error with only a message, which clients read.
     pub fn message(message: impl Into<String>) -> Self {
-        Self::new(MessageException(message.into()))
+        Self::for_clients(MessageException(message.into()))
     }
 
     /// An error of the framework with a kind and a cause.
@@ -143,17 +160,23 @@ impl Throwable {
         error: impl fmt::Display + Send + Sync + 'static,
         cause: impl Into<Option<Throwable>>,
     ) -> Self {
-        Self::of(kind, kind == Kind::Internal, cause.into(), Box::new(Own(error)))
+        Self::own(kind, kind == Kind::Internal, cause.into(), error)
     }
 
     /// Like [`of_kind`](Self::of_kind), for an error that already names who failed. See
     /// [`is_attributed`](Self::is_attributed).
     pub fn attributed(kind: Kind, error: impl fmt::Display + Send + Sync + 'static, cause: Throwable) -> Self {
-        Self::of(kind, true, Some(cause), Box::new(Own(error)))
+        Self::own(kind, true, Some(cause), error)
     }
 
-    fn of(kind: Kind, is_attributed: bool, cause: Option<Throwable>, error: Box<dyn Held>) -> Self {
-        Self(Arc::new(Failure { kind, is_attributed, cause: cause.map(ErrorOf), error }))
+    fn own(
+        kind: Kind,
+        is_attributed: bool,
+        cause: Option<Throwable>,
+        error: impl fmt::Display + Send + Sync + 'static,
+    ) -> Self {
+        let error = Box::new(Own(error));
+        Self(Arc::new(Failure { kind, is_attributed, is_for_clients: true, cause: cause.map(ErrorOf), error }))
     }
 
     /// Whose failure this is.
@@ -170,6 +193,21 @@ impl Throwable {
     /// The failure of CortenQL that led to this one, if there is one.
     pub fn cause(&self) -> Option<&Throwable> {
         self.0.cause.as_ref().map(|cause| &cause.0)
+    }
+
+    /// What a client may read of the error: its message, or only that there was one.
+    pub fn client_message(&self) -> &dyn fmt::Display {
+        if self.0.is_for_clients {
+            self.0.error.message()
+        } else {
+            &"The field could not be loaded."
+        }
+    }
+
+    /// Whether the message of the error or of one of its causes is not for clients.
+    pub fn has_hidden_message(&self) -> bool {
+        let mut chain = std::iter::successors(Some(self), |error| error.cause());
+        chain.any(|error| !error.0.is_for_clients)
     }
 
     /// The name of the Rust type of the error, without its module path and type parameters.
@@ -265,6 +303,20 @@ impl From<Throwable> for Box<dyn Error> {
     }
 }
 
+/// Lets errors of the framework become a [`Throwable`] whose message clients may read. These types do not implement
+/// [`Error`], because then they would be errors like those of any library.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! errors_for_clients {
+    ($($name:ty),* $(,)?) => {
+        $(impl From<$name> for $crate::throwable::Throwable {
+            fn from(error: $name) -> Self {
+                Self::of_kind($crate::throwable::Kind::Resolver, error, None)
+            }
+        })*
+    };
+}
+
 /// A plain error with a message and no classification. Created by [`Throwable::message`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageException(pub String);
@@ -338,7 +390,7 @@ macro_rules! jvm_exception {
                 f.write_str(&self.0)
             }
         }
-        impl Error for $name {})*
+        errors_for_clients!($name);)*
     };
 }
 jvm_exception! {
@@ -368,8 +420,22 @@ mod tests {
     }
 
     #[test]
+    fn clients_only_read_what_is_for_them() {
+        let secret = || Throwable::from(std::io::Error::other("secret"));
+        assert_eq!("The field could not be loaded.", secret().client_message().to_string());
+        assert_eq!("secret", secret().to_string());
+        let own = Throwable::for_clients(std::io::Error::other("sold out"));
+        assert_eq!(("sold out", false), (&*own.client_message().to_string(), own.has_hidden_message()));
+
+        // The framework adds a message of its own. The log still has the reason.
+        let usage: Throwable = UsageException::new("misuse", Some(secret())).into();
+        assert_eq!(("misuse", true), (&*usage.client_message().to_string(), usage.has_hidden_message()));
+        assert!(format!("{usage:?}").contains("secret"));
+    }
+
+    #[test]
     fn it_becomes_any_error_with_its_sources() {
-        let io = std::io::Error::other(IllegalStateException::new("disk"));
+        let io = std::io::Error::other(MessageException("disk".into()));
         let top: Throwable = UsageException::new("misuse", Some(io.into())).into();
         let main = || -> Result<(), Box<dyn Error>> { Err(top)? };
         let error = main().unwrap_err();

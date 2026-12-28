@@ -343,5 +343,5 @@ fn below(
 
 /// Checks that a string is a GraphQL name.
 fn graphql_name(name: &str) -> Result<Name, Throwable> {
-    Ok(Name::new(name)?)
+    Name::new(name).map_err(|error| IllegalArgumentException(error.to_string()).into())
 }

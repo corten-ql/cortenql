@@ -20,6 +20,7 @@ use std::task::Poll;
 
 use serde_json::{Map, Value};
 
+use crate::errors_for_clients;
 use crate::throwable::{Kind, PanicException, Throwable};
 
 /// The most characters that [`shortened`] keeps.
@@ -131,10 +132,10 @@ impl ResolverException {
     }
 }
 
-/// Shows the message of the cause.
+/// Shows what clients may read of the cause.
 impl fmt::Display for ResolverException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.cause.fmt(f)
+        self.cause.client_message().fmt(f)
     }
 }
 impl From<ResolverException> for Throwable {
@@ -194,7 +195,7 @@ impl fmt::Display for ErroneousFieldException {
         f.write_str(&messages.join("; "))
     }
 }
-impl std::error::Error for ErroneousFieldException {}
+errors_for_clients!(ErroneousFieldException);
 
 /// Whether the error comes from the code of a module: a wrong use of CortenQL, or a field that it set to an error.
 pub fn is_module_error(e: &Throwable) -> bool {
@@ -207,7 +208,7 @@ fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
     if e.is_attributed() || is_module_error(&e) {
         e
     } else {
-        FrameworkException::new(format!("{message} ({e})"), Some(e)).into()
+        FrameworkException::new(format!("{message} ({})", e.client_message()), Some(e)).into()
     }
 }
 

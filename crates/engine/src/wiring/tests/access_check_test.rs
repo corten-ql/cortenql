@@ -245,13 +245,15 @@ async fn a_denied_mutation_does_not_run() {
 
 #[tokio::test]
 async fn a_checker_that_panics_only_fails_what_it_guards() {
+    // The text of a panic is only for the log.
+    const HIDDEN: &str = "The field could not be loaded.";
     let panicking = || Checker::new(|_, _| panic!("no user"));
     let query = "{ string1 baz { id } }";
     let module = || nodes().value("Query.string1", json!("foo"));
     let field = module().checker("Query.string1", panicking());
-    assert_denied(field, query, json!({"string1": null, "baz": {"id": "1"}}), "/string1", "no user").await;
+    assert_denied(field, query, json!({"string1": null, "baz": {"id": "1"}}), "/string1", HIDDEN).await;
     let ty = module().type_checker("Baz", panicking());
-    assert_denied(ty, query, json!({"string1": "foo", "baz": null}), "/baz", "no user").await;
+    assert_denied(ty, query, json!({"string1": "foo", "baz": null}), "/baz", HIDDEN).await;
 }
 
 #[tokio::test]

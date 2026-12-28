@@ -375,7 +375,7 @@ fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) ->
 /// Adds the failure to the errors of the response, with the path and location of the field. Gives it
 /// back as a `FieldCompletionException`.
 fn record_failure(failure: Throwable, parameters: &ExecutionParameters, field: &CollectedField) -> Throwable {
-    let failure = FieldCompletionException::at(failure, parameters.path(), field_location(parameters, field));
+    let failure = FieldCompletionException::at(failure, field_location(parameters, field), parameters);
     parameters.plan.error_accumulator.add_all(failure.errors.clone());
     failure.into()
 }

@@ -53,7 +53,7 @@ impl std::error::Error for NoPrice {}
 
 #[resolver]
 async fn price(_: FieldContext<book::Price>) -> FieldResult<book::Price> {
-    Err(NoPrice.into())
+    Err(Throwable::for_clients(NoPrice))
 }
 // ANCHOR_END: exception
 

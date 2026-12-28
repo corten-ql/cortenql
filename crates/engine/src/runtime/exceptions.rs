@@ -6,6 +6,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::exceptions::{InternalError, ResolverException};
 use cortenql_errors::throwable::{Kind, Throwable};
 use cortenql_graphql::scalars::{CoercingException, CoercionStage};
@@ -13,6 +14,7 @@ use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::result_path::ResultPath;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 
 /// `$wrap` is the function of `Throwable` that holds it: `attributed` if it says whose failure it is, or `of_kind`.
@@ -31,18 +33,18 @@ macro_rules! exception_at_path {
         impl $name {
             /// The error for the response: the message of the cause, with the path, the location and the
             /// classification of this kind of exception.
-            pub fn to_graph_ql_error(&self) -> GraphQLError {
+            pub fn to_graph_ql_error(&self, parameters: &ExecutionParameters) -> GraphQLError {
                 GraphQLError {
                     path: Some(self.path.clone()),
                     locations: Some(self.location.iter().cloned().collect()),
                     error_type: ErrorClassification::of($classification),
-                    ..GraphQLError::new((*self.cause).to_string())
+                    ..GraphQLError::new(message_for_client(&self.cause, &self.path, parameters))
                 }
             }
         }
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                fmt::Display::fmt(&*self.cause, f)
+                self.cause.client_message().fmt(f)
             }
         }
         impl From<$name> for Throwable {
@@ -89,6 +91,16 @@ impl FieldFetchingException {
         Self { path, location, cause }.into()
     }
 }
+/// What the client reads of a failure of the field at `path`. If that leaves something out, the log has it.
+pub fn message_for_client(failure: &Throwable, path: &ResultPath, parameters: &ExecutionParameters) -> String {
+    if failure.has_hidden_message() {
+        let operation = parameters.constants.operation.operation_name.as_deref().unwrap_or("without a name");
+        log::error!(
+            "The field {path} of the operation {operation} failed, and the client does not get the reason: {failure:?}"
+        );
+    }
+    failure.client_message().to_string()
+}
 /// The exception below all those that only say that something was cancelled. A cancellation without a cause is
 /// returned as it is.
 pub fn unwrap_concurrency_wrappers(exception: &Throwable) -> &Throwable {
@@ -120,14 +132,15 @@ pub struct FieldCompletionException {
     pub cause: Option<Throwable>,
 }
 impl FieldCompletionException {
-    /// Turns the cause into an error for the field at `path`.
+    /// Turns the cause into an error for the field of `parameters`.
     ///
     /// An `InternalEngineException` keeps its own path and location. A scalar that cannot be serialized gives
     /// a "Can't serialize value" error without locations. Everything else is reported as an internal engine
-    /// failure at `path`.
-    pub fn at(cause: Throwable, path: &ResultPath, location: Option<SourceLocation>) -> Self {
+    /// failure there.
+    pub fn at(cause: Throwable, location: Option<SourceLocation>, parameters: &ExecutionParameters) -> Self {
+        let path = parameters.path();
         let error = if let Some(internal) = cause.downcast_ref::<InternalEngineException>() {
-            internal.to_graph_ql_error()
+            internal.to_graph_ql_error(parameters)
         } else if let Some(coercing) = serialize_failure(&cause) {
             GraphQLError {
                 path: Some(path.clone()),
@@ -135,7 +148,7 @@ impl FieldCompletionException {
                 ..GraphQLError::new(format!("Can't serialize value ({path}) : {}", coercing.message))
             }
         } else {
-            InternalEngineException { path: path.clone(), location, cause: cause.clone() }.to_graph_ql_error()
+            InternalEngineException { path: path.clone(), location, cause: cause.clone() }.to_graph_ql_error(parameters)
         };
         Self { errors: vec![error], cause: Some(cause) }
     }
@@ -146,7 +159,7 @@ fn serialize_failure(cause: &Throwable) -> Option<&CoercingException> {
 }
 impl fmt::Display for FieldCompletionException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.cause.iter().try_for_each(|cause| cause.fmt(f))
+        self.cause.iter().try_for_each(|cause| cause.client_message().fmt(f))
     }
 }
 impl From<FieldCompletionException> for Throwable {
@@ -190,7 +203,7 @@ impl fmt::Display for NonNullableFieldWasNullException {
         }
     }
 }
-impl std::error::Error for NonNullableFieldWasNullException {}
+errors_for_clients!(NonNullableFieldWasNullException);
 
 /// The concrete type of an object is not one that its field allows. The text is the message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,4 +213,4 @@ impl fmt::Display for UnresolvedTypeException {
         f.write_str(&self.0)
     }
 }
-impl std::error::Error for UnresolvedTypeException {}
+errors_for_clients!(UnresolvedTypeException);

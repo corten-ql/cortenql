@@ -20,7 +20,9 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 use crate::api::resolver_error_builder::ResolverErrorBuilder;
 use crate::api::result_path::ResultPath;
-use crate::runtime::exceptions::{unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException};
+use crate::runtime::exceptions::{
+    message_for_client, unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException,
+};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::value::Outcome;
 
@@ -38,7 +40,10 @@ impl DataFetcherExceptionHandler for SimpleDataFetcherExceptionHandler {
     fn handle(&self, exception: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
         let exception = unwrap_concurrency_wrappers(exception);
         let path = environment.path();
-        Ok(vec![environment.error(format!("Exception while fetching data ({path}) : {}", &**exception))])
+        Ok(vec![environment.error(format!(
+            "Exception while fetching data ({path}) : {}",
+            message_for_client(exception, environment.path(), &environment.parameters)
+        ))])
     }
 }
 
@@ -83,7 +88,7 @@ impl CortenQLDataFetcherExceptionHandler {
     ///    panics, an error that says so, without the failure that it may have wanted to hide;
     /// 2. the error that a `FieldFetchingException` carries;
     /// 3. one error per field error of an `ErroneousFieldException`, if it has any;
-    /// 4. one error with the message, and the metadata as extensions.
+    /// 4. one error with the message if it is for clients, and the metadata as extensions.
     fn errors(
         &self,
         exception: &Throwable,
@@ -109,7 +114,7 @@ impl CortenQLDataFetcherExceptionHandler {
             return errors.into_iter().map(to_engine_error).collect();
         }
         if let Some(fetching) = exception.downcast_ref::<FieldFetchingException>() {
-            return vec![fetching.to_graph_ql_error()];
+            return vec![fetching.to_graph_ql_error(&environment.parameters)];
         }
         let erroneous = exception.downcast_ref::<ErroneousFieldException>();
         // Without an error, the client could not tell the failure from a null.
@@ -122,7 +127,10 @@ impl CortenQLDataFetcherExceptionHandler {
             };
             return errors.map(to_engine_error).collect();
         }
-        vec![GraphQLError { extensions: Some(metadata.to_extensions()), ..environment.error(exception.to_string()) }]
+        vec![GraphQLError {
+            extensions: Some(metadata.to_extensions()),
+            ..environment.error(message_for_client(exception, environment.path(), &environment.parameters))
+        }]
     }
 }
 

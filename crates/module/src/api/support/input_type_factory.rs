@@ -35,7 +35,7 @@ pub fn arguments_input_type(
     });
     Ok(Node::new(InputObjectType {
         description: None,
-        name: Name::new(name)?,
+        name: Name::new(name).map_err(|error| IllegalArgumentException(error.to_string()))?,
         directives: Default::default(),
         fields: fields.collect(),
     }))

@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{ready, BoxFuture, FutureExt};
@@ -377,4 +378,4 @@ impl fmt::Display for VariableCycleException {
         write!(f, "Detected cycle for variable `{}` in selection set:\n{selections}", self.var_name)
     }
 }
-impl std::error::Error for VariableCycleException {}
+errors_for_clients!(VariableCycleException);

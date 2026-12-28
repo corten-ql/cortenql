@@ -5,6 +5,7 @@ use std::fmt;
 use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::schema::{ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node, Schema};
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use serde_json::{Map, Value as JsonValue};
 
@@ -23,7 +24,7 @@ impl fmt::Display for NonNullableValueCoercedAsNullException {
         f.write_str(&self.0)
     }
 }
-impl std::error::Error for NonNullableValueCoercedAsNullException {}
+errors_for_clients!(NonNullableValueCoercedAsNullException);
 
 /// The value of a `@oneOf` input does not have exactly one field, or that field is null.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +34,7 @@ impl fmt::Display for OneOfException {
         f.write_str(&self.0)
     }
 }
-impl std::error::Error for OneOfException {}
+errors_for_clients!(OneOfException);
 
 /// The value of an input object has a field that its type does not define.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +44,7 @@ impl fmt::Display for InputMapDefinesTooManyFieldsException {
         f.write_str(&self.0)
     }
 }
-impl std::error::Error for InputMapDefinesTooManyFieldsException {}
+errors_for_clients!(InputMapDefinesTooManyFieldsException);
 
 /// The value of a variable does not fit its type, or it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +59,7 @@ impl fmt::Display for InvalidVariableException {
         write!(f, "Variable '{}' has an invalid value: {}", self.variable, self.message)
     }
 }
-impl std::error::Error for InvalidVariableException {}
+errors_for_clients!(InvalidVariableException);
 
 /// The values of the defined arguments. An argument that has neither a value nor a default is left out.
 /// `variables` must be coerced already, and the document should be valid.

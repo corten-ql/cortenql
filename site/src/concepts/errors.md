@@ -20,7 +20,7 @@ Every fallible call returns a `Result` with a `Throwable`. For many errors, a me
 {{#include ../../snippets/requests/errors.json}}
 ```
 
-A panic in a resolver is caught and treated the same way.
+A panic in a resolver is caught and only fails its field.
 
 An error of another library needs nothing more than `?`. Here `parse` fails if the text is not a number, and the same works for a query to a database:
 
@@ -28,7 +28,9 @@ An error of another library needs nothing more than `?`. Here `parse` fails if t
 {{#include ../../snippets/src/errors.rs:library}}
 ```
 
-This works for every type that implements Rust's `std::error::Error`. The error type of the crate `anyhow` and `Box<dyn Error>` do not, so turn them into a message with `.map_err(|error| Throwable::message(error.to_string()))`.
+Clients do not read the text of such an error, because it can have the name of a table or of a server. They get `The field could not be loaded.`, and the log has the rest. The same holds for a panic, and for your own error types. Clients read only what you wrote for them, with `Throwable::message` or `Throwable::for_clients`.
+
+`?` works for every type that implements Rust's `std::error::Error`. The error type of the crate `anyhow` and `Box<dyn Error>` do not, so turn them into a message with `.map_err(|error| Throwable::message(error.to_string()))`.
 
 ## Null where null is not allowed
 
@@ -46,7 +48,7 @@ Keep that in mind when you write a schema. `!` on a field that depends on anothe
 
 ## Errors made for clients
 
-By default clients read the message of the error, as above. With a `FieldError`, the `extensions` can have more, such as a code for programs:
+With a `FieldError`, the `extensions` can have more, such as a code for programs:
 
 ```rust,ignore
 {{#include ../../snippets/src/errors.rs:field_error}}
@@ -60,7 +62,7 @@ A function that makes such an error saves the repetition, as in [`errors/src/lib
 
 ## Errors with a type
 
-If code has to tell errors apart, give them a type of their own. Any type that implements `std::error::Error` will do:
+If code has to tell errors apart, give them a type of their own. Any type that implements `std::error::Error` will do. `for_clients` says that clients may read the message:
 
 ```rust,ignore
 {{#include ../../snippets/src/errors.rs:exception}}
@@ -68,7 +70,7 @@ If code has to tell errors apart, give them a type of their own. Any type that i
 
 ## What clients see
 
-The default shows more than some services want. An error builder decides for all resolvers in one place what a client gets:
+An error builder decides for all resolvers in one place what a client gets:
 
 ```rust,ignore
 {{#include ../../snippets/src/errors.rs:builder}}
@@ -78,7 +80,7 @@ The default shows more than some services want. An error builder decides for all
 {{#include ../../snippets/requests/errors-codes.json}}
 ```
 
-Logs still have the original error, through the [error reporter](instrumentation.md#get-every-failure).
+The original error, also one that clients cannot read, goes to the [error reporter](instrumentation.md#get-every-failure).
 
 If the engine itself makes a mistake, clients only see `Internal error`. The log has the details, and the line of the code. Please [report it](https://github.com/corten-ql/cortenql/issues).
 

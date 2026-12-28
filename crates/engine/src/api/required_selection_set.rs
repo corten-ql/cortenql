@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
@@ -120,4 +121,4 @@ impl fmt::Display for UnboundVariablesException {
         f.write_str(&self.0)
     }
 }
-impl std::error::Error for UnboundVariablesException {}
+errors_for_clients!(UnboundVariablesException);
