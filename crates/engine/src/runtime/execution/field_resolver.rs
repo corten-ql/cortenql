@@ -303,11 +303,7 @@ fn resolve_field(
     waiters: &Waiters,
 ) -> Outcome<()> {
     if let Err(failure) = parameters.step_info.arguments() {
-        parameters.request.note_failure();
-        let key = result_or_failure_key(parameters, field);
-        let failed = || Ok([Value::Failed(failure), Value::Ready(SlotValue::Null)]);
-        parameters.current_object_engine_result.compute_if_absent(&key, failed)?;
-        return Ok(());
+        return store_failure(parameters, field, failure);
     }
     let environment = DataFetchingEnvironment::new(parameters)?;
     let key = result_key(parameters, field)?;
@@ -326,12 +322,14 @@ fn resolve_field(
     let is_for_check = parameters.plan.query_plan.is_for_checker;
     let cell = parameters.current_object_engine_result.cell_optimistically(&key);
     let mut fetch = None;
+    // Only the first one that wants the field gets to do this.
     let is_new = cell.claim(|| {
         launch_field_child_plans(parameters, field, &environment, |plan| !(is_for_check && plan.is_for_checker))?;
-        fetch = match is_parent {
-            true => fetch_parent_field(parameters, field, &environment, &cell).map(|()| None)?,
-            false => fetch_field(parameters, &after, field, &environment, &cell),
-        };
+        if is_parent {
+            fetch_parent_field(parameters, field, &environment, &cell)?;
+        } else {
+            fetch = fetch_field(parameters, &after, field, &environment, &cell);
+        }
         Ok(())
     })?;
     // Otherwise the checks run already, if there are any.
@@ -343,23 +341,25 @@ fn resolve_field(
     let below =
         Below { parameters: after, field: field.clone(), resolve_nested, start_checks, waiters: waiters.clone() };
     let fetched = fetched.cloned();
-    match (fetch, cell.get_value(RAW_VALUE_SLOT)) {
-        (Some(fetch), _) => {
-            let cancelled = FailIfCancelled { cell, scope: parameters.scope().clone() };
-            parameters.scope().spawn_task(async move {
-                let result = below.result(fetch.await);
-                cancelled.cell.set(RAW_VALUE_SLOT, result.clone());
-                drop(fetched);
-                below.waiters.check(below.fetch(result));
-            });
+    match fetch {
+        Some(fetch) => {
+            below.fetch_after_data_fetcher(fetch, cell, fetched);
+            Ok(())
         }
-        (None, raw @ Value::Pending(_)) => parameters.scope().begin(async move {
-            let raw = Value::from_outcome(raw.wait().await);
-            drop(fetched);
-            below.waiters.check(below.fetch(raw));
-        }),
-        (None, raw) => below.fetch(raw)?,
+        None => below.fetch_after_value(cell.get_value(RAW_VALUE_SLOT), fetched),
     }
+}
+
+/// Gives the field a failure as its result, unless it has one already.
+fn store_failure(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    failure: Throwable,
+) -> Outcome<()> {
+    parameters.request.note_failure();
+    let key = result_or_failure_key(parameters, field);
+    let failed = || Ok([Value::Failed(failure), Value::Ready(SlotValue::Null)]);
+    parameters.current_object_engine_result.compute_if_absent(&key, failed)?;
     Ok(())
 }
 
@@ -386,19 +386,39 @@ struct Below {
     waiters: Waiters,
 }
 impl Below {
-    /// Makes the result of what the data fetcher gave.
-    fn result(&self, fetched: Outcome<EngineValue>) -> Value<SlotValue> {
-        fetched_result(&self.parameters, &self.field, fetched)
+    /// Waits for the data fetcher in the background, puts the result into the cell and goes on below it.
+    fn fetch_after_data_fetcher(self, fetch: Fetch, cell: FieldCell, fetched: Option<Arc<FieldsFetched>>) {
+        let scope = self.parameters.scope().clone();
+        let cancelled = FailIfCancelled { cell, scope: scope.clone() };
+        scope.spawn_task(async move {
+            let result = fetched_result(&self.parameters, &self.field, fetch.await);
+            cancelled.cell.set(RAW_VALUE_SLOT, result.clone());
+            drop(fetched);
+            self.waiters.check(self.fetch(result));
+        });
+    }
+    /// Goes on below a value that somebody else may still be fetching. If it is there already, this happens at once.
+    fn fetch_after_value(self, raw: Value<SlotValue>, fetched: Option<Arc<FieldsFetched>>) -> Outcome<()> {
+        if !matches!(raw, Value::Pending(_)) {
+            return self.fetch(raw);
+        }
+        let scope = self.parameters.scope().clone();
+        scope.begin(async move {
+            let raw = Value::from_outcome(raw.wait().await);
+            drop(fetched);
+            self.waiters.check(self.fetch(raw));
+        });
+        Ok(())
     }
     /// Fetches the objects below the field.
     fn fetch(&self, raw: Value<SlotValue>) -> Outcome<()> {
-        match raw.into_completed().and_then(raw_result) {
-            Ok(result) if self.resolve_nested => {
-                let ty = &self.parameters.step_info.ty;
-                fetch_nested_object(&result, ty, &self.field, &self.parameters, self.start_checks, &self.waiters)
-            }
-            _ => Ok(()),
+        if !self.resolve_nested {
+            return Ok(());
         }
+        // The failure of the field is in its cell, and there is nothing below it.
+        let Ok(result) = raw.into_completed().and_then(raw_result) else { return Ok(()) };
+        let ty = &self.parameters.step_info.ty;
+        fetch_nested_object(&result, ty, &self.field, &self.parameters, self.start_checks, &self.waiters)
     }
 }
 
@@ -641,22 +661,21 @@ fn try_fetch_field(
     let gate = is_gated.then(|| field_check.clone());
     let fetched = fetch_value(parameters, field, environment, gate)?;
     let field_type = parameters.step_info.unwrapped_non_null_type();
-    let fetch = match fetched {
-        Value::Pending(future) => match parameters.scope().poll_now(future.boxed()) {
-            Ok(outcome) => {
-                cell.set(RAW_VALUE_SLOT, fetched_result(after, field, outcome));
-                None
-            }
-            Err(fetch) => Some(fetch),
-        },
-        fetched => {
-            cell.set(RAW_VALUE_SLOT, fetched_result(after, field, fetched.into_completed()));
+    // An asynchronous data fetcher may be done already, so this polls it once.
+    let started = match fetched {
+        Value::Pending(future) => parameters.scope().poll_now(future.boxed()),
+        fetched => Ok(fetched.into_completed()),
+    };
+    let still_fetching = match started {
+        Ok(outcome) => {
+            cell.set(RAW_VALUE_SLOT, fetched_result(after, field, outcome));
             None
         }
+        Err(fetch) => Some(fetch),
     };
     let result = || cell.get_value(RAW_VALUE_SLOT).map(raw_result);
     cell.set(ACCESS_CHECK_SLOT, combine_with_type_check(after, environment, field_check, &field_type, result)?);
-    Ok(fetch)
+    Ok(still_fetching)
 }
 
 /// Whether the current field belongs to the mutation or subscription type, or to an object that only
