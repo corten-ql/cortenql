@@ -28,7 +28,9 @@ pub struct Cell<T>(Arc<State<T>>);
 struct State<T> {
     /// Whether a writer has taken the cell. It is set before the writer's block runs and never reset.
     is_claimed: AtomicBool,
-    slots: SetOnce<Slots<T>>,
+    /// On its own, because the check waits for it. If the check held the whole cell, that would never be freed.
+    raw: Arc<SetOnce<Value<T>>>,
+    check: SetOnce<Value<T>>,
 }
 
 impl<T> Clone for Cell<T> {
@@ -38,26 +40,42 @@ impl<T> Clone for Cell<T> {
 }
 impl<T> Default for Cell<T> {
     fn default() -> Self {
-        Self(Arc::new(State { is_claimed: AtomicBool::new(false), slots: SetOnce::new() }))
+        Self(Arc::new(State {
+            is_claimed: AtomicBool::new(false),
+            raw: Arc::new(SetOnce::new()),
+            check: SetOnce::new(),
+        }))
     }
 }
 /// A cell that is already written.
 impl<T> From<Slots<T>> for Cell<T> {
-    fn from(slots: Slots<T>) -> Self {
-        Self(Arc::new(State { is_claimed: AtomicBool::new(true), slots: SetOnce::from(slots) }))
+    fn from([raw, check]: Slots<T>) -> Self {
+        Self(Arc::new(State { is_claimed: AtomicBool::new(true), raw: Arc::new(raw.into()), check: check.into() }))
     }
 }
 
 impl<T: Clone + Send + Sync + 'static> Cell<T> {
+    fn slot(&self, slot: usize) -> &SetOnce<Value<T>> {
+        if slot == RAW_VALUE_SLOT {
+            &self.0.raw
+        } else {
+            &self.0.check
+        }
+    }
+
     /// Waits for the value in a slot. Fails with the failure it was set to.
     pub async fn fetch(&self, slot: usize) -> Outcome<T> {
-        self.0.slots.wait().await[slot].clone().wait().await
+        self.slot(slot).wait().await.clone().wait().await
     }
 
     /// The value in a slot, without waiting. If the cell is not written yet, the value is pending until it is.
     pub fn get_value(&self, slot: usize) -> Value<T> {
-        match self.0.slots.get() {
-            Some(slots) => slots[slot].clone(),
+        match self.slot(slot).get() {
+            Some(value) => value.clone(),
+            None if slot == RAW_VALUE_SLOT => {
+                let raw = self.0.raw.clone();
+                Value::pending(async move { raw.wait().await.clone().wait().await })
+            }
             None => {
                 let cell = self.clone();
                 Value::pending(async move { cell.fetch(slot).await })
@@ -68,18 +86,27 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
     /// Writes what `block` returns, unless the cell has been claimed before. If `block` fails, the failure is
     /// returned, and both slots become a [`CellComputeException`]. They do so too if it panics.
     pub fn compute_if_absent(&self, block: impl FnOnce() -> Outcome<Slots<T>>) -> Outcome<()> {
+        let write = || {
+            let [raw, check] = block()?;
+            self.set(RAW_VALUE_SLOT, raw);
+            self.set(ACCESS_CHECK_SLOT, check);
+            Ok(())
+        };
+        self.claim(write).map(drop)
+    }
+
+    /// Calls `block`, unless the cell has been claimed before, and returns whether it did. The block has to
+    /// [`set`](Self::set) the slots, or to see to it that somebody will. If it fails or panics, both slots fail.
+    pub fn claim(&self, block: impl FnOnce() -> Outcome<()>) -> Outcome<bool> {
         if self.0.is_claimed.swap(true, Ordering::AcqRel) {
-            return Ok(());
+            return Ok(false);
         }
         // Without this, readers would wait forever if `block` panics.
         let fail_on_panic = FailOnDrop(self);
         let result = block();
         std::mem::forget(fail_on_panic);
         match result {
-            Ok(slots) => {
-                self.write(slots);
-                Ok(())
-            }
+            Ok(()) => Ok(true),
             Err(failure) => {
                 self.fail(failure.clone());
                 Err(failure)
@@ -87,14 +114,15 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
         }
     }
 
-    /// Sets the slots. Only the one who claimed the cell does this, and only once.
-    fn write(&self, slots: Slots<T>) {
-        assert!(self.0.slots.set(slots).is_ok(), "a cell is written once");
+    /// Sets a slot. Only the one who claimed the cell does this. A slot that is set stays as it is.
+    pub fn set(&self, slot: usize, value: Value<T>) {
+        let _ = self.slot(slot).set(value);
     }
     /// Sets both slots to a [`CellComputeException`] with this cause.
     fn fail(&self, cause: Throwable) {
         let failure = Throwable::from(CellComputeException(cause));
-        self.write([Value::Failed(failure.clone()), Value::Failed(failure)]);
+        self.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
+        self.set(ACCESS_CHECK_SLOT, Value::Failed(failure));
     }
 }
 

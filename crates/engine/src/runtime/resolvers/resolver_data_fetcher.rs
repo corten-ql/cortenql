@@ -56,8 +56,7 @@ impl DataFetcher for ResolverDataFetcher {
             field_name: Some(self.field_name.to_string()),
         };
         let (dispatcher, environment) = (self.dispatcher.clone(), environment.clone());
-        let scope = environment.parameters.scope().clone();
-        Ok(scope.start(resolve(dispatcher, environment, resolver)))
+        Ok(Value::pending(resolve(dispatcher, environment, resolver)))
     }
 }
 
