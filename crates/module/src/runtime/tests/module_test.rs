@@ -2,21 +2,18 @@
 use super::starwars::*;
 use super::*;
 
-struct Nothing;
-impl FieldResolver<query::Echo> for Nothing {
-    async fn resolve(&self, _: FieldContext<query::Echo>) -> Result<Option<Scalars>> {
-        Ok(None)
-    }
+/// Adds a resolver of `Query.echo`, always null.
+fn echo(module: Resolvers) -> Resolvers {
+    module.field::<query::Echo, _>(|_| async { Ok(None) })
 }
-impl NodeResolver<Film> for Nothing {
-    async fn resolve(&self, _: NodeContext<Film>) -> Result<Film> {
-        Err(failure("no films"))
-    }
+/// Adds a resolver of films that finds none.
+fn films(module: Resolvers) -> Resolvers {
+    module.node::<Film, _>(|_| async { Err(failure("no films")) })
 }
 
 #[tokio::test]
 async fn resolvers_of_several_modules() {
-    let first = Resolvers::new("first").with_field::<query::Echo, _>(Nothing);
+    let first = echo(Resolvers::new("first"));
     let second = Resolvers::new("second").field::<query::Heroes, _>(|_| async { Ok(vec![]) });
     let response = execute([first, second], ExecutionInput::new("{ echo { int } heroes { name } }")).await;
     assert_eq!(Response { data: json!({ "echo": null, "heroes": [] }), errors: vec![] }, response);
@@ -25,9 +22,9 @@ async fn resolvers_of_several_modules() {
 #[tokio::test]
 async fn a_module_has_one_resolver_for_each_field_and_node() {
     let error = |module: Resolvers| async { service([module]).await.err().unwrap().to_string() };
-    let fields = module().with_field::<query::Echo, _>(Nothing).with_field::<query::Echo, _>(Nothing);
+    let fields = echo(echo(module()));
     assert_eq!("Module 'test' has more than one resolver for Query.echo", error(fields).await);
-    let nodes = module().with_node::<Film, _>(Nothing).with_node::<Film, _>(Nothing);
+    let nodes = films(films(module()));
     assert_eq!("Module 'test' has more than one resolver for Film", error(nodes).await);
 }
 
@@ -41,7 +38,7 @@ async fn resolvers_are_named_in_errors() {
 
 #[tokio::test]
 async fn missing_resolvers_are_reported() {
-    let modules = load_modules([module().with_node::<Film, _>(Nothing)]).unwrap();
+    let modules = load_modules([films(module())]).unwrap();
     let sdl = include_str!("../../../../codegen/testdata/starwars.graphqls");
     let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     let error = builder.with_modules(modules).build().await.err().unwrap().to_string();
