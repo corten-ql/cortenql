@@ -369,7 +369,7 @@ async fn one_batch_of_nodes() {
         for selector in &selectors {
             let names = selector.selections.selections().into_iter().map(|field| field.field_name).collect();
             let caller = invocation_context_for(&context, selector).unwrap().field_scope().caller.clone().unwrap();
-            let Caller { type_name, field_name, .. } = caller;
+            let Caller { type_name, field_name, .. } = (*caller).clone();
             caller_log.lock().unwrap().push((selector.id.clone(), type_name, field_name));
             batch.push((selector.id.clone(), names));
         }

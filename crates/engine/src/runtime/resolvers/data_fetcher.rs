@@ -15,7 +15,7 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
-use crate::api::engine_object_data::GraphQLObjectType;
+use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::graphql_error::GraphQLError;
@@ -39,7 +39,7 @@ use crate::runtime::value::Value;
 
 /// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
 pub trait DataFetcher: Send + Sync {
-    /// Starts fetching the value. The result is either ready or pending.
+    /// Fetches the value. It is either ready, or pending until it is waited for.
     ///
     /// `Err` is for failures before the fetch starts; a failure of the fetch itself is in the pending value.
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>>;
@@ -74,6 +74,8 @@ pub struct DataFetchingEnvironment {
     arguments: Arc<JsonMap>,
     /// The variables of what the resolver and the checker of the field require.
     resolved_variables: OnceLock<Arc<ResolvedVariables>>,
+    /// See `known_object`.
+    known_object: OnceLock<Arc<dyn SyncEngineObjectData>>,
 }
 impl DataFetchingEnvironment {
     /// Fails if the parameters are not for a field, or if its arguments are invalid.
@@ -92,6 +94,7 @@ impl DataFetchingEnvironment {
             arguments,
             parameters: parameters.clone(),
             resolved_variables: OnceLock::new(),
+            known_object: OnceLock::new(),
         }))
     }
     /// The argument values, shared so that they can be passed on without a copy.
@@ -101,6 +104,13 @@ impl DataFetchingEnvironment {
     /// The variables of what the resolver and the checker of this field require, as far as they are resolved.
     pub fn resolved_variables(&self) -> &Arc<ResolvedVariables> {
         self.resolved_variables.get_or_init(Arc::default)
+    }
+    /// What the resolver requires of its object, if all of it was in memory. Nothing is fetched for it then.
+    pub fn known_object(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
+        self.known_object.get()
+    }
+    pub(crate) fn set_known_object(&self, object: Arc<dyn SyncEngineObjectData>) {
+        let _ = self.known_object.set(object);
     }
     /// The engine execution context of this field.
     pub fn context_impl(&self) -> EngineExecutionContextImpl {
@@ -162,7 +172,7 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
         return INTROSPECTION.clone();
     }
     let resolver = |resolver: &Arc<FieldResolverDispatcher>| -> Arc<dyn DataFetcher> {
-        Arc::new(ResolverDataFetcher::new(&object_type.name, field_name, resolver.clone()))
+        Arc::new(ResolverDataFetcher { dispatcher: resolver.clone() })
     };
     let resolver =
         || parameters.request.dispatcher_registry.field_resolver(&object_type.name, field_name).map(resolver);
@@ -214,8 +224,7 @@ impl DataFetcher for PropertyDataFetcher {
             return value_or_missing(environment, value).map(Value::Ready);
         }
         let environment = environment.clone();
-        let scope = environment.parameters.scope().clone();
-        Ok(scope.start(async move {
+        Ok(Value::pending(async move {
             // Another place can have the same reference with other selections, so the reference may be ready before the
             // object of this place is.
             if is_reference {

@@ -48,11 +48,10 @@ impl PartialEq for FieldSelector {
     }
 }
 impl Eq for FieldSelector {}
-/// Leaves out the arguments. They can be megabytes, for each of thousands of objects.
+/// Two items of a batch are never equal, so the rest makes no difference.
 impl Hash for FieldSelector {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.item().hash(state);
-        self.selections.hash(state);
     }
 }
 
