@@ -83,9 +83,11 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
     }
     fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
         for overlay in &self.overlays {
-            // Only the base knows the arguments of an alias. The name of a field is not an alias here.
+            // Only the base knows the arguments of an alias. The name of a field is not an alias here, and the copy can
+            // use an alias of the base for another field.
             let is_alias = |name: &&String| {
                 !self.object_type().fields.contains_key(name.as_str())
+                    && !overlay.is_other_field(name, field_name)
                     && self.base().is_selection_of(name, field_name, arguments)
             };
             let names = overlay.get_selections()?;

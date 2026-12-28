@@ -60,6 +60,7 @@
 - `ctx.query`, `ctx.mutation` and required selections that select the same field several times read it once. Before, each place read it again with everything below all of them: a query of a resolver with six levels, each with the same field twice, took 172 seconds.
 - With `@experimental_disableErrorPropagation`, a value that cannot be written, such as a text for an `Int!` or an unknown value of an enum, is null at its place. Before, it still made the object around it null, or the whole answer.
 - A selective resolver is told both sets of arguments if a field has some on an interface and others on a type that implements it, such as `picture(size: 10)` for an access check and `... on Human { picture(size: 20) }` of the client. Before, it was only told those on the interface.
+- A copy of an object can use an alias for another field than the object did. Before, `selected_object_to_json` and a resolver that returned the copy gave the new value for the old field.
 
 ### Changed
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.
