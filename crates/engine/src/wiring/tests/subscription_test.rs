@@ -200,6 +200,24 @@ async fn ends_when_the_client_may_not_see_the_field_any_more() {
 }
 
 #[tokio::test]
+async fn a_panic_while_polling_events_is_the_last_field_error() {
+    let books = Books::default();
+    let sender = books.clone();
+    let changed = Resolver::new(move |_| {
+        let events = sender.events().map(|_| -> Outcome<EngineValue> { panic!("event conversion failed") });
+        async move { Ok(EventSource::value(events.boxed())) }
+    });
+    let runner = books.runner(|module| module.field("Subscription.shared", changed));
+    let mut results = start(&runner, "subscription { book: shared { title } }").await;
+    books.send(Ok(json!("changed")));
+    let result = next(&mut results).await.unwrap();
+    assert_eq!(json!({"book": null}), data(&result));
+    assert_eq!(vec!["/book"], error_paths(&result));
+    assert!(!books.has_listener());
+    assert_eq!(None, next(&mut results).await);
+}
+
+#[tokio::test]
 async fn a_failure_of_the_events_is_the_last_result() {
     let books = Books::default();
     let mut results = start(&books.runner(|it| it), "subscription { count }").await;

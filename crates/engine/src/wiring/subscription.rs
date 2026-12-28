@@ -4,6 +4,7 @@
 //! parsed and validated only once.
 use std::sync::Arc;
 
+use cortenql_errors::exceptions::result_of_module_call_async;
 use futures_util::future::FutureExt;
 use futures_util::stream::{self, StreamExt};
 
@@ -45,7 +46,10 @@ impl EngineImpl {
 impl Subscription {
     /// Waits for the next event and executes the operation for it. Gives itself back unless that was the last one.
     async fn next(mut self) -> Option<(Outcome<ExecutionResult>, Option<Self>)> {
-        let step = SubscriptionStep::event(self.events.next().await?);
+        // Polling the stream runs module code outside the call that started the subscription.
+        // A panic ends the stream just like a failed event, so we never poll it again.
+        let next = async { self.events.next().await.transpose() };
+        let step = SubscriptionStep::event(result_of_module_call_async(next).await.transpose()?);
         let result = execute_event(&self.engine, &self.input, &self.operation, step.clone()).await;
         let goes_on = result.is_ok() && !step.is_last();
         Some((result, goes_on.then_some(self)))
