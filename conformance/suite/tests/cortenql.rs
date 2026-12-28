@@ -1,4 +1,4 @@
-//! Section 6.3 of `docs/test-system-design.md`: what CortenQL adds to GraphQL. Resolvers and checkers read what they
+//! What CortenQL adds to GraphQL. Resolvers and checkers read what they
 //! require, and their result depends on all of it, so a wrong value there changes the response.
 use cortenql_conformance::adapter;
 use cortenql_conformance::property::{check, check_by};

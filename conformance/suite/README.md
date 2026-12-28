@@ -1,8 +1,16 @@
 # cortenql_conformance
 
-Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) is the plan from before it was built; the end of this file says what was left out. The package is not published.
+Compares the engine with oracles on generated requests. The package is not published.
 
 A *case* is data: a schema, a world of objects, how resolvers behave, a document and its variables. `cortenql_conformance_model` generates cases, shrinks them, and has oracle A, an executor written from the GraphQL specification. It does not know the engine. This crate builds a real engine from a case, runs it, and compares data, errors, resolver calls and the order of mutations.
+
+Three rules hold it together:
+
+- **The oracles share no code with the engine.** Otherwise a mistake could be in both, and nobody would notice.
+- **Resolvers are witnesses.** A generated resolver computes its value from what the engine gave it. If that is the wrong object or variable, the response changes.
+- **The tests are tested too.** Each property must show that its cases used the features it is about, and the canaries below are bugs that it has to find.
+
+Two of the oracles have a letter. A is the executor from the specification, and D is the Kotlin engine, whose answers are recorded in `golden/`.
 
 ```text
 cargo test -p cortenql_conformance                             # the corpus and a fixed set of cases

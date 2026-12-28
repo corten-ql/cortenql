@@ -1,4 +1,4 @@
-//! Section 6.8 of `docs/test-system-design.md`: schemas as text, and the parts of them that `@scope` shows.
+//! Schemas as text, and the parts of them that `@scope` shows.
 use std::collections::{BTreeMap, BTreeSet};
 
 use apollo_compiler::ast::{FieldDefinition, InputValueDefinition};

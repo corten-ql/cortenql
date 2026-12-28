@@ -1,5 +1,5 @@
-//! Section 6.7 of `docs/test-system-design.md`, depth and size: requests that are made to hurt get an answer or an
-//! error. A stack overflow ends the process, so each one runs in a process of its own.
+//! Depth and size: requests that are made to hurt get an answer or an error. A stack overflow ends the
+//! process, so each one runs in a process of its own.
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

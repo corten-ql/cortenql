@@ -1,4 +1,4 @@
-//! Section 6.2 of `docs/test-system-design.md`: the validation of documents agrees with the one of `apollo-compiler`
+//! The validation of documents agrees with the one of `apollo-compiler`
 //! about what is valid, for valid documents and for such with one mistake. Only the verdicts are compared, since the
 //! messages are those of graphql-java.
 use std::collections::BTreeSet;
