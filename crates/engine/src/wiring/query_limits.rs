@@ -5,9 +5,8 @@
 //! document.
 use apollo_compiler::ast::{Definition, Document, Selection};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::query_size::{is_introspection, Measure};
 use cortenql_graphql::validation::{ValidationError, ValidationErrorType, MAX_SELECTION_DEPTH};
-
-use crate::runtime::query_size::{is_introspection, Measure};
 
 /// How many fields of an operation can ask about the schema. The query of GraphiQL has less than 200.
 const MAX_INTROSPECTION_FIELDS: usize = 500;
