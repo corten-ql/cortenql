@@ -7,7 +7,7 @@ use crate::api::resolver::VariablesProvider;
 use crate::api::resolver_context::VariablesContext;
 use apollo_compiler::ast::{Type, VariableDefinition};
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use apollo_compiler::{InvalidNameError, Name, Node};
+use apollo_compiler::{Name, Node};
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::required_selection_set_support::parse_variable_type_entries;
 use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
@@ -29,19 +29,15 @@ pub(crate) struct VariablesProviderExecutor<A> {
 impl<A: Arguments> VariablesProviderExecutor<A> {
     /// Fails if a declared type, such as `"first: Int"`, does not parse. Whether it fits is checked with the schema.
     pub fn new(provider: VariablesProvider<A>) -> Result<Self, Throwable> {
-        let parse = |(name, text): (String, String)| match Type::parse(&text, "type") {
-            // The parser ignores what follows the type.
-            Ok(ty) if ty.to_string() == text.replace(' ', "") => Ok((name, ty)),
-            _ => Err(IllegalArgumentException(format!("The variable '{name}' has the invalid type '{text}'"))),
-        };
-        let types = parse_variable_type_entries(provider.types())?.into_iter().map(parse).collect::<Result<_, _>>()?;
-        let types: IndexMap<String, Type> = types;
-        let define = |(name, ty): (&String, &Type)| {
-            let ty = Node::new(ty.clone());
-            Ok(VariableDefinition { name: Name::new(name)?, ty, default_value: None, directives: Default::default() })
-        };
-        let definitions = types.iter().map(define).collect::<Result<_, InvalidNameError>>();
-        let definitions = definitions.map_err(|error| IllegalArgumentException(error.to_string()))?;
+        let mut types = IndexMap::default();
+        for (name, text) in parse_variable_type_entries(provider.types())? {
+            let ty = parse_variable_type(&name, &text)?;
+            types.insert(name, ty);
+        }
+        let mut definitions = Vec::with_capacity(types.len());
+        for (name, ty) in &types {
+            definitions.push(define_variable(name, ty)?);
+        }
         Ok(Self { provider, types, definitions })
     }
 
@@ -54,25 +50,47 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
     ) -> Result<JsonMap, Throwable> {
         let context = Context::from_engine(&**engine_context);
         let provider_context = VariablesContext::new(context.clone(), arguments)?;
-        let variables =
-            handle_module_errors_async("VariablesProvider", async { self.provider.provide(provider_context).await });
-        let variables = variables.await?.into_data(&context)?;
-        let extra: Vec<_> =
-            variables.keys().filter(|name| !self.types.contains_key(*name)).map(String::as_str).collect();
-        let missing: Vec<_> =
-            self.types.keys().filter(|name| !variables.contains_key(*name)).map(String::as_str).collect();
-        if !extra.is_empty() || !missing.is_empty() {
-            return Err(IllegalStateException(format!(
-                "VariablesProvider returned invalid variables. Extra keys: {}. Missing keys: {}.",
-                extra.join(","),
-                missing.join(",")
-            ))
-            .into());
-        }
+        let provided =
+            handle_module_errors_async("VariablesProvider", async { self.provider.provide(provider_context).await })
+                .await?;
+        let variables = provided.into_data(&context)?;
+        self.check_names(&variables)?;
         // The argument that gets the value can accept a null, or have a default value for it.
         check_variable_values(engine_context.full_schema().schema(), &self.definitions, &variables)?;
         Ok(variables)
     }
+
+    /// Fails if the provider returned a variable that it does not declare, or left one out.
+    fn check_names(&self, variables: &JsonMap) -> Result<(), Throwable> {
+        let is_extra = |name: &&String| !self.types.contains_key(*name);
+        let is_missing = |name: &&String| !variables.contains_key(*name);
+        let extra: Vec<_> = variables.keys().filter(is_extra).map(String::as_str).collect();
+        let missing: Vec<_> = self.types.keys().filter(is_missing).map(String::as_str).collect();
+        if extra.is_empty() && missing.is_empty() {
+            return Ok(());
+        }
+        let (extra, missing) = (extra.join(","), missing.join(","));
+        let message =
+            format!("VariablesProvider returned invalid variables. Extra keys: {extra}. Missing keys: {missing}.");
+        Err(IllegalStateException(message).into())
+    }
+}
+
+/// The type that a provider declares for a variable, such as `[Int!]`.
+fn parse_variable_type(name: &str, text: &str) -> Result<Type, IllegalArgumentException> {
+    let invalid = || IllegalArgumentException(format!("The variable '{name}' has the invalid type '{text}'"));
+    let ty = Type::parse(text, "type").map_err(|_| invalid())?;
+    // The parser ignores what follows the type.
+    if ty.to_string() != text.replace(' ', "") {
+        return Err(invalid());
+    }
+    Ok(ty)
+}
+
+/// The definition of a variable without a default value. Fails if the name is not one that GraphQL allows.
+fn define_variable(name: &str, ty: &Type) -> Result<VariableDefinition, IllegalArgumentException> {
+    let name = Name::new(name).map_err(|error| IllegalArgumentException(error.to_string()))?;
+    Ok(VariableDefinition { name, ty: Node::new(ty.clone()), default_value: None, directives: Default::default() })
 }
 impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
     fn variable_names(&self) -> IndexSet<String> {
