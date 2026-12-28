@@ -28,8 +28,7 @@ use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::variable_definitions::VariableFromArgumentDefinitions;
 use crate::api::variables_resolver::from_selection_set_variables;
 use crate::api::JsonMap;
-use crate::dataloader::loader::{BatchLoader, DataLoader, Loaded};
-use crate::dataloader::waits::{CallId, Waits};
+use crate::dataloader::loader::{BatchLoader, CallId, DataLoader, Loaded};
 use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
@@ -112,9 +111,6 @@ impl BatchLoader for FieldBatchLoader {
         let context = EngineExecutionContextImpl::of(context).ok();
         context.and_then(|context| context.execution.as_ref()).map_or(0, |place| place.plan.operation_depth)
     }
-    fn describe(&self, _selector: &Arc<FieldSelector>) -> String {
-        format!("The field {}", self.0.resolver_id())
-    }
     fn cache_key(&self, selector: &Arc<FieldSelector>) -> Arc<FieldSelector> {
         selector.clone()
     }
@@ -129,9 +125,9 @@ pub struct FieldDataLoader {
 }
 impl FieldDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
-    pub fn new(resolver: Arc<dyn FieldResolverExecutor>, waits: Arc<Waits>) -> Self {
+    pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Self {
         let resolver_id = resolver.resolver_id().to_owned();
-        Self { resolver_id, loader: DataLoader::new(FieldBatchLoader(resolver), waits) }
+        Self { resolver_id, loader: DataLoader::new(FieldBatchLoader(resolver)) }
     }
     /// Resolves the field for one selector, in a batch with the other loads of the same tick.
     ///
@@ -174,9 +170,6 @@ impl BatchLoader for NodeBatchLoader {
     fn caller(&self, context: &Context) -> Option<CallId> {
         caller(context)
     }
-    fn describe(&self, selector: &NodeSelector) -> String {
-        format!("The {} with the ID {}", self.resolver.type_name(), selector.id)
-    }
     /// The result of a selective resolver can only be used for the same selections.
     fn cache_key(&self, selector: &NodeSelector) -> Self::CacheKey {
         (selector.id.clone(), self.resolver.is_selective().then(|| selector.selections.clone()))
@@ -187,8 +180,8 @@ impl BatchLoader for NodeBatchLoader {
 pub struct NodeDataLoader(DataLoader<NodeBatchLoader>);
 impl NodeDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
-    pub fn new(resolver: Arc<dyn NodeResolverExecutor>, waits: Arc<Waits>) -> Self {
-        Self(DataLoader::new(NodeBatchLoader { resolver }, waits))
+    pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
+        Self(DataLoader::new(NodeBatchLoader { resolver }))
     }
     /// Resolves one node, in a batch with the other loads of the same tick.
     ///
