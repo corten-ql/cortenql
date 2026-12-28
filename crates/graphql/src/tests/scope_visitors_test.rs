@@ -198,7 +198,7 @@ fn validate_scopes(sdl: &str) -> Result<(), Throwable> {
 
 fn assert_directive_retained_type_error(sdl: &str) {
     let error = validate_scopes(sdl).unwrap_err();
-    assert!(error.downcast_ref::<SchemaScopeValidationError>().unwrap().directive_retained_type, "{error}");
+    assert!(error.to_string().contains("is used by a GraphQL directive"), "{error}");
 }
 
 #[test]

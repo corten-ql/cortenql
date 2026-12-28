@@ -2,7 +2,7 @@
 use apollo_compiler::ast::{Document, OperationType};
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
-use crate::ast_node::{parse_document, InvalidSyntaxException};
+use crate::ast_node::parse_document;
 use crate::defer_usage::find_defer_usages;
 use crate::extensions::add_type_name;
 use crate::parsed_selections::{FragmentDefinitions, ParsedSelections};
@@ -85,7 +85,7 @@ fn from_document_rejects_documents_that_are_not_selections() {
         let error = try_parse("Query", document).unwrap_err();
         assert!(error.is::<IllegalArgumentException>() && error.to_string().contains(message), "{error}");
     }
-    assert!(try_parse("Query", "fragment Main on {").unwrap_err().is::<InvalidSyntaxException>());
+    assert!(try_parse("Query", "fragment Main on {").unwrap_err().is::<IllegalArgumentException>());
 }
 
 #[test]

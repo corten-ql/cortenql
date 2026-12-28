@@ -13,15 +13,12 @@ pub struct SchemaScopeValidationError {
     pub message: String,
     /// Where the offending definition is, when known. `Display` prints `null:null:null` without it.
     pub location: Option<SourceLocation>,
-    /// True when the error is about a type with restricted scopes that a directive definition uses.
-    /// Set only by [`SchemaScopeValidationError::directive_retained_type`].
-    pub directive_retained_type: bool,
 }
 
 impl SchemaScopeValidationError {
-    /// An ordinary scope error, with `directive_retained_type` false.
+    /// The error with this message.
     pub fn new(message: impl Into<String>, location: Option<SourceLocation>) -> Self {
-        Self { message: message.into(), location, directive_retained_type: false }
+        Self { message: message.into(), location }
     }
 
     /// The error for `type_name` having restricted scopes although a directive definition uses it.
@@ -30,7 +27,7 @@ impl SchemaScopeValidationError {
             "Type {type_name} is used by a GraphQL directive and should \
              not have restricted scopes. Please use scope `*` for this type"
         );
-        Self { message, location, directive_retained_type: true }
+        Self { message, location }
     }
 }
 

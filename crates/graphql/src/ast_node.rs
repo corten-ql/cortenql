@@ -4,7 +4,6 @@
 //! so that generic walks can be written once: `defer_usage` and `value_extensions` use it to search a document
 //! for directives and variable references. [`parse_document`] is the entry point for parsing an executable
 //! document from text.
-use std::fmt;
 
 use apollo_compiler::ast::{
     Argument, Definition, Directive, Document, Field, FragmentDefinition, FragmentSpread, InlineFragment,
@@ -12,20 +11,7 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::validation::DiagnosticList;
 use apollo_compiler::Node;
-use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::Throwable;
-
-/// A document that is not valid GraphQL syntax.
-///
-/// The string holds the parser's diagnostics, and is what `Display` prints.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidSyntaxException(pub String);
-impl fmt::Display for InvalidSyntaxException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-errors_for_clients!(InvalidSyntaxException);
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 /// Parses `text` as a GraphQL document, without validating it against a schema.
 ///
@@ -33,11 +19,11 @@ errors_for_clients!(InvalidSyntaxException);
 pub fn parse_document(text: &str) -> Result<Document, Throwable> {
     Document::parse(text, "document.graphql").map_err(|failure| syntax_error(&failure.errors))
 }
-/// An [`InvalidSyntaxException`] with the first error. Each one shows the text around it, so all errors of a text of
+/// An error with the first error. Each one shows the text around it, so all errors of a text of
 /// 20 KB together can have hundreds of megabytes.
 pub fn syntax_error(errors: &DiagnosticList) -> Throwable {
     let first = errors.iter().next().map(|error| error.to_string());
-    InvalidSyntaxException(first.unwrap_or_default()).into()
+    IllegalArgumentException(first.unwrap_or_default()).into()
 }
 
 /// A borrowed node of an executable document, of any kind.
