@@ -9,8 +9,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Creates the service in a new folder of `parent`, and says how to run it.
 pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result<String> {
-    name::check_service(name)?;
-    check_workspaces(parent, name)?;
+    validate_service(parent, name, cortenql_path)?;
+
     let cortenql = framework(cortenql_path)?;
     let module = [("name", "greetings")];
     let files = [
@@ -25,9 +25,7 @@ pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result
         ("modules/greetings/schema/greetings.graphqls", include_str!("../templates/app/greetings.graphqls").to_owned()),
         ("modules/greetings/src/lib.rs", include_str!("../templates/app/greetings.rs.txt").to_owned()),
     ];
-    let folder = parent.join(name);
-    check_is_new(&folder)?;
-    write_new(&folder, &files.map(|(path, text)| (path.to_owned(), text)))?;
+    write_new(&parent.join(name), &files.map(|(path, text)| (path.to_owned(), text)))?;
     Ok(format!(
         "Created the service {name}. To run it:
 
@@ -39,14 +37,29 @@ To add a module, run `cortenql add module films` in the folder."
     ))
 }
 
-/// Where the service takes the framework from, as Cargo.toml writes it. Fails if the folder does not have it.
+/// Checks everything that can be wrong with a new service, and changes nothing. The first mistake is the error.
+fn validate_service(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result<()> {
+    name::check_service(name)?;
+    check_workspaces(parent, name)?;
+    if let Some(folder) = cortenql_path {
+        check_framework(folder)?;
+    }
+    check_is_new(&parent.join(name))
+}
+
+/// Refuses a folder that does not have the crate `cortenql`.
+fn check_framework(folder: &Path) -> Result<()> {
+    if !has_cortenql(folder) {
+        return Err(format!("{} is not the folder of the crate `cortenql`", folder.display()).into());
+    }
+    Ok(())
+}
+
+/// Where the service takes the framework from, as Cargo.toml writes it.
 fn framework(folder: Option<&Path>) -> Result<String> {
     let Some(folder) = folder else {
         return Ok(format!("\"{VERSION}\""));
     };
-    if !has_cortenql(folder) {
-        return Err(format!("{} is not the folder of the crate `cortenql`", folder.display()).into());
-    }
     let path = toml_edit::Value::from(std::path::absolute(folder)?.display().to_string());
     Ok(format!("{{ path = {path} }}"))
 }
