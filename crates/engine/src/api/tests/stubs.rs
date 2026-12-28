@@ -5,6 +5,7 @@ use apollo_compiler::ast::Selection;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
+use crate::api::batch_execution_context::BatchSelector;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
@@ -64,18 +65,14 @@ impl EngineExecutionContext for StubContext {
     ) -> Arc<RootFieldReference> {
         unimplemented!()
     }
-    fn as_batch(&self) -> Option<&dyn crate::api::batch_execution_context::BatchExecutionContext> {
-        self.batch.is_some().then_some(self)
-    }
-}
-impl crate::api::batch_execution_context::BatchExecutionContext for StubContext {
-    fn invocation_context_for(
+    fn context_of_input(
         &self,
-        selector: crate::api::batch_execution_context::BatchSelector<'_>,
-    ) -> Result<Arc<dyn EngineExecutionContext>, Throwable> {
-        match selector {
-            crate::api::batch_execution_context::BatchSelector::Node(node) => self.batch.as_ref().unwrap()(&node.id),
-            crate::api::batch_execution_context::BatchSelector::Field(_) => unimplemented!(),
+        selector: BatchSelector<'_>,
+    ) -> Result<Option<Arc<dyn EngineExecutionContext>>, Throwable> {
+        match (&self.batch, selector) {
+            (None, _) => Ok(None),
+            (Some(batch), BatchSelector::Node(node)) => batch(&node.id).map(Some),
+            (Some(_), BatchSelector::Field(_)) => unimplemented!(),
         }
     }
 }

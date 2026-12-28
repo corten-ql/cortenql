@@ -16,7 +16,7 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::Notify;
 
-use crate::api::batch_execution_context::{BatchExecutionContext, BatchSelector};
+use crate::api::batch_execution_context::BatchSelector;
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
@@ -457,23 +457,17 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         Arc::new(RootFieldReference::new(root_field_path, object_type.clone(), args, caller))
     }
 
-    fn as_batch(&self) -> Option<&dyn BatchExecutionContext> {
-        self.batch.is_some().then_some(self)
-    }
-}
-
-impl BatchExecutionContext for EngineExecutionContextImpl {
-    fn invocation_context_for(
+    fn context_of_input(
         &self,
         selector: BatchSelector<'_>,
-    ) -> Result<Arc<dyn EngineExecutionContext>, Throwable> {
-        let context = self.batch.as_ref().and_then(|batch| match selector {
+    ) -> Result<Option<Arc<dyn EngineExecutionContext>>, Throwable> {
+        let Some(batch) = &self.batch else { return Ok(None) };
+        let context = match selector {
             // An `Arc` is looked up by what is in it.
             BatchSelector::Field(selector) => batch.fields.get(selector),
             BatchSelector::Node(selector) => batch.nodes.get(selector),
-        });
-        context
-            .cloned()
-            .ok_or_else(|| IllegalStateException("No invocation context was captured for the selector".into()).into())
+        };
+        let missing = || IllegalStateException("No invocation context was captured for the selector".into());
+        Ok(Some(context.cloned().ok_or_else(missing)?))
     }
 }
