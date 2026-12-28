@@ -3,6 +3,9 @@
 //! This check is optional, so that a service can start with a schema that is larger than its modules.
 use std::fmt;
 
+use apollo_compiler::ast::FieldDefinition;
+use apollo_compiler::schema::ObjectType;
+use apollo_compiler::{Name, Schema};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::DefaultDirective;
 use cortenql_graphql::extensions::is_parent_field;
@@ -16,12 +19,6 @@ pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &Dispatche
     let schema = schema.schema();
     let directive = DefaultDirective::Resolver.directive_name();
     let mut missing = MissingResolversException::default();
-    let is_namespace = |name: &str| {
-        let directive = DefaultDirective::NamespaceType.directive_name();
-        schema.get_object(name).is_some_and(|object| object.directives.has(directive))
-    };
-    let roots = [&schema.schema_definition.query, &schema.schema_definition.mutation];
-    let is_root = |name: &str| roots.into_iter().flatten().any(|root| root.name == name);
     let objects = schema.types.values().filter_map(|ty| ty.as_object());
     for object in objects.filter(|object| !object.name.starts_with("__")) {
         if object.directives.has(directive) && registry.node_resolver(&object.name).is_none() {
@@ -31,15 +28,9 @@ pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &Dispatche
             if registry.field_resolver(&object.name, name).is_some() {
                 continue;
             }
-            // Nothing above these objects could give the field a value. `_` is only there so that a root type is not
-            // empty. A `@parent` field gets the object above.
-            let has_no_source = name != "_"
-                && !is_parent_field(field)
-                && (is_root(&object.name) || is_namespace(&object.name))
-                && !is_namespace(field.ty.inner_named_type());
             if field.directives.has(directive) {
                 missing.fields.push(format!("{}.{name}", object.name));
-            } else if has_no_source {
+            } else if is_always_null(schema, object, field) {
                 missing.always_null.push(format!("{}.{name}", object.name));
             }
         }
@@ -51,6 +42,37 @@ pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &Dispatche
     missing.always_null.sort();
     missing.nodes.sort();
     Err(missing.into())
+}
+
+/// Whether nothing can give a value to a field that has no resolver.
+///
+/// That is so for the fields of a root type or a namespace, because there is no value above them to read from.
+fn is_always_null(schema: &Schema, object: &ObjectType, field: &FieldDefinition) -> bool {
+    // It is only there so that a root type is not empty.
+    if field.name == "_" {
+        return false;
+    }
+    // It gets the object above.
+    if is_parent_field(field) {
+        return false;
+    }
+    // The engine makes the object of a namespace itself.
+    if is_namespace(schema, field.ty.inner_named_type()) {
+        return false;
+    }
+    is_query_or_mutation(schema, &object.name) || is_namespace(schema, &object.name)
+}
+
+/// Whether the type is the query or the mutation type of the schema.
+fn is_query_or_mutation(schema: &Schema, type_name: &Name) -> bool {
+    let definition = &schema.schema_definition;
+    [&definition.query, &definition.mutation].into_iter().flatten().any(|root| root.name == *type_name)
+}
+
+/// Whether the type is an object with `@namespaceType`.
+fn is_namespace(schema: &Schema, type_name: &Name) -> bool {
+    let directive = DefaultDirective::NamespaceType.directive_name();
+    schema.get_object(type_name).is_some_and(|object| object.directives.has(directive))
 }
 
 /// Some fields or node types with `@resolver` have no resolver. All of them are listed, sorted by name.
