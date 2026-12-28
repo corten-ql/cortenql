@@ -450,6 +450,7 @@ dependencies = [
  "apollo-compiler",
  "base64",
  "chrono",
+ "cortenql",
  "cortenql_engine",
  "cortenql_errors",
  "cortenql_graphql",

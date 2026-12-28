@@ -27,6 +27,9 @@ inventory = "0.3"
 log = "0.4"
 
 [dev-dependencies]
+# Only for the examples in the documentation. Without a version, `cargo publish` leaves it out: `cortenql` is
+# published after this package.
+cortenql = { path = "../cortenql" }
 cortenql_service.workspace = true
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 

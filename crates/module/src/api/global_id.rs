@@ -12,20 +12,28 @@ use crate::api::reflect::{NodeObject, NodeOutput};
 /// see one opaque text for it, which the codec of the service makes from both parts. A resolver works with the
 /// internal ID and never with that text. Two IDs are equal if both parts are.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
 /// // The node resolver gets the ID and reads its internal part:
-/// async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
+/// #[resolver]
+/// async fn user_node(ctx: NodeContext<User>, database: &Database) -> NodeResult<User> {
 ///     let id = ctx.id().internal_id();
-///     ...
+///     let user = database.users.lock().unwrap().get(id).cloned();
+///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
 ///     User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
 /// }
 ///
 /// // A field resolver refers to a node by an ID that it makes:
-/// async fn resolve(&self, ctx: FieldContext<mutation::CreateUser>) -> Result<User> {
+/// #[resolver]
+/// async fn create_user(
+///     ctx: FieldContext<mutation::CreateUser>,
+///     database: &Database,
+/// ) -> FieldResult<mutation::CreateUser> {
 ///     let input = ctx.arguments().input()?;
-///     let id = self.database.add(&input.firstname()?, &input.lastname()?);
+///     let id = database.add(&input.firstname()?, &input.lastname()?);
 ///     ctx.node_ref(&GlobalID::new(id))
 /// }
+/// # fn main() {}
 /// ```
 pub struct GlobalID<T> {
     type_name: String,

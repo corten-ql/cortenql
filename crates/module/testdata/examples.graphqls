@@ -1,0 +1,78 @@
+# The schema of the examples in the documentation of this package.
+type User implements Node @resolver {
+  id: ID!
+  firstname: String!
+  lastname: String!
+  fullName: String! @resolver
+  anonymousReviews: [String!]!
+  verifiedReviews: [String!]!
+  reviews(anonymous: Boolean!): [String!]! @resolver
+}
+
+type Author {
+  id: ID!
+  email: String @resolver
+  postCount: Int! @resolver(isBatching: true)
+}
+
+type Product implements Node @resolver(isBatching: true, isSelective: true) {
+  id: ID!
+  price: Int
+  stock: Int! @resolver(isBatching: true)
+}
+
+type Character implements Node @resolver(isBatching: true) {
+  id: ID!
+  name: String
+  displayName: String @resolver
+}
+
+type CharacterEdge @edge {
+  node: Character
+  cursor: String!
+}
+
+type CharactersConnection @connection {
+  edges: [CharacterEdge]
+  pageInfo: PageInfo!
+}
+
+type Film implements Node @resolver(isSelective: true) {
+  id: ID!
+  title: String
+  castData: BackingData @resolver @backingData(class: "crate::FilmCastData")
+}
+
+type Book implements Node @resolver {
+  id: ID!
+}
+
+input CreateUserInput {
+  firstname: String!
+  lastname: String!
+}
+
+input CharacterSearch {
+  byName: String
+}
+
+extend type Query {
+  greet(name: String!): String @resolver
+  user(id: ID!): User! @resolver
+  characterSummary(name: String!): String @resolver
+  searchCharacter(search: CharacterSearch!): Character @resolver
+  allCharactersConnection(first: Int, after: String, last: Int, before: String): CharactersConnection @resolver
+  posts(userId: String!, status: String!): [String!]! @resolver
+  dashboardPosts(userType: String!): [String!]! @resolver
+}
+
+extend type Mutation {
+  createUser(input: CreateUserInput!): User! @resolver
+  createPost(title: String!): String @resolver
+  updateCharacterName(id: ID!, name: String!): Character @resolver
+  renameCharacter(id: ID!, name: String!): Character @resolver
+}
+
+extend type Subscription {
+  bookChanged(id: ID!): Book! @resolver
+}

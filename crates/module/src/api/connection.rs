@@ -62,15 +62,21 @@ fn invalid(message: String) -> Throwable {
 /// is no next or previous page. None of the methods fails: as with other builders, an error is
 /// kept and `build()` returns it.
 ///
-/// ```ignore
-/// async fn resolve(&self, ctx: FieldContext<query::AllCharactersConnection>) -> Result<Option<CharactersConnection>> {
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// #[resolver]
+/// async fn all_characters_connection(
+///     ctx: FieldContext<query::AllCharactersConnection>,
+///     characters: &Characters,
+/// ) -> FieldResult<query::AllCharactersConnection> {
 ///     CharactersConnection::builder(&ctx)
-///         .from_list(ctx.arguments(), self.characters.all(), DEFAULT_PAGE_SIZE, |(id, character)| {
-///             character.to_graphql(&ctx, &id).map(Some)
+///         .from_list(ctx.arguments(), characters.all(), DEFAULT_PAGE_SIZE, |(id, name)| {
+///             Character::builder(&ctx).id(GlobalID::new(id)).name(name).build().map(Some)
 ///         })
 ///         .build()
 ///         .map(Some)
 /// }
+/// # fn main() {}
 /// ```
 pub trait ConnectionBuilder: Sized {
     /// The connection type that this builder builds.
