@@ -268,17 +268,15 @@ pub fn collect_selections(
                 return Err(illegal_state(message));
             }
         }
-        let is_enabled = |directive: &&Node<Directive>| {
-            argument_value(directive, "if", &ctx.variables) != Some(JsonValue::Bool(false))
-        };
-        let directive = selection.defer_directive().filter(is_enabled);
+        let directive = selection.defer_directive().filter(|directive| is_enabled(directive, &ctx.variables));
         // Subscriptions need to know about this even if the fragment was visited before.
         enabled_defer = enabled_defer.or_else(|| directive.cloned());
-        let new_usage = directive.filter(|_| ctx.incremental_execution_enabled).map(|directive| {
-            let label = argument_value(directive, "label", &ctx.variables);
-            let label = label.and_then(|label| label.as_str().map(str::to_owned));
-            DeferUsage::new(Defer::new(label, directive.clone()), usage.clone())
-        });
+        let new_usage = match directive {
+            Some(directive) if ctx.incremental_execution_enabled => {
+                Some(new_defer_usage(directive, &ctx.variables, usage.clone()))
+            }
+            _ => None,
+        };
         let selections = match selection {
             Selection::Field(field) => {
                 let details = FieldDetails { field: collected(field, object_type, ctx), defer_usage: usage };
@@ -302,6 +300,22 @@ pub fn collect_selections(
         pending.extend(selections.iter().rev().map(|selection| (selection, usage.clone())));
     }
     Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))
+}
+
+/// Whether a `@defer` applies, which it does unless its `if` is false.
+fn is_enabled(defer: &Node<Directive>, variables: &JsonMap) -> bool {
+    argument_value(defer, "if", variables) != Some(JsonValue::Bool(false))
+}
+
+/// The usage that a `@defer` starts, inside of the one around it.
+fn new_defer_usage(
+    directive: &Node<Directive>,
+    variables: &JsonMap,
+    parent: Option<Arc<DeferUsage>>,
+) -> Arc<DeferUsage> {
+    let label = argument_value(directive, "label", variables);
+    let label = label.and_then(|label| label.as_str().map(str::to_owned));
+    DeferUsage::new(Defer::new(label, directive.clone()), parent)
 }
 
 /// The selection as it is written in a query, for error messages.
