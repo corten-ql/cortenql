@@ -195,10 +195,8 @@ fn dispatch_together<'a>(
         let (parameters, object_type) = (parameters.clone(), object_type.clone());
         let (fetched, waiters) = (fetched.clone(), waiters.clone());
         let waiting: Vec<_> = waiting.into_iter().cloned().collect();
-        // A task of its own, because the resolvers of other fields can wait for these ones.
-        parameters.scope().clone().begin(async move {
-            // If this failed, the fields find that out themselves.
-            let _ = resolution.wait().await;
+        // If the object fails, the fields find that out themselves.
+        parameters.current_object_engine_result.clone().when_resolved(move || {
             let waiting = without_plain_fields(&parameters, waiting.iter());
             waiters.check(start_fields(&parameters, &object_type, waiting, &fetched, &waiters));
         });
@@ -946,19 +944,22 @@ fn resolve_lazy_object(
     let result = ObjectEngineResult::new_pending(object_type.clone());
     parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
-    parameters.scope().clone().launch(async move {
+    parameters.scope().clone().begin(async move {
         let data = resolve_lazy_data(&parameters, &lazy).await;
         if !matches!(pending.resolution(), Value::Pending(_)) {
             // It failed because an access check waited for itself through this object.
-            return Ok(());
+            return;
         }
         if !matches!(data, Ok(Some(_))) {
             parameters.request.note_failure();
         }
-        match data {
+        let resolved = match data {
             Ok(Some(data)) => pending.resolve_to_data(data),
             Ok(None) => pending.resolve_to_null(),
             Err(failure) => pending.resolve_exceptionally(failure),
+        };
+        if let Err(failure) = resolved {
+            log::error!("Uncaught exception in request scope: {failure:?}");
         }
     });
     result
