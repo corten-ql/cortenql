@@ -6,8 +6,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::ResolverException;
-use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
+use cortenql_errors::exceptions::{InternalError, ResolverException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use cortenql_graphql::scalars::{CoercingException, CoercionStage};
 use cortenql_graphql::source_location::SourceLocation;
 
@@ -66,10 +66,10 @@ exception_at_path! {
 }
 
 impl InternalEngineException {
-    /// The wrapped exception. Wrapping it twice is a mistake, and gives an `IllegalArgumentException`.
+    /// The wrapped exception. Wrapping it twice is a mistake, and gives an `InternalError`.
     pub fn wrap(cause: Throwable, path: ResultPath, location: Option<SourceLocation>) -> Throwable {
         if cause.is::<Self>() {
-            return illegal_argument("InternalEngineException should not be recursively applied");
+            return InternalError::new("InternalEngineException should not be recursively applied").into();
         }
         Self { path, location, cause }.into()
     }
@@ -91,11 +91,6 @@ impl FieldFetchingException {
         Self { path, location, cause }.into()
     }
 }
-/// An `IllegalArgumentException` with this message.
-fn illegal_argument(message: &str) -> Throwable {
-    IllegalArgumentException(message.into()).into()
-}
-
 /// The exception below all those that only say that something was cancelled. A cancellation without a cause is
 /// returned as it is.
 pub fn unwrap_concurrency_wrappers(exception: &Throwable) -> &Throwable {

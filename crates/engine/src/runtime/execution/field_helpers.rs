@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use cortenql_errors::exceptions::InternalError;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
@@ -268,7 +269,7 @@ impl ResolverSelections {
 /// not have it.
 pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionParameters) -> Outcome<Arc<QueryPlan>> {
     let plan = parameters.plan.query_plan_index.get(&id).cloned();
-    plan.ok_or_else(|| IllegalStateException(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")).into())
+    plan.ok_or_else(|| internal_error(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")))
 }
 
 /// What the variables resolvers of one field, or of the check of one object, gave.
@@ -401,7 +402,13 @@ impl VariableSource {
     }
 }
 
-/// An `IllegalStateException` with this message, for invariants of the engine that do not hold.
+/// An [`InternalError`], for what cannot happen if the engine is right. Logs `detail`, and the client does not see it.
+#[track_caller]
+pub(crate) fn internal_error(detail: impl Into<String>) -> Throwable {
+    InternalError::new(detail).into()
+}
+
+/// An `IllegalStateException` with this message, for what a module did wrong, or a request that is too large.
 pub(crate) fn illegal_state(message: impl Into<String>) -> Throwable {
     IllegalStateException(message.into()).into()
 }
