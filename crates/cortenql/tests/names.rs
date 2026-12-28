@@ -19,6 +19,9 @@ async fn result(ctx: FieldContext<schema::query::Result>) -> FieldResult<schema:
 
 #[resolver]
 async fn pages(ctx: FieldContext<schema::query::Pages>) -> FieldResult<schema::query::Pages> {
+    // It checks the page, and is not the argument `validate`.
+    ctx.arguments().validate()?;
+    assert_eq!(Some(true), ctx.arguments().validate_()?);
     let nodes = vec![1, 2].into_iter().map(|number| schema::Ok::builder(&ctx).__(number).build()).collect();
     let nodes: Result<Vec<_>> = nodes;
     schema::Some::builder(&ctx).from_list(ctx.arguments(), nodes?, 10, |node| Ok(Some(node))).build().map(Some)
@@ -29,10 +32,13 @@ async fn types_can_have_the_names_of_the_standard_library() {
     assert_eq!("type Film { title: String }\n\n", types::SDL);
     let modules = [Module::new(schema::SDL, cortenql::resolvers!("names").unwrap())];
     let service = compose(modules).unwrap().build().await.unwrap();
-    let query = "{ result { ... on Ok { _ clone } } pages(first: 1) { edges { node { _ } } } }";
+    let query = "{ result { ... on Ok { _ clone } } pages(first: 1, validate: true) { edges { node { _ } } } }";
     let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
     let expected = json!({"result": {"_": 1, "clone": "copy"}, "pages": {"edges": [{"node": {"_": 1}}]}});
     assert_eq!(json!({ "data": expected }), json!(result.to_specification()));
+    let query = "{ pages(first: -1, validate: true) { __typename } }";
+    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    assert_eq!("first must be positive, got: -1", json!(result.to_specification())["errors"][0]["message"]);
 }
 
 /// A crate of a service, which `main.rs` can call as `resolvers::module()` next to the prelude.

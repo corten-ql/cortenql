@@ -188,6 +188,32 @@ fn types_do_not_hide_the_names_that_other_code_needs() {
 }
 
 #[test]
+fn an_argument_does_not_hide_a_function_for_pages() {
+    let names = "validate: Int, paging: Int, checkPageSize: Int, toOffsetLimit: Int, toOffsetLimitWithTotal: Int, \
+                 requiresTotalCountForOffsetLimit: Int";
+    let code = generate(&format!(
+        "extend type Query {{ films(first: Int, {names}): FilmConnection other({names}): Int }}
+        type FilmConnection @connection {{ edges: [FilmEdge] pageInfo: PageInfo! }}
+        type FilmEdge @edge {{ node: Int cursor: String! }}"
+    ));
+    let getters = |arguments: &str| {
+        let own = code.split(&format!("impl {arguments} {{")).nth(1).unwrap().split("\n}").next().unwrap();
+        own.lines().filter_map(|line| line.trim().strip_prefix("pub fn ")?.split('(').next()).collect::<Vec<_>>()
+    };
+    let functions = [
+        "validate",
+        "paging",
+        "check_page_size",
+        "to_offset_limit",
+        "to_offset_limit_with_total",
+        "requires_total_count_for_offset_limit",
+    ];
+    assert_eq!(functions.map(|name| format!("{name}_")), getters("QueryFilmsArguments")[1..]);
+    // The arguments of other fields do not have these functions.
+    assert_eq!(functions, getters("QueryOtherArguments")[..]);
+}
+
+#[test]
 fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
     let connection = "type FilmConnection @connection { edges: [FilmEdge] pageInfo: PageInfo! }
         type FilmEdge @edge { node: Film cursor: String! } type Film { a: Int }";
