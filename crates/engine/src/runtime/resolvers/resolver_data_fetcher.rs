@@ -5,7 +5,6 @@
 //! dispatcher of the resolver in the request scope.
 use std::sync::Arc;
 
-use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -26,35 +25,12 @@ use crate::runtime::value::Value;
 
 /// Runs the resolver of a field, with the objects that it requires.
 pub struct ResolverDataFetcher {
-    /// The type that declares the field.
-    type_name: Name,
-    /// The field that the resolver is for.
-    field_name: Name,
-    /// The module that the resolver belongs to, if its metadata says so.
-    module_name: Option<String>,
     /// The dispatcher of the resolver.
-    dispatcher: Arc<FieldResolverDispatcher>,
+    pub dispatcher: Arc<FieldResolverDispatcher>,
 }
-impl ResolverDataFetcher {
-    /// Creates the fetcher of `type_name.field_name`.
-    pub fn new(type_name: &Name, field_name: &Name, dispatcher: Arc<FieldResolverDispatcher>) -> Self {
-        let module = dispatcher.resolver_metadata().module_metadata.as_ref();
-        Self {
-            type_name: type_name.clone(),
-            field_name: field_name.clone(),
-            module_name: module.and_then(|module| module.name.clone()),
-            dispatcher,
-        }
-    }
-}
-
 impl DataFetcher for ResolverDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        let resolver = Caller {
-            module_name: self.module_name.clone(),
-            type_name: self.type_name.to_string(),
-            field_name: Some(self.field_name.to_string()),
-        };
+        let resolver = environment.parameters.field_resolver_caller();
         let (dispatcher, environment) = (self.dispatcher.clone(), environment.clone());
         Ok(Value::pending(resolve(dispatcher, environment, resolver)))
     }
@@ -67,10 +43,11 @@ impl DataFetcher for ResolverDataFetcher {
 async fn resolve(
     dispatcher: Arc<FieldResolverDispatcher>,
     environment: Arc<DataFetchingEnvironment>,
-    resolver: Caller,
+    resolver: Option<Arc<Caller>>,
 ) -> Outcome<EngineValue> {
     let parameters = &environment.parameters;
-    let context = environment.context_impl().with_resolver(resolver);
+    let mut context = environment.context_impl();
+    context.current_resolver = resolver;
     let source = VariableSource {
         context: context.clone(),
         arguments: environment.shared_arguments().clone(),

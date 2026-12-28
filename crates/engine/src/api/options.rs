@@ -1,4 +1,6 @@
 //! Options for the ways a resolver can start more work on its execution context.
+use std::sync::Arc;
+
 use crate::api::caller::Caller;
 use crate::api::engine::OperationType;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -25,5 +27,5 @@ pub struct ResolveRootFieldReferenceOptions {
     pub attribution: ExecutionAttribution,
     /// The resolver that created the reference. The root field is attributed to it, and not to
     /// the resolver that awaits the reference.
-    pub caller: Option<Caller>,
+    pub caller: Option<Arc<Caller>>,
 }

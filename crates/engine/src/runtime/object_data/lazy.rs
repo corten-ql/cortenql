@@ -200,7 +200,7 @@ pub struct NodeReference {
     /// Where the node resolver of the type is looked up.
     registry: Arc<DispatcherRegistry>,
     /// The resolver that created the reference.
-    caller: Option<Caller>,
+    caller: Option<Arc<Caller>>,
     /// Whether `resolve_data` was called. The outcome of the first call decides a pending state.
     resolution_started: AtomicBool,
     /// See [`LazyEngineObjectData::in_request`].
@@ -226,7 +226,7 @@ impl NodeReference {
         id: &str,
         object_type: GraphQLObjectType,
         registry: Arc<DispatcherRegistry>,
-        caller: Option<Caller>,
+        caller: Option<Arc<Caller>>,
     ) -> Self {
         Self {
             id: id.to_owned(),
@@ -296,12 +296,8 @@ impl NodeReference {
         let resolver = self.registry.node_resolver(type_name);
         let resolver = resolver.ok_or_else(|| illegal_state(format!("No node resolver found for type {type_name}")))?;
         let field_scope = FieldExecutionScope { caller: self.caller.clone(), ..context.field_scope().clone() };
-        let module = resolver.resolver_metadata().module_metadata.as_ref();
-        let context = context.clone().with_field_scope(field_scope).with_resolver(Caller {
-            module_name: module.and_then(|module| module.name.clone()),
-            type_name: type_name.to_string(),
-            field_name: None,
-        });
+        let mut context = context.clone().with_field_scope(field_scope);
+        context.current_resolver = context.request.node_caller(type_name);
         let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
         let mut current = resolver.resolve(&self.id, selections.clone(), &shared).await?;
 
@@ -436,7 +432,7 @@ pub struct RootFieldReference {
     /// The arguments of the field.
     args: JsonMap,
     /// The resolver that created the reference.
-    caller: Option<Caller>,
+    caller: Option<Arc<Caller>>,
     /// See [`LazyEngineObjectData::in_request`].
     owner: OnceLock<Weak<()>>,
     /// Whether the field is resolved. Locked by the place that resolves it, while the others wait. If that one is
@@ -456,7 +452,7 @@ impl RootFieldReference {
         root_field_path: Vec<String>,
         object_type: GraphQLObjectType,
         args: JsonMap,
-        caller: Option<Caller>,
+        caller: Option<Arc<Caller>>,
     ) -> Self {
         Self {
             root_field_path,

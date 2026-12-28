@@ -99,5 +99,5 @@ pub struct FieldExecutionScope {
     pub attribution: ExecutionAttribution,
     /// Which resolver asked for this work, if any. Do not use this for authorization, because the
     /// engine can reuse a value that was resolved for a different caller.
-    pub caller: Option<Caller>,
+    pub caller: Option<Arc<Caller>>,
 }
