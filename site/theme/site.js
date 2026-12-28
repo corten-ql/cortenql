@@ -36,7 +36,7 @@
 
   const sidebar = document.getElementById("mdbook-sidebar");
   if (sidebar && !sidebar.querySelector(".cq-brand")) {
-    const brand = element("a", "cq-brand", mark + "<span>CortenQL</span><small>0.1 unstable</small>");
+    const brand = element("a", "cq-brand", mark + "<span>CortenQL</span><small>0.2 unstable</small>");
     brand.href = root + "index.html";
     sidebar.insertBefore(brand, sidebar.firstChild);
   }

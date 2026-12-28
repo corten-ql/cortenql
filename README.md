@@ -13,9 +13,11 @@ CortenQL is a GraphQL framework for Rust that lets several teams build one servi
 
 The engine plans each query before it runs it. If a resolver needs data of another team, it asks the engine and not the other team's code. [How CortenQL works](docs/how-it-works.md) follows one query through these steps.
 
-A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It is not affiliated with or endorsed by Airbnb, and it has not been used in production.
+A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It is not affiliated with or endorsed by Airbnb.
 
-> **Status: 0.2.0, unstable.** This is an early release for trying out and for feedback, not for production.
+[SideNote](https://sidenote.md), a workspace for Markdown documents, runs on CortenQL.
+
+> **Status: 0.2.0, unstable.** This is an early release. Test it well before you depend on it.
 >
 > - The API will change before 1.0 without a deprecation period. A version that breaks something raises the second number, as from 0.2 to 0.3.
 > - It differs from upstream in [known ways](docs/differences-from-upstream.md), and the conformance tests have [open findings](conformance/suite/findings/known.toml).
