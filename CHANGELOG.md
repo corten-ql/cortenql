@@ -72,6 +72,25 @@
 
 Subscriptions, partial results with `@defer`, one word for a module, and many fixes. If you use 0.1.0, update: the changes under Security are not in it. The API has breaking changes, which are under Changed. A service whose modules use `module!` and `#[resolver]` needs few changes.
 
+**What you may have to change:**
+
+| In 0.1.0 | In 0.2.0 |
+| --- | --- |
+| `Tenant`, `TenantModule`, `tenant_module!` | `Module`, `Resolvers`, `resolvers!` |
+| `cortenql::tenant_api`, `cortenql::tenant_runtime` | `cortenql::module::api`, `cortenql::module::runtime` |
+| `TenantUsageException`, `TenantResolverException`, also in what clients get | `UsageException`, `ResolverException` |
+| `@tenantLocal` in a schema | `@inaccessible` |
+| `Module::with_service(database)` on each module | `compose(modules)?.provide(database)` once for the app |
+| `StandardResult` from `execute`, which could be cloned | `OperationResult`, which cannot |
+| an instrumentation with `begin_*` and `instrument_*` | `around_request`, `around_operation` and `around_resolver` |
+| `with_mat_settings`, `with_metrics_for_every_field`, `allow_subscriptions` | remove the call |
+
+- **Clients** have to send variables of the declared type: `"5"` for an `Int` is now an error.
+- **Resolvers** have to set every field that another resolver or an access check needs. A field that was left out was `null` before, and is an error now.
+- **At the start**, a service finds more mistakes in its schema and its resolvers, so one that started before can refuse to. The error says what to correct.
+
+The rest of this section has every change in detail.
+
 ### Security
 - A text with many syntax errors in `ctx.query` or in required selections only reports the first one. Before, 20 KB took 20 seconds and 800 MB, because each error showed the text around it.
 - The errors about an invalid query are not much longer than the query. Before, each error could repeat all of a long name in it, and conflicting fields below a long name also took memory for each conflict before the first one was reported: a query of 1 MB could take several hundred megabytes. Now validation stops when its messages have 256 KB together. The places in the query that an error names count too.
