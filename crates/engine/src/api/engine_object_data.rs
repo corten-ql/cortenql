@@ -100,12 +100,6 @@ pub trait SyncEngineObjectData: EngineObjectData {
     fn get_selections(&self) -> Result<Vec<String>, Throwable>;
 }
 
-/// The data behind a reference to a node.
-pub trait NodeEngineObjectData: EngineObjectData {
-    /// The serialized global ID.
-    fn id(&self) -> &str;
-}
-
 /// A reference to a node. It gives access to the ID, but not to the fields.
 pub trait NodeReference: EngineObject {
     /// The serialized global ID.

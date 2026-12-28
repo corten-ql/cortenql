@@ -8,7 +8,7 @@ use crate::runtime::module_loading::missing_resolver_validator::{
     validate_no_missing_resolvers, MissingResolversException,
 };
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
-use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::tests::failure;
 
 const SCHEMA: &str = "extend type Query { zebra: String @resolver, alpha: String @resolver }
@@ -21,11 +21,11 @@ fn validate(fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
 fn validate_schema(sdl: &str, fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
     let mut registry = DispatcherRegistry::default();
     for field in fields {
-        let dispatcher = FieldResolverDispatcherImpl::new(Arc::new(TestResolver::new(field))).unwrap();
+        let dispatcher = FieldResolverDispatcher::new(Arc::new(TestResolver::new(field))).unwrap();
         registry.field_resolvers.insert(("Query".into(), field.to_string()), Arc::new(dispatcher));
     }
     for node in nodes {
-        let dispatcher = NodeResolverDispatcherImpl::new(Arc::new(TestResolver::new(node)));
+        let dispatcher = NodeResolverDispatcher::new(Arc::new(TestResolver::new(node)));
         registry.node_resolvers.insert(node.to_string(), Arc::new(dispatcher));
     }
     // The defaults add `Query.node` and `Query.nodes`, which have resolvers of their own.

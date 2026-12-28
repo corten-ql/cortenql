@@ -14,11 +14,13 @@ use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
+use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
-use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, NodeResolverDispatcher};
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::loaders::NodeResolverDispatcher;
 use crate::runtime::select::create_selections_from_text;
 use crate::runtime::value::Outcome;
 
@@ -27,8 +29,11 @@ type Resolve = Box<dyn Fn(String) -> BoxFuture<'static, Outcome<ObjectData>> + S
 
 /// Calls the closure with the first field that is selected.
 struct Resolver(ResolverMetadata, Resolve);
-impl NodeResolverDispatcher for Resolver {
-    fn resolver_metadata(&self) -> &ResolverMetadata {
+impl NodeResolverExecutor for Resolver {
+    fn type_name(&self) -> &str {
+        "Test"
+    }
+    fn metadata(&self) -> &ResolverMetadata {
         &self.0
     }
     fn is_selective(&self) -> bool {
@@ -39,12 +44,13 @@ impl NodeResolverDispatcher for Resolver {
     }
     fn resolve<'a>(
         &'a self,
-        id: &'a str,
-        selections: Arc<dyn EngineSelectionSet>,
+        selectors: &'a [NodeSelector],
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Outcome<ObjectData>> {
-        assert_eq!("testID", id);
-        (self.1)(selections.selections()[0].field_name.to_string())
+    ) -> BoxFuture<'a, Outcome<NodeResults>> {
+        let [selector] = selectors else { panic!("not batching") };
+        assert_eq!("testID", selector.id);
+        let field = selector.selections.selections()[0].field_name.to_string();
+        async move { Ok(NodeResults::from_iter([(selector.clone(), (self.1)(field).await)])) }.boxed()
     }
 }
 
@@ -62,7 +68,7 @@ impl Node {
         let resolve: Resolve = Box::new(move |field| resolve(field).boxed());
         let resolver = Resolver(ResolverMetadata::for_mock("test-node-resolver"), resolve);
         let mut registry = DispatcherRegistry::default();
-        registry.node_resolvers.insert("Test".into(), Arc::new(resolver));
+        registry.node_resolvers.insert("Test".into(), Arc::new(NodeResolverDispatcher::new(Arc::new(resolver))));
         Self::with(registry)
     }
     fn with(registry: DispatcherRegistry) -> Self {
@@ -135,8 +141,9 @@ async fn the_first_value_of_a_field_counts() {
         let name = ["first", "second"][calls.fetch_add(1, Ordering::SeqCst)];
         async move { Ok(data(json!({ "name": name }))) }
     });
-    for expected in ["first", "second"] {
-        let resolved = node.resolve("name").await.unwrap();
+    // The same selections would get the first result again.
+    for (selections, expected) in [("name", "first"), ("name age", "second")] {
+        let resolved = node.resolve(selections).await.unwrap();
         assert_eq!(Some(json!(expected)), resolved.fetch("name").await.unwrap().to_json());
     }
     assert_eq!(json!("first"), node.read("name").await.unwrap());

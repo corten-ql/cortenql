@@ -20,7 +20,7 @@ use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
-use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 
 /// Checker executors by the coordinate of their field.
 type FieldCheckers = IndexMap<Coordinate, Arc<dyn CheckerExecutor>>;
@@ -66,11 +66,11 @@ impl DispatcherRegistryFactory {
 
         let mut registry = DispatcherRegistry::default();
         for (coordinate, executor) in &fields {
-            let dispatcher = Arc::new(FieldResolverDispatcherImpl::new(executor.clone())?);
+            let dispatcher = Arc::new(FieldResolverDispatcher::new(executor.clone())?);
             registry.field_resolvers.insert(coordinate.clone(), dispatcher);
         }
         for (type_name, executor) in &nodes {
-            let dispatcher = NodeResolverDispatcherImpl::new(executor.clone());
+            let dispatcher = NodeResolverDispatcher::new(executor.clone());
             registry.node_resolvers.insert(type_name.clone(), Arc::new(dispatcher));
         }
         let checker = |executor: &Arc<dyn CheckerExecutor>| Arc::new(CheckerDispatcher::new(executor.clone()));

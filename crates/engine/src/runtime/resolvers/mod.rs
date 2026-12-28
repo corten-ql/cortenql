@@ -3,7 +3,7 @@
 //! Execution asks `data_fetcher::data_fetcher_for` for the fetcher of each field. It is one of:
 //!
 //! - `resolver_data_fetcher::ResolverDataFetcher`, if the field has a resolver. It prepares the object and
-//!   query data that the resolver requires and calls its `dispatcher::FieldResolverDispatcher`.
+//!   query data that the resolver requires and calls its `loaders::FieldResolverDispatcher`.
 //! - a fetcher that reads the field from the value that the parent resolver returned.
 //! - the introspection fetcher, for `__` fields and types.
 //!

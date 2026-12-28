@@ -16,7 +16,7 @@ use tokio::sync::SetOnce;
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::engine_object_data::{
-    EngineObject, EngineObjectData, GraphQLObjectType, NodeEngineObjectData, NodeReference, RootFieldReference,
+    EngineObject, EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
 };
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
@@ -361,11 +361,6 @@ impl EngineObject for NodeEngineObjectDataImpl {
     }
 }
 impl NodeReference for NodeEngineObjectDataImpl {
-    fn id(&self) -> &str {
-        &self.id
-    }
-}
-impl NodeEngineObjectData for NodeEngineObjectDataImpl {
     fn id(&self) -> &str {
         &self.id
     }

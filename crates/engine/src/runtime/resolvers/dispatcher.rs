@@ -15,59 +15,15 @@ use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, Checke
 use crate::api::checker_result::CheckerResult;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
-use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
-use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::api::engine_value::EngineValue;
+use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::JsonMap;
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 
 /// Creates the object that a resolver or a checker reads its required selections from.
 pub trait EngineObjectDataFactory: Send + Sync {
     /// Waits for the required selections and returns them as an object that can be read synchronously.
     fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
-}
-
-/// Runs the resolver of a field.
-pub trait FieldResolverDispatcher: Send + Sync {
-    /// The selections that the resolver requires on its parent object.
-    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
-    /// The selections that the resolver requires on the query type.
-    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
-    /// Whether the result depends on what is selected on the field.
-    fn is_selective(&self) -> bool;
-    /// Describes the resolver for instrumentation and error reports.
-    fn resolver_metadata(&self) -> &ResolverMetadata;
-    /// Runs the resolver for one field of one object and returns its value.
-    ///
-    /// `object_value` and `query_value` create the data for the required selections, and are only used if the resolver
-    /// reads them. `selections` is what the operation selects on the field, or `None` if its type has no fields.
-    /// `Err` is the failure of the resolver or of the machinery around it.
-    fn resolve<'a>(
-        &'a self,
-        arguments: Arc<JsonMap>,
-        object_value: Arc<dyn EngineObjectDataFactory>,
-        query_value: Arc<dyn EngineObjectDataFactory>,
-        selections: Option<Arc<dyn EngineSelectionSet>>,
-        context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<EngineValue, Throwable>>;
-}
-
-/// Runs the resolver of a node type.
-pub trait NodeResolverDispatcher: Send + Sync {
-    /// Describes the resolver for instrumentation and error reports.
-    fn resolver_metadata(&self) -> &ResolverMetadata;
-    /// Whether the result depends on what is selected on the node.
-    fn is_selective(&self) -> bool;
-    /// Whether the resolver takes several ids in one call. Otherwise each id is resolved right away.
-    fn is_batching(&self) -> bool;
-    /// Resolves the node with the global id `id`, with at least the fields in `selections`.
-    fn resolve<'a>(
-        &'a self,
-        id: &'a str,
-        selections: Arc<dyn EngineSelectionSet>,
-        context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<Arc<dyn EngineObjectData>, Throwable>>;
 }
 
 /// Runs the access check of a field or a type: it creates all required data at once, and then calls the executor. A panic
@@ -159,9 +115,9 @@ impl<T> ByCoordinate<T> {
 #[derive(Default)]
 pub struct DispatcherRegistry {
     /// Resolvers by the coordinate of their field.
-    pub field_resolvers: ByCoordinate<Arc<dyn FieldResolverDispatcher>>,
+    pub field_resolvers: ByCoordinate<Arc<FieldResolverDispatcher>>,
     /// Node resolvers by the name of their node type.
-    pub node_resolvers: HashMap<String, Arc<dyn NodeResolverDispatcher>>,
+    pub node_resolvers: HashMap<String, Arc<NodeResolverDispatcher>>,
     /// Checkers by the coordinate of the field that they guard.
     pub field_checkers: ByCoordinate<Arc<CheckerDispatcher>>,
     /// Checkers by the name of the type that they guard.
@@ -169,7 +125,7 @@ pub struct DispatcherRegistry {
 }
 impl DispatcherRegistry {
     /// The resolver of the field, if it has one.
-    pub fn field_resolver(&self, type_name: &str, field_name: &str) -> Option<&Arc<dyn FieldResolverDispatcher>> {
+    pub fn field_resolver(&self, type_name: &str, field_name: &str) -> Option<&Arc<FieldResolverDispatcher>> {
         self.field_resolvers.get(type_name, field_name)
     }
     /// The checker of the field, if it has one.
@@ -177,7 +133,7 @@ impl DispatcherRegistry {
         self.field_checkers.get(type_name, field_name)
     }
     /// The node resolver of the type, if it has one.
-    pub fn node_resolver(&self, type_name: &str) -> Option<&Arc<dyn NodeResolverDispatcher>> {
+    pub fn node_resolver(&self, type_name: &str) -> Option<&Arc<NodeResolverDispatcher>> {
         self.node_resolvers.get(type_name)
     }
     /// The checker of the type, if it has one.

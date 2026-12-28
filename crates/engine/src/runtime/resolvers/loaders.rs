@@ -1,7 +1,7 @@
 //! Calls resolvers in batches, and the dispatchers that use them.
 //!
 //! There is one [`FieldDataLoader`] per field resolver and one [`NodeDataLoader`] per node resolver in a request.
-//! [`FieldResolverDispatcherImpl`] and [`NodeResolverDispatcherImpl`] find the loader in the execution context and
+//! [`FieldResolverDispatcher`] and [`NodeResolverDispatcher`] find the loader in the execution context and
 //! load one key from it. The loader collects the keys of a tick, calls the executor once for all of them, and
 //! caches results by key. Each load carries its execution context along, so that a batch knows the context of
 //! every key.
@@ -33,7 +33,7 @@ use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextIm
 use crate::runtime::execution::field_helpers::{illegal_state, internal_error};
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
-use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
+use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
 use crate::runtime::value::Value;
 
 /// The execution context of one call.
@@ -201,7 +201,7 @@ fn resolver_context(context: &Context, metadata: &ResolverMetadata) -> Result<En
 }
 
 /// Runs the resolver of a field through the loader of the request, and the instrumentation around it.
-pub struct FieldResolverDispatcherImpl {
+pub struct FieldResolverDispatcher {
     /// The executor of the module.
     resolver: Arc<dyn FieldResolverExecutor>,
     /// What the resolver requires on its parent, with variables from arguments added.
@@ -209,7 +209,7 @@ pub struct FieldResolverDispatcherImpl {
     /// What the resolver requires on the query type, with variables from arguments added.
     query_selection_set: Option<Arc<RequiredSelectionSet>>,
 }
-impl FieldResolverDispatcherImpl {
+impl FieldResolverDispatcher {
     /// Wraps `resolver`, and binds the variables that it takes from arguments into its required selection sets.
     ///
     /// Fails if a variable from an argument is not declared correctly.
@@ -251,20 +251,29 @@ fn with_argument_variables(
     Ok(Arc::new(adapted))
 }
 
-impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
-    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+impl FieldResolverDispatcher {
+    /// The selections that the resolver requires on its parent object.
+    pub fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
         self.object_selection_set.as_ref()
     }
-    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+    /// The selections that the resolver requires on the query type.
+    pub fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
         self.query_selection_set.as_ref()
     }
-    fn is_selective(&self) -> bool {
+    /// Whether the result depends on what is selected on the field.
+    pub fn is_selective(&self) -> bool {
         self.resolver.is_selective()
     }
-    fn resolver_metadata(&self) -> &ResolverMetadata {
+    /// Describes the resolver for instrumentation and error reports.
+    pub fn resolver_metadata(&self) -> &ResolverMetadata {
         self.resolver.metadata()
     }
-    fn resolve<'a>(
+    /// Runs the resolver for one field of one object and returns its value.
+    ///
+    /// `object_value` and `query_value` create the data for the required selections, and are only used if the resolver
+    /// reads them. `selections` is what the operation selects on the field, or `None` if its type has no fields.
+    /// `Err` is the failure of the resolver or of the machinery around it.
+    pub fn resolve<'a>(
         &'a self,
         arguments: Arc<JsonMap>,
         object_value: Arc<dyn EngineObjectDataFactory>,
@@ -335,27 +344,29 @@ fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
 }
 
 /// Runs the resolver of a node type through the loader of the request, and the instrumentation around it.
-pub struct NodeResolverDispatcherImpl {
+pub struct NodeResolverDispatcher {
     /// The executor of the module.
     resolver: Arc<dyn NodeResolverExecutor>,
 }
-impl NodeResolverDispatcherImpl {
+impl NodeResolverDispatcher {
     /// Wraps `resolver`.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
         Self { resolver }
     }
-}
-impl NodeResolverDispatcher for NodeResolverDispatcherImpl {
-    fn resolver_metadata(&self) -> &ResolverMetadata {
+    /// Describes the resolver for instrumentation and error reports.
+    pub fn resolver_metadata(&self) -> &ResolverMetadata {
         self.resolver.metadata()
     }
-    fn is_selective(&self) -> bool {
+    /// Whether the result depends on what is selected on the node.
+    pub fn is_selective(&self) -> bool {
         self.resolver.is_selective()
     }
-    fn is_batching(&self) -> bool {
+    /// Whether the resolver takes several ids in one call. Otherwise each id is resolved right away.
+    pub fn is_batching(&self) -> bool {
         self.resolver.is_batching()
     }
-    fn resolve<'a>(
+    /// Resolves the node with the global id `id`, with at least the fields in `selections`.
+    pub fn resolve<'a>(
         &'a self,
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,

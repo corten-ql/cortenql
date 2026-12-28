@@ -41,7 +41,7 @@ use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
-use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::value::{Outcome, Value};
 
 pub type Fetched = Outcome<Value<EngineValue>>;
@@ -146,13 +146,13 @@ impl Setup {
     pub fn resolver(mut self, coordinate: &str, resolver: TestResolver) -> Self {
         let metadata = ResolverMetadata::for_mock(coordinate);
         let resolver = TestResolver { id: coordinate.into(), metadata, ..resolver };
-        let dispatcher = Arc::new(FieldResolverDispatcherImpl::new(Arc::new(resolver)).unwrap());
+        let dispatcher = Arc::new(FieldResolverDispatcher::new(Arc::new(resolver)).unwrap());
         self.registry.field_resolvers.insert(split(coordinate), dispatcher);
         self
     }
     pub fn node_resolver(mut self, resolver: TestNodeResolver) -> Self {
         let name = resolver.type_name.clone();
-        self.registry.node_resolvers.insert(name, Arc::new(NodeResolverDispatcherImpl::new(Arc::new(resolver))));
+        self.registry.node_resolvers.insert(name, Arc::new(NodeResolverDispatcher::new(Arc::new(resolver))));
         self
     }
 
