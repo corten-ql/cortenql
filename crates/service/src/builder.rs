@@ -306,23 +306,20 @@ impl CortenQLBuilder {
         self.build_with(existing.engine_registry().schemas().clone()).await
     }
 
-    /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
+    /// Checks the modules against the full schema, and creates the service. Its engines are created when they are first
+    /// used.
     async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
-        if let Some(create) = self.module_source.take() {
-            self.modules.extend(create(&self.services)?);
-        } else if let Some((_, name)) = self.services.types().next() {
-            let message = format!("Nothing takes the {name} given with provide: only the modules of compose do");
-            return Err(IllegalArgumentException(message).into());
+        if self.module_source.is_none() {
+            check_nothing_provided(&self.services)?;
+        }
+        if let Some(create_modules) = self.module_source.take() {
+            let modules = create_modules(&self.services)?;
+            self.modules.extend(modules);
         }
         let full_schema = schemas.full_schema().clone();
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
-        let checkers = self.checker_executor_factory_creators.iter().map(|create| create(&full_schema));
-        let factory = DispatcherRegistryFactory {
-            checker_executor_factory: Arc::new(CombinedCheckers(checkers.collect::<Result<_, _>>()?)),
-            allows_missing_resolvers: self.lenient_resolver_validation,
-        };
-        let dispatcher_registry = self.dispatcher_registry(&factory, &full_schema);
-        let dispatcher_registry = dispatcher_registry.map_err(to_build_error)?;
+        let checkers = self.create_checkers(&full_schema)?;
+        let dispatcher_registry = self.create_dispatcher_registry(checkers, &full_schema).map_err(to_build_error)?;
 
         let mut configuration = self.engine_configuration;
         configuration.data_fetcher_exception_handler = Arc::new(CortenQLDataFetcherExceptionHandler {
@@ -330,26 +327,49 @@ impl CortenQLBuilder {
             error_builder: self.resolver_error_builder,
         });
         let engine_factory = EngineFactory::new(full_schema, configuration, dispatcher_registry);
-        let document_cache_bytes = self.document_cache_bytes;
-        let create_provider = self.document_provider_factory.unwrap_or_else(|| {
-            Arc::new(move |_, _| Arc::new(CachingPreparsedDocumentProvider::new(document_cache_bytes)))
-        });
-        let engines = EngineRegistry::new(schemas.clone(), move |id, schema| {
-            let provider = create_provider(id, &schema);
-            engine_factory.create_with_document_provider(schema, provider)
+        let create_document_provider =
+            self.document_provider_factory.unwrap_or_else(|| caching_document_providers(self.document_cache_bytes));
+        let engines = EngineRegistry::new(schemas, move |id, schema| {
+            let document_provider = create_document_provider(id, &schema);
+            engine_factory.create_with_document_provider(schema, document_provider)
         });
         Ok(CortenQL::new(engines))
     }
 
-    /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.
-    fn dispatcher_registry(
-        &self,
-        factory: &DispatcherRegistryFactory,
-        schema: &EngineSchema,
-    ) -> Result<Arc<DispatcherRegistry>, Throwable> {
-        let builtin = if self.has_builtin_resolvers { builtin_modules(schema) } else { Vec::new() };
-        factory.create(schema, &self.modules, &builtin)
+    /// The access checks of all factories that were added, in their order.
+    fn create_checkers(&self, full_schema: &EngineSchema) -> Result<CombinedCheckers, Throwable> {
+        let mut factories = Vec::new();
+        for create_factory in &self.checker_executor_factory_creators {
+            factories.push(create_factory(full_schema)?);
+        }
+        Ok(CombinedCheckers(factories))
     }
+
+    /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.
+    fn create_dispatcher_registry(
+        &self,
+        checkers: CombinedCheckers,
+        full_schema: &EngineSchema,
+    ) -> Result<Arc<DispatcherRegistry>, Throwable> {
+        let factory = DispatcherRegistryFactory {
+            checker_executor_factory: Arc::new(checkers),
+            allows_missing_resolvers: self.lenient_resolver_validation,
+        };
+        let builtin = if self.has_builtin_resolvers { builtin_modules(full_schema) } else { Vec::new() };
+        factory.create(full_schema, &self.modules, &builtin)
+    }
+}
+
+/// Fails if the app gave a service although no module can take it.
+fn check_nothing_provided(services: &Services) -> Result<(), Throwable> {
+    let Some((_, name)) = services.types().next() else { return Ok(()) };
+    let message = format!("Nothing takes the {name} given with provide: only the modules of compose do");
+    Err(IllegalArgumentException(message).into())
+}
+
+/// Gives each engine a cache of its own for up to `maximum_bytes` of documents.
+fn caching_document_providers(maximum_bytes: u64) -> DocumentProviderFactory {
+    Arc::new(move |_, _| Arc::new(CachingPreparsedDocumentProvider::new(maximum_bytes)))
 }
 
 /// Every failure of loading the modules is a `GraphQLBuildError` with its message.
