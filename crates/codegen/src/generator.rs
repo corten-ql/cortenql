@@ -799,28 +799,31 @@ impl<'a> Generator<'a> {
         name
     }
 
-    /// Only for a field that has arguments for pages.
+    /// The function `paging` of arguments that choose a page. It gives them in the variant of `Paging` that fits: pages
+    /// from the start of the list, from its end, or both.
     fn write_page_arguments(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
         let (some, none, ok) = (self.standard("Some"), self.standard("None"), self.standard("Ok"));
         let find = |argument: &str| accessors.iter().find(|accessor| accessor.name == argument);
-        let is_forward = find("first").or(find("after")).is_some();
-        let is_backward = find("last").or(find("before")).is_some();
-        let (kind, arguments): (_, &[&str]) = match (is_forward, is_backward) {
+        let is_forward = find("first").is_some() || find("after").is_some();
+        let is_backward = find("last").is_some() || find("before").is_some();
+        let (variant, arguments): (&str, &[&str]) = match (is_forward, is_backward) {
             (true, true) => ("Multidirectional", &["first", "after", "last", "before"]),
             (true, false) => ("Forward", &["first", "after"]),
             _ => ("Backward", &["last", "before"]),
         };
-        let arguments = arguments.iter().map(|argument| match find(argument) {
-            Some(it) if it.ty.is_non_null() => format!("            {argument}: {some}(self.{}()?),\n", it.function),
-            Some(it) => format!("            {argument}: self.{}()?,\n", it.function),
-            None => format!("            {argument}: {none},\n"),
-        });
-        let body = format!(
-            "    fn paging(&self) -> {api}::Result<{api}::input::Paging> {{\n        \
-             {ok}({api}::input::Paging::{kind} {{\n{}        }})\n    }}",
-            arguments.collect::<String>()
-        );
+
+        let mut body = format!("    fn paging(&self) -> {api}::Result<{api}::input::Paging> {{\n");
+        body += &format!("        {ok}({api}::input::Paging::{variant} {{\n");
+        for argument in arguments {
+            let value = match find(argument) {
+                Some(accessor) if accessor.ty.is_non_null() => format!("{some}(self.{}()?)", accessor.function),
+                Some(accessor) => format!("self.{}()?", accessor.function),
+                None => none.to_owned(),
+            };
+            body += &format!("            {argument}: {value},\n");
+        }
+        body += "        })\n    }";
         self.write_impl("input::ConnectionArguments", name, &body);
     }
 }
