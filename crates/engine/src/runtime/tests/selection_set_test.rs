@@ -460,7 +460,7 @@ fn equality() {
         |schema: &EngineSchema| EngineSelectionSetImpl::create(parsed.clone(), map(json!({})), schema.clone()).unwrap();
     assert!(create(&schema).is_equal(&create(&schema)));
     assert!(!create(&schema).is_equal(&create(&super::schema(SDL))));
-    // The same text elsewhere in a document is not the same selection.
+    // The same text in another document is not the same selection, since its fragments can be different.
     assert!(!select(&schema, "Foo", "a: id", json!({})).is_equal(&select(&schema, "Foo", " a : id", json!({}))));
 }
 

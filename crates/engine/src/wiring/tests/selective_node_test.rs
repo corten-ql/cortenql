@@ -167,7 +167,7 @@ fn successor(id: &str) -> String {
 
 #[tokio::test]
 async fn nodes_below_nodes() {
-    // The ID comes from the reference, so the cached node covers it.
+    // The same node with other fields is loaded again.
     let calls = Count::default();
     let count = calls.clone();
     let itself = linked(
@@ -181,7 +181,7 @@ async fn nodes_below_nodes() {
     let sdl = "extend type Query { foo: Foo } type Foo implements Node { id: ID!, self: Foo }";
     let engine = module(sdl).field("Query.foo", refer("Foo", "foo")).node("Foo", itself).engine();
     engine.assert_data("{ foo { self { id } } }", json!({ "foo": { "self": { "id": "foo" } } })).await;
-    assert_eq!(1, calls.get());
+    assert_eq!(2, calls.get());
 
     let sdl = "extend type Query { foo: Foo }
         type Foo implements Node { id: ID!, x: Int, y: Int, next: Foo }";

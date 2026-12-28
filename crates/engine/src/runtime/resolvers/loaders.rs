@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::pin::pin;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -36,7 +35,6 @@ use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
-use crate::runtime::select::covers;
 use crate::runtime::value::Value;
 
 /// The execution context of one call.
@@ -150,19 +148,13 @@ impl FieldDataLoader {
 /// Calls a node resolver for the selectors of one batch.
 struct NodeBatchLoader {
     resolver: Arc<dyn NodeResolverExecutor>,
-    /// How many selections were compared so far, see [`covers`].
-    comparisons: AtomicUsize,
-    /// How many fields were compared so far to find equal selections.
-    compared_fields: AtomicUsize,
 }
-/// Above this, a node is loaded again.
-const MAX_COMPARED_FIELDS: usize = 3_000_000;
 impl BatchLoader for NodeBatchLoader {
     type Key = NodeSelector;
     type Value = Result<ObjectData, Throwable>;
     type Context = Context;
-    /// The global id of the node.
-    type CacheKey = String;
+    /// The global ID of the node, and what is selected on it if the resolver is selective.
+    type CacheKey = (String, Option<Arc<dyn EngineSelectionSet>>);
 
     fn load_batch(
         &self,
@@ -185,34 +177,18 @@ impl BatchLoader for NodeBatchLoader {
     fn describe(&self, selector: &NodeSelector) -> String {
         format!("The {} with the ID {}", self.resolver.type_name(), selector.id)
     }
-    fn cache_key(&self, selector: &NodeSelector) -> String {
-        selector.id.clone()
-    }
-    /// The result of a selective resolver can only be used if its selections cover the new ones (`__typename` and a
-    /// top-level `id` are always covered). If this cannot be decided, loading once more does no harm.
-    fn can_share(&self, new: &NodeSelector, cached: &NodeSelector) -> bool {
-        let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"], &self.comparisons);
-        // Fields of equal selections are compared one by one, for each result that there is of the node.
-        let is_equal = || {
-            if self.compared_fields.load(Relaxed) > MAX_COMPARED_FIELDS {
-                return false;
-            }
-            self.compared_fields.fetch_add(new.selections.selections().len(), Relaxed);
-            *new.selections == *cached.selections
-        };
-        !self.resolver.is_selective() || is_equal() || covers().unwrap_or(false)
+    /// The result of a selective resolver can only be used for the same selections.
+    fn cache_key(&self, selector: &NodeSelector) -> Self::CacheKey {
+        (selector.id.clone(), self.resolver.is_selective().then(|| selector.selections.clone()))
     }
 }
 
-/// Loads the nodes of one type. A selective resolver is not called again for selections that an
-/// earlier call covers.
+/// Loads the nodes of one type. A selective resolver is only called again for a node if other fields are needed of it.
 pub struct NodeDataLoader(DataLoader<NodeBatchLoader>);
 impl NodeDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>, waits: Arc<Waits>) -> Self {
-        let loader =
-            NodeBatchLoader { resolver, comparisons: AtomicUsize::new(0), compared_fields: AtomicUsize::new(0) };
-        Self(DataLoader::new(loader, waits))
+        Self(DataLoader::new(NodeBatchLoader { resolver }, waits))
     }
     /// Resolves one node, in a batch with the other loads of the same tick.
     ///

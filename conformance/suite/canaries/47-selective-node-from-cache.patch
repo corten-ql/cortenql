@@ -2,12 +2,12 @@ A selective node resolver is not called again for other fields.
 
 --- a/crates/engine/src/runtime/resolvers/loaders.rs
 +++ b/crates/engine/src/runtime/resolvers/loaders.rs
-@@ -192,7 +192,7 @@ impl BatchLoader for NodeBatchLoader {
-             self.compared_fields.fetch_add(new.selections.selections().len(), Relaxed);
-             *new.selections == *cached.selections
-         };
--        !self.resolver.is_selective() || is_equal() || covers().unwrap_or(false)
-+        !self.resolver.is_selective() || is_equal() || covers().is_ok()
+@@ -179,7 +179,7 @@ impl BatchLoader for NodeBatchLoader {
+     }
+     /// The result of a selective resolver can only be used for the same selections.
+     fn cache_key(&self, selector: &NodeSelector) -> Self::CacheKey {
+-        (selector.id.clone(), self.resolver.is_selective().then(|| selector.selections.clone()))
++        (selector.id.clone(), None)
      }
  }
  

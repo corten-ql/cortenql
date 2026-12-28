@@ -48,10 +48,11 @@ impl PartialEq for FieldSelector {
     }
 }
 impl Eq for FieldSelector {}
-/// Only the item, which is enough to tell selectors apart. Arguments can be megabytes, for each of thousands of objects.
+/// Leaves out the arguments. They can be megabytes, for each of thousands of objects.
 impl Hash for FieldSelector {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.item().hash(state);
+        self.selections.hash(state);
     }
 }
 

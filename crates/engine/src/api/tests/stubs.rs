@@ -159,4 +159,7 @@ impl EngineSelectionSet for StubSelections {
         let other: &dyn std::any::Any = other;
         other.downcast_ref::<Self>().is_some_and(|other| self.0 == other.0)
     }
+    fn fingerprint(&self) -> u64 {
+        0
+    }
 }

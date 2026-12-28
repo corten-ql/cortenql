@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::hash_map::Entry as CacheEntry;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -31,7 +32,7 @@ pub trait BatchLoader: Send + Sync + 'static {
     type Value: Clone + Send + Sync + 'static;
     /// Where a load comes from. It travels with the key.
     type Context: Clone + Send + 'static;
-    /// Finds the results that a key may share.
+    /// Finds the result that keys share.
     type CacheKey: Eq + Hash + Send + 'static;
 
     /// Loads distinct keys. A key that is missing from the result has no value.
@@ -55,13 +56,8 @@ pub trait BatchLoader: Send + Sync + 'static {
     /// Whether loads are collected into batches. Otherwise each key is loaded on its own right away, which leaves
     /// only the caching.
     fn is_batching(&self) -> bool;
-    /// The cache key. Only keys with the same one can share a result.
+    /// The cache key. Keys with the same one share a result.
     fn cache_key(&self, key: &Self::Key) -> Self::CacheKey;
-    /// Whether a new key can use the result of a cached one that has the same cache key. Called while the cache is
-    /// locked, so it must not use the loader.
-    fn can_share(&self, _new: &Self::Key, _cached: &Self::Key) -> bool {
-        true
-    }
 }
 
 /// The result of a load.
@@ -81,9 +77,7 @@ impl<V: Send + Sync> Pending for LoadResult<V> {
         self.call.get().copied().filter(|_| !self.value.initialized())
     }
 }
-/// The cached results. There can be several for one cache key, see [`BatchLoader::can_share`].
-type Cache<L> =
-    HashMap<<L as BatchLoader>::CacheKey, Vec<(<L as BatchLoader>::Key, Arc<LoadResult<<L as BatchLoader>::Value>>)>>;
+type Cache<L> = HashMap<<L as BatchLoader>::CacheKey, Arc<LoadResult<<L as BatchLoader>::Value>>>;
 
 /// A [`BatchLoader`] with caching and batching. Clones share the cache.
 pub struct DataLoader<L: BatchLoader>(Arc<Inner<L>>);
@@ -186,14 +180,10 @@ impl<L: BatchLoader> Inner<L> {
     /// The shared result for a key, and whether it was just created.
     fn find_or_create(&self, key: &L::Key) -> (Arc<LoadResult<L::Value>>, bool) {
         let cache_key = self.loader.cache_key(key);
-        let mut cache = lock(&self.cache);
-        let results = cache.entry(cache_key).or_default();
-        if let Some((_, result)) = results.iter().find(|(cached, _)| self.loader.can_share(key, cached)) {
-            return (result.clone(), false);
+        match lock(&self.cache).entry(cache_key) {
+            CacheEntry::Occupied(cached) => (cached.get().clone(), false),
+            CacheEntry::Vacant(free) => (free.insert(Arc::new(LoadResult::new())).clone(), true),
         }
-        let result = Arc::new(LoadResult::new());
-        results.push((key.clone(), result.clone()));
-        (result, true)
     }
 
     /// The failure of a load that would wait for itself.
@@ -208,8 +198,10 @@ impl<L: BatchLoader> Inner<L> {
     fn evict(&self, results: &[(L::Key, Arc<LoadResult<L::Value>>)]) {
         let mut cache = lock(&self.cache);
         for (key, result) in results {
-            if let Some(cached) = cache.get_mut(&self.loader.cache_key(key)) {
-                cached.retain(|(_, other)| !Arc::ptr_eq(other, result));
+            let cache_key = self.loader.cache_key(key);
+            // A load that a call needed of its own batch is not in the cache.
+            if cache.get(&cache_key).is_some_and(|cached| Arc::ptr_eq(cached, result)) {
+                cache.remove(&cache_key);
             }
         }
     }

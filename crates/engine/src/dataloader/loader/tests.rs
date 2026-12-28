@@ -31,7 +31,6 @@ impl BatchLoader for Tens {
     type Key = i32;
     type Value = i32;
     type Context = &'static str;
-    /// The key without its sign.
     type CacheKey = i32;
 
     fn load_batch(&self, batch: IndexMap<i32, &'static str>, _: CallId) -> BoxFuture<'_, Loaded<i32, i32>> {
@@ -53,10 +52,7 @@ impl BatchLoader for Tens {
         !self.is_immediate
     }
     fn cache_key(&self, key: &i32) -> i32 {
-        key.abs()
-    }
-    fn can_share(&self, new: &i32, cached: &i32) -> bool {
-        new == cached
+        *key
     }
 }
 

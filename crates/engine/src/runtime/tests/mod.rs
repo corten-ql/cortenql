@@ -5,7 +5,6 @@ mod cell_test;
 mod collect_fields_test;
 mod constraints_test;
 mod cortenql_execution_strategy_test;
-mod covers_test;
 mod defer_usage_test;
 mod exception_handler_test;
 mod execution_test;

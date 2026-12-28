@@ -3,6 +3,7 @@
 //! `runtime::select` has the implementation. The syntax behind a selection set is a
 //! `ParsedSelections`, or a `Fragment` when it is turned back into text.
 use std::any::Any;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
@@ -105,6 +106,8 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     }
     /// Kotlin: `equals`. Data loaders use it to find requests for the same thing.
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool;
+    /// A number that equal selections have in common, and different ones rarely do.
+    fn fingerprint(&self) -> u64;
 }
 
 impl PartialEq for dyn EngineSelectionSet {
@@ -113,6 +116,11 @@ impl PartialEq for dyn EngineSelectionSet {
     }
 }
 impl Eq for dyn EngineSelectionSet {}
+impl Hash for dyn EngineSelectionSet {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.fingerprint().hash(state);
+    }
+}
 
 /// Kotlin: `EngineSelectionSet.Factory`.
 pub trait EngineSelectionSetFactory: Send + Sync {
