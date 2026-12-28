@@ -92,7 +92,7 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     if signature.asyncness.is_none() {
         return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
     }
-    let message = "a generic function cannot be registered by #[resolver], use Resolvers instead";
+    let message = "a resolver cannot be generic, because it is for one field or type of the schema";
     only_lifetimes(&signature.generics, message)?;
     let mut parameters = signature.inputs.iter().map(|parameter| match parameter {
         FnArg::Typed(parameter) => always_there(&parameter.attrs).map(|()| &*parameter.ty),
@@ -239,7 +239,7 @@ mod tests {
                 quote!(
                     async fn books<T>(ctx: FieldContext<T>) -> Result<i32> {}
                 ),
-                "a generic function",
+                "a resolver cannot be generic",
             ),
             (
                 quote!(

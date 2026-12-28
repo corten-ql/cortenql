@@ -138,8 +138,8 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// # fn main() {}
 /// ```
 ///
-/// A generic function is a compile error. For a generic resolver, implement one of the traits in
-/// `cortenql::module::api::resolver`, and add it with the methods of `Resolvers`.
+/// A function with a type parameter, such as `count<F>`, is a compile error, because a resolver is for one field or type
+/// of the schema. To share code between resolvers, call another function from each of them.
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
     function::expand(arguments.into(), item.into()).into()
