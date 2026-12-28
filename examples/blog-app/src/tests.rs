@@ -141,6 +141,28 @@ async fn each_author_has_one_id() {
     }
 }
 
+/// The counts and the comments are loaded for all objects together.
+#[tokio::test]
+async fn a_wrong_id_does_not_fail_the_other_objects() {
+    let app = App::new().await;
+    let query = "query ($ids: [ID!]!) { nodes(ids: $ids) {
+        ... on Author { name postCount } ... on Post { title comments(first: 1) { edges { node { text } } } }
+    } }";
+    let comments = json!({ "edges": [{ "node": { "text": "Where can I buy it?" } }] });
+    // `Author:1` and `Author:01`, then `Post:1` and `Post:01`.
+    for (ids, expected, wrong) in [
+        (["QXV0aG9yOjE=", "QXV0aG9yOjAx"], json!({ "name": "Ada", "postCount": 2 }), "Author"),
+        (["UG9zdDox", "UG9zdDowMQ=="], json!({ "title": "Notes on the engine", "comments": comments }), "Post"),
+    ] {
+        let response = app.send(None, query, json!({ "ids": ids })).await;
+        assert_eq!(json!([expected, null]), response["data"]["nodes"], "{response}");
+        for error in response["errors"].as_array().unwrap() {
+            assert_eq!(format!("There is no {wrong} with the ID 01"), error["message"]);
+            assert_eq!(json!(["nodes", 1]), json!(error["path"].as_array().unwrap()[..2]));
+        }
+    }
+}
+
 #[tokio::test]
 async fn pages_of_comments() {
     let app = App::new().await;

@@ -72,12 +72,14 @@ async fn post_count(
     database: &SqlitePool,
 ) -> BatchFieldResult<author::PostCount> {
     let authors = contexts.object_values().await?;
-    let keys = authors.iter().map(|author| key(&author.id_or_throw()?)).collect::<Result<Vec<_>>>()?;
-    let mut query = with_keys("SELECT author_id, COUNT(*) FROM posts WHERE author_id IN", &keys);
+    // A wrong ID is an error of its own author, below.
+    let keys: Vec<Result<i64>> = authors.iter().map(|author| key(&author.id_or_throw()?)).collect();
+    let valid_keys: Vec<i64> = keys.iter().flatten().copied().collect();
+    let mut query = with_keys("SELECT author_id, COUNT(*) FROM posts WHERE author_id IN", &valid_keys);
     let counts: Vec<(i64, i32)> =
         query.push(" GROUP BY author_id").build_query_as().fetch_all(database).await.map_err(internal)?;
     let counts: HashMap<_, _> = counts.into_iter().collect();
-    contexts.resolve_with(keys, |_, key| Ok(counts.get(&key).copied().unwrap_or(0)))
+    contexts.resolve_with(keys, |_, key| Ok(counts.get(&key?).copied().unwrap_or(0)))
 }
 
 /// Only runs for a client that is signed in, see `src/access.rs` of the app.
