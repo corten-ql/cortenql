@@ -30,7 +30,7 @@ use crate::api::variables_resolver::from_selection_set_variables;
 use crate::api::JsonMap;
 use crate::dataloader::loader::{BatchLoader, CallId, DataLoader, Loaded};
 use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::{illegal_state, internal_error};
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
@@ -62,7 +62,7 @@ fn batch_context<K: Clone + Eq + Hash>(
         EngineExecutionContextImpl::of(context)?.set_call(call);
     }
     let first = batch.values().next().cloned();
-    let first = first.ok_or_else(|| illegal_state("A batch must have keys"))?;
+    let first = first.ok_or_else(|| internal_error("A batch must have keys"))?;
     if keys.len() == 1 {
         return Ok((keys, first));
     }

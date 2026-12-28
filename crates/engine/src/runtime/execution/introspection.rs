@@ -15,7 +15,7 @@ use serde_json::Value as JsonValue;
 
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
@@ -58,7 +58,7 @@ impl DataFetcher for IntrospectionDataFetcher {
                     EngineValue::Opaque(source) => source.downcast_ref::<Item>(),
                     _ => None,
                 };
-                let source = source.ok_or_else(|| illegal_state("Expected a part of the schema"))?;
+                let source = source.ok_or_else(|| internal_error("Expected a part of the schema"))?;
                 let include_deprecated = environment.arguments().get("includeDeprecated");
                 source.read(name, schema, include_deprecated == Some(&JsonValue::Bool(true)))
             }

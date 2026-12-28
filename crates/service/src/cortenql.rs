@@ -11,7 +11,8 @@ use cortenql_engine::api::execution_result::{
 };
 use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::schema_id::SchemaId;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::exceptions::InternalError;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::FutureExt;
 use futures_util::stream::{self, BoxStream, StreamExt};
 
@@ -129,7 +130,7 @@ impl CortenQL {
                 Ok(OperationResult::subscription(each_event(results)))
             }
             EngineExecutionResult::Incremental(_) | EngineExecutionResult::Subscription(_) => {
-                Err(IllegalStateException("Expected a standard execution result".into()).into())
+                Err(InternalError::new("Expected a standard execution result").into())
             }
         }
     }

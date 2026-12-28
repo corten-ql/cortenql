@@ -25,7 +25,7 @@ use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNu
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
 use crate::runtime::execution::context::RequestState;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_or_failure_key,
+    collect_fields, illegal_state, internal_error, is_engine_managed_field, needs_new_stack, result_or_failure_key,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::{
@@ -148,7 +148,7 @@ fn is_non_null(parameters: &ExecutionParameters, field: &CollectedField) -> Outc
     let object_type = &parameters.current_object_engine_result.object_type().name;
     let definition = parameters.schema().schema().type_field(object_type, field.field_name());
     let definition = definition
-        .map_err(|_| illegal_state(format!("Unknown field '{}' for type {object_type}", field.field_name())))?;
+        .map_err(|_| internal_error(format!("Unknown field '{}' for type {object_type}", field.field_name())))?;
     Ok(definition.ty.is_non_null())
 }
 
@@ -512,7 +512,7 @@ fn complete_nested_object(
 /// type does not accept it.
 fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outcome<JsonValue> {
     let (Type::Named(name) | Type::NonNullNamed(name)) = &parameters.step_info.ty else {
-        return Err(illegal_state("Expected a leaf type"));
+        return Err(internal_error("Expected a leaf type"));
     };
     let Some(json) = value.to_json() else {
         let message = format!("Can't serialize value of type '{name}'");

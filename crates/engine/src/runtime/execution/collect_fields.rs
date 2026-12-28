@@ -16,13 +16,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use apollo_compiler::ast::{Directive, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::masked_set::MaskedSet;
 use serde_json::Value as JsonValue;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx, Resolution};
+use crate::runtime::execution::field_helpers::{illegal_state, internal_error};
 use crate::runtime::execution::plain_fields::Shape;
 use crate::runtime::incremental::defer::{Defer, DeferUsage, DeferUsageSet};
 use crate::runtime::query_plan::{
@@ -142,7 +143,7 @@ impl CollectedField {
             return Ok(None);
         }
         if is_leaf {
-            return Err(IllegalStateException("Cannot merge fields with different subselection flavors".into()).into());
+            return Err(internal_error("Cannot merge fields with different subselection flavors"));
         }
         SelectionSet::merge(&sets, &self.schema).map(Some)
     }
@@ -260,7 +261,7 @@ pub fn collect_selections(
             Resolution::Collect => {}
             Resolution::Unsolved => {
                 let message = format!("Could not collect selection: {}", describe(selection));
-                return Err(IllegalStateException(message).into());
+                return Err(illegal_state(message));
             }
         }
         let is_enabled = |directive: &&Node<Directive>| {

@@ -49,6 +49,7 @@ Builders of generated types collect the first error and report it from `build()`
 - Upstream's directive `@tenantLocal` is `@inaccessible`, the name that Apollo Federation has for a field that clients cannot see. It does the same as upstream's.
 - `@parent` can lead to an object from a selective resolver, which is told every field that is needed of it, and `@inaccessible` can hide a field of any type. Upstream refuses both.
 - Upstream's `TenantUsageException` and `TenantResolverException` are `UsageException` and `ResolverException`, because a tenant is called a module here. The message of an error starts with this name, as in `UsageException: Invalid GlobalID: "junk"`, and `fullyQualifiedErrorClass` in its extensions has it too.
+- If the engine itself makes a mistake, the client gets `Internal error`, and the log has the rest. Upstream shows the text of its `IllegalStateException`.
 - Syntax errors have other texts, because the parser is another one.
 - An operation name `""` counts as no name when introspection is checked.
 - A query that takes too much work to validate is refused. graphql-java can limit the size of queries, but upstream turns that off.

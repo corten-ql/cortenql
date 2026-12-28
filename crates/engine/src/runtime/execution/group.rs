@@ -19,7 +19,7 @@ use crate::api::JsonMap;
 use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNullException};
 use crate::runtime::execution::collect_fields::CollectedFields;
 use crate::runtime::execution::field_completer::{complete_group, CompletedValue};
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::incremental::defer::{DeferUsageSet, DeliveryGroups};
 use crate::runtime::value::Outcome;
@@ -94,7 +94,7 @@ pub(crate) fn execution_groups(
     let tasks = groups.into_iter().map(|(usages, fields)| {
         let groups = usages.iter().map(|usage| {
             let group = parameters.defer_map.get(usage).cloned();
-            group.ok_or_else(|| illegal_state(format!("Missing delivery group for defer usage {usage:?}")))
+            group.ok_or_else(|| internal_error(format!("Missing delivery group for defer usage {usage:?}")))
         });
         let groups = groups.collect::<Outcome<DeliveryGroups>>()?;
         let parameters = Arc::new(ExecutionParameters { defer_usages: Arc::new(usages), ..(**parameters).clone() });
@@ -129,7 +129,7 @@ pub(crate) fn to_result(
         Ok(CompletedValue { json: JsonValue::Object(data), work }) => {
             Ok(ExecutionGroupResult::new(Some(data), errors, work))
         }
-        Ok(_) => Err(illegal_state("Expected an object for an execution group")),
+        Ok(_) => Err(internal_error("Expected an object for an execution group")),
         Err(failure) if is_reported(&failure) && !errors.is_empty() => Ok(ExecutionGroupResult::failed(errors)),
         Err(failure) => Err(failure),
     }
