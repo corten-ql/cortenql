@@ -34,7 +34,7 @@ use crate::runtime::execution::object_engine_result::{
     FieldCell, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
-use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
+use crate::runtime::execution::plain_fields::{required_in_memory, PlainObject, PlainValue};
 #[cfg(test)]
 use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
@@ -402,6 +402,13 @@ fn launch_field_child_plans(
         let plan = find_required_plan(id, parameters)?;
         if !is_wanted(&plan) {
             continue;
+        }
+        if Some(id) == object_selections {
+            if let Some(object) = required_in_memory(parameters, &plan)? {
+                environment.set_known_object(object);
+                seen.push(id);
+                continue;
+            }
         }
         let target = if Some(id) == object_selections {
             ChildQueryPlanTarget::CurrentObjectResult

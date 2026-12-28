@@ -24,6 +24,10 @@ use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDi
 pub trait EngineObjectDataFactory: Send + Sync {
     /// Waits for the required selections and returns them as an object that can be read synchronously.
     fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
+    /// The object, if there is nothing to wait for.
+    fn known(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
+        None
+    }
 }
 
 /// Runs the access check of a field or a type: it creates all required data at once, and then calls the executor. A panic
