@@ -144,4 +144,7 @@ impl EngineSelectionSet for ProjectedEngineSelectionSet {
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {
         self.source.is_equal(other)
     }
+    fn fingerprint(&self) -> u64 {
+        self.source.fingerprint()
+    }
 }

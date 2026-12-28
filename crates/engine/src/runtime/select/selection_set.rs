@@ -8,6 +8,7 @@
 //! `ProjectedEngineSelectionSet` reuses the helpers of this file.
 use std::any::Any;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::{
@@ -131,10 +132,10 @@ impl FieldSelection {
         }
     }
 }
-/// As in graphql-java, a field only equals itself. The same text elsewhere is a different field.
+/// Fields are equal if they are written in the same way, also in two places of a query.
 impl PartialEq for FieldSelection {
     fn eq(&self, other: &Self) -> bool {
-        self.field.ptr_eq(&other.field)
+        self.field == other.field
             && self.type_condition == other.type_condition
             && self.constraints == other.constraints
     }
@@ -165,14 +166,21 @@ struct Inner {
     excluded: Excluded,
     /// Shared with the selection sets that are made from this one.
     ctx: Arc<Context>,
-    positions: Positions,
+    /// Where the selections with a result key are, in order.
+    positions: Derived<HashMap<Name, Vec<usize>>>,
+    /// See [`EngineSelectionSet::fingerprint`].
+    fingerprint: Derived<u64>,
 }
 
-/// Where the selections with a result key are, in order. Made when first asked for, because the objects of a list ask
-/// for each key again. A copy starts empty, because its selections can change.
-#[derive(Default)]
-struct Positions(OnceLock<HashMap<Name, Vec<usize>>>);
-impl Clone for Positions {
+/// What follows from the selections. Made when first asked for, because the objects of a list ask for it again. A copy
+/// starts empty, because its selections can change.
+struct Derived<T>(OnceLock<T>);
+impl<T> Default for Derived<T> {
+    fn default() -> Self {
+        Self(OnceLock::new())
+    }
+}
+impl<T> Clone for Derived<T> {
     fn clone(&self) -> Self {
         Self::default()
     }
@@ -203,7 +211,8 @@ impl EngineSelectionSetImpl {
             requested_types: IndexSet::default(),
             excluded: Excluded::default(),
             ctx,
-            positions: Positions::default(),
+            positions: Derived::default(),
+            fingerprint: Derived::default(),
         };
         for list in lists {
             inner.add(list)?;
@@ -348,7 +357,8 @@ impl EngineSelectionSetImpl {
             constraints: self.0.constraints.narrow_to_impls(target, &ctx.schema)?,
             excluded: Excluded::default(),
             ctx: ctx.clone(),
-            positions: Positions::default(),
+            positions: Derived::default(),
+            fingerprint: Derived::default(),
         };
         for selection in &self.0.selections {
             if self.is_spreadable_to(selection, target)? {
@@ -773,6 +783,16 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
             Some(projected) => *self == *projected.source(),
             None => other.downcast_ref::<Self>().is_some_and(|other| self == other),
         }
+    }
+    fn fingerprint(&self) -> u64 {
+        *self.0.fingerprint.0.get_or_init(|| {
+            let mut hasher = DefaultHasher::new();
+            self.0.type_name.hash(&mut hasher);
+            for selection in &self.0.selections {
+                (&selection.type_condition, &selection.field).hash(&mut hasher);
+            }
+            hasher.finish()
+        })
     }
 }
 

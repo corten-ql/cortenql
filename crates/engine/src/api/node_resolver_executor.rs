@@ -27,10 +27,10 @@ impl PartialEq for NodeSelector {
     }
 }
 impl Eq for NodeSelector {}
-/// Leaves out the selections, because hashing them would go through a whole tree.
 impl Hash for NodeSelector {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.id.hash(state);
+        self.selections.hash(state);
     }
 }
 
