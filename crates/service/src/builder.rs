@@ -172,13 +172,13 @@ impl CortenQLBuilder {
         self.document_provider_factory = Some(factory);
         self
     }
-    /// How many fields an operation can select, by default 10,000. Every fragment counts wherever it is spread, and the
+    /// How many fields an operation can select, by default 2,000. Every fragment counts wherever it is spread, and the
     /// items of a list count once. A query with more is refused with an error.
     pub fn with_max_query_fields(mut self, fields: usize) -> Self {
         self.engine_configuration.query_limits.max_fields = fields;
         self
     }
-    /// How many fields a query can nest in each other, by default 250. Whatever the limit is, fields and fragments together
+    /// How many fields a query can nest in each other, by default 50. Whatever the limit is, fields and fragments together
     /// can have at most 250 levels.
     pub fn with_max_query_depth(mut self, depth: usize) -> Self {
         self.engine_configuration.query_limits.max_depth = depth;

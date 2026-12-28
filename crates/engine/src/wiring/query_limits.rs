@@ -32,7 +32,7 @@ pub struct QueryLimits {
 impl Default for QueryLimits {
     /// More than what clients normally ask for.
     fn default() -> Self {
-        Self { max_depth: MAX_LEVELS, max_fields: 10_000, max_argument_bytes: 32 * 1024 * 1024, allows_introspection: true }
+        Self { max_depth: 50, max_fields: 2_000, max_argument_bytes: 32 * 1024 * 1024, allows_introspection: true }
     }
 }
 impl QueryLimits {
