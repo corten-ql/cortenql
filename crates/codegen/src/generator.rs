@@ -9,7 +9,9 @@ use std::fmt::Write;
 
 use apollo_compiler::ast::{FieldDefinition, InputValueDefinition, Type};
 use apollo_compiler::parser::FileId;
-use apollo_compiler::schema::{ComponentName, EnumType, ExtendedType, InputObjectType, ObjectType};
+use apollo_compiler::schema::{
+    ComponentName, EnumType, ExtendedType, InputObjectType, InterfaceType, ObjectType, UnionType,
+};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::graphql_schema::GraphQLSchema;
@@ -87,18 +89,8 @@ pub(crate) fn generate_with(
     for ty in generator.types.clone() {
         match ty {
             ExtendedType::Object(object) => generator.write_object(ty, object)?,
-            ExtendedType::Interface(interface) => {
-                let objects = schema.types.values().filter_map(ExtendedType::as_object);
-                let members = objects.filter(|object| implements(&object.implements_interfaces, &interface.name));
-                let members = members.map(|object| object.name.clone()).collect();
-                let fields = interface.fields.values().filter(|field| generator.is_usable(field));
-                let fields = fields.map(|field| &***field).collect();
-                generator.write_abstract_type(ty, members, fields)?;
-            }
-            ExtendedType::Union(union) => {
-                let members = union.members.iter().map(|member| member.name.clone()).collect();
-                generator.write_abstract_type(ty, members, vec![])?;
-            }
+            ExtendedType::Interface(interface) => generator.write_interface(ty, interface)?,
+            ExtendedType::Union(union) => generator.write_union(ty, union),
             ExtendedType::Enum(definition) => generator.write_enum(definition),
             ExtendedType::InputObject(input) => generator.write_input_object(input)?,
             ExtendedType::Scalar(_) => {}
@@ -516,34 +508,47 @@ impl<'a> Generator<'a> {
         emit!(self, "impl {api}::{trait_name} for {name} {body}");
     }
 
-    /// An interface or union: an enum of its object types, with getters for the fields of an interface.
-    fn write_abstract_type(
-        &mut self,
-        ty: &ExtendedType,
-        members: Vec<Name>,
-        fields: Vec<&FieldDefinition>,
-    ) -> Result<(), Throwable> {
+    /// An enum of the object types that implement the interface, with getters for the fields of the interface.
+    fn write_interface(&mut self, ty: &ExtendedType, interface: &InterfaceType) -> Result<(), Throwable> {
+        let fields: Vec<_> = interface.fields.values().filter(|field| self.is_usable(field)).collect();
+        let accessors = self.output_accessors(ty, fields.into_iter().map(|field| &***field))?;
+
+        let mut members = vec![];
+        for object in self.schema.types.values().filter_map(ExtendedType::as_object) {
+            if implements(&object.implements_interfaces, &interface.name) {
+                members.push(&object.name);
+            }
+        }
+        self.write_abstract_type(ty, "interface", &members, &accessors);
+        Ok(())
+    }
+
+    /// An enum of the object types in the union. A union has no fields of its own.
+    fn write_union(&mut self, ty: &ExtendedType, union: &UnionType) {
+        let members: Vec<_> = union.members.iter().map(|member| &member.name).collect();
+        self.write_abstract_type(ty, "union", &members, &[]);
+    }
+
+    /// What interfaces and unions have in common. `kind` says in the documentation which of them it is.
+    fn write_abstract_type(&mut self, ty: &ExtendedType, kind: &str, members: &[&Name], accessors: &[Accessor]) {
         let api = self.api;
         let name = self.names[ty.name()].clone();
-        let accessors = self.output_accessors(ty, fields)?;
         emit!(self, "\n{api}::graphql_abstract! {{");
-        let kind = if matches!(ty, ExtendedType::Union(_)) { "union" } else { "interface" };
         self.write_docs(
             "    ",
             ty.description().map(|it| &**it),
             &format!("The {kind} `{}` of the schema.", ty.name()),
         );
-        let members: Vec<_> = members.iter().map(|member| &*self.names[member]).collect();
+        let members: Vec<_> = members.iter().map(|member| self.names[*member].as_str()).collect();
         let members = members.join(", ");
         emit!(self, "    pub enum {name} = \"{}\" {{ {members} }}\n}}", ty.name());
         if is_node(ty) {
             self.write_impl("reflect::NodeOutput", &name, "");
         }
         if !accessors.is_empty() {
-            self.write_output_getters(&name, "self.base()", &accessors);
+            self.write_output_getters(&name, "self.base()", accessors);
         }
-        self.write_field_module(&name, &accessors, true);
-        Ok(())
+        self.write_field_module(&name, accessors, true);
     }
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
