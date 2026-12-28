@@ -15,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalStateException, Kind, Throwable};
 use cortenql_graphql::extensions::is_parent_field;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -836,49 +837,65 @@ impl ResultBuilder {
         }
         let name = match ty {
             Type::Named(name) | Type::NonNullNamed(name) => name,
-            Type::List(item_type) | Type::NonNullList(item_type) => {
-                let EngineValue::List(items) = value else {
-                    return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
-                };
-                return Ok(match PlainValue::new(&self.parameters, self.parameters.field()?).is_some() {
-                    true => EngineResult::PlainList(Arc::new(PlainList {
-                        builder: self.clone(),
-                        item_type: (**item_type).clone(),
-                        items: items.clone(),
-                        cells: OnceLock::new(),
-                    })),
-                    false => EngineResult::List(self.cells(item_type, items)?),
-                });
+            Type::List(item_type) | Type::NonNullList(item_type) => return self.list_result(item_type, value),
+        };
+        match self.parameters.schema().schema().types.get(name) {
+            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => Ok(EngineResult::Leaf(value.clone())),
+            Some(ExtendedType::Object(object_type)) => {
+                Ok(EngineResult::Object(self.object(object_type.clone(), fetched)))
             }
+            Some(abstract_type @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
+                let object_type = self.object_type_of_value(name, abstract_type, value)?;
+                Ok(EngineResult::Object(self.object(object_type, fetched)))
+            }
+            _ => Err(internal_error("ObjectEngineResult must wrap a GraphQLObjectType.")),
+        }
+    }
+
+    /// The result for the value of a list type. Its cells are only made now if somebody has to have them.
+    fn list_result(&self, item_type: &Type, value: &EngineValue) -> Outcome<EngineResult> {
+        let EngineValue::List(items) = value else {
+            return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
+        };
+        let is_plain = PlainValue::new(&self.parameters, self.parameters.field()?).is_some();
+        if !is_plain {
+            return Ok(EngineResult::List(self.cells(item_type, items)?));
+        }
+        Ok(EngineResult::PlainList(Arc::new(PlainList {
+            builder: self.clone(),
+            item_type: item_type.clone(),
+            items: items.clone(),
+            cells: OnceLock::new(),
+        })))
+    }
+
+    /// The object type of a value whose field has the interface or union `name` as its type.
+    fn object_type_of_value(
+        &self,
+        name: &Name,
+        abstract_type: &ExtendedType,
+        value: &EngineValue,
+    ) -> Outcome<GraphQLObjectType> {
+        let Some(data) = as_object_data(value) else {
+            return Err(illegal_state(match abstract_type.is_union() {
+                true => {
+                    format!("Invariant: expected engine result to be an `EngineObjectData` for union  named `{name}`. ")
+                }
+                false => format!(
+                    "Invariant: expected engine result to be an `EngineObjectData` for interface named `{name}`."
+                ),
+            }));
         };
         let schema = self.parameters.schema().schema();
-        let object_type = match schema.types.get(name) {
-            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(EngineResult::Leaf(value.clone())),
-            Some(ExtendedType::Object(object_type)) => object_type.clone(),
-            Some(definition @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
-                let data = as_object_data(value).ok_or_else(|| {
-                    illegal_state(match definition.is_union() {
-                        true => format!(
-                            "Invariant: expected engine result to be an `EngineObjectData` for union  named `{name}`. "
-                        ),
-                        false => format!(
-                            "Invariant: expected engine result to be an `EngineObjectData` for interface named \
-                             `{name}`."
-                        ),
-                    })
-                })?;
-                let object_name = &data.object_type().name;
-                let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
-                object_type.cloned().ok_or_else(|| {
-                    let is_visible = self.parameters.request.scoped_schema.schema().get_object(object_name).is_some();
-                    // A client must not learn the name of a type that its scope hides.
-                    let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
-                    IllegalStateException(format!("Runtime Object type{found} is not a possible type for '{name}'."))
-                })?
-            }
-            _ => return Err(internal_error("ObjectEngineResult must wrap a GraphQLObjectType.")),
-        };
-        Ok(EngineResult::Object(self.object(object_type, fetched)))
+        let object_name = &data.object_type().name;
+        let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
+        object_type.cloned().ok_or_else(|| {
+            let is_visible = self.parameters.request.scoped_schema.schema().get_object(object_name).is_some();
+            // A client must not learn the name of a type that its scope hides.
+            let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
+            let message = format!("Runtime Object type{found} is not a possible type for '{name}'.");
+            IllegalStateException(message).into()
+        })
     }
 
     /// The cells of the items of a list, in their order.
@@ -902,41 +919,56 @@ impl ResultBuilder {
     /// the type, the cell has the failure.
     /// The access check only starts when the item is known.
     fn item(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<FieldCell> {
-        let fetched = to_fetched_value(item.clone());
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = match FailedItem::of(item) {
-            Some(failure) => Err(failure),
-            // The items of a list in a list are below the place of that list.
-            None if item_type.is_list() => {
-                Self { parameters: self.parameters.for_list_item(index)? }.build(item_type, fetched, true)
-            }
-            None => self.build(item_type, fetched, true),
-        };
-        let result = result.unwrap_or_else(|failure| {
+        let result = self.item_result(item_type, item, index)?.unwrap_or_else(|failure| {
             self.parameters.request.note_failure();
             Value::Failed(failure)
         });
         let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
+
         let parameters = self.parameters.clone();
-        let is_for_check = parameters.plan.query_plan.is_for_checker;
-        let check = if is_for_check { result.when_asked() } else { result };
-        let check = check.then(move |result| {
-            let Ok(result) = result else { return Ok(Value::Ready(SlotValue::Null)) };
-            let EngineResult::Object(object) = &result.engine_result else {
-                return Ok(Value::Ready(SlotValue::Null));
-            };
-            let registry = &parameters.request.dispatcher_registry;
-            if registry.type_checker(&object.object_type().name).is_none() {
-                return Ok(Value::Ready(SlotValue::Null));
-            }
-            let parameters = parameters.for_list_item(index)?;
-            let environment = DataFetchingEnvironment::new(&parameters)?;
-            type_check(&parameters, &environment, object, &result)
-        })?;
+        let check_item = move |result: Outcome<Arc<FieldResolutionResult>>| match result {
+            Ok(result) => check_list_item(&parameters, &result, index),
+            Err(_) => Ok(Value::Ready(SlotValue::Null)),
+        };
         // One that is for another check starts when somebody asks for it, see `start_field_check`.
-        let check = if is_for_check { check } else { self.parameters.scope().drive(check) };
+        let is_for_check = self.parameters.plan.query_plan.is_for_checker;
+        let check = match is_for_check {
+            true => result.when_asked().then(check_item)?,
+            false => self.parameters.scope().drive(result.then(check_item)?),
+        };
         Ok(FieldCell::from([raw, check]))
     }
+
+    /// The result of a list item. The inner `Err` is what is wrong with the item, the outer one a mistake in the engine.
+    fn item_result(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<Outcome<FieldResult>> {
+        if let Some(failure) = FailedItem::of(item) {
+            return Ok(Err(failure));
+        }
+        let fetched = to_fetched_value(item.clone());
+        if !item_type.is_list() {
+            return Ok(self.build(item_type, fetched, true));
+        }
+        // The items of a list in a list are below the place of that list.
+        let builder = Self { parameters: self.parameters.for_list_item(index)? };
+        Ok(builder.build(item_type, fetched, true))
+    }
+}
+
+/// Starts the access check for the type of a list item, if the item is an object whose type has one.
+fn check_list_item(
+    parameters: &Arc<ExecutionParameters>,
+    result: &Arc<FieldResolutionResult>,
+    index: usize,
+) -> Outcome<CheckValue> {
+    let EngineResult::Object(object) = &result.engine_result else { return Ok(Value::Ready(SlotValue::Null)) };
+    let checker = parameters.request.dispatcher_registry.type_checker(&object.object_type().name);
+    if checker.is_none() {
+        return Ok(Value::Ready(SlotValue::Null));
+    }
+    let parameters = parameters.for_list_item(index)?;
+    let environment = DataFetchingEnvironment::new(&parameters)?;
+    type_check(&parameters, &environment, object, result)
 }
 
 /// An item of a list that could not be made. The other items stay.
