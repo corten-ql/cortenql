@@ -7,13 +7,9 @@ use cortenql_graphql::graphql_schema::{input_values, GraphQLSchema};
 use cortenql_graphql::ids::{global_id_type_input, id_of_directive};
 use cortenql_graphql::source_location::at;
 
-use super::message_exceptions;
 use crate::api::engine_schema::EngineSchema;
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::global_id_codec::GlobalIDCodec;
-
-message_exceptions! {
-    InvalidDefaultGlobalIDException,
-}
 
 /// Fails if a default value has something else than the ID of the right node where `@idOf` asks for one. Each request
 /// that uses the default would fail.
@@ -25,7 +21,7 @@ pub fn validate_default_ids(schema: &EngineSchema, codec: &dyn GlobalIDCodec) ->
             let (default, name) = (default.serialize().no_indent(), &input.name);
             let place = at(input.location(), &schema.sources);
             let message = format!("Invalid default value {default} of '{name}' in '{owner}'{place}: {problem}");
-            return Err(InvalidDefaultGlobalIDException(message).into());
+            return Err(GraphQLBuildError::because(message).into());
         }
     }
     Ok(())

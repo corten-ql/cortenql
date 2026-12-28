@@ -51,7 +51,7 @@ async fn failing_block() {
     let first = failure::<CellComputeException>(cell.fetch(0).await);
     assert!(first.same(&cell.fetch(1).await.unwrap_err()));
     assert!(first.same(&early.wait().await.unwrap_err()));
-    assert_eq!("Cell.compute block failed", (*first).to_string());
+    assert_eq!("Cell.compute block failed", first.to_string());
     assert!(first.cause().unwrap().is::<TestException>());
 }
 

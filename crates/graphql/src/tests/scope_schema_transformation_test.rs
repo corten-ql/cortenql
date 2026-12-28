@@ -258,7 +258,7 @@ fn allows_referencing_a_type_with_more_scopes() {
 fn rejects_scoped_types_retained_by_a_directive() {
     let builder = scope_aware(fixture!("directive-retained-types/source"), &["test-scope", "other-scope"]);
     let error = try_scoped(&builder, &["other-scope"]).err().unwrap();
-    assert!(error.downcast_ref::<SchemaScopeValidationError>().unwrap().directive_retained_type);
+    assert!(error.to_string().contains("is used by a GraphQL directive"), "{error}");
 }
 
 #[test]

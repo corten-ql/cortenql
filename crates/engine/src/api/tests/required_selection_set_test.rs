@@ -4,8 +4,9 @@ use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 
 use super::{failure, map};
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets, UnboundVariablesException};
+use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::constant;
 
@@ -18,10 +19,10 @@ fn required(selections: &str, variable: Option<&str>) -> Result<RequiredSelectio
 fn variables_must_be_bound() {
     required("x", None).unwrap();
     required("x(y: $var)", Some("var")).unwrap();
-    let error = failure::<UnboundVariablesException>(required("x(y: $var)", None));
+    let error = failure::<GraphQLBuildError>(required("x(y: $var)", None));
     assert_eq!(
         "Selections contain unresolvable variable references: [var]\nSelection set:\n{\n  x(y: $var)\n}",
-        (*error).to_string()
+        error.to_string()
     );
 }
 #[test]
@@ -29,7 +30,7 @@ fn variables_in_reachable_fragments_must_be_bound() {
     let text = "fragment Main on Query { ...Part } fragment Part on Query { ...Nested }
         fragment Nested on Query { x(y: $used) } fragment Unused on Query { x(y: $ignored) }";
     required(text, Some("used")).unwrap();
-    let error = failure::<UnboundVariablesException>(required(text, None));
+    let error = failure::<GraphQLBuildError>(required(text, None));
     assert!(error.to_string().contains("[used]"));
 }
 #[test]

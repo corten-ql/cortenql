@@ -17,6 +17,6 @@ pub fn parse_selections(type_name: &str, selections: &str) -> Result<ParsedSelec
         parse_document_cached(selections)
     };
     let document = document
-        .map_err(|error| IllegalArgumentException(format!("Could not parse selections {selections}: {}", &*error)))?;
+        .map_err(|error| IllegalArgumentException(format!("Could not parse selections {selections}: {}", error)))?;
     ParsedSelections::from_document(type_name, &document)
 }

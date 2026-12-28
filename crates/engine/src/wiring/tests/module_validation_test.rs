@@ -6,12 +6,9 @@ use serde_json::{json, Value};
 use std::any::Any;
 
 use super::harness::*;
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::selection_set_variable::SelectionSetVariable;
-use crate::runtime::module_loading::checker_validators::ParentFieldInCheckerSelectionSetException;
-use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
 use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
-use crate::runtime::module_loading::resolver_validators::BadResolverSelectionSetTypeException;
-use crate::runtime::module_loading::variable_validators::InvalidVariableException;
 
 /// The error of a module where `coordinate` has these selections.
 #[track_caller]
@@ -48,7 +45,7 @@ fn mutations_can_not_require_selections() {
     let object = [SelectionSetVariable::from_object_field("b", "z")];
     let query = [SelectionSetVariable::from_query_field("b", "z")];
     for (object, query, variables) in [("y(b: $b) z", "", &object[..]), ("y(b: $b)", "z", &query[..]), ("", "z", &[])] {
-        let error = invalid::<BadResolverSelectionSetTypeException>(sdl, "Mutation.x", object, query, variables);
+        let error = invalid::<GraphQLBuildError>(sdl, "Mutation.x", object, query, variables);
         assert!(error.to_string().contains("Mutation.x"), "{error}");
     }
 }
@@ -60,7 +57,7 @@ fn checkers_can_not_select_parent_fields() {
         type User { parent: Company @parent profile: String }";
     let checker = Checker::allowing().requiring("company", required("User", "parent { companyName }"));
     let error = module(sdl).value("User.profile", json!("allowed")).checker("User.profile", checker).invalid();
-    assert!(error.is::<ParentFieldInCheckerSelectionSetException>(), "{error}");
+    assert!(error.is::<GraphQLBuildError>(), "{error}");
     let message = "Field checker for User.profile selects @parent fields (company: [User.parent])";
     assert!(error.to_string().contains(message), "{error}");
 }
@@ -83,8 +80,8 @@ fn variables_that_do_not_fit() {
         (object, "y(b: $b) z { w }", from_field("b", "z")),
         (list, "y(b: $b)", [SelectionSetVariable::from_argument("b", "flags")]),
     ] {
-        let error = invalid::<InvalidVariableException>(sdl, "Query.x", selections, "", &variables);
-        assert_eq!("b", error.downcast_ref::<InvalidVariableException>().unwrap().variable_name);
+        let error = invalid::<GraphQLBuildError>(sdl, "Query.x", selections, "", &variables);
+        assert!(error.to_string().contains("variable `b`"), "{error}");
     }
 }
 
@@ -100,7 +97,10 @@ fn resolvers_can_not_require_each_other() {
         (resolver("y(b: $b) z", &variable("b")), resolver("x(a: $a) z", &variable("a"))),
     ] {
         let error = module(sdl).field("Query.x", x).field("Query.y", y).invalid();
-        assert!(error.is::<RequiredSelectionsCycleException>(), "{error}");
+        assert!(
+            error.is::<GraphQLBuildError>() && error.to_string().contains("Cyclic @Resolver selections detected"),
+            "{error}"
+        );
     }
 }
 

@@ -15,14 +15,14 @@ use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::extensions::is_parent_field;
 
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
-use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
+use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
@@ -755,7 +755,7 @@ impl ResultBuilder {
                     let is_visible = self.parameters.request.scoped_schema.schema().get_object(object_name).is_some();
                     // A client must not learn the name of a type that its scope hides.
                     let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
-                    UnresolvedTypeException(format!("Runtime Object type{found} is not a possible type for '{name}'."))
+                    IllegalStateException(format!("Runtime Object type{found} is not a possible type for '{name}'."))
                 })?
             }
             _ => return Err(internal_error("ObjectEngineResult must wrap a GraphQLObjectType.")),

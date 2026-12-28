@@ -111,7 +111,7 @@ fn add_variables() {
         assert!(mk("Foo", selections).add_variables(&map(json!({ "var": true }))).unwrap().is_empty());
     }
     let error = failure::<IllegalArgumentException>(added.add_variables(&map(json!({ "var": 1 }))));
-    assert_eq!("cannot rebind variable with key var", (*error).to_string());
+    assert_eq!("cannot rebind variable with key var", error.to_string());
 }
 
 const QUERY: &str = "extend type Query { x: Int q: Query }";
@@ -558,7 +558,7 @@ fn resolve_selection() {
     assert_eq!(selection("Query", "x", "x"), query.resolve_selection("Query", "x").unwrap());
     assert_eq!(selection("Query", "x", "y"), query.resolve_selection("Query", "y").unwrap());
     let error = failure::<IllegalArgumentException>(query.resolve_selection("Query", "z"));
-    assert_eq!("No selection found for selectionName `z`", (*error).to_string());
+    assert_eq!("No selection found for selectionName `z`", error.to_string());
 
     let sdl = "interface Iface { x: Int } type Foo implements Iface { x:Int, y: Int }";
     let selections = mk_sdl("Iface", "x, ...on Foo {y, a:x}", sdl);

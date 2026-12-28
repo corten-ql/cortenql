@@ -453,7 +453,7 @@ pub(crate) fn find_operation<'a>(
 fn variable_error(failure: &Throwable, document: &Document, definition: &OperationDefinition) -> Option<GraphQLError> {
     if failure.is::<OneOfException>() || failure.is::<InputMapDefinesTooManyFieldsException>() {
         let error_type = ErrorClassification::VALIDATION_ERROR;
-        return Some(GraphQLError { locations: None, error_type, ..GraphQLError::new((**failure).to_string()) });
+        return Some(GraphQLError { locations: None, error_type, ..GraphQLError::new(failure.to_string()) });
     }
     let invalid = failure.downcast_ref::<InvalidVariableException>()?;
     let variable = definition.variables.iter().find(|variable| variable.name == invalid.variable);
@@ -462,6 +462,6 @@ fn variable_error(failure: &Throwable, document: &Document, definition: &Operati
     Some(GraphQLError {
         locations: Some(location.into_iter().collect()),
         error_type: ErrorClassification::VALIDATION_ERROR,
-        ..GraphQLError::new((**failure).to_string())
+        ..GraphQLError::new(failure.to_string())
     })
 }

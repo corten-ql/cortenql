@@ -231,18 +231,10 @@ impl Throwable {
     }
 }
 
-/// The message of the error.
-impl std::ops::Deref for Throwable {
-    type Target = dyn fmt::Display;
-    fn deref(&self) -> &Self::Target {
-        self.0.error.message()
-    }
-}
-
 /// The message of the error, without the name of its type.
 impl fmt::Display for Throwable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        (**self).fmt(f)
+        self.0.error.message().fmt(f)
     }
 }
 

@@ -90,7 +90,7 @@ async fn builtin_resolvers_can_not_be_replaced() {
         let module = Module::new("test/conflict").value(&format!("Query.{field}"), json!(null));
         let (message, cause) = build_error(module.builder(sdl).with_lenient_resolver_validation(true).build().await);
         let problem = format!("Cannot replace built-in field resolver for Query.{field}");
-        for part in ["Illegal Argument found : ", &problem, "test/conflict", builtin] {
+        for part in [problem.as_str(), "test/conflict", builtin] {
             assert!(message.contains(part), "{part} in {message}");
         }
         assert!(cause.unwrap().is::<IllegalArgumentException>());

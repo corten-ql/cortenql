@@ -153,14 +153,14 @@ fn failures() {
     let fixture = Fixture::new(XY, "{ x @skip(if: $var) }");
     let set = &fixture.plan.selection_set;
     let error = failure::<IllegalStateException>(collect_selections(&fixture.ctx, set, &name("Query"), None));
-    assert_eq!((*error).to_string(), "Could not collect selection: x @skip(if: $var)");
+    assert_eq!(error.to_string(), "Could not collect selection: x @skip(if: $var)");
 
     let mut fixture = Fixture::new(XY, "{ ...F } fragment F on Query { x }");
     fixture.ctx.fragments.map = Arc::default();
     for cache in caches() {
         let result = collect(cache.as_ref(), &fixture.ctx, &fixture.plan.selection_set, &name("Query"), None);
         let error = failure::<IllegalArgumentException>(result);
-        assert_eq!((*error).to_string(), "Fragment `F` is not defined");
+        assert_eq!(error.to_string(), "Fragment `F` is not defined");
     }
 }
 

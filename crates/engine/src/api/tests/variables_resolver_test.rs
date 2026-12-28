@@ -7,12 +7,13 @@ use serde_json::{json, Value};
 
 use super::stubs::context;
 use super::{failure, map, object_data, query_type};
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{
     check_disjoint, constant, from_selection_set_variables, resolve_all, variable_names, Empty, ResolveContext,
-    VariableCycleException, VariablesResolver,
+    VariablesResolver,
 };
 use crate::api::JsonMap;
 
@@ -91,10 +92,11 @@ fn variables_of_variables() {
 #[test]
 fn cycles() {
     let a = SelectionSetVariable::from_object_field("a", "a");
-    let error = failure::<VariableCycleException>(build("a(x: $a)", None, std::slice::from_ref(&a)));
-    assert_eq!("Detected cycle for variable `a` in selection set:\n{\n  a(x: $a)\n}", (*error).to_string());
+    let error = failure::<GraphQLBuildError>(build("a(x: $a)", None, std::slice::from_ref(&a)));
+    assert_eq!("Detected cycle for variable `a` in selection set:\n{\n  a(x: $a)\n}", error.to_string());
     let b = SelectionSetVariable::from_object_field("b", "b");
-    failure::<VariableCycleException>(build("a(x: $b) b(x: $a)", None, &[a, b]));
+    let error = failure::<GraphQLBuildError>(build("a(x: $b) b(x: $a)", None, &[a, b]));
+    assert!(error.to_string().starts_with("Detected cycle for variable"), "{error}");
 }
 #[test]
 fn for_checker_is_passed_on() {

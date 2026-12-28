@@ -11,11 +11,12 @@
 //! - a checker that selects a field has an edge to the resolver of the field, but not to its checker,
 //! - a checker that selects a type has no edge.
 use std::collections::HashSet;
-use std::fmt;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use cortenql_errors::throwable::Throwable;
 
 use super::TypeOrFieldCoordinate;
+use crate::api::exceptions::GraphQLBuildError;
 
 /// The coordinates that a node selects.
 type Coordinates = IndexSet<TypeOrFieldCoordinate>;
@@ -72,12 +73,13 @@ impl RequiredSelectionSetGraph {
     }
 
     /// Fails with the first cycle that is found. Its path starts and ends with the same coordinate.
-    pub fn assert_acyclic(&self) -> Result<(), RequiredSelectionsCycleException> {
+    pub fn assert_acyclic(&self) -> Result<(), Throwable> {
         let mut search = Search { graph: self, path: Vec::new(), visited: HashSet::new() };
         for &node in self.resolvers.values().chain(self.checkers.values()).flatten() {
             if let Some(cycle) = search.find_cycle(node) {
-                let path = cycle.into_iter().map(|node| self.nodes[node].coordinate.to_string()).collect();
-                return Err(RequiredSelectionsCycleException { path });
+                let path: Vec<_> = cycle.into_iter().map(|node| self.nodes[node].coordinate.to_string()).collect();
+                let message = format!("Cyclic @Resolver selections detected in path: {}", path.join(" -> "));
+                return Err(GraphQLBuildError::because(message).into());
             }
         }
         Ok(())
@@ -121,16 +123,3 @@ impl Search<'_> {
         None
     }
 }
-
-/// A resolver or checker requires, directly or through others, its own result.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RequiredSelectionsCycleException {
-    /// The coordinates of the cycle. The first and the last are the same.
-    pub path: Vec<String>,
-}
-impl fmt::Display for RequiredSelectionsCycleException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Cyclic @Resolver selections detected in path: {}", self.path.join(" -> "))
-    }
-}
-impl std::error::Error for RequiredSelectionsCycleException {}

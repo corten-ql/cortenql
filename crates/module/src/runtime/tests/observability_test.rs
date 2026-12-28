@@ -30,7 +30,7 @@ async fn observe(module: Resolvers, query: &str) -> Observed {
     let seen = reports.clone();
     let reporter = move |error: &Throwable, _: &str, metadata: &Metadata| {
         let resolvers = metadata.resolvers.clone().unwrap_or_default().join(" > ");
-        seen.add(format!("[{resolvers}] {:?} {}", metadata.is_framework_error, &**error));
+        seen.add(format!("[{resolvers}] {:?} {}", metadata.is_framework_error, error));
     };
     let recorder = Recorder::default();
     let errors = recorder.errors.clone();
@@ -98,7 +98,7 @@ async fn errors_of_items_are_attributed_to_the_resolver() {
     for error in [failure("broken"), UsageException::new("broken", None).into()] {
         let error = error_of_item(error).await;
         assert_eq!(["Film.rating"], error.downcast_ref::<ResolverException>().unwrap().resolvers()[..]);
-        assert_eq!("broken", (**error.cause().unwrap()).to_string());
+        assert_eq!("broken", error.cause().unwrap().to_string());
     }
 }
 #[tokio::test]

@@ -210,13 +210,3 @@ impl fmt::Display for NonNullableFieldWasNullException {
     }
 }
 errors_for_clients!(NonNullableFieldWasNullException);
-
-/// The concrete type of an object is not one that its field allows. The text is the message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnresolvedTypeException(pub String);
-impl fmt::Display for UnresolvedTypeException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-errors_for_clients!(UnresolvedTypeException);

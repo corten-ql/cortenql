@@ -1388,7 +1388,7 @@ fn is_valid_literal(schema: &GraphQLSchema, value: &Value, ty: &Type, failure: &
     };
     if let Err(invalid) = &coerced {
         failure.value = Some(literal_text(value));
-        failure.reason = format!("is not a valid '{name}' - {}", &**invalid);
+        failure.reason = format!("is not a valid '{name}' - {invalid}");
     }
     coerced.is_ok()
 }

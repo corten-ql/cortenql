@@ -105,7 +105,7 @@ async fn a_failure_of_the_engine_comes_after_the_first_part() {
     });
     let mut payloads = execute(&cortenql, "{ test }", true).await.into_payloads();
     assert!(payloads.next().await.unwrap().is_ok());
-    assert_eq!("the engine is broken", (*payloads.next().await.unwrap().unwrap_err()).to_string());
+    assert_eq!("the engine is broken", payloads.next().await.unwrap().unwrap_err().to_string());
     assert!(payloads.next().await.is_none());
 }
 

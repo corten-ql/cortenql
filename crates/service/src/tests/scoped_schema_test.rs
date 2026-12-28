@@ -203,7 +203,7 @@ async fn every_part_of_a_type_needs_a_scope() {
         SchemaConfiguration::from_sdl(sdl).with_scopes([ScopeConfig::scoped("public", ["public"]).unwrap()]);
     let error = CortenQL::builder().with_schema_configuration(configuration).build().await.err().unwrap();
     assert!(error.is::<SchemaScopeValidationError>(), "{error}");
-    assert!((*error).to_string().starts_with("No scope directives found from node: '"), "{error}");
+    assert!(error.to_string().starts_with("No scope directives found from node: '"), "{error}");
 }
 
 #[tokio::test]

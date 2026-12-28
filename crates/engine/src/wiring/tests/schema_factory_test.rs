@@ -17,7 +17,7 @@ fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Throwable> {
 fn load_error(result: Result<EngineSchema, Throwable>) -> (String, String) {
     let error = result.expect_err("the schema is invalid");
     let error = error.downcast_ref::<CortenQLSchemaLoadException>().unwrap_or_else(|| panic!("{error}"));
-    let cause = error.cause.as_ref().map(|cause| (**cause).to_string());
+    let cause = error.cause.as_ref().map(|cause| cause.to_string());
     (error.message.clone(), cause.unwrap_or_default())
 }
 fn fields_of_query(schema: &EngineSchema) -> Vec<String> {

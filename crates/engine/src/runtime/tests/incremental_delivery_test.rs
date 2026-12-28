@@ -141,7 +141,7 @@ async fn engine_failures_and_cancellation() {
         running.events().await;
         broken.send(Err(Throwable::clone(&failure))).unwrap();
         let error = running.end().await.unwrap_err();
-        assert_eq!((*failure).to_string(), (*error).to_string());
+        assert_eq!(failure.to_string(), error.to_string());
         assert!(other.is_closed());
     }
     let (finish, one) = task(&[&a]);
@@ -166,7 +166,7 @@ async fn engine_failures_after_the_first_result() {
     assert!(first.send(Err(IllegalStateException("broken".into()).into())).is_ok());
     let updates: Vec<_> = result.into_updates().collect().await;
     let [Err(failure)] = &updates[..] else { panic!("{} updates", updates.len()) };
-    assert_eq!("broken", (**failure).to_string());
+    assert_eq!("broken", failure.to_string());
 }
 
 fn path(path: &[&str]) -> ResultPath {

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
-use cortenql_graphql::ast_node::InvalidSyntaxException;
 use serde_json::json;
 
 use super::{compact, failure, map};
@@ -42,9 +41,9 @@ fn unbound_variables() {
     assert_eq!(
         "Fragment 'Foo' has unbound variables:\n* var2\n* var3\n\
          Ensure they are passed in the `vars` argument when creating this fragment.",
-        (**cause).to_string()
+        cause.to_string()
     );
-    assert!((*error).to_string().ends_with(&format!("Fragment string:\n\n=====\n{text}")));
+    assert!(error.to_string().ends_with(&format!("Fragment string:\n\n=====\n{text}")));
 }
 #[test]
 fn invalid_fragments() {
@@ -52,7 +51,7 @@ fn invalid_fragments() {
         let error = failure::<FragmentException>(Fragment::new(text, JsonMap::new()).definition());
         error.cause().unwrap().clone()
     };
-    assert!(cause("fragment Foo on").is::<InvalidSyntaxException>());
+    assert!(cause("fragment Foo on").is::<IllegalArgumentException>());
     assert!(cause("{ x }").is::<IllegalArgumentException>());
     assert!(cause("fragment A on T { x } fragment B on T { x }").is::<IllegalArgumentException>());
     failure::<FragmentException>(Fragment::default().definition());
