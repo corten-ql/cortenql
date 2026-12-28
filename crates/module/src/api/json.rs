@@ -177,7 +177,7 @@ impl Mapper<'_> {
                     let Some(field) = selections.field(key)? else { continue };
                     let Some(arguments) = field.arguments else { continue };
                     let value = self.engine_value(&field.ty, value, field.below.as_deref())?;
-                    if field.name == *key && arguments.is_empty() {
+                    if field.name == *key && field.fits_all_arguments {
                         builder.put(key.as_str(), value);
                     } else {
                         let field_name = field.name.clone();
@@ -323,6 +323,8 @@ struct Field {
     ty: Type,
     /// `None` if they are not valid.
     arguments: Option<Arc<JsonMap>>,
+    /// Whether the value is for any arguments: the field has none, or nobody said which ones they are.
+    fits_all_arguments: bool,
     /// What is selected below it.
     below: Option<Arc<dyn EngineSelectionSet>>,
 }
@@ -355,8 +357,13 @@ impl<'a> Keys<'a> {
             self.object.fields.get(name).map(|field: &_| FieldDefinition::clone(field).ty)
         };
         let Some(Selected { selections, fields }) = &self.selected else {
-            let field = |ty| Field { name: key.to_owned(), ty, arguments: Some(Arc::default()), below: None };
-            return Ok(type_of(key).map(field));
+            return Ok(type_of(key).map(|ty| Field {
+                name: key.to_owned(),
+                ty,
+                arguments: Some(Arc::default()),
+                fits_all_arguments: true,
+                below: None,
+            }));
         };
         let Some((name, has_selections)) = fields.get(key) else { return Ok(None) };
         let Some(ty) = type_of(name) else { return Ok(None) };
@@ -367,6 +374,7 @@ impl<'a> Keys<'a> {
         };
         // Everything that is selected below the key counts, also if a part of it is on an interface of the object.
         let below = has_selections.then(|| selections.selection_set_for_selection(type_name, key)).transpose()?;
-        Ok(Some(Field { name: name.clone(), ty, arguments, below }))
+        let fits_all_arguments = self.object.fields.get(name.as_str()).is_none_or(|field| field.arguments.is_empty());
+        Ok(Some(Field { name: name.clone(), ty, arguments, fits_all_arguments, below }))
     }
 }

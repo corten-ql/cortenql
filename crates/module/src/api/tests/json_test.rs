@@ -163,6 +163,21 @@ fn json_has_the_selected_field_under_each_alias() {
     assert_eq!(json!({ "type": "A", "title": "secret", "name": "A", "__typename": "Film" }), json);
 }
 
+/// The value was read without a currency, so it is not the price in any of them.
+#[test]
+fn a_field_that_was_selected_without_its_arguments_does_not_have_others() {
+    let sdl = "extend type Query { film: Film } type Film { price(currency: String): Int }";
+    let context = context_for(sdl);
+    let factory = EngineSelectionSetFactoryImpl::new(context.schema().clone());
+    let select = |text| SelectionSet::of(vec![factory.from_text("Film", text, JsonMap::new()).unwrap()]);
+    let json = json!({ "price": 5, "__typename": "Film" });
+    let film: Film = selected_object_from_json(&context, &json, &select("price")).unwrap();
+    let write = |text| selected_object_to_json(&context, film.clone(), &select(text)).unwrap();
+    assert_eq!(json, write("price"));
+    assert_eq!(json!({ "p": 5, "__typename": "Film" }), write("p: price"));
+    assert_eq!(json!({ "__typename": "Film" }), write("price(currency: \"EUR\")"));
+}
+
 /// Only this field fails when the engine executes it.
 #[test]
 fn a_field_whose_arguments_are_not_valid_is_left_out() {
