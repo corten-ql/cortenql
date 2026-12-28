@@ -189,6 +189,41 @@ fn a_field_that_was_selected_without_its_arguments_does_not_have_others() {
     assert_eq!(json!({ "__typename": "Film" }), write("price(currency: \"EUR\")"));
 }
 
+/// A cache that keeps the price in one currency must not give it out as the price in another one.
+#[test]
+fn json_without_selections_does_not_lose_the_arguments() {
+    let sdl = "extend type Query { film: Film }
+        type Film { price(currency: String = \"EUR\"): Int rating(of: Int!): Float }";
+    let context = context_for(sdl);
+    let schema = context.schema().clone();
+    let select =
+        |text| SelectionSet::of(vec![create_selections_from_text(&schema, "Film", text, JsonMap::new()).unwrap()]);
+    let film = |json, text| selected_object_from_json::<Film>(&context, &json, &select(text)).unwrap();
+    let price = json!({ "price": 8, "__typename": "Film" });
+    let none = json!({ "__typename": "Film" });
+
+    // The default arguments are what the name of the field stands for, whether they were written or not.
+    for text in ["price", "price(currency: \"EUR\")"] {
+        let json = object_to_json(&context, film(price.clone(), text)).unwrap();
+        assert_eq!(price, json);
+        let restored: Film = object_from_json(&context, &json).unwrap();
+        let write = |text| selected_object_to_json(&context, restored.clone(), &select(text)).unwrap();
+        assert_eq!(price, write("price"));
+        assert_eq!(price, write("price(currency: \"EUR\")"));
+        assert_eq!(none, write("price(currency: \"USD\")"));
+    }
+    for (json, text) in [(price, "price(currency: \"USD\")"), (json!({ "rating": 1.5 }), "rating(of: 5)")] {
+        assert_error("was selected with arguments", object_to_json(&context, film(json, text)));
+    }
+
+    // Whoever builds the object does not say which arguments the value is for.
+    let built = Film::builder(&context).rating(1.5).build().unwrap();
+    let json = object_to_json(&context, built).unwrap();
+    assert_eq!(json!({ "rating": 1.5, "__typename": "Film" }), json);
+    let restored: Film = object_from_json(&context, &json).unwrap();
+    assert_eq!(Some(1.5), restored.rating().unwrap());
+}
+
 /// Only this field fails when the engine executes it.
 #[test]
 fn a_field_whose_arguments_are_not_valid_is_left_out() {
