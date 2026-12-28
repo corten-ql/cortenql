@@ -30,6 +30,7 @@ mod value_test;
 mod variable_inliner_test;
 mod work_graph_test;
 
+use std::any::Any;
 use std::fmt;
 
 use crate::api::engine_object_data::GraphQLObjectType;
@@ -38,7 +39,7 @@ use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
@@ -97,11 +98,10 @@ impl fmt::Display for TestException {
     }
 }
 impl std::error::Error for TestException {}
-impl CortenQLException for TestException {}
 
 /// The failure, which must be of type `E`.
 #[track_caller]
-pub(crate) fn failure<E: CortenQLException>(result: Result<impl Sized, Throwable>) -> Throwable {
+pub(crate) fn failure<E: Any>(result: Result<impl Sized, Throwable>) -> Throwable {
     let Err(error) = result else { panic!("did not fail") };
     assert!(error.is::<E>(), "{error:?}");
     error

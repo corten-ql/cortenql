@@ -23,10 +23,11 @@ mod selections_parser_test;
 mod stubs;
 mod variables_resolver_test;
 
+use std::any::Any;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::source_location::SourceLocation;
@@ -79,7 +80,7 @@ fn compact(selections: &[Selection]) -> String {
 
 /// The failure, which must be of type `E`.
 #[track_caller]
-fn failure<E: CortenQLException>(result: Result<impl Sized, impl Into<Throwable>>) -> Throwable {
+fn failure<E: Any>(result: Result<impl Sized, impl Into<Throwable>>) -> Throwable {
     let Err(error) = result else { panic!("did not fail") };
     let error = error.into();
     assert!(error.is::<E>(), "{error:?}");

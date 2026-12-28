@@ -73,7 +73,7 @@ impl TypeDefinitionRegistry {
         let mut registry = Self::new();
         for path in paths {
             let path = path.as_ref();
-            let sdl = std::fs::read_to_string(path).map_err(Throwable::from_error)?;
+            let sdl = std::fs::read_to_string(path)?;
             registry.parse_more(&sdl, path)?;
         }
         Ok(registry)

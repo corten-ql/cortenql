@@ -1,8 +1,9 @@
 // Ported from the cases about invalid modules in RequiredSelectionsContract.kt, FromFieldVariablesContract.kt,
 // BasicFeatureExecutionContract.kt, VariablesResolverContract.kt, ResolverValidationContract.kt and
 // CycleDetectorFeatureTest.kt. Invalid syntax is tested with `parse_selections`.
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value};
+use std::any::Any;
 
 use super::harness::*;
 use crate::api::selection_set_variable::SelectionSetVariable;
@@ -14,7 +15,7 @@ use crate::runtime::module_loading::variable_validators::InvalidVariableExceptio
 
 /// The error of a module where `coordinate` has these selections.
 #[track_caller]
-fn invalid<E: CortenQLException>(
+fn invalid<E: Any>(
     sdl: &str,
     coordinate: &str,
     object: &str,

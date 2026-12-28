@@ -5,7 +5,7 @@ use std::fmt;
 use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::schema::{ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use serde_json::{Map, Value as JsonValue};
 
 use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage};
@@ -24,7 +24,6 @@ impl fmt::Display for NonNullableValueCoercedAsNullException {
     }
 }
 impl std::error::Error for NonNullableValueCoercedAsNullException {}
-impl CortenQLException for NonNullableValueCoercedAsNullException {}
 
 /// The value of a `@oneOf` input does not have exactly one field, or that field is null.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +34,6 @@ impl fmt::Display for OneOfException {
     }
 }
 impl std::error::Error for OneOfException {}
-impl CortenQLException for OneOfException {}
 
 /// The value of an input object has a field that its type does not define.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,7 +44,6 @@ impl fmt::Display for InputMapDefinesTooManyFieldsException {
     }
 }
 impl std::error::Error for InputMapDefinesTooManyFieldsException {}
-impl CortenQLException for InputMapDefinesTooManyFieldsException {}
 
 /// The value of a variable does not fit its type, or it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,9 +52,6 @@ pub struct InvalidVariableException {
     pub variable: Name,
     /// The message of the underlying coercion failure.
     pub message: String,
-    /// Whether the failure was a null where the type is non-null. graphql-java then keeps the class
-    /// `NonNullableValueCoercedAsNullException`, and so does [`class_name`](CortenQLException::class_name).
-    pub coerced_null: bool,
 }
 impl fmt::Display for InvalidVariableException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -65,15 +59,6 @@ impl fmt::Display for InvalidVariableException {
     }
 }
 impl std::error::Error for InvalidVariableException {}
-impl CortenQLException for InvalidVariableException {
-    fn class_name(&self) -> &'static str {
-        if self.coerced_null {
-            "NonNullableValueCoercedAsNullException"
-        } else {
-            "InvalidVariableException"
-        }
-    }
-}
 
 /// The values of the defined arguments. An argument that has neither a value nor a default is left out.
 /// `variables` must be coerced already, and the document should be valid.
@@ -310,8 +295,7 @@ fn variable_values<'a>(
             if !is_parse_failure && !failure.is::<NonNullableValueCoercedAsNullException>() {
                 return failure;
             }
-            let coerced_null = failure.is::<NonNullableValueCoercedAsNullException>();
-            InvalidVariableException { variable: name.clone(), message: (*failure).to_string(), coerced_null }.into()
+            InvalidVariableException { variable: name.clone(), message: (*failure).to_string() }.into()
         })?;
         coerced.insert(name.to_string(), value);
     }

@@ -93,13 +93,9 @@ async fn run(service: &CortenQL, query: &str) -> Value {
 
 async fn build_error(modules: impl IntoIterator<Item = Module>) -> String {
     let error = compose(modules).unwrap().build().await.err().expect("the service must not start");
-    let mut text = error.to_string();
-    let mut cause = std::error::Error::source(&*error);
-    while let Some(error) = cause {
-        text += &format!(" / {error}");
-        cause = error.source();
-    }
-    text
+    let error: Box<dyn std::error::Error> = error.into();
+    let chain = std::iter::successors(Some(&*error), |error| (*error).source());
+    chain.map(ToString::to_string).collect::<Vec<_>>().join(" / ")
 }
 
 #[tokio::test]

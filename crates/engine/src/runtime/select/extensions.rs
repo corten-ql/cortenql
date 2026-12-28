@@ -27,7 +27,7 @@ pub fn to_fragment_definition(
 ) -> Result<FragmentDefinition, Throwable> {
     Ok(FragmentDefinition {
         name,
-        type_condition: Name::new(selections.type_name()).map_err(Throwable::from_error)?,
+        type_condition: Name::new(selections.type_name())?,
         directives: Default::default(),
         selection_set: selections.to_selection_set()?,
     })

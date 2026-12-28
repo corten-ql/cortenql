@@ -85,8 +85,7 @@ macro_rules! message_exceptions {
                 f.write_str(&self.0)
             }
         }
-        impl std::error::Error for $name {}
-        impl cortenql_errors::throwable::CortenQLException for $name {})*
+        impl std::error::Error for $name {})*
     };
 }
 use message_exceptions;

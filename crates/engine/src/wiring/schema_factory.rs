@@ -3,7 +3,7 @@ use std::fmt;
 use std::path::Path;
 
 use apollo_compiler::ast::Definition;
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::{Kind, Throwable};
 use cortenql_graphql::default_schema_factory::{add_defaults, is_default_scalar, AddDefaults};
 use cortenql_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
 use cortenql_graphql::schema::schema_definition_reconciler;
@@ -24,10 +24,10 @@ impl fmt::Display for CortenQLSchemaLoadException {
         f.write_str(&self.message)
     }
 }
-impl std::error::Error for CortenQLSchemaLoadException {}
-impl CortenQLException for CortenQLSchemaLoadException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        self.cause.as_ref()
+impl From<CortenQLSchemaLoadException> for Throwable {
+    fn from(error: CortenQLSchemaLoadException) -> Self {
+        let cause = error.cause.clone();
+        Self::of_kind(Kind::Resolver, error, cause)
     }
 }
 /// A [`CortenQLSchemaLoadException`] as a `Throwable`.

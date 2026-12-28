@@ -67,7 +67,7 @@ pub(crate) fn null_if_the_field_failed<T>(failure: Throwable) -> Result<Option<T
         if e.is::<ResolverException>() || e.is::<ErroneousFieldException>() || e.is::<FieldErrorsException>() {
             return Ok(None);
         }
-        current = if e.is_passthrough() { e.throwable_cause() } else { None };
+        current = if e.is_attributed() { e.cause() } else { None };
     }
     Err(failure)
 }

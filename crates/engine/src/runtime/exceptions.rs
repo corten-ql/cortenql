@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use cortenql_errors::exceptions::{InternalError, ResolverException};
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::{Kind, Throwable};
 use cortenql_graphql::scalars::{CoercingException, CoercionStage};
 use cortenql_graphql::source_location::SourceLocation;
 
@@ -15,8 +15,9 @@ use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::result_path::ResultPath;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 
+/// `$wrap` is the function of `Throwable` that holds it: `attributed` if it says whose failure it is, or `of_kind`.
 macro_rules! exception_at_path {
-    ($(#[$doc:meta])* $name:ident, $classification:literal, passthrough: $passthrough:literal) => {
+    ($(#[$doc:meta])* $name:ident, $classification:literal, $wrap:ident) => {
         $(#[$doc])*
         #[derive(Debug, Clone)]
         pub struct $name {
@@ -44,13 +45,10 @@ macro_rules! exception_at_path {
                 fmt::Display::fmt(&*self.cause, f)
             }
         }
-        impl std::error::Error for $name {}
-        impl CortenQLException for $name {
-            fn is_passthrough(&self) -> bool {
-                $passthrough
-            }
-            fn throwable_cause(&self) -> Option<&Throwable> {
-                Some(&self.cause)
+        impl From<$name> for Throwable {
+            fn from(error: $name) -> Self {
+                let cause = error.cause.clone();
+                Self::$wrap(Kind::Resolver, error, cause)
             }
         }
     };
@@ -58,11 +56,11 @@ macro_rules! exception_at_path {
 exception_at_path! {
     /// A failure that does not come from a data fetcher, but from the engine, an instrumentation or
     /// the coercion of a result.
-    InternalEngineException, "CORTENQL_INTERNAL_ENGINE_EXCEPTION", passthrough: false
+    InternalEngineException, "CORTENQL_INTERNAL_ENGINE_EXCEPTION", of_kind
 }
 exception_at_path! {
     /// A failure of a data fetcher, usually a resolver.
-    FieldFetchingException, "CORTENQL_FIELD_FETCHING_EXCEPTION", passthrough: true
+    FieldFetchingException, "CORTENQL_FIELD_FETCHING_EXCEPTION", attributed
 }
 
 impl InternalEngineException {
@@ -94,20 +92,20 @@ impl FieldFetchingException {
 /// The exception below all those that only say that something was cancelled. A cancellation without a cause is
 /// returned as it is.
 pub fn unwrap_concurrency_wrappers(exception: &Throwable) -> &Throwable {
-    unwrap_exception(exception, &|e| e.is_cancellation())
+    unwrap_exception(exception, &|e| e.kind() == Kind::Cancelled)
 }
 /// The exception that a resolver actually failed with: the cause below cancellations and the wrappers
 /// `ResolverException` and `FieldFetchingException`.
 pub fn unwrap_exception_for_error(exception: &Throwable) -> &Throwable {
     unwrap_exception(exception, &|e| {
-        e.is_cancellation() || e.is::<ResolverException>() || e.is::<FieldFetchingException>()
+        e.kind() == Kind::Cancelled || e.is::<ResolverException>() || e.is::<FieldFetchingException>()
     })
 }
 /// Follows the causes while `is_wrapper` holds. Stops at a wrapper that has no cause.
 fn unwrap_exception<'a>(exception: &'a Throwable, is_wrapper: &dyn Fn(&Throwable) -> bool) -> &'a Throwable {
     let mut current = exception;
     while is_wrapper(current) {
-        let Some(cause) = current.throwable_cause() else { break };
+        let Some(cause) = current.cause() else { break };
         current = cause;
     }
     current
@@ -151,10 +149,10 @@ impl fmt::Display for FieldCompletionException {
         self.cause.iter().try_for_each(|cause| cause.fmt(f))
     }
 }
-impl std::error::Error for FieldCompletionException {}
-impl CortenQLException for FieldCompletionException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        self.cause.as_ref()
+impl From<FieldCompletionException> for Throwable {
+    fn from(error: FieldCompletionException) -> Self {
+        let cause = error.cause.clone();
+        Self::of_kind(Kind::Resolver, error, cause)
     }
 }
 
@@ -193,7 +191,6 @@ impl fmt::Display for NonNullableFieldWasNullException {
     }
 }
 impl std::error::Error for NonNullableFieldWasNullException {}
-impl CortenQLException for NonNullableFieldWasNullException {}
 
 /// The concrete type of an object is not one that its field allows. The text is the message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,4 +201,3 @@ impl fmt::Display for UnresolvedTypeException {
     }
 }
 impl std::error::Error for UnresolvedTypeException {}
-impl CortenQLException for UnresolvedTypeException {}

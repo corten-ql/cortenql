@@ -14,7 +14,6 @@ use std::collections::HashSet;
 use std::fmt;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::CortenQLException;
 
 use super::TypeOrFieldCoordinate;
 
@@ -135,4 +134,3 @@ impl fmt::Display for RequiredSelectionsCycleException {
     }
 }
 impl std::error::Error for RequiredSelectionsCycleException {}
-impl CortenQLException for RequiredSelectionsCycleException {}

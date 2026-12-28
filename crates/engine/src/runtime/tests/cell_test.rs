@@ -52,7 +52,7 @@ async fn failing_block() {
     assert!(first.same(&cell.fetch(1).await.unwrap_err()));
     assert!(first.same(&early.wait().await.unwrap_err()));
     assert_eq!("Cell.compute block failed", (*first).to_string());
-    assert!(first.throwable_cause().unwrap().is::<TestException>());
+    assert!(first.cause().unwrap().is::<TestException>());
 }
 
 /// Otherwise its readers would wait forever.

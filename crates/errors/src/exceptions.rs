@@ -20,7 +20,7 @@ use std::task::Poll;
 
 use serde_json::{Map, Value};
 
-use crate::throwable::{CortenQLException, PanicException, Throwable};
+use crate::throwable::{Kind, PanicException, Throwable};
 
 /// The most characters that [`shortened`] keeps.
 const LONGEST_VALUE: usize = 200;
@@ -36,7 +36,7 @@ pub fn shortened(value: &str) -> Cow<'_, str> {
 }
 
 macro_rules! message_and_cause_exception {
-    ($(#[$doc:meta])* $name:ident { $($marker:ident),* }) => {
+    ($(#[$doc:meta])* $name:ident, $kind:expr) => {
         $(#[$doc])*
         #[derive(Debug, Clone)]
         pub struct $name {
@@ -56,11 +56,10 @@ macro_rules! message_and_cause_exception {
                 f.write_str(&self.message)
             }
         }
-        impl std::error::Error for $name {}
-        impl CortenQLException for $name {
-            $(fn $marker(&self) -> bool { true })*
-            fn throwable_cause(&self) -> Option<&Throwable> {
-                self.cause.as_ref()
+        impl From<$name> for Throwable {
+            fn from(error: $name) -> Self {
+                let cause = error.cause.clone();
+                Self::of_kind($kind, error, cause)
             }
         }
     };
@@ -68,11 +67,11 @@ macro_rules! message_and_cause_exception {
 
 message_and_cause_exception! {
     /// An error due to framework code that must not be attributed to module code.
-    FrameworkException { is_passthrough }
+    FrameworkException, Kind::Internal
 }
 message_and_cause_exception! {
     /// An error due to invalid usage of the module API by module code.
-    UsageException { is_module_error, is_usage_error }
+    UsageException, Kind::Usage
 }
 
 /// A mistake in the engine itself. Neither the client nor a module can do anything about it.
@@ -102,11 +101,10 @@ impl fmt::Display for InternalError {
         f.write_str("Internal error")
     }
 }
-impl std::error::Error for InternalError {}
 /// It is nobody else's, so it is never attributed to the resolver that ran.
-impl CortenQLException for InternalError {
-    fn is_passthrough(&self) -> bool {
-        true
+impl From<InternalError> for Throwable {
+    fn from(error: InternalError) -> Self {
+        Self::of_kind(Kind::Internal, error, None)
     }
 }
 
@@ -139,13 +137,10 @@ impl fmt::Display for ResolverException {
         self.cause.fmt(f)
     }
 }
-impl std::error::Error for ResolverException {}
-impl CortenQLException for ResolverException {
-    fn is_passthrough(&self) -> bool {
-        true
-    }
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.cause)
+impl From<ResolverException> for Throwable {
+    fn from(error: ResolverException) -> Self {
+        let cause = error.cause.clone();
+        Self::attributed(Kind::Resolver, error, cause)
     }
 }
 
@@ -196,16 +191,16 @@ impl fmt::Display for ErroneousFieldException {
     }
 }
 impl std::error::Error for ErroneousFieldException {}
-impl CortenQLException for ErroneousFieldException {
-    fn is_module_error(&self) -> bool {
-        true
-    }
+
+/// Whether the error comes from the code of a module: a wrong use of CortenQL, or a field that it set to an error.
+pub fn is_module_error(e: &Throwable) -> bool {
+    e.kind() == Kind::Usage || e.is::<ErroneousFieldException>()
 }
 
-/// Leaves a classified error (passthrough or module) as it is, and wraps any other in a [`FrameworkException`]
+/// Leaves a classified error (attributed or of a module) as it is, and wraps any other in a [`FrameworkException`]
 /// with the message `"{message} ({e})"`.
 fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
-    if e.is_passthrough() || e.is_module_error() {
+    if e.is_attributed() || is_module_error(&e) {
         e
     } else {
         FrameworkException::new(format!("{message} ({e})"), Some(e)).into()
@@ -223,7 +218,7 @@ pub fn handle_framework_errors<T>(message: &str, block: impl FnOnce() -> Result<
 /// Framework attribution for generated accessors, where cancellation must
 /// remain cancellation.
 pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
-    handle_framework_errors(message, block).map_err(|e| cancellation_in_passthrough_chain(&e).unwrap_or(e))
+    handle_framework_errors(message, block).map_err(|e| cancellation_in_attributed_chain(&e).unwrap_or(e))
 }
 
 /// The asynchronous form of [`handle_framework_errors`]: awaits `block` and attributes its failure to the
@@ -235,17 +230,17 @@ pub async fn handle_framework_errors_async<T>(
     block.await.map_err(|e| attributed_to_framework(message, e))
 }
 
-/// The first cancellation in the chain of causes, looking only through passthrough errors.
-fn cancellation_in_passthrough_chain(exception: &Throwable) -> Option<Throwable> {
+/// The first cancellation in the chain of causes, looking only through attributed errors.
+fn cancellation_in_attributed_chain(exception: &Throwable) -> Option<Throwable> {
     let mut current = Some(exception);
     while let Some(e) = current {
-        if e.is_cancellation() {
+        if e.kind() == Kind::Cancelled {
             return Some(e.clone());
         }
-        if !e.is_passthrough() {
+        if !e.is_attributed() {
             return None;
         }
-        current = e.throwable_cause();
+        current = e.cause();
     }
     None
 }
@@ -272,9 +267,9 @@ pub async fn result_of_module_call_async<T>(block: impl Future<Output = Result<T
     .await
 }
 
-/// Leaves a passthrough error as it is, and wraps any other in a [`ResolverException`] for `op_name`.
+/// Leaves an attributed error as it is, and wraps any other in a [`ResolverException`] for `op_name`.
 fn attributed_to_module(e: Throwable, op_name: &str) -> Throwable {
-    if e.is_passthrough() {
+    if e.is_attributed() {
         e
     } else {
         ResolverException::new(e, op_name).into()
@@ -287,7 +282,7 @@ pub async fn handle_module_errors_result_async<T>(
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
     result_of_module_call_async(block).await.map_err(|e| {
-        if e.is_module_error() {
+        if is_module_error(&e) {
             e
         } else {
             attributed_to_module(e, op_name)

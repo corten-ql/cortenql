@@ -9,7 +9,7 @@ use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use cortenql_errors::throwable::{CortenQLException, PanicException, Throwable};
+use cortenql_errors::throwable::{Kind, PanicException, Throwable};
 use futures_channel::oneshot;
 use futures_util::future::FutureExt;
 use tokio_util::sync::CancellationToken;
@@ -127,7 +127,7 @@ impl RequestScope {
     pub fn launch(&self, future: impl Future<Output = Outcome<()>> + Send + 'static) {
         self.spawn_task(async move {
             if let Err(failure) = future.await {
-                if !failure.is_cancellation() {
+                if failure.kind() != Kind::Cancelled {
                     log::error!("Uncaught exception in request scope: {failure:?}");
                 }
             }
@@ -213,7 +213,7 @@ impl RequestScope {
             let guarded = AssertUnwindSafe(future).catch_unwind();
             if let Some(Err(payload)) = unless_cancelled(token, guarded).await {
                 let failure = FatalCancellationException(PanicException::from_payload(payload));
-                let _ = request.0.failure.set(Throwable::new(failure));
+                let _ = request.0.failure.set(failure.into());
                 request.0.token.cancel();
             }
         });
@@ -252,12 +252,9 @@ impl fmt::Display for FatalCancellationException {
         f.write_str("Fatal asynchronous failure. Cancelling request scope.")
     }
 }
-impl std::error::Error for FatalCancellationException {}
-impl CortenQLException for FatalCancellationException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.0)
-    }
-    fn is_cancellation(&self) -> bool {
-        true
+impl From<FatalCancellationException> for Throwable {
+    fn from(error: FatalCancellationException) -> Self {
+        let cause = error.0.clone();
+        Self::of_kind(Kind::Cancelled, error, cause)
     }
 }

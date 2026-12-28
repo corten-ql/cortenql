@@ -41,7 +41,7 @@ pub use sources::{find_sources, source_fingerprint, Source};
 pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
     let schema = checked(TypeDefinitionRegistry::parse_files(schema_files)?)?;
     let code = generate_with(&schema, ApiPath::Facade, HashSet::new())?;
-    std::fs::write(output, code).map_err(Throwable::from_error)
+    Ok(std::fs::write(output, code)?)
 }
 
 /// Generates the code for schema texts that are already read, each with the name of its file.

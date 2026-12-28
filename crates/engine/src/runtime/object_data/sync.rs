@@ -9,7 +9,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{FieldDefinition, Type};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Kind, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -149,10 +149,10 @@ impl fmt::Display for UnreadableException {
         f.write_str("A required value could not be read")
     }
 }
-impl std::error::Error for UnreadableException {}
-impl CortenQLException for UnreadableException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.reason)
+impl From<UnreadableException> for Throwable {
+    fn from(error: UnreadableException) -> Self {
+        let cause = error.reason.clone();
+        Self::of_kind(Kind::Resolver, error, cause)
     }
 }
 
@@ -342,5 +342,5 @@ fn below(
 
 /// Checks that a string is a GraphQL name.
 fn graphql_name(name: &str) -> Result<Name, Throwable> {
-    Name::new(name).map_err(Throwable::from_error)
+    Ok(Name::new(name)?)
 }

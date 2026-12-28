@@ -156,7 +156,7 @@ fn objects_are_resolved_once() {
             // The third one gives a new exception each time.
             match first == second && first < 2 {
                 true => again.unwrap(),
-                false => assert!(failure::<InternalError>(again).is_passthrough()),
+                false => assert!(failure::<InternalError>(again).is_attributed()),
             }
         }
     }

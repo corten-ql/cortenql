@@ -14,7 +14,9 @@ use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::{handle_module_errors_async, FrameworkException, ResolverException, UsageException};
+use cortenql_errors::exceptions::{
+    handle_module_errors_async, is_module_error, FrameworkException, ResolverException, UsageException,
+};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -150,7 +152,7 @@ impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
             let context = executor.context(context, selector)?;
             let node = handle_module_errors_async(T::NAME, async { self.0.resolve(context).await }).await?;
             unwrap(node).map_err(|error| {
-                if error.is_module_error() {
+                if is_module_error(&error) {
                     ResolverException::new(error, T::NAME).into()
                 } else {
                     error
