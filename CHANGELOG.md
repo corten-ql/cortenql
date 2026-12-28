@@ -66,6 +66,8 @@
 - A null for the field of a `@oneOf` input in a query, or in the default value of its variable, refuses the query. Before, only the field with it failed, after the mutations before it had run.
 
 ### Changed
+- A client whose query asks for too much gets one of two errors: `The query is too large.` or `The query is nested too deeply.` Before, there were nine texts for this, some with numbers that count in a way that a client does not know. The limits are in the documentation. A query is also measured before its fields are checked, so it only gets this error.
+- `ValidationErrorType` of `cortenql_graphql` has `TooLarge` and `TooDeep` instead of `MaxQueryFieldsExceeded`, `BadFaithIntrospection`, `MaxValidationStepsExceeded` and `MaxQueryDepthExceeded`, and `query_size::MAX_LEVELS` replaces `validation::MAX_SELECTION_DEPTH`.
 - A node resolver with `isSelective: true` can run several times for the same node in one request: once for each set of fields that is needed of it. Places that need exactly the same fields still share one call. Before, a place that needed fewer fields used the result of another one. The answers are the same. If the same node is needed in many ways and is expensive to load, cache it in the resolver, or leave out `isSelective`.
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.
 - A service does not start if required selections use the same variable for a list and for a single value. Use two variables. Before, the resolver of the list got a single value, and the request failed.

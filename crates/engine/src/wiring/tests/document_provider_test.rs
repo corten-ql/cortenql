@@ -92,6 +92,12 @@ async fn errors_are_located_by_characters() {
     }
 }
 
+const TOO_LARGE: Option<&str> = Some("The query is too large.");
+const TOO_DEEP: Option<&str> = Some("The query is nested too deeply.");
+fn is_too_large(errors: &[String]) -> bool {
+    errors == [": The query is too large."]
+}
+
 #[tokio::test]
 async fn a_variable_counts_wherever_it_is_used() {
     let schema = "extend type Query { a(texts: [String], json: JSON): Int }";
@@ -110,7 +116,7 @@ async fn a_variable_counts_wherever_it_is_used() {
     for query in queries {
         let query = format!("query($v: String) {{ {query} }}");
         let refused = engine(9_999).run_with(&query, json!({"v": long})).await;
-        assert!(errors(&refused)[0].contains("and only 9999 are allowed"), "{query}: {:?}", errors(&refused));
+        assert!(is_too_large(&errors(&refused)), "{query}: {:?}", errors(&refused));
         assert!(!refused.is_data_present);
         let accepted = engine(12_000).run_with(&query, json!({"v": long})).await;
         assert!(errors(&accepted).is_empty(), "{query}: {:?}", errors(&accepted));
@@ -127,7 +133,7 @@ async fn a_small_query_can_have_less_arguments() {
         let (engine, query) = (&engine, query(uses));
         async move { errors(&engine.run_with(&query, json!({ "v": "x".repeat(length) })).await) }
     };
-    assert!(run(1_000, 3_000).await[0].contains("A variable counts wherever it is used"));
+    assert!(is_too_large(&run(1_000, 3_000).await));
     assert!(run(1_000, 900).await.is_empty());
     assert!(run(8, 3_000_000).await.is_empty());
 }
@@ -154,14 +160,14 @@ async fn default_values_count_as_well() {
         format!("query($unset: String) {{ {} }}", (0..10).map(|i| format!("a{i}: a(own: $unset) ")).collect::<String>()),
     ] {
         let refused = engine(9_999).run(&query).await;
-        assert!(errors(&refused)[0].contains("and only 9999 are allowed"), "{query}: {:?}", errors(&refused));
+        assert!(is_too_large(&errors(&refused)), "{query}: {:?}", errors(&refused));
         let accepted = engine(12_500).run(&query).await;
         assert!(errors(&accepted).is_empty(), "{query}: {:?}", errors(&accepted));
     }
     // Variables are refused before they get their default values.
     let query = "query($all: [In]) { a(all: $all, own: null) }";
     let refused = engine(9_999).run_with(query, json!({ "all": vec![json!({}); 10] })).await;
-    assert!(errors(&refused)[0].contains("and only 9999 are allowed"), "{:?}", errors(&refused));
+    assert!(is_too_large(&errors(&refused)), "{:?}", errors(&refused));
     let accepted = engine(12_500).run_with(query, json!({ "all": vec![json!({}); 10] })).await;
     assert!(errors(&accepted).is_empty(), "{:?}", errors(&accepted));
     // A default value that is not used does not count.
@@ -192,7 +198,7 @@ async fn default_values_of_the_types_of_an_interface_count() {
     ] {
         let refused = engine(9_999).run(&query).await;
         let refused = errors(&refused);
-        assert!(refused.first().is_some_and(|it| it.contains("and only 9999 are allowed")), "{query}: {refused:?}");
+        assert!(is_too_large(&refused), "{query}: {refused:?}");
         let accepted = engine(12_000).run(&query).await;
         assert!(errors(&accepted).is_empty(), "{query}: {:?}", errors(&accepted));
     }
@@ -210,7 +216,7 @@ async fn arguments_can_only_be_nested_as_deep_as_the_parser_allows() {
     let query = |depth: usize| format!("{{ a(json: {}1{}) }}", "{x: ".repeat(depth), "}".repeat(depth));
     engine.assert_data(&query(MAX_DEPTH - 1), json!({"a": 1})).await;
     let refused = engine.run(&query(MAX_DEPTH + 1)).await;
-    assert_eq!("InvalidSyntax", refused.errors[0].error_type.as_str());
+    assert_eq!([": The query is nested too deeply."], errors(&refused)[..]);
 }
 
 #[tokio::test]
@@ -260,17 +266,17 @@ async fn queries_that_ask_for_too_much_are_refused() {
     let three_lists = "{ __schema { types { interfaces { possibleTypes { name } } } } }";
     let nested_introspection = "{ nested { query { __schema { types { name } } } } }";
     let cases: [(fn(&mut QueryLimits), &str, Option<&str>); 13] = [
-        (by_default, &fragments, Some("only 10000 are allowed. A fragment counts wherever it is used")),
-        (by_default, below_itself, Some("cannot select 'fields' below 'fields'")),
-        (by_default, three_lists, Some("cannot select 'possibleTypes' below 'types' and 'interfaces'")),
+        (by_default, &fragments, TOO_LARGE),
+        (by_default, below_itself, TOO_LARGE),
+        (by_default, three_lists, TOO_LARGE),
         (by_default, "{ __type(name: \"Query\") { fields { type { possibleTypes { name } } } } }", None),
-        (by_default, &format!("{{ {schema_often} }}"), Some("selects 600 fields about the schema, and only 500")),
+        (by_default, &format!("{{ {schema_often} }}"), TOO_LARGE),
         (by_default, &graphiql, None),
         (by_default, &deferred(100), None),
-        (by_default, &deferred(101), Some("defers 101 fragments, and only 100 are allowed")),
+        (by_default, &deferred(101), TOO_LARGE),
         (|limits| limits.max_fields = 2, "{ a b: a }", None),
-        (|limits| limits.max_fields = 2, "{ a b: a c: a }", Some("selects 3 fields, and only 2 are allowed")),
-        (|limits| limits.max_depth = 1, "{ nested { __typename } }", Some("nests 2 fields, and only 1 are allowed")),
+        (|limits| limits.max_fields = 2, "{ a b: a c: a }", TOO_LARGE),
+        (|limits| limits.max_depth = 1, "{ nested { __typename } }", TOO_DEEP),
         (|limits| limits.allows_introspection = false, nested_introspection, Some("Introspection has been disabled")),
         (|limits| limits.allows_introspection = false, "{ __typename }", None),
     ];
