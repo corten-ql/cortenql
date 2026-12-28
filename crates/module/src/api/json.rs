@@ -336,6 +336,12 @@ impl<'a> Keys<'a> {
         for selection in selections.selections() {
             // There can be selections of other types that the object could have had.
             if selection.field_name == TYPENAME || object.fields.contains_key(selection.field_name.as_str()) {
+                if selection.selection_name == TYPENAME && selection.field_name != TYPENAME {
+                    return Err(usage_error(format!(
+                        "`{TYPENAME}` cannot be an alias of `{}`, because it is the type of the object in JSON",
+                        selection.field_name
+                    )));
+                }
                 fields.entry(selection.selection_name).or_insert((selection.field_name, false));
             }
         }

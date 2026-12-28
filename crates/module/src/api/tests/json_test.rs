@@ -163,6 +163,17 @@ fn json_has_the_selected_field_under_each_alias() {
     assert_eq!(json!({ "type": "A", "title": "secret", "name": "A", "__typename": "Film" }), json);
 }
 
+/// Reading the JSON again would take the name of the film for its type.
+#[test]
+fn the_name_of_the_type_is_not_an_alias() {
+    let selections = select::<Film>("__typename: title");
+    let film = Film::builder(&context()).title("Human").build().unwrap();
+    let expected = "`__typename` cannot be an alias of `title`";
+    assert_error(expected, selected_object_to_json(&context(), film, &selections));
+    let json = json!({ "__typename": "Film" });
+    assert_error(expected, selected_object_from_json(&context(), &json, &selections));
+}
+
 /// The value was read without a currency, so it is not the price in any of them.
 #[test]
 fn a_field_that_was_selected_without_its_arguments_does_not_have_others() {
