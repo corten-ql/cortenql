@@ -26,6 +26,10 @@ use crate::api::JsonMap;
 pub trait EngineObjectDataFactory: Send + Sync {
     /// Waits for the required selections and returns them as an object that can be read synchronously.
     fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
+    /// The object, if there is nothing to wait for.
+    fn known(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
+        None
+    }
 }
 
 /// Runs the resolver of a field.

@@ -20,6 +20,7 @@ use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException
 use cortenql_graphql::masked_set::MaskedSet;
 use serde_json::Value as JsonValue;
 
+use crate::api::caller::Caller;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx, Resolution};
@@ -70,6 +71,8 @@ pub struct CollectedField {
     plain_shape: OnceLock<Option<Shape>>,
     /// See `value_shape`.
     value_shape: OnceLock<Option<Shape>>,
+    /// The resolver of the field as the caller of what it executes, or `None` if it has none.
+    pub(crate) resolver_caller: OnceLock<Option<Arc<Caller>>>,
     /// The fields of the objects that this field resolves to.
     pub(crate) subfields: KnownFields,
 }
@@ -82,7 +85,8 @@ impl CollectedField {
         assert!(!occurrences.is_empty(), "a collected field has occurrences");
         let subfields = KnownFields::default();
         let (plain_shape, value_shape) = (OnceLock::new(), OnceLock::new());
-        Self { occurrences, schema, selection_set: OnceLock::new(), plain_shape, value_shape, subfields }
+        let (selection_set, resolver_caller) = (OnceLock::new(), OnceLock::new());
+        Self { occurrences, schema, selection_set, plain_shape, value_shape, resolver_caller, subfields }
     }
     /// Every selection of this response key, in the order of the query. Never empty.
     pub fn occurrences(&self) -> &[FieldDetails] {

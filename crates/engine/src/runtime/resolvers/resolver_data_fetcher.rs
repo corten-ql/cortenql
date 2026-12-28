@@ -5,11 +5,9 @@
 //! dispatcher of the resolver in the request scope.
 use std::sync::Arc;
 
-use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
-use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::future::{ready, BoxFuture, FutureExt};
 
-use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
@@ -24,39 +22,10 @@ use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
 
 /// Runs the resolver of a field, with the objects that it requires.
-pub struct ResolverDataFetcher {
-    /// The type that declares the field.
-    type_name: Name,
-    /// The field that the resolver is for.
-    field_name: Name,
-    /// The module that the resolver belongs to, if its metadata says so.
-    module_name: Option<String>,
-    /// The dispatcher of the resolver.
-    dispatcher: Arc<dyn FieldResolverDispatcher>,
-}
-impl ResolverDataFetcher {
-    /// Creates the fetcher of `type_name.field_name`.
-    pub fn new(type_name: &Name, field_name: &Name, dispatcher: Arc<dyn FieldResolverDispatcher>) -> Self {
-        let module = dispatcher.resolver_metadata().module_metadata.as_ref();
-        Self {
-            type_name: type_name.clone(),
-            field_name: field_name.clone(),
-            module_name: module.and_then(|module| module.name.clone()),
-            dispatcher,
-        }
-    }
-}
-
+pub struct ResolverDataFetcher(pub Arc<dyn FieldResolverDispatcher>);
 impl DataFetcher for ResolverDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        let resolver = Caller {
-            module_name: self.module_name.clone(),
-            type_name: self.type_name.to_string(),
-            field_name: Some(self.field_name.to_string()),
-        };
-        let (dispatcher, environment) = (self.dispatcher.clone(), environment.clone());
-        let scope = environment.parameters.scope().clone();
-        Ok(scope.start(resolve(dispatcher, environment, resolver)))
+        Ok(Value::pending(resolve(self.0.clone(), environment.clone())))
     }
 }
 
@@ -67,10 +36,10 @@ impl DataFetcher for ResolverDataFetcher {
 async fn resolve(
     dispatcher: Arc<dyn FieldResolverDispatcher>,
     environment: Arc<DataFetchingEnvironment>,
-    resolver: Caller,
 ) -> Outcome<EngineValue> {
     let parameters = &environment.parameters;
-    let context = environment.context_impl().with_resolver(resolver);
+    let mut context = environment.context_impl();
+    context.current_resolver = parameters.field_resolver_caller();
     let source = VariableSource {
         context: context.clone(),
         arguments: environment.shared_arguments().clone(),
@@ -78,11 +47,14 @@ async fn resolve(
         query_result: parameters.plan.query_engine_result.clone(),
         resolved: environment.resolved_variables().clone(),
     };
-    let object_value = Arc::new(RequiredData {
-        result: source.current_result.clone(),
-        selections: selections(&source, dispatcher.object_selection_set()).await?,
-        error_message: "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue",
-    });
+    let object_value: Arc<dyn EngineObjectDataFactory> = match environment.known_object() {
+        Some(known) => Arc::new(KnownData(known.clone())),
+        None => Arc::new(RequiredData {
+            result: source.current_result.clone(),
+            selections: selections(&source, dispatcher.object_selection_set()).await?,
+            error_message: OBJECT_VALUE_MESSAGE,
+        }),
+    };
     let query_value = Arc::new(RequiredData {
         result: source.query_result.clone(),
         selections: selections(&source, dispatcher.query_selection_set()).await?,
@@ -102,6 +74,21 @@ async fn selections(
     match required {
         Some(required) => source.selections(required).await.map(Some),
         None => Ok(None),
+    }
+}
+
+/// Tells the author of a resolver how to fix a read of a field of its object that was not required.
+pub(crate) const OBJECT_VALUE_MESSAGE: &str =
+    "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue";
+
+/// What a resolver requires, if all of it was in memory.
+struct KnownData(Arc<dyn SyncEngineObjectData>);
+impl EngineObjectDataFactory for KnownData {
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+        ready(Ok(self.0.clone())).boxed()
+    }
+    fn known(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
+        Some(&self.0)
     }
 }
 

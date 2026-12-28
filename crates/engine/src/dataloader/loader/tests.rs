@@ -51,8 +51,8 @@ impl BatchLoader for Tens {
     fn is_batching(&self) -> bool {
         !self.is_immediate
     }
-    fn cache_key(&self, key: &i32) -> i32 {
-        *key
+    fn cache_key(&self, key: &i32) -> Option<i32> {
+        Some(*key)
     }
 }
 
@@ -152,8 +152,8 @@ impl BatchLoader for Nested {
     fn is_batching(&self) -> bool {
         true
     }
-    fn cache_key(&self, key: &i32) -> i32 {
-        *key
+    fn cache_key(&self, key: &i32) -> Option<i32> {
+        Some(*key)
     }
 }
 

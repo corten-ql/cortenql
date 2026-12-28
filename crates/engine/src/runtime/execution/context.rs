@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::Notify;
@@ -112,6 +113,8 @@ pub struct RequestCaches {
     is_released: AtomicBool,
     /// See `RequestState::note_failure`.
     failure: Notify,
+    /// The node resolvers as callers, by the name of the type.
+    node_callers: Mutex<HashMap<Name, Arc<Caller>>>,
 }
 
 /// What references to root fields require of the query type, see `RequestState::query_result_of_references`.
@@ -137,6 +140,18 @@ impl RequestState {
         let mut loaders = lock(&self.caches.node_loaders);
         let loader = loaders.entry(resolver.type_name().to_owned());
         loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
+    }
+
+    /// The node resolver of a type as the caller of what it executes. `None` if the type has none.
+    pub fn node_caller(&self, type_name: &Name) -> Option<Arc<Caller>> {
+        let mut callers = lock(&self.caches.node_callers);
+        if let Some(caller) = callers.get(type_name) {
+            return Some(caller.clone());
+        }
+        let resolver = self.dispatcher_registry.node_resolver(type_name)?;
+        let caller = Arc::new(resolver.resolver_metadata().caller(type_name, None));
+        callers.insert(type_name.clone(), caller.clone());
+        Some(caller)
     }
 
     /// Forgets what the data loaders and kept references have loaded, since a mutation may have changed it. Loads that are running go on,
@@ -279,7 +294,7 @@ pub struct EngineExecutionContextImpl {
     /// methods that execute selections fail.
     pub execution: Option<Arc<ExecutionParameters>>,
     /// The resolver that uses this context. References that it creates remember it.
-    pub current_resolver: Option<Caller>,
+    pub current_resolver: Option<Arc<Caller>>,
     /// The field that this context is for, if any.
     pub field_path: Option<ResultPath>,
     /// Set for the context of a batch: the contexts of its inputs.
@@ -326,7 +341,7 @@ impl EngineExecutionContextImpl {
 
     /// Sets the resolver that uses this context.
     #[must_use]
-    pub fn with_resolver(mut self, resolver: Caller) -> Self {
+    pub fn with_resolver(mut self, resolver: Arc<Caller>) -> Self {
         self.current_resolver = Some(resolver);
         self
     }
@@ -352,6 +367,10 @@ impl EngineExecutionContextImpl {
         Self { batch: Some(Arc::new(contexts)), ..batch.with_field_scope(FieldExecutionScope::default()) }
     }
 
+    /// Whether this is in a part of the request that can be cancelled alone.
+    pub(crate) fn is_in_part(&self) -> bool {
+        self.execution.as_ref().is_some_and(|execution| execution.scope().of_request().is_some())
+    }
     /// The same context, but what it executes goes on if the part of the request that it is from is cancelled.
     #[must_use]
     pub fn outside_of_part(mut self) -> Self {
@@ -389,7 +408,7 @@ impl EngineExecutionContextImpl {
         root_field_path: &[String],
         arguments: &JsonMap,
         selection_set: &Arc<dyn EngineSelectionSet>,
-        caller: Option<Caller>,
+        caller: Option<Arc<Caller>>,
     ) -> Result<Option<Arc<dyn EngineObjectData>>, Throwable> {
         let parameters = self.own_execution()?;
         let attribution = self.field_scope().attribution.clone();

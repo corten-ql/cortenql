@@ -150,7 +150,10 @@ struct Inner {
     lazy_resolution_state: SetOnce<Outcome<LazyResolutionResult>>,
     /// Set when all fields of the object are fetched.
     field_resolution_state: SetOnce<()>,
+    /// What to do when a pending object is resolved.
+    when_resolved: Mutex<Vec<WhenResolved>>,
 }
+type WhenResolved = Box<dyn FnOnce() + Send>;
 
 /// What a pending object resolved to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,7 +181,14 @@ impl ObjectEngineResult {
     ) -> Self {
         let (cells, field_resolution_state) = (Mutex::default(), SetOnce::new());
         let data = Mutex::default();
-        Self(Arc::new(Inner { object_type, cells, data, lazy_resolution_state, field_resolution_state }))
+        Self(Arc::new(Inner {
+            object_type,
+            cells,
+            data,
+            lazy_resolution_state,
+            field_resolution_state,
+            when_resolved: Mutex::default(),
+        }))
     }
 
     /// The concrete type of the object.
@@ -228,6 +238,28 @@ impl ObjectEngineResult {
         Value::pending(async move { object.0.lazy_resolution_state.wait().await.clone() })
     }
 
+    /// Calls the function once it is known what this object resolved to, in the task that resolves it.
+    pub fn when_resolved(&self, block: impl FnOnce() + Send + 'static) {
+        let mut waiting = self.0.when_resolved.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.0.lazy_resolution_state.get().is_none() {
+            return waiting.push(Box::new(block));
+        }
+        drop(waiting);
+        block();
+    }
+    /// Sets the state, and tells those who wait. Returns whether it was not set before.
+    fn set_resolution(&self, state: Outcome<LazyResolutionResult>) -> bool {
+        let waiting = {
+            let mut waiting = self.0.when_resolved.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.0.lazy_resolution_state.set(state).is_err() {
+                return false;
+            }
+            std::mem::take(&mut *waiting)
+        };
+        waiting.into_iter().for_each(|block| block());
+        true
+    }
+
     /// Waits for a slot of a field. The value has not been completed, so it can have nulls that do
     /// not conform to the schema.
     pub async fn fetch(&self, key: &Key, slot: usize) -> Outcome<SlotValue> {
@@ -274,7 +306,8 @@ impl ObjectEngineResult {
         // Dropping the fields can run code of modules, so not under the lock.
         let cells = std::mem::take(&mut *self.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
         let data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner).take();
-        drop((cells, data));
+        let waiting = std::mem::take(&mut *self.0.when_resolved.lock().unwrap_or_else(PoisonError::into_inner));
+        drop((cells, data, waiting));
     }
 
     /// Waits until this object is resolved and gives its failure, if any.
@@ -293,7 +326,7 @@ impl ObjectEngineResult {
 
     /// Fails if this object is resolved, unless it is with the same failure.
     pub fn resolve_exceptionally(&self, failure: Throwable) -> Outcome<()> {
-        if self.0.lazy_resolution_state.set(Err(failure.clone())).is_ok() {
+        if self.set_resolution(Err(failure.clone())) {
             return Ok(());
         }
         match self.0.lazy_resolution_state.get().and_then(|state| state.clone().err()) {
@@ -324,7 +357,7 @@ impl ObjectEngineResult {
     /// an `AlreadyResolvedException`, with `conflict` as the message unless the object had failed.
     fn resolve(&self, result: LazyResolutionResult, conflict: &'static str) -> Outcome<()> {
         let state = &self.0.lazy_resolution_state;
-        if state.set(Ok(result)).is_ok() {
+        if self.set_resolution(Ok(result)) {
             return Ok(());
         }
         let (message, cause) = match state.get() {

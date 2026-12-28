@@ -773,7 +773,7 @@ fn note(callers: &Callers, name: &'static str, call: &Call) {
         let module = caller.module_name.as_ref().map(|module| format!("{module}:")).unwrap_or_default();
         format!("{module}{}.{}", caller.type_name, caller.field_name.as_deref().unwrap_or("-"))
     };
-    let caller = call.context.field_scope().caller.as_ref().map(show);
+    let caller = call.context.field_scope().caller.as_deref().map(show);
     callers.lock().unwrap().entry(name).or_default().push(caller);
 }
 /// Gives the required field with a prefix, or nothing without one.

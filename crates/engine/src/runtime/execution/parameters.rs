@@ -10,7 +10,6 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::OperationType;
-use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 
 use crate::api::caller::Caller;
@@ -20,7 +19,6 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
-use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::dataloader::waits::CallId;
@@ -159,7 +157,7 @@ pub struct PlanParameters {
     /// What the plan is executed for, such as a resolver or a checker. `None` for the operation.
     pub attribution: Option<ExecutionAttribution>,
     /// Replaces the caller that follows from the origin.
-    pub caller_override: Option<Caller>,
+    pub caller_override: Option<Arc<Caller>>,
     /// What is needed of each object, if this is the plan of an operation and a selective resolver asked for it.
     pub needed_fields: Arc<OnceLock<Arc<NeededFields>>>,
     /// The call of a resolver that executes this and waits for it, if one does.
@@ -293,7 +291,7 @@ impl ExecutionParameters {
     /// Below an object it is the node resolver of that object, or the resolver of the field that
     /// returned it. In a child plan it is the caller of the place that launched the plan, or the
     /// resolver of that field if the plan is for a resolver.
-    pub fn caller(&self) -> Option<Caller> {
+    pub fn caller(&self) -> Option<Arc<Caller>> {
         self.plan.caller_override.clone().or_else(|| match &self.origin {
             ExecutionOrigin::Root => None,
             ExecutionOrigin::Field(parameters) => parameters.caller(),
@@ -309,17 +307,18 @@ impl ExecutionParameters {
         })
     }
     /// The resolver of the current field as a caller, if the field has one.
-    fn field_resolver_caller(&self) -> Option<Caller> {
-        let field_name = self.field.as_ref()?.field_name();
+    pub fn field_resolver_caller(&self) -> Option<Arc<Caller>> {
+        let field = self.field.as_ref()?;
         let type_name = &self.step_info.object_type().ok()?.name;
-        let resolver = self.request.dispatcher_registry.field_resolver(type_name, field_name)?;
-        Some(caller(resolver.resolver_metadata(), type_name, Some(field_name)))
+        let caller = || {
+            let resolver = self.request.dispatcher_registry.field_resolver(type_name, field.field_name())?;
+            Some(Arc::new(resolver.resolver_metadata().caller(type_name, Some(field.field_name()))))
+        };
+        field.resolver_caller.get_or_init(caller).clone()
     }
     /// The node resolver of the current object as a caller, if the object is a node reference.
-    fn node_resolver_caller(&self) -> Option<Caller> {
-        let type_name = &as_node(&self.source)?.object_type().name;
-        let resolver = self.request.dispatcher_registry.node_resolver(type_name)?;
-        Some(caller(resolver.resolver_metadata(), type_name, None))
+    fn node_resolver_caller(&self) -> Option<Arc<Caller>> {
+        self.request.node_caller(&as_node(&self.source)?.object_type().name)
     }
 
     /// The parameters of the object that contains the current one, for `@parent` fields. `None` at the
@@ -516,15 +515,6 @@ impl ExecutionParameters {
             defer_map: DeferMap::default(),
             ..Self::clone(self)
         }))
-    }
-}
-
-/// The caller for a resolver of a field, or of a node type if `field_name` is `None`.
-fn caller(resolver: &ResolverMetadata, type_name: &Name, field_name: Option<&Name>) -> Caller {
-    Caller {
-        module_name: resolver.module_metadata.as_ref().and_then(|module| module.name.clone()),
-        type_name: type_name.to_string(),
-        field_name: field_name.map(Name::to_string),
     }
 }
 

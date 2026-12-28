@@ -105,7 +105,7 @@ pub fn combine_with_type_check(
     environment: &Arc<DataFetchingEnvironment>,
     field_check: CheckValue,
     field_type: &Type,
-    field_result: Value<Arc<FieldResolutionResult>>,
+    field_result: impl FnOnce() -> Outcome<Value<Arc<FieldResolutionResult>>>,
 ) -> Outcome<CheckValue> {
     let Type::Named(type_name) = field_type else { return Ok(field_check) };
     let can_have_check = match parameters.schema().schema().types.get(type_name) {
@@ -121,6 +121,7 @@ pub fn combine_with_type_check(
     // What is read for another check is not checked for that one, so this waits until somebody else asks. Otherwise
     // a check that reads its own type would never end.
     let is_for_check = parameters.plan.query_plan.is_for_checker;
+    let field_result = field_result()?;
     let field_result = if is_for_check { field_result.when_asked() } else { field_result };
     let check = field_result.then(move |result| {
         let Ok(result) = result else { return Ok(field_check) };

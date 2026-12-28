@@ -270,6 +270,7 @@ async fn the_node_resolver_is_the_caller_of_the_resolvers_below_it() {
     let query = r#"{ node(id: "1") { ... on Preamble { text content { text } } } }"#;
     runner.assert_data(query, json!({"node": {"text": "text", "content": {"text": "text"}}})).await;
     let caller = Some(Caller { module_name: None, type_name: "Preamble".into(), field_name: None });
+    let caller = caller.map(Arc::new);
     assert_eq!(vec![caller.clone(), caller], *callers.lock().unwrap());
 }
 

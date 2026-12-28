@@ -333,7 +333,7 @@ impl<F: ResolverField> FieldContext<F> {
     /// The resolver that needs the value of this field, if it is not the client. Do not use this for
     /// authorization, since the engine can give the same value to other callers.
     pub fn caller(&self) -> Option<&Caller> {
-        self.0.resolver.0.engine.field_scope().caller.as_ref()
+        self.0.resolver.0.engine.field_scope().caller.as_deref()
     }
 }
 
