@@ -14,7 +14,7 @@ use cortenql_errors::throwable::Throwable;
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::FieldExecutionScope;
-use crate::api::engine_object_data::GraphQLObjectType;
+use crate::api::engine_object_data::{EngineObject, GraphQLObjectType};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::exceptions::SubqueryExecutionException;

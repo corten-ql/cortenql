@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use cortenql_engine::api::engine_object_data::{
-    EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
+    EngineObject, EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
 };
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::exceptions::FieldErrorsException;
@@ -24,9 +24,9 @@ pub enum EngineObjectRef {
     /// An object with fields, built by a resolver or resolved by the engine.
     Data(Arc<dyn EngineObjectData>),
     /// Created with `node_ref`. Only its ID can be read.
-    Node(Arc<dyn NodeReference>),
+    Node(Arc<NodeReference>),
     /// Created with `root_field_ref`. Nothing of it can be read.
-    RootField(Arc<dyn RootFieldReference>),
+    RootField(Arc<RootFieldReference>),
 }
 impl EngineObjectRef {
     /// The object type of the value in the schema.

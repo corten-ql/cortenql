@@ -266,7 +266,7 @@ pub fn root_field_reference(
     type_name: &str,
     path: &str,
     args: JsonValue,
-) -> Arc<dyn RootFieldReference> {
+) -> Arc<RootFieldReference> {
     let object_type = context.full_schema().schema().get_object(type_name).unwrap();
     context.create_root_field_reference(path.split('.').map(Into::into).collect(), object_type, map(args))
 }

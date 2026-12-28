@@ -2,8 +2,8 @@
 //!
 //! Two kinds of `EngineObjectData` are made here:
 //!
-//! - `lazy`: references that a resolver returns in place of an object. `NodeEngineObjectDataImpl`
-//!   stands for a node with a known id, and `ObjectRootFieldReference` for the value of a root field.
+//! - `lazy`: references that a resolver returns in place of an object. `NodeReference`
+//!   stands for a node with a known id, and `RootFieldReference` for the value of a root field.
 //!   The engine resolves them when it reaches the field that returned them; a read from one waits for
 //!   that.
 //! - `sync`: `SyncProxyEngineObjectData`, a finished copy of the selections that a resolver or

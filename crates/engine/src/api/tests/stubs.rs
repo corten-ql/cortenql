@@ -53,7 +53,7 @@ impl EngineExecutionContext for StubContext {
     ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
         unimplemented!()
     }
-    fn create_node_reference(&self, _: &str, _: &GraphQLObjectType) -> Arc<dyn NodeReference> {
+    fn create_node_reference(&self, _: &str, _: &GraphQLObjectType) -> Arc<NodeReference> {
         unimplemented!()
     }
     fn create_root_field_reference(
@@ -61,7 +61,7 @@ impl EngineExecutionContext for StubContext {
         _: Vec<String>,
         _: &GraphQLObjectType,
         _: JsonMap,
-    ) -> Arc<dyn RootFieldReference> {
+    ) -> Arc<RootFieldReference> {
         unimplemented!()
     }
     fn as_batch(&self) -> Option<&dyn crate::api::batch_execution_context::BatchExecutionContext> {

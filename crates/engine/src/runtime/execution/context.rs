@@ -19,9 +19,7 @@ use tokio::sync::Notify;
 use crate::api::batch_execution_context::{BatchExecutionContext, BatchSelector};
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
-use crate::api::engine_object_data::{
-    EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData,
-};
+use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::error_reporter::ErrorReporter;
@@ -40,7 +38,7 @@ use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::Instrumentation;
-use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeEngineObjectDataImpl, ObjectRootFieldReference};
+use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeReference, RootFieldReference};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldDataLoader, NodeDataLoader};
 use crate::runtime::select::project_owned_selections;
@@ -444,9 +442,9 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         project_owned_selections(selection_set, &self.request.dispatcher_registry, resolver_type)
     }
 
-    fn create_node_reference(&self, id: &str, object_type: &GraphQLObjectType) -> Arc<dyn NodeReference> {
+    fn create_node_reference(&self, id: &str, object_type: &GraphQLObjectType) -> Arc<NodeReference> {
         let registry = self.request.dispatcher_registry.clone();
-        Arc::new(NodeEngineObjectDataImpl::new(id, object_type.clone(), registry, self.current_resolver.clone()))
+        Arc::new(NodeReference::new(id, object_type.clone(), registry, self.current_resolver.clone()))
     }
 
     fn create_root_field_reference(
@@ -454,9 +452,9 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         root_field_path: Vec<String>,
         object_type: &GraphQLObjectType,
         args: JsonMap,
-    ) -> Arc<dyn RootFieldReference> {
+    ) -> Arc<RootFieldReference> {
         let caller = self.current_resolver.clone();
-        Arc::new(ObjectRootFieldReference::new(root_field_path, object_type.clone(), args, caller))
+        Arc::new(RootFieldReference::new(root_field_path, object_type.clone(), args, caller))
     }
 
     fn as_batch(&self) -> Option<&dyn BatchExecutionContext> {

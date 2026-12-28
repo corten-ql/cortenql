@@ -15,9 +15,7 @@ use tokio::sync::SetOnce;
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
-use crate::api::engine_object_data::{
-    EngineObject, EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
-};
+use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
@@ -33,9 +31,9 @@ type ObjectData = Arc<dyn EngineObjectData>;
 #[derive(Clone)]
 pub enum LazyEngineObjectData {
     /// A node, to be resolved by the node resolver of its type.
-    Node(Arc<NodeEngineObjectDataImpl>),
+    Node(Arc<NodeReference>),
     /// The value of a root field, to be resolved by executing that field.
-    RootField(Arc<ObjectRootFieldReference>),
+    RootField(Arc<RootFieldReference>),
 }
 impl LazyEngineObjectData {
     /// The reference that object data is, if it is one of this engine's. `None` for resolved objects.
@@ -65,14 +63,13 @@ impl LazyEngineObjectData {
         match self {
             Self::Node(node) => {
                 let (object_type, registry, caller) = (&node.object_type, &node.registry, &node.caller);
-                let copy =
-                    NodeEngineObjectDataImpl::new(&node.id, object_type.clone(), registry.clone(), caller.clone());
+                let copy = NodeReference::new(&node.id, object_type.clone(), registry.clone(), caller.clone());
                 Self::Node(Arc::new(copy))
             }
             Self::RootField(reference) => {
                 let (path, object_type) = (reference.root_field_path.clone(), reference.object_type.clone());
                 let (args, caller) = (reference.args.clone(), reference.caller.clone());
-                Self::RootField(Arc::new(ObjectRootFieldReference::new(path, object_type, args, caller)))
+                Self::RootField(Arc::new(RootFieldReference::new(path, object_type, args, caller)))
             }
         }
     }
@@ -176,25 +173,19 @@ impl LazyEngineObjectData {
 pub fn as_object_data(value: &EngineValue) -> Option<ObjectData> {
     match value {
         EngineValue::Object(data) => Some(data.clone()),
-        EngineValue::NodeReference(node) => {
-            let node: Arc<dyn Any + Send + Sync> = node.clone();
-            Some(node.downcast::<NodeEngineObjectDataImpl>().ok()?)
-        }
-        EngineValue::RootFieldReference(reference) => {
-            let reference: Arc<dyn Any + Send + Sync> = reference.clone();
-            Some(reference.downcast::<ObjectRootFieldReference>().ok()?)
-        }
+        EngineValue::NodeReference(node) => Some(node.clone()),
+        EngineValue::RootFieldReference(reference) => Some(reference.clone()),
         _ => None,
     }
 }
 
 /// The reference to a node that a value is, if it is one.
-pub fn as_node(value: &EngineValue) -> Option<&dyn NodeReference> {
+pub fn as_node(value: &EngineValue) -> Option<&NodeReference> {
     match value {
-        EngineValue::NodeReference(node) => Some(&**node),
+        EngineValue::NodeReference(node) => Some(node),
         EngineValue::Object(data) => {
             let data: &dyn Any = &**data;
-            data.downcast_ref::<NodeEngineObjectDataImpl>().map(|node| node as &dyn NodeReference)
+            data.downcast_ref()
         }
         _ => None,
     }
@@ -202,7 +193,7 @@ pub fn as_node(value: &EngineValue) -> Option<&dyn NodeReference> {
 
 /// A node whose fields come from its node resolver. Reading a field waits until the engine has
 /// resolved the node. Only the id is known from the start.
-pub struct NodeEngineObjectDataImpl {
+pub struct NodeReference {
     /// The id that the node resolver is called with.
     id: String,
     object_type: GraphQLObjectType,
@@ -229,7 +220,7 @@ enum State {
     Available(Vec<ObjectData>),
 }
 
-impl NodeEngineObjectDataImpl {
+impl NodeReference {
     /// A reference to the node with this id. Nothing is resolved until the engine calls `resolve_data`.
     pub fn new(
         id: &str,
@@ -247,6 +238,10 @@ impl NodeEngineObjectDataImpl {
             state: Mutex::new(State::Pending),
             ready: SetOnce::new(),
         }
+    }
+    /// The serialized global ID.
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// Calls the node resolver for these selections and keeps the data for reads.
@@ -355,17 +350,12 @@ impl NodeEngineObjectDataImpl {
     }
 }
 
-impl EngineObject for NodeEngineObjectDataImpl {
+impl EngineObject for NodeReference {
     fn object_type(&self) -> &GraphQLObjectType {
         &self.object_type
     }
 }
-impl NodeReference for NodeEngineObjectDataImpl {
-    fn id(&self) -> &str {
-        &self.id
-    }
-}
-impl EngineObjectData for NodeEngineObjectDataImpl {
+impl EngineObjectData for NodeReference {
     /// `id` is known at once. Other selections wait until the node is resolved, and are read from the
     /// first resolution that has them. If none has, the first resolution reports the missing field.
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
@@ -439,7 +429,7 @@ type RootFieldResult = Result<Option<ObjectData>, Throwable>;
 
 /// An object that is the value of a root field. The engine resolves that field once, or once for each place that the
 /// reference is at if the resolver looks at the selections.
-pub struct ObjectRootFieldReference {
+pub struct RootFieldReference {
     /// The names of the fields from the root type to the field.
     root_field_path: Vec<String>,
     object_type: GraphQLObjectType,
@@ -459,7 +449,7 @@ pub struct ObjectRootFieldReference {
     ready: SetOnce<()>,
 }
 
-impl ObjectRootFieldReference {
+impl RootFieldReference {
     /// A reference to the value of a root field. Nothing is resolved until the engine calls
     /// `resolve_data`.
     pub fn new(
@@ -478,6 +468,10 @@ impl ObjectRootFieldReference {
             result: Mutex::default(),
             ready: SetOnce::new(),
         }
+    }
+    /// From the query type to the field, such as `["_factories", "translatedText", "create"]`.
+    pub fn root_field_path(&self) -> &[String] {
+        &self.root_field_path
     }
 
     /// Resolves the field with these selections, only for the caller. What fails here says nothing about other places.
@@ -583,21 +577,13 @@ impl ObjectRootFieldReference {
         Ok((result?, false))
     }
 }
-impl EngineObject for ObjectRootFieldReference {
+impl EngineObject for RootFieldReference {
     fn object_type(&self) -> &GraphQLObjectType {
         &self.object_type
     }
 }
-impl RootFieldReference for ObjectRootFieldReference {
-    fn root_field_path(&self) -> &[String] {
-        &self.root_field_path
-    }
-    fn args(&self) -> &JsonMap {
-        &self.args
-    }
-}
 /// Reads wait until the field is resolved. If it is null, every selection reads as null.
-impl EngineObjectData for ObjectRootFieldReference {
+impl EngineObjectData for RootFieldReference {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
             match self.object().await? {
