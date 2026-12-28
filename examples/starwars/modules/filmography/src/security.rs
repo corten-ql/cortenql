@@ -1,6 +1,5 @@
 //! Who may change characters and films.
 use cortenql::prelude::*;
-use cortenql::CortenQLException;
 use std::fmt;
 
 /// The `security-access` header of a request. The server puts it in the request context.
@@ -15,12 +14,11 @@ impl fmt::Display for SecurityException {
     }
 }
 impl std::error::Error for SecurityException {}
-impl CortenQLException for SecurityException {}
 
 /// Fails if the client is not an admin.
 pub fn require_admin(ctx: &Context) -> Result<()> {
     match ctx.request_context() {
         Some(SecurityAccess(Some(access))) if access == "admin" => Ok(()),
-        _ => Err(Throwable::new(SecurityException)),
+        _ => Err(Throwable::for_clients(SecurityException)),
     }
 }
