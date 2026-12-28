@@ -7,6 +7,7 @@ use cortenql_errors::throwable::Throwable;
 use super::{assert_contains, at, required_with, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::CheckerSelectionSets;
 use crate::api::engine_schema::EngineSchema;
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
@@ -44,7 +45,7 @@ fn types_of_resolver_selections() {
     check_types(name, Some(user), None).unwrap();
     check_types(name, None, Some(query)).unwrap();
     check_types(name, Some(user), Some(query)).unwrap();
-    let error = |object, query| failure::<BadResolverSelectionSetTypeException>(check_types(name, object, query));
+    let error = |object, query| failure::<GraphQLBuildError>(check_types(name, object, query));
     let object_type = "Object selection type (Query) does not match coordinate type (User)";
     let query_type = "Query selection type (User) does not match query type (Query)";
     assert_eq!(object_type, (*error(Some(query), None)).to_string());
@@ -59,7 +60,7 @@ fn mutations_require_no_selections() {
         check_types(field, None, None).unwrap();
         let on_object = check_types(field, Some((type_name, "updateUser { id }")), None);
         for error in [on_object, check_types(field, None, Some(("Query", "currentUser { id }")))] {
-            let error = failure::<BadResolverSelectionSetTypeException>(error);
+            let error = failure::<GraphQLBuildError>(error);
             let coordinate = format!("{type_name}.updateUser");
             assert_contains(&error, &[&coordinate, "must not declare object or query selections"]);
         }
@@ -73,7 +74,8 @@ fn selective_resolvers_of_mutations() {
         validate_mutation_is_not_selective(&resolver_schema(), &(type_name.into(), "updateUser".into()), &executor)
     };
     for type_name in ["Mutation", "MutationNamespace"] {
-        failure::<SelectiveResolverOnMutationException>(validate(type_name, true));
+        let error = failure::<GraphQLBuildError>(validate(type_name, true));
+        assert_contains(&error, &["isSelective: true", type_name]);
         validate(type_name, false).unwrap();
     }
     validate("User", true).unwrap();
@@ -99,7 +101,7 @@ fn types_of_checker_selections() {
         (vec![user, query, post], "([Post])"),
         (vec![query, post, comment], "([Post, Comment])"),
     ] {
-        let error = failure::<BadCheckerSelectionSetTypeException>(validate(&required));
+        let error = failure::<GraphQLBuildError>(validate(&required));
         assert_contains(&error, &["Type checker for User has selection types", types]);
     }
     let absent = TestChecker(CheckerSelectionSets::from_iter([("absent".to_owned(), None)]));
@@ -131,7 +133,7 @@ fn checkers_do_not_select_parent_fields() {
         ("User", "nmae parent { name }"),
     ] {
         let error = check_parents(&[("rss", type_name, selections)]);
-        let error = failure::<ParentFieldInCheckerSelectionSetException>(error);
+        let error = failure::<GraphQLBuildError>(error);
         assert_contains(&error, &["Type checker for User selects @parent fields (rss: [User.parent])"]);
     }
     check_parents(&[
@@ -153,7 +155,7 @@ fn variables_of_checkers_do_not_select_parent_fields() {
     let required = RequiredSelectionSet::new(using, variables, true).unwrap();
     let checker = TestChecker(CheckerSelectionSets::from_iter([("variables".to_owned(), Some(Arc::new(required)))]));
     let error = validate_checker_selects_no_parent_fields(&parent_schema(), &at("User"), &checker);
-    let error = failure::<ParentFieldInCheckerSelectionSetException>(error);
+    let error = failure::<GraphQLBuildError>(error);
     assert_contains(&error, &["variables: [User.parent]"]);
 }
 
@@ -162,6 +164,6 @@ fn checkers_are_not_on_parent_fields() {
     let validate = |coordinate| validate_checker_is_not_on_parent_field(&parent_schema(), &at(coordinate));
     validate("User").unwrap();
     validate("User.id").unwrap();
-    let error = failure::<CheckerOnParentFieldException>(validate("User.parent"));
+    let error = failure::<GraphQLBuildError>(validate("User.parent"));
     assert_contains(&error, &["Field checker for User.parent is registered on a @parent field"]);
 }

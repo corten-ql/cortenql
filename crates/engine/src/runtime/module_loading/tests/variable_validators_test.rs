@@ -6,20 +6,21 @@ use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 
 use super::{at, Variables};
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables, FromArgument, VariablesResolver};
 use crate::runtime::module_loading::executor_validator::required_at;
 use crate::runtime::module_loading::variable_validators::{
     validate_conditions_use_no_fields, validate_variables_from_arguments, validate_variables_from_fields,
-    validate_variables_have_one_type, InvalidVariableException,
+    validate_variables_have_one_type,
 };
 use crate::runtime::tests::mock_registry::MockRegistry;
 use crate::runtime::tests::{failure, map, plain_schema};
 
 #[track_caller]
-fn invalid(result: Result<(), Throwable>) -> InvalidVariableException {
-    failure::<InvalidVariableException>(result).downcast_ref::<InvalidVariableException>().unwrap().clone()
+fn invalid(result: Result<(), Throwable>) -> String {
+    failure::<GraphQLBuildError>(result).to_string()
 }
 
 /// Validates a checker on the field. The variables are given with the path of their argument.
@@ -205,8 +206,8 @@ fn invalid_variables_from_arguments() {
     ];
     for ((sdl, field, selections, variables), reason) in cases {
         let error = invalid(check_arguments(sdl, field, selections, variables));
-        assert!(error.reason.contains(reason), "{error}");
-        assert_eq!(at(field), error.coordinate);
+        assert!(error.contains(reason), "{error}");
+        assert!(error.contains(&format!("`{field}`")), "{error}");
     }
     let error = invalid(check_arguments(users, "Query.foo", "foo", &[("v", "missing")]));
     let expected = "Invalid configuration for field `Query.foo` variable `v`: Argument 'missing' does not exist.";
@@ -386,12 +387,12 @@ fn invalid_variables_from_fields() {
     ];
     for (sdl, selections, path, reason) in cases {
         let error = invalid(check_path(sdl, "Query.y", selections, path));
-        assert!(error.reason.contains(reason), "{error}");
+        assert!(error.contains(reason), "{error}");
     }
     let sdl = "type Query { x: Int } type User { id: String!, updateName(name: Int!): String!, username: String! }";
     let selections = "fragment Main on User { ...F } fragment F on User { updateName(name: $var), username }";
     let error = invalid(check_path(sdl, "User.id", selections, "username"));
-    assert!(error.reason.contains(incompatible), "{error}");
+    assert!(error.contains(incompatible), "{error}");
     // Type checkers are validated too.
     let sdl = "type Query { y(a: Int): Int, z: [Query], w: Int }";
     let error = invalid(check_path(sdl, "Query", "y(a: $var), z { w }", "z.w"));
@@ -429,7 +430,7 @@ fn variables_from_fields_of_other_selections() {
         ..Default::default()
     };
     let error = invalid(validate(sdl, "Query.x", ambiguous));
-    assert!(error.reason.contains("Ambiguous source"), "{error}");
+    assert!(error.contains("Ambiguous source"), "{error}");
 }
 
 #[test]
@@ -448,7 +449,7 @@ fn a_resolver_and_a_checker_can_have_the_same_variable() {
         check_fields(sdl, "Query.x", &mock)
     };
     validate("y(a: $var), z").unwrap();
-    assert!(invalid(validate("y(a: $var), z: w")).reason.contains("Types not compatible"));
+    assert!(invalid(validate("y(a: $var), z: w")).contains("Types not compatible"));
 }
 
 #[test]
@@ -470,7 +471,7 @@ fn conditions_on_variables_from_fields() {
     for (coordinate, object, query) in cases {
         let selections = Selections { object, query, from_object: &[("var", "z")], ..Default::default() };
         let error = invalid(check_conditions(coordinate, &selections.mock(coordinate)));
-        assert_eq!("var", error.variable_name);
+        assert!(error.contains("variable `var`"), "{error}");
     }
     let from_query =
         Selections { query: Some("y @include(if: $var), q"), from_query: &[("var", "q")], ..Default::default() };
@@ -500,13 +501,10 @@ fn conditions_on_other_variables() {
     validate(same_name).unwrap();
 
     let text = "y @skip(if: $v), z";
-    assert_eq!(
-        "v",
-        invalid(validate(MockRegistry::default().field_resolver("Query.x", text, variables(text, field()))))
-            .variable_name
-    );
+    let error = invalid(validate(MockRegistry::default().field_resolver("Query.x", text, variables(text, field()))));
+    assert!(error.contains("variable `v`"), "{error}");
     let error = invalid(validate(MockRegistry::default().field_checker("Query.x", text, variables(text, field()))));
-    assert!(error.reason.contains("found in checker required selections"), "{error}");
+    assert!(error.contains("found in checker required selections"), "{error}");
 }
 
 #[test]
@@ -520,6 +518,5 @@ fn a_variable_for_a_list_and_a_single_value() {
     };
     validate("one(id: $v), list(ids: [$v])").unwrap();
     let error = invalid(validate("one(id: $v), list(ids: $v)"));
-    assert_eq!("v", error.variable_name);
-    assert!(error.reason.contains("ID and [ID!] need two variables"), "{error}");
+    assert!(error.contains("variable `v`: ") && error.contains("ID and [ID!] need two variables"), "{error}");
 }

@@ -5,11 +5,11 @@ use cortenql_graphql::validation::ValidationErrorType::{self, *};
 use serde_json::json;
 
 use super::{assert_contains, at, schema, Variables};
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables};
 use crate::runtime::module_loading::executor_validator::required_at;
-use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
 use crate::runtime::module_loading::required_selections_validators::{
     validate_acyclic, validate_against_schema, validate_no_defer, RequiredSelectionsAreInvalid,
 };
@@ -122,7 +122,7 @@ fn schematically_invalid_selections() {
         assert_eq!(*expected, errors[0].error_type, "{selections}");
     }
     let error = validate_schematically(x, "Query.x", "y", vec![]).unwrap_err();
-    assert_contains(&error, &["Coordinate Query.x ", "FieldUndefined", "Main/y"]);
+    assert_contains(&error, &["in what Query.x requires", "FieldUndefined", "Main/y"]);
 }
 
 #[track_caller]
@@ -218,7 +218,7 @@ fn cyclic_selections() {
     for (sdl, entries) in cases {
         let error = check_all(sdl, entries);
         assert!(error.is_err(), "{entries:?}");
-        failure::<RequiredSelectionsCycleException>(error);
+        assert_contains(&failure::<GraphQLBuildError>(error), &["Cyclic @Resolver selections detected"]);
     }
 }
 
@@ -268,6 +268,7 @@ fn cycles_through_the_selections_of_variables() {
         ("Subject.a", mixed),
         ("Subject.a", with_checker),
     ] {
-        failure::<RequiredSelectionsCycleException>(validate_cycles(sdl, &[coordinate], mock));
+        let error = failure::<GraphQLBuildError>(validate_cycles(sdl, &[coordinate], mock));
+        assert_contains(&error, &["Cyclic @Resolver selections detected"]);
     }
 }

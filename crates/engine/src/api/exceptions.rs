@@ -45,6 +45,13 @@ exception_with_cause! {
     ModuleException,
 }
 
+impl GraphQLBuildError {
+    /// A mistake that a check at the start of the service found.
+    pub fn because(message: impl Into<String>) -> Self {
+        Self::new(message, None)
+    }
+}
+
 impl SubqueryExecutionException {
     /// The query plan for the selections could not be built. The message has the reason, since a response only shows
     /// the message.

@@ -7,10 +7,10 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::print::print_selections;
 use crate::api::variables_resolver::VariablesResolver;
@@ -28,8 +28,7 @@ pub struct RequiredSelectionSet {
     attribution: Option<ExecutionAttribution>,
 }
 impl RequiredSelectionSet {
-    /// With the default attribution. Fails with an
-    /// [`UnboundVariablesException`] if the selections use a variable that no resolver provides.
+    /// With the default attribution. Fails if the selections use a variable that no resolver provides.
     pub fn new(
         selections: ParsedSelections,
         variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
@@ -39,7 +38,12 @@ impl RequiredSelectionSet {
         let references = selections.collect_variable_references();
         let missing: Vec<_> = references.iter().map(|n| n.as_str()).filter(|n| !provided.contains(*n)).collect();
         if !missing.is_empty() {
-            return Err(UnboundVariablesException::new(&selections, &missing).into());
+            let message = format!(
+                "Selections contain unresolvable variable references: [{}]\nSelection set:\n{}",
+                missing.join(", "),
+                print_selections(&selections.selections)
+            );
+            return Err(GraphQLBuildError::because(message).into());
         }
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         Ok(Self {
@@ -102,23 +106,3 @@ pub struct RequiredSelectionSets {
     /// The selections on the query type.
     pub query_selections: Option<Arc<RequiredSelectionSet>>,
 }
-
-/// A [`RequiredSelectionSet`] uses variables that none of its resolvers provides.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnboundVariablesException(String);
-impl UnboundVariablesException {
-    /// The message names the variables and shows the selections.
-    fn new(selections: &ParsedSelections, missing: &[&str]) -> Self {
-        Self(format!(
-            "Selections contain unresolvable variable references: [{}]\nSelection set:\n{}",
-            missing.join(", "),
-            print_selections(&selections.selections)
-        ))
-    }
-}
-impl fmt::Display for UnboundVariablesException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-errors_for_clients!(UnboundVariablesException);

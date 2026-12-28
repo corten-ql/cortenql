@@ -23,30 +23,12 @@ use super::type_compatibility::{are_types_compatible, TypeInfo};
 use super::TypeOrFieldCoordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::variables_resolver::{FromArgument, FromField, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::select::{create_selections, relation, SelectionDirectives};
-
-/// A variable of required selections is declared in a way that cannot work.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidVariableException {
-    /// The field or type whose resolver or checker declares the variable.
-    pub coordinate: TypeOrFieldCoordinate,
-    /// The name of the variable.
-    pub variable_name: String,
-    /// What is wrong.
-    pub reason: String,
-}
-impl fmt::Display for InvalidVariableException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self { coordinate, variable_name, reason } = self;
-        let kind = if coordinate.field_name.is_some() { "field" } else { "type" };
-        write!(f, "Invalid configuration for {kind} `{coordinate}` variable `{variable_name}`: {reason}")
-    }
-}
-impl std::error::Error for InvalidVariableException {}
 
 /// One variable at one coordinate, for error messages.
 struct Subject<'a> {
@@ -56,10 +38,12 @@ struct Subject<'a> {
     variable: &'a str,
 }
 impl Subject<'_> {
-    /// An `InvalidVariableException` for this variable.
-    fn invalid(&self, reason: impl Into<String>) -> Throwable {
-        let (coordinate, variable_name) = (self.coordinate.clone(), self.variable.to_owned());
-        InvalidVariableException { coordinate, variable_name, reason: reason.into() }.into()
+    /// The error for this variable.
+    fn invalid(&self, reason: impl fmt::Display) -> Throwable {
+        let Self { coordinate, variable } = self;
+        let kind = if coordinate.field_name.is_some() { "field" } else { "type" };
+        let message = format!("Invalid configuration for {kind} `{coordinate}` variable `{variable}`: {reason}");
+        GraphQLBuildError::because(message).into()
     }
 }
 

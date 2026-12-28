@@ -56,7 +56,8 @@ fn cycles() {
         ("T.a -> T.b, T.b -> T.c, T.c -> T.b", "T.b T.c T.b"),
     ] {
         let error = graph(nodes).assert_acyclic().expect_err(nodes);
-        assert_eq!(path.split(' ').collect::<Vec<_>>(), error.path, "{nodes}");
+        let expected = format!("in path: {}", path.replace(' ', " -> "));
+        assert!(error.to_string().ends_with(&expected), "{nodes}: {error}");
     }
     let error = graph("S.x -> S.x").assert_acyclic().unwrap_err();
     assert_eq!("Cyclic @Resolver selections detected in path: S.x -> S.x", error.to_string());
