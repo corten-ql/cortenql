@@ -63,11 +63,10 @@ async fn ordinary_failures() {
         let exception = error(message);
         let (errors, reported, report, metadata) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
         assert!(exception.same(&reported));
-        assert_eq!(format!("{}: {message}", exception.class_name()), errors[0].message);
+        assert_eq!(message, errors[0].message);
         assert_eq!((1, ["/alias"]), (errors.len(), [&*paths(&errors)[0]]));
         let expected = json!({
             "fieldName": "field", "parentType": "Query", "operationName": "Operation",
-            "fullyQualifiedErrorClass": exception.class_name(),
         });
         assert_eq!(expected, JsonValue::Object(errors[0].extensions.clone().unwrap()));
         assert!(report.starts_with("Error fetching Operation:/alias of type Query.String: "), "{report}");
@@ -105,7 +104,7 @@ async fn failures_of_resolvers_and_of_the_framework() {
     let outer = ResolverException::new(inner, "Starship.pilot").into();
     let (errors, reported, _, metadata) = fail(&outer, Arc::new(NoopResolverErrorBuilder)).await;
     assert!(actual.same(&reported));
-    assert_eq!(format!("{}: foo", actual.class_name()), errors[0].message);
+    assert_eq!("foo", errors[0].message);
     assert_eq!(Some(vec!["Starship.pilot".into(), "Human.name".into()]), metadata.resolvers);
     assert_eq!(Some(false), metadata.is_framework_error);
     let extensions = errors[0].extensions.as_ref().unwrap();
@@ -117,7 +116,7 @@ async fn failures_of_resolvers_and_of_the_framework() {
     let framework: Throwable = FrameworkException::new("foo", Some(error("bar"))).into();
     let (errors, reported, _, metadata) = fail(&framework, Arc::new(NoopResolverErrorBuilder)).await;
     assert!(framework.same(&reported));
-    assert_eq!(format!("{}: foo", framework.class_name()), errors[0].message);
+    assert_eq!("foo", errors[0].message);
     assert_eq!(Some(true), metadata.is_framework_error);
     assert_eq!("true", errors[0].extensions.as_ref().unwrap()["isFrameworkError"]);
 }
@@ -153,7 +152,7 @@ async fn nested_failures() {
     let fetching = FieldFetchingException::wrap(resolver, place(), None);
     let (errors, reported, _, metadata) = fail(&fetching, Arc::new(NoopResolverErrorBuilder)).await;
     assert!(actual.same(&reported));
-    assert_eq!(format!("{}: actual", actual.class_name()), errors[0].message);
+    assert_eq!("actual", errors[0].message);
     // The outermost exception does not say which resolvers were involved.
     assert_eq!(None, metadata.resolvers);
 }
@@ -172,7 +171,7 @@ async fn errors_of_other_fields() {
     assert_eq!(Some(extensions), errors[1].extensions);
 
     let (errors, ..) = fail(&ErroneousFieldException::new(Vec::new()).into(), Arc::new(NoopResolverErrorBuilder)).await;
-    assert_eq!("ErroneousFieldException: The field failed without saying why", errors[0].message);
+    assert_eq!("The field failed without saying why", errors[0].message);
 }
 
 #[tokio::test]

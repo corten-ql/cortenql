@@ -226,7 +226,7 @@ async fn a_checker_that_reads_its_own_type() {
 
     let result = engine.run("{ me { name boss { name } team { name } } }").await;
     assert_eq!(json!({"me": {"name": "Ada", "boss": null, "team": [null]}}), data(&result));
-    let expected = ["/me/boss: IllegalStateException: not Eve", "/me/team[0]: IllegalStateException: not Eve"];
+    let expected = ["/me/boss: not Eve", "/me/team[0]: not Eve"];
     assert_eq!(expected.map(str::to_owned).to_vec(), errors(&result));
 }
 

@@ -1,7 +1,7 @@
 {
   "errors": [
     {
-      "message": "NoPrice: The book has no price yet",
+      "message": "The book has no price yet",
       "locations": [
         {
           "line": 1,
@@ -15,7 +15,6 @@
       "extensions": {
         "fieldName": "price",
         "parentType": "Book",
-        "fullyQualifiedErrorClass": "NoPrice",
         "classification": "DataFetchingException"
       }
     }

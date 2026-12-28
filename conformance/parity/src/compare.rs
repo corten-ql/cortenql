@@ -345,12 +345,15 @@ fn plain(number: &str) -> String {
     }
 }
 
-/// Replaces what the two name differently: classes have no package here, and cursors and extensions have the name of
-/// the product.
+/// Replaces what the two name differently: errors do not have the class of the failure here, and cursors and extensions
+/// have the name of the product.
 pub fn in_our_words(value: &Value) -> Value {
     match value {
         Value::Object(fields) => {
-            let fields = fields.iter().map(|(name, value)| (our_name(name), in_our_words(value)));
+            let fields = fields
+                .iter()
+                .filter(|(name, _)| *name != "fullyQualifiedErrorClass")
+                .map(|(name, value)| (our_name(name), in_our_words(value)));
             Value::Object(fields.collect::<Map<_, _>>())
         }
         Value::Array(items) => items.iter().map(in_our_words).collect(),
@@ -374,19 +377,25 @@ fn our_name(text: &str) -> String {
         .replace("TenantUsageException", "UsageException")
 }
 fn our_text(text: &str) -> String {
-    let is_package = |word: &str| word.contains('.') && word.split('.').all(|part| !part.is_empty());
-    let word = |word: &str| match word.rsplit_once('.') {
-        // `java.lang.IllegalStateException:` and also `(java.lang.…`, but not `Book.summary`.
-        Some((package, class))
-            if is_package(word.trim_end_matches(':'))
-                && package.trim_start_matches('(').chars().all(|c| c.is_ascii_lowercase() || c == '.')
-                && class.starts_with(|c: char| c.is_ascii_uppercase()) =>
-        {
-            format!("{}{class}", if word.starts_with('(') { "(" } else { "" })
-        }
-        _ => word.to_owned(),
+    let is_package =
+        |word: &str| word.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase()));
+    // `java.lang.IllegalStateException:` and also `(java.lang.…`, but not `Book.summary`.
+    let class = |word: &str| {
+        let (package, class) = word.trim_end_matches(':').rsplit_once('.')?;
+        let is_class =
+            is_package(package.trim_start_matches('(')) && class.starts_with(|c: char| c.is_ascii_uppercase());
+        is_class.then(|| class.to_owned())
     };
-    our_name(&text.split(' ').map(word).collect::<Vec<_>>().join(" "))
+    let word = |word: &str| {
+        let bracket = if word.starts_with('(') { "(" } else { "" };
+        match class(word) {
+            // Only the name before a message.
+            Some(_) if word.ends_with(':') => bracket.to_owned(),
+            Some(class) => format!("{bracket}{class} "),
+            None => format!("{word} "),
+        }
+    };
+    our_name(text.split(' ').map(word).collect::<String>().trim_end_matches(' '))
 }
 
 #[cfg(test)]
@@ -404,7 +413,7 @@ mod tests {
     #[test]
     fn an_error_is_only_a_known_difference_if_the_request_has_the_mistake() {
         // The ID is `Author:a1`.
-        let id = |types| format!("UsageException: Invalid GlobalID: \"QXV0aG9yOmEx\" is an ID of the type {types}");
+        let id = |types| format!("Invalid GlobalID: \"QXV0aG9yOmEx\" is an ID of the type {types}");
         assert!(is_known(json!({}), &id("Author and not of Book")));
         assert!(!is_known(json!({}), &id("Author and not of Author")));
         assert!(!is_known(json!({}), &id("Book and not of Author")));

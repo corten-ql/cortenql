@@ -1,7 +1,7 @@
 {
   "errors": [
     {
-      "message": "MessageException: The review service is down",
+      "message": "The review service is down",
       "locations": [
         {
           "line": 1,
@@ -15,7 +15,6 @@
       "extensions": {
         "fieldName": "stars",
         "parentType": "Book",
-        "fullyQualifiedErrorClass": "MessageException",
         "classification": "DataFetchingException"
       }
     }

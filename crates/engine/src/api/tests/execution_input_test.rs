@@ -38,7 +38,7 @@ fn builder_rejects_blank_ids() {
     assert!(blank_operation.unwrap_err().is::<IllegalArgumentException>());
     let blank_execution = ExecutionInput::builder().operation_text("{ a }").execution_id("").build();
     let error = blank_execution.unwrap_err();
-    assert_eq!("IllegalArgumentException: executionId cannot be blank", error.to_string());
+    assert_eq!("executionId cannot be blank", error.to_string());
 }
 
 #[test]

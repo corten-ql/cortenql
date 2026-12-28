@@ -131,7 +131,7 @@ impl ResolverException {
     }
 }
 
-/// Shows the cause, with its class name, as the message.
+/// Shows the message of the cause.
 impl fmt::Display for ResolverException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.cause.fmt(f)
@@ -184,10 +184,14 @@ impl ErroneousFieldException {
         Self { field_errors }
     }
 }
-/// Writes nothing: the error has no message of its own, only its field errors.
+/// The messages of the field errors.
 impl fmt::Display for ErroneousFieldException {
-    fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Ok(())
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.field_errors.is_empty() {
+            return f.write_str("The field failed without saying why");
+        }
+        let messages: Vec<_> = self.field_errors.iter().map(|error| error.message.as_str()).collect();
+        f.write_str(&messages.join("; "))
     }
 }
 impl std::error::Error for ErroneousFieldException {}
@@ -315,7 +319,7 @@ mod tests {
     fn framework_wraps_only_unclassified_failures() {
         let e = handle_framework_errors::<()>("ctx", || Err(plain())).unwrap_err();
         let f = e.downcast_ref::<FrameworkException>().unwrap();
-        assert_eq!("ctx (MessageException: boom)", f.message);
+        assert_eq!("ctx (boom)", f.message);
         assert!(f.cause.is_some());
         for original in [usage(), e.clone(), ResolverException::new(plain(), "A.b").into()] {
             let out = handle_framework_errors::<()>("x", || Err(original.clone())).unwrap_err();

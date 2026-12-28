@@ -8,7 +8,7 @@
 //!   or to the framework at the borders between them.
 //! - [`unset_field_exception`]: the error for reading a field that was never set.
 //!
-//! Error types keep a class name (the name of the Rust type), because messages start with it.
+//! Logs show the name of the Rust type of an error. Clients do not see it.
 pub mod exceptions;
 pub mod throwable;
 pub mod unset_field_exception;

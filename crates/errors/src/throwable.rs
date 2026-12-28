@@ -51,16 +51,16 @@ pub enum Kind {
 ///     Ok(price)
 /// }
 ///
-/// assert_eq!("MessageException: The price is missing", parse_price("").unwrap_err().to_string());
-/// assert_eq!("ParseFloatError: invalid float literal", parse_price("x").unwrap_err().to_string());
+/// assert_eq!("The price is missing", parse_price("").unwrap_err().to_string());
+/// assert_eq!("invalid float literal", parse_price("x").unwrap_err().to_string());
 /// let negative = parse_price("-1").unwrap_err();
-/// assert_eq!("NegativePrice: The price is negative: -1", negative.to_string());
+/// assert_eq!("The price is negative: -1", negative.to_string());
 /// assert_eq!(-1.0, negative.downcast_ref::<NegativePrice>().unwrap().0);
 /// ```
 ///
-/// `Display` shows the name of the error type and then the message, or only the name if the message is empty. `Debug`
-/// also shows the chain of causes. A `Throwable` dereferences to its message. Two values are equal only if they are the
-/// same error, not if they look the same.
+/// `Display` shows the message. `Debug` is for logs, and also shows the name of the error type and the chain of causes. A
+/// `Throwable` dereferences to its message. Two values are equal only if they are the same error, not if they look the
+/// same.
 #[derive(Clone)]
 pub struct Throwable(Arc<Failure>);
 
@@ -129,7 +129,7 @@ impl Throwable {
         Self::new(error)
     }
 
-    /// An error with only a message. Its class name is `MessageException`.
+    /// An error with only a message.
     pub fn message(message: impl Into<String>) -> Self {
         Self::new(MessageException(message.into()))
     }
@@ -193,7 +193,7 @@ impl Throwable {
     }
 }
 
-/// The message of the error, without the name of its type.
+/// The message of the error.
 impl std::ops::Deref for Throwable {
     type Target = dyn fmt::Display;
     fn deref(&self) -> &Self::Target {
@@ -201,22 +201,17 @@ impl std::ops::Deref for Throwable {
     }
 }
 
-/// The class name followed by the message, or only the class name if the message is empty.
+/// The message of the error, without the name of its type.
 impl fmt::Display for Throwable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let message = (**self).to_string();
-        if message.is_empty() {
-            f.write_str(self.class_name())
-        } else {
-            write!(f, "{}: {message}", self.class_name())
-        }
+        (**self).fmt(f)
     }
 }
 
-/// Like `Display`, followed by ` caused by ` and each cause in turn.
+/// The class name and the message, followed by ` caused by ` and each cause in turn.
 impl fmt::Debug for Throwable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self}")?;
+        write!(f, "{}: {self}", self.class_name())?;
         if let Some(cause) = self.cause() {
             write!(f, " caused by {cause:?}")?;
         }
@@ -244,12 +239,12 @@ impl<E: Error + Send + Sync + 'static> From<E> for Throwable {
 struct ErrorOf(Throwable);
 impl fmt::Display for ErrorOf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
+        fmt::Display::fmt(&self.0, f)
     }
 }
 impl fmt::Debug for ErrorOf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
+        fmt::Debug::fmt(&self.0, f)
     }
 }
 impl Error for ErrorOf {
@@ -364,7 +359,8 @@ mod tests {
         let error = number("x").unwrap_err();
         assert_eq!((Kind::Resolver, false), (error.kind(), error.is_attributed()));
         assert!(error.is::<std::num::ParseIntError>());
-        assert_eq!("ParseIntError: invalid digit found in string", error.to_string());
+        assert_eq!("invalid digit found in string", error.to_string());
+        assert_eq!("ParseIntError: invalid digit found in string", format!("{error:?}"));
 
         let usage: Throwable = UsageException::new("misuse", Some(error.clone())).into();
         assert_eq!(Kind::Usage, usage.kind());
@@ -379,6 +375,6 @@ mod tests {
         let error = main().unwrap_err();
         let chain = std::iter::successors(Some(&*error), |error| (*error).source());
         let texts: Vec<_> = chain.map(|error| error.to_string()).collect();
-        assert_eq!(["UsageException: misuse", "Error: disk"], texts[..2]);
+        assert_eq!(["misuse", "disk"], texts[..2]);
     }
 }

@@ -20,7 +20,6 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 use crate::api::resolver_error_builder::ResolverErrorBuilder;
 use crate::api::result_path::ResultPath;
-use crate::api::JsonMap;
 use crate::runtime::exceptions::{unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::value::Outcome;
@@ -84,7 +83,7 @@ impl CortenQLDataFetcherExceptionHandler {
     ///    panics, an error that says so, without the failure that it may have wanted to hide;
     /// 2. the error that a `FieldFetchingException` carries;
     /// 3. one error per field error of an `ErroneousFieldException`, if it has any;
-    /// 4. one error with the class name and message, and the metadata as extensions. A mistake of the engine has no class name.
+    /// 4. one error with the message, and the metadata as extensions.
     fn errors(
         &self,
         exception: &Throwable,
@@ -123,15 +122,7 @@ impl CortenQLDataFetcherExceptionHandler {
             };
             return errors.map(to_engine_error).collect();
         }
-        let class_name = exception.class_name();
-        let mut extensions: JsonMap = metadata.to_extensions();
-        extensions.insert("fullyQualifiedErrorClass".into(), class_name.into());
-        let message = match erroneous {
-            Some(_) => format!("{class_name}: The field failed without saying why"),
-            None if exception.is::<InternalError>() => (**exception).to_string(),
-            None => format!("{class_name}: {}", &**exception),
-        };
-        vec![GraphQLError { extensions: Some(extensions), ..environment.error(message) }]
+        vec![GraphQLError { extensions: Some(metadata.to_extensions()), ..environment.error(exception.to_string()) }]
     }
 }
 

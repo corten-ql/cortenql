@@ -297,7 +297,7 @@ async fn the_same_field_on_two_types_at_every_level() {
     // An object with `J` need not have `I`, so both are needed.
     let (a, _) = giving_told("A", fields);
     let result = engine(a).run(&query(20, "J")).await;
-    let message = "/a: IllegalStateException: The query is too large.";
+    let message = "/a: The query is too large.";
     assert_eq!(vec![message], errors(&result));
 }
 

@@ -112,8 +112,7 @@ fn the_engine_follows_graphql_java() {
             "parseLiteral" => scalar.parse_literal(&literal(&row.input), &Map::new()),
             other => panic!("{other}"),
         };
-        let message = |error: &str| error.trim_start_matches("CoercingException: ").to_owned();
-        Some(result.map_err(|error| Some(message(&error.to_string()))))
+        Some(result.map_err(|error| Some(error.to_string())))
     });
     Known::load().compare("scalar: ", &different);
 }

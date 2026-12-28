@@ -46,7 +46,7 @@ Keep that in mind when you write a schema. `!` on a field that depends on anothe
 
 ## Errors made for clients
 
-By default clients read the name of the error type and its message, as above. With a `FieldError` the message is exactly yours, and `extensions` can have more, such as a code for programs:
+By default clients read the message of the error, as above. With a `FieldError`, the `extensions` can have more, such as a code for programs:
 
 ```rust,ignore
 {{#include ../../snippets/src/errors.rs:field_error}}

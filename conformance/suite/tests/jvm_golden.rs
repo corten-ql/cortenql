@@ -1,6 +1,7 @@
 //! Oracle D, the Kotlin engine. `golden/engine.sh` asked it all stored cases and some
 //! generated ones. Here the whole response is compared, also the order of keys, messages, places and extensions. Upstream
-//! only sorts errors in a later layer, so their order is not compared. Rust has no packages of Java classes.
+//! only sorts errors in a later layer, so their order is not compared. The errors here do not name the class of the
+//! failure.
 use std::collections::BTreeSet;
 use std::fs;
 
@@ -78,7 +79,7 @@ fn answer(case: &Case) -> JsonValue {
     json!({ "response": response, "calls": calls.collect::<BTreeSet<_>>() })
 }
 
-/// The packages of classes that are left out, since the port has none.
+/// The packages of classes that are left out, since the port does not tell a client about classes.
 const PACKAGES: [&str; 3] = ["java.", "viaduct.", "graphql."];
 
 /// A call such as `Query.a{"b":1}`, with a `DateTime` in its shortest form. Kotlin has an object for it and prints
@@ -97,7 +98,7 @@ fn normal_call(call: &str) -> String {
     let arguments = serde_json::from_str(&call[start..]).expect("the arguments are JSON");
     format!("{}{}", &call[..start], canonical(&with_short_times(arguments)))
 }
-/// The answer with sorted errors, with classes without their packages, and with only the kind of what is no response.
+/// The answer with sorted errors, without the classes of the failures, and with only the kind of what is no response.
 fn normal(mut answer: JsonValue) -> JsonValue {
     let problem = answer["problem"].as_str().unwrap_or_default();
     if answer.get("hangs").is_some() || problem.starts_with("the engine does not answer") {
@@ -108,14 +109,13 @@ fn normal(mut answer: JsonValue) -> JsonValue {
     }
     if let Some(errors) = answer["response"]["errors"].as_array_mut() {
         for error in &mut *errors {
-            for text in ["/message", "/extensions/fullyQualifiedErrorClass"] {
-                let Some(JsonValue::String(text)) = error.pointer_mut(text) else { continue };
-                let words = text.split(' ').map(|word| match word.rsplit_once('.') {
-                    Some((package, class)) if PACKAGES.iter().any(|it| package.starts_with(it)) => class,
-                    _ => word,
-                });
-                *text = words.collect::<Vec<_>>().join(" ");
+            if let Some(JsonValue::Object(extensions)) = error.get_mut("extensions") {
+                extensions.remove("fullyQualifiedErrorClass");
             }
+            let Some(JsonValue::String(text)) = error.get_mut("message") else { continue };
+            // `java.lang.IllegalStateException: text`
+            let is_class = |word: &&str| word.ends_with(':') && PACKAGES.iter().any(|it| word.starts_with(it));
+            *text = text.split(' ').filter(|word| !is_class(word)).collect::<Vec<_>>().join(" ");
         }
         errors.sort_by_key(canonical);
     }

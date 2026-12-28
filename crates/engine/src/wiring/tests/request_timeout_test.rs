@@ -106,7 +106,7 @@ async fn deferred_parts_have_the_same_time() {
     assert_eq!(json!({"item": {"quick": 1}}), data(&result.initial_result));
     let updates: Vec<_> = tokio::time::timeout(Duration::from_secs(10), result.into_updates().collect()).await.unwrap();
     let [Err(failure)] = &updates[..] else { panic!("{updates:?}") };
-    assert_eq!("RequestTimeoutException: The request took too long.", failure.to_string());
+    assert_eq!("The request took too long.", failure.to_string());
     assert_eq!(1, stopped.load(SeqCst));
 }
 
