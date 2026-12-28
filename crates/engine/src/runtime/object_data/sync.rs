@@ -20,7 +20,7 @@ use crate::api::exceptions::FieldErrorsException;
 use crate::api::resolved_engine_object_data::{find_selection, RenamedSelection, RenamedSelections, TypeInfo};
 use crate::api::JsonMap;
 use crate::runtime::execution::field_helpers::illegal_state;
-use crate::runtime::execution::field_resolution_result::EngineResult;
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::object_engine_result::{
     resolver_checker_failure, FieldCell, Key, ObjectEngineResult, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -160,6 +160,8 @@ impl From<UnreadableException> for Throwable {
 struct SelectionState {
     /// The response key of the selection.
     name: String,
+    /// The field and its arguments, if the selection has an alias or arguments.
+    renamed: Option<RenamedSelection>,
     /// The cell of the field in the engine result.
     cell: FieldCell,
     /// The definition of the field in the schema.
@@ -194,46 +196,41 @@ impl Reader<'_> {
         selections: &Arc<dyn EngineSelectionSet>,
     ) -> Result<SyncProxyEngineObjectData, Throwable> {
         let object_type = result.object_type();
-        let type_name = object_type.name.as_str();
-        let projected = selections.selection_set_for_type(type_name)?;
-        let (mut states, mut all_slots, mut renamed) = (Vec::new(), Vec::new(), RenamedSelections::default());
+        let projected = selections.selection_set_for_type(&object_type.name)?;
         // A key can be selected several times. The first one stands for all of them, with everything below them.
         let names: IndexSet<String> = projected.selections().into_iter().map(|it| it.selection_name).collect();
+        let mut states = Vec::new();
         for name in names {
-            let resolved = selections.resolve_selection(type_name, &name)?;
-            let arguments = selections.arguments_of_selection(type_name, &name)?.unwrap_or_default();
-            if name != resolved.field_name || !arguments.is_empty() {
-                let field_name = resolved.field_name.to_string();
-                renamed.insert(name.clone(), RenamedSelection { field_name, arguments: Some(arguments.clone()) });
-            }
-            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
-            let (definition, subselections) = below(object_type, &resolved.field_name, &name, selections)?;
-            let state = SelectionState {
-                cell: result.cell_optimistically(&key),
-                definition,
-                subselections,
-                directives: selections.field_directives_of_selection(type_name, &name)?,
-                name,
-            };
-            all_slots.push(state.cell.get_value(RAW_VALUE_SLOT));
-            if !self.skip_access_check {
-                all_slots.push(state.cell.get_value(ACCESS_CHECK_SLOT));
-            }
-            states.push(state);
+            states.push(state_of_selection(result, selections, name)?);
         }
+        self.wait_for_all(&states).await;
 
-        // Waiting for everything at once is cheaper. Failures stay in the cells.
-        let _ = Value::wait_all(&all_slots).wait().await;
-
-        let mut data = IndexMap::default();
+        let (mut data, mut renamed) = (IndexMap::default(), RenamedSelections::default());
         for state in states {
             let value = self.read_cell(&state.cell, &state, &state.definition.ty).await?;
+            if let Some(renamed_selection) = state.renamed {
+                renamed.insert(state.name.clone(), renamed_selection);
+            }
             data.insert(state.name, value);
         }
         let excluded = projected.conditionally_excluded_result_keys();
         let error_message = Some(self.error_message.to_owned());
         let object = SyncProxyEngineObjectData::new(object_type.clone(), data, error_message, excluded);
         Ok(SyncProxyEngineObjectData { renamed, ..object })
+    }
+
+    /// Waits until the values of all selections are there, and their access checks if these count.
+    ///
+    /// Waiting for everything at once is cheaper. Failures stay in the cells.
+    async fn wait_for_all(&self, states: &[SelectionState]) {
+        let mut slots = Vec::new();
+        for state in states {
+            slots.push(state.cell.get_value(RAW_VALUE_SLOT));
+            if !self.skip_access_check {
+                slots.push(state.cell.get_value(ACCESS_CHECK_SLOT));
+            }
+        }
+        let _ = Value::wait_all(&slots).wait().await;
     }
 
     /// The value in the cell of a field or of a list item, with what is below it.
@@ -248,61 +245,64 @@ impl Reader<'_> {
         ty: &'a Type,
     ) -> BoxFuture<'a, Result<Result<EngineValue, Throwable>, Throwable>> {
         async move {
-            // Without access, nobody learns why the field failed.
-            if !self.skip_access_check {
-                let check = match cell.fetch(ACCESS_CHECK_SLOT).await {
-                    Ok(check) => check,
-                    Err(failure) => return Ok(Err(failure)),
-                };
-                if let Some(failure) = resolver_checker_failure(&check, state.directives.clone()) {
-                    return Ok(Err(failure));
-                }
-            }
-            let raw = match cell.fetch(RAW_VALUE_SLOT).await {
-                Ok(raw) => raw,
+            let result = match self.checked_result(cell, state).await {
+                Ok(result) => result,
                 Err(failure) => return Ok(Err(failure)),
             };
-            // A field that was not executed is a failure here, and not a null.
-            let raw = match raw_result(raw) {
-                Ok(raw) => raw,
-                Err(failure) => return Ok(Err(failure)),
-            };
-            if let Some(missing) = &raw.missing {
-                return Ok(Err(UnreadableException { reason: missing.clone() }.into()));
-            }
-            if !raw.errors.is_empty() {
-                return Ok(Err(FieldErrorsException { errors: raw.errors.clone() }.into()));
-            }
-            let null = || match ty.is_non_null() {
-                true => {
-                    let name = &state.definition.name;
-                    let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
-                    Err(UnreadableException { reason: illegal_state(reason) }.into())
-                }
-                false => Ok(EngineValue::Null),
-            };
-            match &raw.engine_result {
-                EngineResult::Null => Ok(null()),
+            match &result.engine_result {
+                EngineResult::Null => Ok(null_of(state, ty)),
                 EngineResult::Leaf(value) => Ok(Ok(value.clone())),
                 EngineResult::List(cells) => self.read_items(cells, state, ty).await,
                 EngineResult::PlainList(list) => self.read_items(&list.cells()?, state, ty).await,
-                EngineResult::Object(object) => {
-                    if let Some(failure) = object.resolved_exception().await {
-                        return Ok(Err(failure));
-                    }
-                    if object.is_resolved_to_null()? {
-                        return Ok(null());
-                    }
-                    let selections = state.subselections.as_ref().ok_or_else(|| {
-                        let message = "Expected subselections for nested ObjectEngineResultImpl";
-                        Throwable::from(IllegalArgumentException(message.into()))
-                    })?;
-                    let data = self.read_object(object, selections).await?;
-                    Ok(Ok(EngineValue::Object(Arc::new(data))))
-                }
+                EngineResult::Object(object) => self.read_object_below(object, state, ty).await,
             }
         }
         .boxed()
+    }
+
+    /// What a field resolved to. Fails if somebody who reads the field must not get a value.
+    async fn checked_result(
+        &self,
+        cell: &FieldCell,
+        state: &SelectionState,
+    ) -> Result<Arc<FieldResolutionResult>, Throwable> {
+        // Without access, nobody learns why the field failed.
+        if !self.skip_access_check {
+            let check = cell.fetch(ACCESS_CHECK_SLOT).await?;
+            if let Some(failure) = resolver_checker_failure(&check, state.directives.clone()) {
+                return Err(failure);
+            }
+        }
+        // A field that was not executed is a failure here, and not a null.
+        let result = raw_result(cell.fetch(RAW_VALUE_SLOT).await?)?;
+        if let Some(missing) = &result.missing {
+            return Err(UnreadableException { reason: missing.clone() }.into());
+        }
+        if !result.errors.is_empty() {
+            return Err(FieldErrorsException { errors: result.errors.clone() }.into());
+        }
+        Ok(result)
+    }
+
+    /// The object that a field or a list item resolved to, read like `read_cell`.
+    async fn read_object_below(
+        &self,
+        object: &ObjectEngineResult,
+        state: &SelectionState,
+        ty: &Type,
+    ) -> Result<Result<EngineValue, Throwable>, Throwable> {
+        if let Some(failure) = object.resolved_exception().await {
+            return Ok(Err(failure));
+        }
+        if object.is_resolved_to_null()? {
+            return Ok(null_of(state, ty));
+        }
+        let Some(selections) = &state.subselections else {
+            let message = "Expected subselections for nested ObjectEngineResultImpl";
+            return Err(IllegalArgumentException(message.into()).into());
+        };
+        let data = self.read_object(object, selections).await?;
+        Ok(Ok(EngineValue::Object(Arc::new(data))))
     }
 
     /// The items of a list, read like `read_cell`.
@@ -322,6 +322,42 @@ impl Reader<'_> {
         }
         Ok(Ok(items.into()))
     }
+}
+
+/// Looks up everything that is needed to read one selection of an object.
+///
+/// Fails if the selection does not fit the schema.
+fn state_of_selection(
+    result: &ObjectEngineResult,
+    selections: &Arc<dyn EngineSelectionSet>,
+    name: String,
+) -> Result<SelectionState, Throwable> {
+    let object_type = result.object_type();
+    let type_name = object_type.name.as_str();
+    let resolved = selections.resolve_selection(type_name, &name)?;
+    let arguments = selections.arguments_of_selection(type_name, &name)?.unwrap_or_default();
+    let renamed = match name == resolved.field_name && arguments.is_empty() {
+        true => None,
+        false => {
+            let field_name = resolved.field_name.to_string();
+            Some(RenamedSelection { field_name, arguments: Some(arguments.clone()) })
+        }
+    };
+    let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
+    let (definition, subselections) = below(object_type, &resolved.field_name, &name, selections)?;
+    let cell = result.cell_optimistically(&key);
+    let directives = selections.field_directives_of_selection(type_name, &name)?;
+    Ok(SelectionState { name, renamed, cell, definition, subselections, directives })
+}
+
+/// The null of a field or a list item of the type `ty`. Fails if the type does not allow a null.
+fn null_of(state: &SelectionState, ty: &Type) -> Result<EngineValue, Throwable> {
+    if !ty.is_non_null() {
+        return Ok(EngineValue::Null);
+    }
+    let name = &state.definition.name;
+    let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
+    Err(UnreadableException { reason: illegal_state(reason) }.into())
 }
 
 /// The definition of a field and the selections on it, if its type can have them.
