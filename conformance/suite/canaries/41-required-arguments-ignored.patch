@@ -2,12 +2,12 @@ Required data is looked up without the arguments of its fields.
 
 --- a/crates/engine/src/runtime/object_data/sync.rs
 +++ b/crates/engine/src/runtime/object_data/sync.rs
-@@ -201,7 +201,7 @@ impl Reader<'_> {
-                 let field_name = resolved.field_name.to_string();
-                 renamed.insert(name.clone(), RenamedSelection { field_name, arguments: Some(arguments.clone()) });
-             }
--            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
-+            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), { drop(arguments); crate::api::JsonMap::default() });
-             let (definition, subselections) = below(object_type, &resolved.field_name, &name, selections)?;
-             let state = SelectionState {
-                 cell: result.cell_optimistically(&key),
+@@ -343,7 +343,7 @@ fn state_of_selection(
+             Some(RenamedSelection { field_name, arguments: Some(arguments.clone()) })
+         }
+     };
+-    let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
++    let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), { drop(arguments); crate::api::JsonMap::default() });
+     let (definition, subselections) = below(object_type, &resolved.field_name, &name, selections)?;
+     let cell = result.cell_optimistically(&key);
+     let directives = selections.field_directives_of_selection(type_name, &name)?;
