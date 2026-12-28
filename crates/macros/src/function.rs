@@ -203,7 +203,8 @@ pub(crate) fn register_resolver(arguments: Tokens, item: Tokens) -> Tokens {
 fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     let resolver = ResolverFunction::read(function)?;
     let arguments = syn::parse2::<ResolverArguments>(arguments)?;
-    let requirements = arguments.requirements(resolver.kind.target, resolver.kind.requires)?;
+    arguments.check_allowed(resolver.kind.requires)?;
+    let requirements = arguments.write_requirements(resolver.kind.target, resolver.kind.requires);
     let registration = resolver.registration(requirements);
     // The names with `__` cannot hide the function, or be hidden by a constant. A deprecated service is reported in the
     // function, and not again here.
