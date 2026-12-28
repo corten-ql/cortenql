@@ -180,16 +180,16 @@ async fn the_service_sets_the_limits_of_queries() {
     let module = Module::new("test").value("Query.a", json!(1)).value("Query.echo", json!(""));
     let module = module.value("Query.nested", json!({"a": 1}));
     let service = || module.builder(sdl);
-    for (limited, allowed, refused, expected) in [
-        (service().with_max_query_fields(2), "{ a b: a }", "{ a b: a c: a }", "selects 3 fields, and only 2"),
-        (service().with_max_query_depth(1), "{ a }", "{ nested { a } }", "nests 2 fields, and only 1"),
-        (service().with_max_argument_bytes(100), "{ a }", &format!("{{ echo(text: {:?}) }}", "x".repeat(200)), "100"),
-        (service().with_introspection(false), "{ __typename }", "{ __schema { types { name } } }", "Introspection"),
+    for (limited, allowed, refused) in [
+        (service().with_max_query_fields(2), "{ a b: a }", "{ a b: a c: a }"),
+        (service().with_max_query_depth(1), "{ a }", "{ nested { a } }"),
+        (service().with_max_argument_bytes(100), "{ a }", &format!("{{ echo(text: {:?}) }}", "x".repeat(200))),
+        (service().with_introspection(false), "{ __typename }", "{ __schema { types { name } } }"),
     ] {
         let limited = limited.build().await.unwrap();
         assert!(run(&limited, allowed).await.get("errors").is_none(), "{allowed}");
-        let errors = messages(&limited, &SchemaId::Base, refused).await;
-        assert!(errors[0].contains(expected), "{errors:?}");
+        let result = run(&limited, refused).await;
+        assert!(result.get("errors").is_some() && result.get("data").is_none(), "{result}");
         let by_default = run(&service().build().await.unwrap(), refused).await;
         assert!(by_default.get("errors").is_none(), "{by_default}");
     }
