@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- An argument of a connection field that is called like a function of `ConnectionArguments`, such as `validate` or `paging`, gets a getter with an underscore, `validate_()`. Before, the getter took the place of the function: `ctx.arguments().validate()?` read the argument and did not check the page. **Breaking** if a module reads such an argument: add the underscore.
+- `to_offset_limit` and `to_offset_limit_with_total` fail if the default page size is not positive, as `from_list` does. Before, they gave a limit of zero or less.
+
+### Fixed
+- An object that was read from JSON can be written as JSON again if its type has a field of the type `BackingData!`. Before, this failed with `Got null value for non-null type BackingData!`.
+- An `Instrumentation` gets the whole path of a resolver that the access check of a type requires, also in a list of lists: `/products[2][3]/owner`. Before, it was `/products[3]/owner`.
+- `put` on the `EngineObjectDataBuilder` of the engine replaces what `put_selection` set for the same name. Before, the value still counted as that of the other field.
+- Parsing an `OffsetTime` in Rust refuses text after the `Z`. Before, `10:30:00Z01` was read as `10:30:00+01:00`.
+
 ## 0.3.0 - 2026-12-28
 
 Many fixes for small requests that could stop a server or never end, errors that show clients only what was written for them, and more mistakes found when a service starts. If you use 0.2.0, update: the changes under Security are not in it. The API has a few breaking changes, which are under Changed. Most modules compile as they are.
