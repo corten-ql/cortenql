@@ -25,6 +25,9 @@ cortenql_graphql.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+# Only for the examples in the documentation. Without a version, `cargo publish` leaves it out: `cortenql` is
+# published after this package.
+cortenql = { path = "../cortenql" }
 
 [lints]
 workspace = true

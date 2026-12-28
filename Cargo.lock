@@ -483,6 +483,7 @@ name = "cortenql_service"
 version = "0.2.0"
 dependencies = [
  "apollo-compiler",
+ "cortenql",
  "cortenql_engine",
  "cortenql_errors",
  "cortenql_graphql",
