@@ -13,15 +13,13 @@ use std::future::Future;
 use std::sync::Arc;
 
 use cortenql_engine::api::engine::Engine;
-use cortenql_engine::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle};
-use cortenql_engine::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
 use cortenql_engine::api::engine_schema::EngineSchema;
-use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::execution_input::ExecutionInput;
 use cortenql_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
 use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
-use cortenql_engine::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use cortenql_engine::api::required_selection_set::RequiredSelectionSet;
 use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use cortenql_engine::api::schema_id::SchemaId;
@@ -153,24 +151,6 @@ impl Engine for FakeEngine {
         incremental_execution: bool,
     ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
         (self.execute)(input, incremental_execution)
-    }
-    fn resolve_selection_set<'a>(
-        &'a self,
-        _: &'a Arc<dyn ExecutionHandle>,
-        _: &'a Arc<dyn EngineSelectionSet>,
-        _: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
-        unimplemented!()
-    }
-    fn resolve_root_field_reference<'a>(
-        &'a self,
-        _: &'a Arc<dyn ExecutionHandle>,
-        _: &'a [String],
-        _: &'a JsonMap,
-        _: &'a Arc<dyn EngineSelectionSet>,
-        _: ResolveRootFieldReferenceOptions,
-    ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
-        unimplemented!()
     }
 }
 /// Executes all requests with this function. It gets whether the result can be incremental.

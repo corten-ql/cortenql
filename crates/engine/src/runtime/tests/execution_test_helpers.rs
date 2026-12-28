@@ -15,7 +15,6 @@ use super::mock_registry::MockRegistry;
 use super::{map, plain_schema};
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
-use crate::api::engine::Engine;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_schema::FullSchema;
@@ -174,7 +173,6 @@ impl Setup {
     }
     pub fn request_state(&self) -> Arc<RequestState> {
         let schema = plain_schema(&self.sdl);
-        let engine: Arc<dyn Engine> = Arc::new(NoEngine);
         Arc::new(RequestState {
             full_schema: FullSchema::from(schema.clone()),
             scoped_schema: schema.clone(),
@@ -192,7 +190,7 @@ impl Setup {
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             subscription: None,
             incremental_execution_enabled: false,
-            engine: Arc::new(TestEngine(engine)),
+            engine: Arc::new(TestEngine),
             max_argument_bytes: usize::MAX,
             global_id_codec: Arc::new(GlobalIDCodecDefault),
             caches: Default::default(),
@@ -468,43 +466,8 @@ impl QueryPlanFactory for TestPlanFactory {
     }
 }
 
-/// Operations within operations are not part of the runtime.
-struct NoEngine;
-impl Engine for NoEngine {
-    fn schema(&self) -> &crate::api::engine_schema::EngineSchema {
-        unimplemented!()
-    }
-    fn execute(
-        &self,
-        _input: crate::api::ExecutionInput,
-        _incremental_execution: bool,
-    ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
-        unimplemented!()
-    }
-    fn resolve_selection_set<'a>(
-        &'a self,
-        _handle: &'a Arc<dyn crate::api::engine_execution_context::ExecutionHandle>,
-        _selection_set: &'a Arc<dyn EngineSelectionSet>,
-        _options: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
-        unimplemented!()
-    }
-    fn resolve_root_field_reference<'a>(
-        &'a self,
-        _handle: &'a Arc<dyn crate::api::engine_execution_context::ExecutionHandle>,
-        _path: &'a [String],
-        _arguments: &'a JsonMap,
-        _selection_set: &'a Arc<dyn EngineSelectionSet>,
-        _options: ResolveRootFieldReferenceOptions,
-    ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
-        unimplemented!()
-    }
-}
-struct TestEngine(Arc<dyn Engine>);
+struct TestEngine;
 impl RuntimeEngine for TestEngine {
-    fn as_engine(&self) -> &Arc<dyn Engine> {
-        &self.0
-    }
     fn resolve_selection_set<'a>(
         &'a self,
         _parameters: &'a Arc<ExecutionParameters>,

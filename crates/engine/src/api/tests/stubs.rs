@@ -5,8 +5,7 @@ use apollo_compiler::ast::Selection;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
-use crate::api::engine::Engine;
-use crate::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle, FieldExecutionScope};
+use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
@@ -45,12 +44,6 @@ impl EngineExecutionContext for StubContext {
         unimplemented!()
     }
     fn request_context(&self) -> Option<&RequestContext> {
-        unimplemented!()
-    }
-    fn engine(&self) -> &Arc<dyn Engine> {
-        unimplemented!()
-    }
-    fn execution_handle(&self) -> Option<Arc<dyn ExecutionHandle>> {
         unimplemented!()
     }
     fn field_scope(&self) -> &FieldExecutionScope {

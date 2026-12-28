@@ -17,8 +17,7 @@ use tokio::sync::Notify;
 
 use crate::api::batch_execution_context::{BatchExecutionContext, BatchSelector};
 use crate::api::caller::Caller;
-use crate::api::engine::Engine;
-use crate::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle, FieldExecutionScope};
+use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::engine_object_data::{
     EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData,
 };
@@ -244,9 +243,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What the runtime needs from its engine, in addition to the public interface. Upstream:
 /// `SubqueryInstrumentationEngine` and `SelectionSetCompletionEngine`.
 pub trait RuntimeEngine: Send + Sync {
-    /// The same engine, as module code sees it.
-    fn as_engine(&self) -> &Arc<dyn Engine>;
-
     /// Executes selections on a root type for a resolver at `parameters`, and waits for all their fields.
     fn resolve_selection_set<'a>(
         &'a self,
@@ -426,12 +422,6 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
     }
     fn request_context(&self) -> Option<&RequestContext> {
         self.request.request_context.as_ref()
-    }
-    fn engine(&self) -> &Arc<dyn Engine> {
-        self.request.engine.as_engine()
-    }
-    fn execution_handle(&self) -> Option<Arc<dyn ExecutionHandle>> {
-        Some(self.own_execution().ok()? as Arc<dyn ExecutionHandle>)
     }
     fn field_scope(&self) -> &FieldExecutionScope {
         let scope = || self.execution.as_ref().map(|parameters| parameters.field_scope()).unwrap_or_default();
