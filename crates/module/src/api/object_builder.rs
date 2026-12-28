@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use apollo_compiler::ast::{FieldDefinition, Type};
-use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::schema::{EnumType, ExtendedType};
 use cortenql_engine::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::resolved_engine_object_data::{EngineObjectDataBuilder, RenamedSelection};
@@ -60,43 +60,19 @@ impl<T: Object> ObjectBuilder<T> {
     /// The alias cannot be the name of another field of the type. If a resolver returned the object, that field would
     /// have this value.
     pub fn put_alias(&mut self, field_name: &str, alias: &str, value: impl OutputValue) {
-        // Both are borrowed, not copied: this runs for each field of each object.
-        let context = &self.context;
-        Self::try_with(&mut self.data, |data| {
-            handle_framework_errors("ObjectBase.Builder.put failed", || {
-                let ty = data.object_type();
-                let field = ty.fields.get(field_name);
-                let field =
-                    field.ok_or_else(|| usage_error(format!("Field {field_name} not found on type {}", ty.name)))?;
-                if alias != field_name && ty.fields.contains_key(alias) {
-                    let name = &ty.name;
-                    return Err(usage_error(format!(
-                        "{alias} cannot be an alias of {field_name}, because {name} has a field with that name"
-                    )));
-                }
-                let value = value.to_engine(context)?;
-                check_value(context, field, &field.ty, &value)?;
-                if alias == field_name {
-                    data.put(alias, value);
-                } else {
-                    let field_name = field_name.to_owned();
-                    data.put_selection(alias, RenamedSelection { field_name, arguments: None }, value);
-                }
-                Ok(())
-            })
+        // Only the first failure is reported.
+        let Ok(data) = &mut self.data else { return };
+        let result = handle_framework_errors("ObjectBase.Builder.put failed", || {
+            put_checked(&self.context, data, field_name, alias, value)
         });
+        if let Err(error) = result {
+            self.data = Err(error);
+        }
     }
     /// Makes [`build`](Self::build) fail with this error, unless there was an earlier one.
     pub(crate) fn fail(&mut self, error: Throwable) {
-        Self::try_with(&mut self.data, |_| Err(error));
-    }
-    /// Does nothing after an earlier failure.
-    fn try_with(
-        data: &mut Result<EngineObjectDataBuilder, Throwable>,
-        action: impl FnOnce(&mut EngineObjectDataBuilder) -> Result<(), Throwable>,
-    ) {
-        if let Err(error) = data.as_mut().map_or(Ok(()), action) {
-            *data = Err(error);
+        if self.data.is_ok() {
+            self.data = Err(error);
         }
     }
     /// The object with the fields that were set, over those of the object it was copied from, if any.
@@ -111,6 +87,37 @@ impl<T: Object> ObjectBuilder<T> {
         };
         Ok(T::from_base(ObjectBase::new(self.context, EngineObjectRef::Data(data))))
     }
+}
+
+/// Sets a selection, after the checks that the type has the field, that the alias is not another field, and that the value
+/// fits the type of the field.
+fn put_checked(
+    context: &Context,
+    data: &mut EngineObjectDataBuilder,
+    field_name: &str,
+    alias: &str,
+    value: impl OutputValue,
+) -> Result<(), Throwable> {
+    let ty = data.object_type();
+    let type_name = &ty.name;
+    let Some(field) = ty.fields.get(field_name) else {
+        return Err(usage_error(format!("Field {field_name} not found on type {type_name}")));
+    };
+    if alias != field_name && ty.fields.contains_key(alias) {
+        return Err(usage_error(format!(
+            "{alias} cannot be an alias of {field_name}, because {type_name} has a field with that name"
+        )));
+    }
+    let value = value.to_engine(context)?;
+    check_value(context, field, &field.ty, &value)?;
+
+    if alias == field_name {
+        data.put(alias, value);
+    } else {
+        let selection = RenamedSelection { field_name: field_name.to_owned(), arguments: None };
+        data.put_selection(alias, selection, value);
+    }
+    Ok(())
 }
 
 /// Fails if the value does not fit the type in the schema, which can differ from the one that the
@@ -131,41 +138,48 @@ fn check_value(context: &Context, field: &FieldDefinition, ty: &Type, value: &En
     }
     let type_name = ty.inner_named_type();
     match context.schema().schema().types.get(type_name) {
-        Some(ExtendedType::Enum(definition)) => {
-            let name = value.to_json();
-            let name = name.as_ref().and_then(|name| name.as_str()).unwrap_or_default();
-            if !definition.values.contains_key(name) {
-                let message = format!("Invalid enum value '{name}' for type {type_name} for field {}", field.name);
-                return Err(usage_error(message));
-            }
-            Ok(())
-        }
+        Some(ExtendedType::Enum(definition)) => check_enum_value(definition, field, value),
         Some(ExtendedType::Scalar(_)) if type_name == "BackingData" => Ok(()),
-        Some(ExtendedType::Scalar(_)) => {
-            let is_valid = |value: &serde_json::Value| scalar_type(type_name).parse_value(value).is_ok();
-            let is_valid = match value {
-                // The same as below, without a copy.
-                EngineValue::Scalar(value) => is_valid(value),
-                value => value.to_json().is_some_and(|value| is_valid(&value)),
-            };
-            if !is_valid {
-                let name = &field.name;
-                return Err(usage_error(format!("Expected value of type {type_name} for field {name}, got {value:?}")));
-            }
-            Ok(())
-        }
-        _ => {
-            let object = EngineObjectRef::from_value(value)?;
-            let actual = object.object_type();
-            if !is_possible_type(context, type_name, actual) {
-                let actual = &actual.name;
-                return Err(usage_error(format!(
-                    "Expected object of type {type_name} for builder value, got {actual}"
-                )));
-            }
-            Ok(())
-        }
+        Some(ExtendedType::Scalar(_)) => check_scalar_value(type_name, field, value),
+        _ => check_object_value(context, type_name, value),
     }
+}
+
+/// Fails if the enum does not have the value.
+fn check_enum_value(definition: &EnumType, field: &FieldDefinition, value: &EngineValue) -> Result<(), Throwable> {
+    let json = value.to_json();
+    let name = json.as_ref().and_then(|json| json.as_str()).unwrap_or_default();
+    if !definition.values.contains_key(name) {
+        let (type_name, field_name) = (&definition.name, &field.name);
+        return Err(usage_error(format!("Invalid enum value '{name}' for type {type_name} for field {field_name}")));
+    }
+    Ok(())
+}
+
+/// Fails if the scalar type does not accept the value.
+fn check_scalar_value(type_name: &str, field: &FieldDefinition, value: &EngineValue) -> Result<(), Throwable> {
+    let is_accepted = |json: &serde_json::Value| scalar_type(type_name).parse_value(json).is_ok();
+    let is_valid = match value {
+        // The same as below, without a copy.
+        EngineValue::Scalar(json) => is_accepted(json),
+        value => value.to_json().is_some_and(|json| is_accepted(&json)),
+    };
+    if !is_valid {
+        let name = &field.name;
+        return Err(usage_error(format!("Expected value of type {type_name} for field {name}, got {value:?}")));
+    }
+    Ok(())
+}
+
+/// Fails if the value is not an object, or one of a type that the field cannot have.
+fn check_object_value(context: &Context, type_name: &str, value: &EngineValue) -> Result<(), Throwable> {
+    let object = EngineObjectRef::from_value(value)?;
+    let actual = object.object_type();
+    if !is_possible_type(context, type_name, actual) {
+        let actual = &actual.name;
+        return Err(usage_error(format!("Expected object of type {type_name} for builder value, got {actual}")));
+    }
+    Ok(())
 }
 
 /// Whether objects of type `actual` can be values of the type `type_name`: the same type, or a member of the
