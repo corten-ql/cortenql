@@ -4,6 +4,7 @@
 
 # Start
 
+- [How it works](how-it-works.md)
 - [Getting started](getting-started.md)
 - [Why CortenQL](when-to-use.md)
 

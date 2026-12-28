@@ -19,6 +19,7 @@ Then open `http://localhost:8000`. The first command tests the code of the pages
 | --- | --- |
 | Concepts and the other pages | `site/src` |
 | Getting started, architecture, contributing, changelog and other documents | their own files: `{{#document docs/architecture.md}}` puts one into a page, and `#Heading` after the path only one section |
+| Pictures | `site/src/images`, also for the README and `docs/how-it-works.md`, which show the same ones |
 | Code, requests and responses | `site/snippets`, a crate that the tests of the workspace run |
 | Generated numbers of the conformance tests | `conformance/suite/README.md` |
 | The looks: colours, the bar at the top, the sidebar, the first page | `site/theme/site.css` and `site/theme/site.js`, on top of the default theme of mdBook. The icon is a copy of `assets/logo/ql-app-icon.svg` |
