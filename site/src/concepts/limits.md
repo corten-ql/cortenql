@@ -4,8 +4,8 @@ A client decides what a query asks for, and a small query can ask for a lot. The
 
 | What is limited | Default | Method of the builder |
 | --- | --- | --- |
-| fields of an operation | 10,000 | `with_max_query_fields` |
-| fields nested in each other | 250 | `with_max_query_depth` |
+| fields of an operation | 2,000 | `with_max_query_fields` |
+| fields nested in each other | 50 | `with_max_query_depth` |
 | memory for the arguments of an operation | 32 MiB | `with_max_argument_bytes` |
 | questions about the schema | allowed, up to 500 fields and two lists such as `types` and `fields` within each other | `with_introspection(false)` refuses them |
 | fragments with `@defer` | 100 | none |
