@@ -10,12 +10,13 @@
 <a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
 </header>
 <script>
-// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+// The theme that the reader chose on the pages of the site, and light if there is none, as there.
 (function () {
+  var theme = "";
   try {
-    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
-    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
-    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+    theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
   } catch (error) {}
+  var dark = theme === "coal" || theme === "navy" || theme === "ayu";
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
 })();
 </script>
