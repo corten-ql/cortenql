@@ -38,7 +38,7 @@ use cortenql_graphql::selections_parser::{
     ENTRY_POINT_FRAGMENT_NAME,
 };
 use futures_util::future::{BoxFuture, FutureExt};
-use futures_util::stream::{self, StreamExt};
+use futures_util::stream::{self, BoxStream, StreamExt};
 
 use crate::runtime::variables_provider_executor::VariablesProviderExecutor;
 
@@ -254,12 +254,26 @@ where
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<FieldResults, Throwable> {
         let selector = single(selectors)?;
-        let resolve = async {
-            let context = executor.context(context, selector)?;
-            let value = handle_module_errors_async(self.name, async { (self.function)(context.clone()).await });
-            value.await?.to_engine(&context)
-        };
-        Ok(FieldResults::from_iter([(selector.clone(), resolve.await)]))
+        let result = self.resolve_field(executor, selector, context).await;
+        Ok(FieldResults::from_iter([(selector.clone(), result)]))
+    }
+}
+
+impl<R> Unbatched<R> {
+    /// Calls the resolver for one object, and gives the value of the field for the engine.
+    async fn resolve_field<F: UnbatchedField, O>(
+        &self,
+        executor: &FieldExecutor<F, Self>,
+        selector: &FieldSelector,
+        engine: &Arc<dyn EngineExecutionContext>,
+    ) -> Result<EngineValue, Throwable>
+    where
+        R: Fn(FieldContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = FieldResult<F>> + Send,
+    {
+        let context = executor.context(engine, selector)?;
+        let value = handle_module_errors_async(self.name, async { (self.function)(context.clone()).await }).await?;
+        value.to_engine(&context)
     }
 }
 
@@ -292,22 +306,47 @@ where
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<FieldResults, Throwable> {
         let selector = single(selectors)?;
-        let start = async {
-            let context = ResolverContext::new(context.clone(), executor.fragments.clone());
-            let context = SubscriptionContext::<F>::new(context, selector)?;
-            let events =
-                handle_module_errors_async(self.name, async { (self.function)(context.clone()).await }).await?;
-            context.stream_runs();
-            let events = stream::try_unfold((events, context), |(mut events, context)| async {
-                // The stream is code of the module too, and it can panic.
-                let next = async { events.next().await.transpose() };
-                let Some(event) = handle_module_errors_async(self.name, next).await? else { return Ok(None) };
-                Ok(Some((event.to_engine(&context)?, (events, context))))
-            });
-            Ok(EventSource::value(events.boxed()))
-        };
-        Ok(FieldResults::from_iter([(selector.clone(), start.await)]))
+        let result = self.subscribe(executor, selector, context).await;
+        Ok(FieldResults::from_iter([(selector.clone(), result)]))
     }
+}
+
+impl<R> Subscribing<R> {
+    /// Calls the resolver, and gives its stream of events for the engine.
+    async fn subscribe<F: SubscriptionField, O>(
+        &self,
+        executor: &FieldExecutor<F, Self>,
+        selector: &FieldSelector,
+        engine: &Arc<dyn EngineExecutionContext>,
+    ) -> Result<EngineValue, Throwable>
+    where
+        R: Fn(SubscriptionContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = SubscriptionResult<F>> + Send,
+    {
+        let context = ResolverContext::new(engine.clone(), executor.fragments.clone());
+        let context = SubscriptionContext::<F>::new(context, selector)?;
+        let events = handle_module_errors_async(self.name, async { (self.function)(context.clone()).await }).await?;
+        context.stream_runs();
+
+        let name = self.name;
+        let values = stream::try_unfold((events, context), move |(mut events, context)| async move {
+            let value = next_event::<F>(name, &mut events, &context).await?;
+            Ok(value.map(|value| (value, (events, context))))
+        });
+        Ok(EventSource::value(values.boxed()))
+    }
+}
+
+/// Waits for the next event of a subscription, and gives its value for the engine. `None` if the stream has ended.
+async fn next_event<F: SubscriptionField>(
+    resolver_name: &str,
+    events: &mut BoxStream<'static, FieldResult<F>>,
+    context: &SubscriptionContext<F>,
+) -> Result<Option<EngineValue>, Throwable> {
+    // The stream is code of the module too, and it can panic.
+    let next = handle_module_errors_async(resolver_name, async { events.next().await.transpose() }).await?;
+    let Some(event) = next else { return Ok(None) };
+    Ok(Some(event.to_engine(context)?))
 }
 
 impl<R> Clone for Subscribing<R> {
@@ -348,26 +387,21 @@ where
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<FieldResults, Throwable> {
-        let (id, count) = (&executor.id, selectors.len());
-        let contexts: Result<Vec<_>, Throwable> = selectors
-            .iter()
-            .map(|selector| executor.context(&invocation_context_for(context, &**selector)?, selector))
-            .collect();
-        let contexts = contexts?;
-        let results = handle_module_errors_async(self.name, async { (self.function)(contexts.clone()).await });
-        let results = results.await?;
-        if results.len() != count {
-            let message = format!(
-                "The batchResolve function in the field resolver for {id} was given a batch of size {count} but \
-                 returned {} elements",
-                results.len()
-            );
-            return Err(ResolverException::new(UsageException::new(message, None).into(), id).into());
+        let mut contexts = Vec::with_capacity(selectors.len());
+        for selector in selectors {
+            let engine = invocation_context_for(context, &**selector)?;
+            contexts.push(executor.context(&engine, selector)?);
         }
-        let results = results.into_iter().zip(&contexts).map(|(value, context)| -> Result<EngineValue, Throwable> {
-            value.and_then(|value| value.to_engine(context)).map_err(|error| attributed_to_resolver(error, id))
-        });
-        Ok(selectors.iter().cloned().zip(results).collect())
+        let values = handle_module_errors_async(self.name, async { (self.function)(contexts.clone()).await }).await?;
+        check_batch_size(&executor.id, selectors.len(), values.len())?;
+
+        let mut results = FieldResults::default();
+        for ((selector, context), value) in selectors.iter().zip(&contexts).zip(values) {
+            let result = value.and_then(|value| value.to_engine(context));
+            let result = result.map_err(|error| attributed_to_resolver(error, &executor.id));
+            results.insert(selector.clone(), result);
+        }
+        Ok(results)
     }
 }
 
@@ -375,6 +409,18 @@ impl<R> Clone for Batched<R> {
     fn clone(&self) -> Self {
         Self { name: self.name, function: self.function.clone() }
     }
+}
+
+/// Fails if a batch resolver did not return one value for each object that it was given.
+fn check_batch_size(resolver: &str, given: usize, returned: usize) -> Result<(), Throwable> {
+    if given == returned {
+        return Ok(());
+    }
+    let message = format!(
+        "The batchResolve function in the field resolver for {resolver} was given a batch of size {given} but \
+         returned {returned} elements"
+    );
+    Err(ResolverException::new(UsageException::new(message, None).into(), resolver).into())
 }
 
 /// Wraps the failure of one item of a batch as a failure of the resolver, unless it is already classified or
