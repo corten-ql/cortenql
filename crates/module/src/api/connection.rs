@@ -95,19 +95,8 @@ pub trait ConnectionBuilder: Sized {
         has_next_page: bool,
         has_previous_page: bool,
     ) -> Self {
-        let builder = self.object_builder();
-        let cursors = handle_framework_errors("ConnectionBuilder.fromEdges", || {
-            let start_cursor = edges.first().map(|edge| cursor(edge.base())).transpose()?;
-            let end_cursor = edges.last().map(|edge| cursor(edge.base())).transpose()?;
-            Ok([start_cursor, end_cursor])
-        });
-        match cursors {
-            Ok(cursors) => {
-                let has_next_page = has_next_page && !edges.is_empty();
-                put_page(builder, edges, has_next_page, has_previous_page, cursors);
-            }
-            Err(error) => builder.fail(error),
-        }
+        let page = page_of_edges(edges, has_next_page, has_previous_page);
+        put_page(self.object_builder(), page);
         self
     }
 
@@ -124,24 +113,14 @@ pub trait ConnectionBuilder: Sized {
         has_next_page: bool,
         build_node: impl FnMut(I) -> Result<Option<Node<Self::Connection>>, Throwable>,
     ) -> Self {
-        let offset_limit = arguments.requires_total_count_for_offset_limit().and_then(|requires_total_count| {
-            if requires_total_count {
-                return Err(invalid(
-                    "from_slice cannot resolve the offset for backward pagination with only `last` (no `before`): \
-                     the offset depends on the backend's total item count. Resolve the offset with \
-                     arguments.to_offset_limit_with_total(total_count, ..) and pass it to from_slice_at."
-                        .into(),
-                ));
-            }
-            arguments.to_offset_limit(DEFAULT_PAGE_SIZE)
-        });
-        match offset_limit {
-            Ok(offset_limit) => self.from_slice_at(offset_limit, items, has_next_page, build_node),
+        let offset_limit = match offset_limit_without_total(arguments) {
+            Ok(offset_limit) => offset_limit,
             Err(error) => {
                 self.object_builder().fail(error);
-                self
+                return self;
             }
-        }
+        };
+        self.from_slice_at(offset_limit, items, has_next_page, build_node)
     }
 
     /// Like [`from_slice`](Self::from_slice), for an offset that was already determined, for example with
@@ -151,46 +130,12 @@ pub trait ConnectionBuilder: Sized {
         offset_limit: OffsetLimit,
         items: impl IntoIterator<Item = I>,
         has_next_page: bool,
-        mut build_node: impl FnMut(I) -> Result<Option<Node<Self::Connection>>, Throwable>,
+        build_node: impl FnMut(I) -> Result<Option<Node<Self::Connection>>, Throwable>,
     ) -> Self {
-        let OffsetLimit { offset, limit } = offset_limit;
         let context = self.object_builder().context().clone();
-        let build_edges = || {
-            if offset < 0 {
-                return Err(invalid(format!(
-                    "from_slice requires a resolved, non-negative offset, got: {offset}. For backward pagination with \
-                     only `last`, resolve it via arguments.to_offset_limit_with_total(total_count, ..) before fetching \
-                     the slice."
-                )));
-            }
-            let (mut edges, mut left_out) = (vec![], [None, None]);
-            for (position, item) in (offset..=i32::MAX).zip(items.into_iter().take(limit.max(0) as usize)) {
-                let Some(node) = build_node(item)? else {
-                    let cursor = OffsetCursor::from_offset(position)?.0;
-                    left_out = [left_out[0].take().or_else(|| Some(cursor.clone())), Some(cursor)];
-                    continue;
-                };
-                let mut edge = ObjectBuilder::<<Self::Connection as Connection>::Edge>::new(&context);
-                edge.put("node", node);
-                edge.put("cursor", OffsetCursor::from_offset(position)?.0);
-                edges.push(edge.build()?);
-            }
-            Ok((edges, left_out))
-        };
-        match build_edges() {
-            Ok((edges, left_out)) if edges.is_empty() => {
-                // Without a cursor, the client could not ask for the other pages.
-                let has_cursors = left_out[0].is_some();
-                let (has_next_page, has_previous_page) = (has_cursors && has_next_page, has_cursors && offset > 0);
-                put_page(self.object_builder(), edges, has_next_page, has_previous_page, left_out);
-                self
-            }
-            Ok((edges, _)) => self.from_edges(edges, has_next_page, offset > 0),
-            Err(error) => {
-                self.object_builder().fail(error);
-                self
-            }
-        }
+        let page = build_page(&context, offset_limit, items, has_next_page, build_node);
+        put_page(self.object_builder(), page);
+        self
     }
 
     /// Takes the page that the arguments ask for out of the list of all items, and works out whether there is a
@@ -218,16 +163,101 @@ pub trait ConnectionBuilder: Sized {
     }
 }
 
-/// Sets the edges and the page info of a connection. The cursors are the start and the end cursor.
-fn put_page<C: Connection>(
-    builder: &mut ObjectBuilder<C>,
+/// One page of a connection, before it is written to the builder.
+struct Page<C: Connection> {
     edges: Vec<C::Edge>,
     has_next_page: bool,
     has_previous_page: bool,
-    cursors: [Option<String>; 2],
-) {
-    let page_info = page_info(builder.context(), has_next_page, has_previous_page, cursors);
-    builder.put("edges", edges);
+    start_cursor: Option<String>,
+    end_cursor: Option<String>,
+}
+
+/// The offset and limit of the arguments for a page that was already fetched. Fails if the arguments are invalid, or if
+/// the offset depends on the number of all items.
+fn offset_limit_without_total(arguments: &impl ConnectionArguments) -> Result<OffsetLimit, Throwable> {
+    if arguments.requires_total_count_for_offset_limit()? {
+        return Err(invalid(
+            "from_slice cannot resolve the offset for backward pagination with only `last` (no `before`): \
+             the offset depends on the backend's total item count. Resolve the offset with \
+             arguments.to_offset_limit_with_total(total_count, ..) and pass it to from_slice_at."
+                .into(),
+        ));
+    }
+    arguments.to_offset_limit(DEFAULT_PAGE_SIZE)
+}
+
+/// Builds the nodes and the edges of a page. Fails if the offset is negative or if `build_node` fails.
+fn build_page<C: Connection, I>(
+    context: &Context,
+    OffsetLimit { offset, limit }: OffsetLimit,
+    items: impl IntoIterator<Item = I>,
+    has_next_page: bool,
+    mut build_node: impl FnMut(I) -> Result<Option<Node<C>>, Throwable>,
+) -> Result<Page<C>, Throwable> {
+    if offset < 0 {
+        return Err(invalid(format!(
+            "from_slice requires a resolved, non-negative offset, got: {offset}. For backward pagination with \
+             only `last`, resolve it via arguments.to_offset_limit_with_total(total_count, ..) before fetching \
+             the slice."
+        )));
+    }
+    let mut edges = vec![];
+    let mut cursors_without_node = vec![];
+    let items = items.into_iter().take(limit.max(0) as usize);
+    for (position, item) in (offset..=i32::MAX).zip(items) {
+        let node = build_node(item)?;
+        let cursor = OffsetCursor::from_offset(position)?.0;
+        match node {
+            Some(node) => edges.push(build_edge::<C>(context, node, cursor)?),
+            None => cursors_without_node.push(cursor),
+        }
+    }
+    let has_previous_page = offset > 0;
+    if !edges.is_empty() {
+        return page_of_edges(edges, has_next_page, has_previous_page);
+    }
+    // Without a cursor, the client could not ask for the other pages.
+    let has_cursors = !cursors_without_node.is_empty();
+    Ok(Page {
+        edges,
+        has_next_page: has_cursors && has_next_page,
+        has_previous_page: has_cursors && has_previous_page,
+        start_cursor: cursors_without_node.first().cloned(),
+        end_cursor: cursors_without_node.last().cloned(),
+    })
+}
+
+/// An edge with its two fields.
+fn build_edge<C: Connection>(context: &Context, node: Node<C>, cursor: String) -> Result<C::Edge, Throwable> {
+    let mut edge = ObjectBuilder::<C::Edge>::new(context);
+    edge.put("node", node);
+    edge.put("cursor", cursor);
+    edge.build()
+}
+
+/// The page with these edges. Its cursors are those of the first and the last edge. Fails if one of them has none.
+fn page_of_edges<C: Connection>(
+    edges: Vec<C::Edge>,
+    has_next_page: bool,
+    has_previous_page: bool,
+) -> Result<Page<C>, Throwable> {
+    handle_framework_errors("ConnectionBuilder.fromEdges", || {
+        let start_cursor = edges.first().map(|edge| cursor(edge.base())).transpose()?;
+        let end_cursor = edges.last().map(|edge| cursor(edge.base())).transpose()?;
+        // Without a cursor, the client could not ask for the next page.
+        let has_next_page = has_next_page && !edges.is_empty();
+        Ok(Page { edges, has_next_page, has_previous_page, start_cursor, end_cursor })
+    })
+}
+
+/// Sets the edges and the page info of a connection. If there is no page, `build()` fails with its error.
+fn put_page<C: Connection>(builder: &mut ObjectBuilder<C>, page: Result<Page<C>, Throwable>) {
+    let page = match page {
+        Ok(page) => page,
+        Err(error) => return builder.fail(error),
+    };
+    let page_info = page_info(builder.context(), &page);
+    builder.put("edges", page.edges);
     match page_info {
         Ok(page_info) => builder.put("pageInfo", PageInfo(page_info)),
         Err(error) => builder.fail(error),
@@ -257,17 +287,12 @@ impl OutputValue for PageInfo {
     }
 }
 
-/// A `PageInfo` object with these values. The cursors are the start and the end cursor.
-fn page_info(
-    context: &Context,
-    has_next_page: bool,
-    has_previous_page: bool,
-    cursors: [Option<String>; 2],
-) -> Result<EngineValue, Throwable> {
-    let [start_cursor, end_cursor] = cursors.map(serde_json::Value::from);
+/// The `PageInfo` object of a page.
+fn page_info<C: Connection>(context: &Context, page: &Page<C>) -> Result<EngineValue, Throwable> {
     let mut builder = EngineObjectDataBuilder::from(context.object_type("PageInfo")?);
-    builder.put("hasNextPage", serde_json::Value::from(has_next_page));
-    builder.put("hasPreviousPage", serde_json::Value::from(has_previous_page));
-    builder.put("startCursor", start_cursor).put("endCursor", end_cursor);
+    builder.put("hasNextPage", serde_json::Value::from(page.has_next_page));
+    builder.put("hasPreviousPage", serde_json::Value::from(page.has_previous_page));
+    builder.put("startCursor", serde_json::Value::from(page.start_cursor.clone()));
+    builder.put("endCursor", serde_json::Value::from(page.end_cursor.clone()));
     Ok(builder.into_object().into())
 }
