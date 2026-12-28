@@ -22,6 +22,11 @@ use crate::api::JsonMap;
 
 /// What module APIs can reach while a request executes.
 ///
+/// The engine has one implementation, and still this must be a trait. Every resolver holds a context, so the compiler
+/// checks in the package of each module that a context can go to another thread. Behind `dyn` that is promised here.
+/// Without it, the compiler goes through all types of the engine each time, which is more than its default limit
+/// (`recursion_limit`) allows.
+///
 /// The schemas are shared between requests, the request context belongs to one
 /// request, and the [`field_scope`](Self::field_scope) changes from field to field.
 pub trait EngineExecutionContext: Any + Send + Sync {
