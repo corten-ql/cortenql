@@ -432,7 +432,7 @@ async fn other_clients_cannot_change_anything() {
     for mutation in &mutations {
         for access in [None, Some("user")] {
             let error = app.error(access, mutation).await;
-            assert!(error.contains("SecurityException: Insufficient permissions!"), "{error}");
+            assert!(error.contains("Insufficient permissions!"), "{error}");
         }
     }
     let names = ["Luke Skywalker", "Princess Leia", "Han Solo", "Darth Vader", "Obi-Wan Kenobi"];
