@@ -211,8 +211,11 @@ impl Told {
                 }
             }
             for (on, syntax) in &by_type {
-                // The field of an interface is also that of the types that implement it.
-                if by_type.keys().any(|other| schema.is_subtype(other, on)) {
+                // The field of an interface is also that of the types that implement it, unless it has other arguments.
+                let is_same = |(other, it): (&Name, &Node<ast::Field>)| {
+                    schema.is_subtype(other, on) && it.arguments == syntax.arguments
+                };
+                if by_type.iter().any(is_same) {
                     continue;
                 }
                 *written += 1;
@@ -260,16 +263,18 @@ impl Told {
 ///
 /// The client chooses its aliases without knowing what resolvers and access checks require. If it calls the email
 /// `name`, and a resolver requires the name, a resolver that is told both could only give a value for one of them.
+/// The same holds for one field with two sets of arguments, one on an interface and one on a type that implements it.
 #[derive(Default)]
-struct ResponseNames(HashMap<Name, Vec<(Name, Name)>>);
+struct ResponseNames(HashMap<Name, Vec<(Name, Node<ast::Field>)>>);
 impl ResponseNames {
-    /// Adds a field that is selected on this type. Gives a new alias for it if another field has its name already.
+    /// Adds a field that is selected on this type. Gives a new alias for it if another field has its name already, or
+    /// the same one with other arguments.
     fn alias_for(&mut self, schema: &Schema, on: &Name, field: &Node<ast::Field>) -> Option<Name> {
-        let is_free = |others: &Vec<(Name, Name)>| {
+        let is_free = |others: &Vec<(Name, Node<ast::Field>)>| {
             others.iter().all(|(other_on, other)| {
                 // An object only has the fields of its own type.
                 let is_apart = other_on != on && [on, other_on].iter().all(|it| schema.get_object(it).is_some());
-                *other == field.name || is_apart
+                (other.name == field.name && other.arguments == field.arguments) || is_apart
             })
         };
         let name = field.response_name();
@@ -280,7 +285,7 @@ impl ResponseNames {
             }
             alias = Some(Name::new_unchecked(&format!("{name}_{number}")));
         }
-        self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default().push((on.clone(), field.name.clone()));
+        self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default().push((on.clone(), field.clone()));
         alias
     }
 }

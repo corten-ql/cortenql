@@ -477,3 +477,43 @@ async fn type_checker_of_an_object_that_another_resolver_gives() {
         .engine();
     engine.assert_data("{ bar { __typename } }", json!({ "bar": { "__typename": "Bar" } })).await;
 }
+
+/// The client asks for the size on the type, and an access check asks for another one on the interface.
+#[tokio::test]
+async fn a_field_has_other_arguments_on_an_interface_than_on_its_type() {
+    let fields = "picture(size: Int): String";
+    let sdl = format!(
+        "extend type Query {{ hero: Hero }} interface Hero {{ {fields} }}
+        type Human implements Hero {{ {fields} }} type Droid implements Hero {{ {fields} }}"
+    );
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let writer = told.clone();
+    let hero = selective(move |call| {
+        let selections = call.selections.as_ref().unwrap();
+        let size = |type_name: &str, name: &str| {
+            let arguments = selections.arguments_of_selection(type_name, name).unwrap();
+            arguments.map(|arguments| arguments["size"].clone())
+        };
+        *writer.lock().unwrap() =
+            ["Human", "Droid"].map(|it| ["picture", "picture_2"].map(|name| size(it, name))).to_vec();
+        Ok(call.new_object("Human", json!({})))
+    });
+    let picture = || Resolver::new(|call| async move { call.args.json("size") });
+    let check = Checker::allowing().requiring("key", required("Query", "hero { picture(size: 10) }"));
+    let engine = module(&sdl)
+        .field("Query.hero", hero)
+        .checker("Query.hero", check)
+        .field("Human.picture", picture())
+        .field("Droid.picture", picture())
+        .engine();
+    let (ten, twenty) = (Some(json!(10)), Some(json!(20)));
+    let both = [[twenty.clone(), ten.clone()], [None, ten.clone()]];
+    for (query, expected) in [
+        ("{ hero { ... on Human { picture(size: 20) } } }", both),
+        ("{ hero { ... on Human { picture(size: 10) } } }", [[ten.clone(), None], [ten, None]]),
+    ] {
+        let result = engine.run(query).await;
+        assert_eq!(Vec::<String>::new(), errors(&result), "{query}");
+        assert_eq!(expected.to_vec(), *told.lock().unwrap(), "{query}");
+    }
+}
