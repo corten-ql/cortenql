@@ -17,12 +17,12 @@
 
 .light,
 html:not(.coal):not(.navy):not(.ayu) {
-  --bg: #efe5d2;
+  --bg: #f3ecdd;
   --fg: #2a2420;
   --muted: #62564c;
-  --line: #d8ccb5;
-  --raised: #f8f1e3;
-  --sunken: #e5dac4;
+  --line: #ded4c1;
+  --raised: #fbf6eb;
+  --sunken: #eae1cf;
   --accent: #b4532a;
   --accent-fg: #fff;
   --accent-soft: rgba(180, 83, 42, 0.1);
@@ -33,7 +33,7 @@ html:not(.coal):not(.navy):not(.ayu) {
   --sidebar-non-existant: #a89e92;
   --sidebar-active: var(--fg);
   --sidebar-spacer: var(--line);
-  --scrollbar: #bfb298;
+  --scrollbar: #c7bca6;
   --icons: #62564c;
   --icons-hover: #2a2420;
   --links: #a44a24;
