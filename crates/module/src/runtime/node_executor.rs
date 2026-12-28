@@ -121,7 +121,7 @@ fn with_requested_id(
 }
 
 /// Only an object that was built can be the result of a node resolver.
-fn unwrap<T: Object>(node: T) -> NodeResult {
+fn data_of_built_node<T: Object>(node: T) -> NodeResult {
     match node.base().engine_object() {
         EngineObjectRef::Data(data) => Ok(data.clone()),
         EngineObjectRef::Node(_) => {
@@ -155,7 +155,7 @@ where
         let resolve = async {
             let context = executor.context(context, selector)?;
             let node = handle_module_errors_async(T::NAME, async { (self.function)(context).await }).await?;
-            unwrap(node).map_err(|error| {
+            data_of_built_node(node).map_err(|error| {
                 if is_module_error(&error) {
                     ResolverException::new(error, T::NAME).into()
                 } else {
@@ -191,8 +191,9 @@ where
             })
             .collect();
         let invoke = |contexts: Vec<NodeContext<T>>| (self.function)(contexts);
-        let unwrap =
-            |node: Result<T, Throwable>| node.and_then(unwrap).map_err(|error| attributed_to_resolver(error, T::NAME));
-        Ok(execute_node_batch(inputs?, T::NAME, invoke, unwrap).await)
+        let to_engine = |node: Result<T, Throwable>| {
+            node.and_then(data_of_built_node).map_err(|error| attributed_to_resolver(error, T::NAME))
+        };
+        Ok(execute_node_batch(inputs?, T::NAME, invoke, to_engine).await)
     }
 }
