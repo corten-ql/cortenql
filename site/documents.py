@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GITHUB = "https://github.com/corten-ql/cortenql"
 DOCUMENT = re.compile(r"^\{\{#document ([^}#]+)(?:#([^}]+))?\}\}$", re.M)
 LINK = re.compile(r"\]\(([^()\s]+)\)")
-PICTURE = re.compile(r'\b(src|srcset)="([^":]+)"')
+PICTURE = re.compile(r'\bsrc="([^":]+)"')
 FENCE = re.compile(r"(^```.*?^```[ ]*$)", re.M | re.S)
 
 
@@ -66,11 +66,11 @@ def document(path, title, page, pages):
         return f"]({url}{'#' + anchor if anchor else ''})"
 
     def picture(match):
-        target = (ROOT / path).parent.joinpath(match[2]).resolve()
+        target = (ROOT / path).parent.joinpath(match[1]).resolve()
         source = ROOT / "site/src"
         if not target.is_file() or source not in target.parents:
-            raise SystemExit(f"documents.py: a picture '{match[2]}', which is not in site/src")
-        return f'{match[1]}="{relative(target.relative_to(source).as_posix(), page)}"'
+            raise SystemExit(f"documents.py: a picture '{match[1]}', which is not in site/src")
+        return f'src="{relative(target.relative_to(source).as_posix(), page)}"'
 
     return outside_code(text, lambda part: PICTURE.sub(picture, LINK.sub(link, part))).strip()
 

@@ -9,10 +9,7 @@
 
 CortenQL is a GraphQL framework for Rust that lets several teams build one service. Each team writes a *module*: a Rust library with its part of the schema and the resolvers that get the data. CortenQL puts the modules together and answers the queries.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/src/images/how-it-works-dark.svg">
-  <img src="site/src/images/how-it-works-light.svg" alt="A client sends a query to the engine. The engine checks it, plans it, runs the resolvers of the modules and builds the answer. A resolver reads its data from a database or a service, and can ask the engine for more.">
-</picture>
+<img src="site/src/images/how-it-works.svg" alt="A client sends a query to the engine. The engine checks it, plans it, runs the resolvers of the modules and builds the answer. A resolver reads its data from a database or a service, and can ask the engine for more.">
 
 The engine plans each query before it runs it. If a resolver needs data of another team, it asks the engine and not the other team's code. [How CortenQL works](docs/how-it-works.md) follows one query through these steps.
 
