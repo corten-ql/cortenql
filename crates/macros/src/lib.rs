@@ -172,7 +172,7 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 #[proc_macro_attribute]
 pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
-    fragment::expand(arguments.into(), item.into()).into()
+    fragment::register_fragments(arguments.into(), item.into()).into()
 }
 
 /// Makes a service for the [resolvers](macro@resolver) of the module that have a parameter of its type, so that nobody
