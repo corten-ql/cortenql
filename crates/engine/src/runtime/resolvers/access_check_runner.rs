@@ -107,13 +107,7 @@ pub fn combine_with_type_check(
     field_type: &Type,
     field_result: impl FnOnce() -> Outcome<Value<Arc<FieldResolutionResult>>>,
 ) -> Outcome<CheckValue> {
-    let Type::Named(type_name) = field_type else { return Ok(field_check) };
-    let can_have_check = match parameters.schema().schema().types.get(type_name) {
-        Some(ExtendedType::Object(_)) => parameters.request.dispatcher_registry.type_checker(type_name).is_some(),
-        Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => true,
-        _ => false,
-    };
-    if !can_have_check {
+    if !can_have_type_check(parameters, field_type) {
         return Ok(field_check);
     }
     let (parameters, environment) = (parameters.clone(), environment.clone());
@@ -134,23 +128,39 @@ pub fn combine_with_type_check(
             }
         };
         let type_check = type_check(&parameters, &environment, object, &result)?;
-        if is_unchecked(&type_check) {
-            return Ok(field_check);
-        }
-        if is_unchecked(&field_check) {
-            return Ok(type_check);
-        }
-        field_check.and_then(|field_result| {
-            type_check.map(move |type_result| match (type_result, field_result) {
-                (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {
-                    Ok(SlotValue::Checker(type_result.combine(&field_result)))
-                }
-                _ => Err(internal_error("Expected non-null field and type checker results")),
-            })
-        })
+        both_checks(field_check, type_check)
     })?;
     // The check starts when the object is there, also if nobody asks for the check yet.
     Ok(if is_for_check { check } else { scope.drive(check) })
+}
+
+/// Whether the value of a field can be an object whose type has a checker. Which type an interface or a union gives
+/// is only known at runtime.
+fn can_have_type_check(parameters: &ExecutionParameters, field_type: &Type) -> bool {
+    let Type::Named(type_name) = field_type else { return false };
+    match parameters.schema().schema().types.get(type_name) {
+        Some(ExtendedType::Object(_)) => parameters.request.dispatcher_registry.type_checker(type_name).is_some(),
+        Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => true,
+        _ => false,
+    }
+}
+
+/// One check that stands for both. If only one of them exists, it is that one.
+fn both_checks(field_check: CheckValue, type_check: CheckValue) -> Outcome<CheckValue> {
+    if is_unchecked(&type_check) {
+        return Ok(field_check);
+    }
+    if is_unchecked(&field_check) {
+        return Ok(type_check);
+    }
+    field_check.and_then(|field_result| {
+        type_check.map(move |type_result| match (type_result, field_result) {
+            (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {
+                Ok(SlotValue::Checker(type_result.combine(&field_result)))
+            }
+            _ => Err(internal_error("Expected non-null field and type checker results")),
+        })
+    })
 }
 
 /// Builds the data factories for the required selections of `checker`, and starts it in the request scope.
