@@ -36,6 +36,7 @@ type Film implements Node @resolver {
   summary: String @resolver
   rating: Float @resolver(isBatching: true)
   notes: BackingData @backingData(class: "crate::tests::Notes")
+  sources: BackingData! @backingData(class: "crate::tests::Notes")
 }
 
 interface Character implements Node {

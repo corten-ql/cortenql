@@ -109,6 +109,11 @@ pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Val
 fn wrong_value(ty: &dyn std::fmt::Display, value: &dyn std::fmt::Debug) -> Throwable {
     usage_error(format!("Got value {value:?} for type {ty}"))
 }
+/// Whether an object can have null for this type here. JSON always has null for backing data, which only its module
+/// understands. So an object that was read from JSON has it too, and can be written again.
+fn can_be_null(ty: &Type) -> bool {
+    !ty.is_non_null() || ty.inner_named_type() == "BackingData" && !ty.is_list()
+}
 fn as_object<'a>(ty: &Name, json: &'a Value) -> Result<&'a JsonMap, Throwable> {
     json.as_object().ok_or_else(|| wrong_value(ty, json))
 }
@@ -156,9 +161,7 @@ impl Mapper<'_> {
         selections: Option<&dyn EngineSelectionSet>,
     ) -> Result<EngineValue, Throwable> {
         if json.is_null() {
-            // `object_to_json` writes null for backing data, which only its module understands.
-            let is_allowed = !ty.is_non_null() || ty.inner_named_type() == "BackingData" && !ty.is_list();
-            return if is_allowed { Ok(EngineValue::Null) } else { Err(null_for_non_null(ty)) };
+            return if can_be_null(ty) { Ok(EngineValue::Null) } else { Err(null_for_non_null(ty)) };
         }
         if ty.is_list() {
             let items = json.as_array().ok_or_else(|| wrong_value(ty, json))?;
@@ -202,7 +205,7 @@ impl Mapper<'_> {
         selections: Option<&dyn EngineSelectionSet>,
     ) -> Result<Value, Throwable> {
         if value.is_null() {
-            return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(Value::Null) };
+            return if can_be_null(ty) { Ok(Value::Null) } else { Err(null_for_non_null(ty)) };
         }
         if ty.is_list() {
             let EngineValue::List(items) = value else { return Err(wrong_value(ty, value)) };
