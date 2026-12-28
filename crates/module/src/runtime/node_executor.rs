@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use crate::api::object::{EngineObjectRef, Object};
-use crate::api::resolver::{BatchNodeResolver, BatchedNode, NodeResolver, ResolverNode, UnbatchedNode};
+use crate::api::resolver::{BatchNodeContext, BatchNodeResult, BatchedNode, ResolverNode, UnbatchedNode};
 use crate::api::resolver_context::{NodeContext, ResolverContext};
 use crate::api::support::node_batch::{execute_node_batch, NodeBatchContext};
 use cortenql_engine::api::batch_execution_context::invocation_context_for;
@@ -30,8 +30,8 @@ type NodeResult = Result<Arc<dyn EngineObjectData>, Throwable>;
 pub(crate) trait NodeInvoker<T: ResolverNode>: Send + Sync + 'static {
     /// Whether the engine may pass several selectors at once.
     const IS_BATCHING: bool;
-    /// The name of the Rust type of the resolver, for its metadata.
-    fn resolver_name() -> &'static str;
+    /// The path of the function, for its metadata.
+    fn resolver_name(&self) -> &'static str;
     /// Gives one result for each selector, in order.
     fn invoke(
         &self,
@@ -53,7 +53,7 @@ pub(crate) struct NodeExecutor<T, I> {
 impl<T: ResolverNode, I: NodeInvoker<T>> NodeExecutor<T, I> {
     /// An executor that calls the resolver through `invoker`.
     pub fn new(invoker: I, fragments: Arc<FragmentDefinitions>, module: ModuleMetadata) -> Self {
-        let metadata = ResolverMetadata::new(I::resolver_name(), ResolverType::Node, Some(module));
+        let metadata = ResolverMetadata::new(invoker.resolver_name(), ResolverType::Node, Some(module));
         Self { invoker, metadata, fragments, marker: PhantomData }
     }
     /// The context that the resolver gets for one selector. Fails if the ID of the selector is not a global ID.
@@ -135,11 +135,15 @@ fn unwrap<T: Object>(node: T) -> NodeResult {
     }
 }
 
-impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
+impl<T: UnbatchedNode, R, O> NodeInvoker<T> for Unbatched<R>
+where
+    R: Fn(NodeContext<T>) -> O + Send + Sync + 'static,
+    O: Future<Output = Result<T, Throwable>> + Send,
+{
     const IS_BATCHING: bool = false;
 
-    fn resolver_name() -> &'static str {
-        R::resolver_name()
+    fn resolver_name(&self) -> &'static str {
+        self.name
     }
     async fn invoke(
         &self,
@@ -150,7 +154,7 @@ impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
         let selector = single(selectors)?;
         let resolve = async {
             let context = executor.context(context, selector)?;
-            let node = handle_module_errors_async(T::NAME, async { self.0.resolve(context).await }).await?;
+            let node = handle_module_errors_async(T::NAME, async { (self.function)(context).await }).await?;
             unwrap(node).map_err(|error| {
                 if is_module_error(&error) {
                     ResolverException::new(error, T::NAME).into()
@@ -163,11 +167,15 @@ impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
     }
 }
 
-impl<T: BatchedNode, R: BatchNodeResolver<T>> NodeInvoker<T> for Batched<R> {
+impl<T: BatchedNode, R, O> NodeInvoker<T> for Batched<R>
+where
+    R: Fn(BatchNodeContext<T>) -> O + Send + Sync + 'static,
+    O: Future<Output = BatchNodeResult<T>> + Send,
+{
     const IS_BATCHING: bool = true;
 
-    fn resolver_name() -> &'static str {
-        R::resolver_name()
+    fn resolver_name(&self) -> &'static str {
+        self.name
     }
     async fn invoke(
         &self,
@@ -182,7 +190,7 @@ impl<T: BatchedNode, R: BatchNodeResolver<T>> NodeInvoker<T> for Batched<R> {
                 Ok(NodeBatchContext { internal_id: context.id().internal_id().to_owned(), context })
             })
             .collect();
-        let invoke = |contexts: Vec<NodeContext<T>>| self.0.batch_resolve(contexts);
+        let invoke = |contexts: Vec<NodeContext<T>>| (self.function)(contexts);
         let unwrap =
             |node: Result<T, Throwable>| node.and_then(unwrap).map_err(|error| attributed_to_resolver(error, T::NAME));
         Ok(execute_node_batch(inputs?, T::NAME, invoke, unwrap).await)

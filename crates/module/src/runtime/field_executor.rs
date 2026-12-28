@@ -10,8 +10,8 @@ use std::sync::Arc;
 use crate::api::output_value::OutputValue;
 use crate::api::reflect::{Field, GraphQLType};
 use crate::api::resolver::{
-    BatchFieldResolver, BatchedField, FieldResolver, ResolverField, SubscriptionField, SubscriptionResolver,
-    UnbatchedField, VariablesProvider,
+    BatchFieldContext, BatchFieldResult, BatchedField, FieldResult, ResolverField, SubscriptionField,
+    SubscriptionResult, UnbatchedField, VariablesProvider,
 };
 use crate::api::resolver_context::{FieldContext, ResolverContext, SubscriptionContext};
 use apollo_compiler::ast::{Definition, Document};
@@ -46,8 +46,8 @@ use crate::runtime::variables_provider_executor::VariablesProviderExecutor;
 pub(crate) trait FieldInvoker<F: ResolverField>: Send + Sync + 'static {
     /// Whether the engine may pass several selectors at once.
     const IS_BATCHING: bool;
-    /// The name of the Rust type of the resolver, for metadata and the attribution of errors.
-    fn resolver_name() -> &'static str;
+    /// The path of the function, for metadata and the attribution of errors.
+    fn resolver_name(&self) -> &'static str;
     /// Calls the resolver and gives a result for each selector. `Err` fails all of them.
     fn invoke(
         &self,
@@ -84,7 +84,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         fragments: Arc<FragmentDefinitions>,
         module: ModuleMetadata,
     ) -> Result<Self, Throwable> {
-        let name = I::resolver_name();
+        let name = invoker.resolver_name();
         let parse = |type_name: &str, fragment: Option<&str>| {
             let is_query = type_name == <F::Query as GraphQLType>::NAME;
             fragment.map(|fragment| parse_requirement(type_name, is_query, fragment, &fragments)).transpose()
@@ -218,12 +218,20 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecut
 
 // Derived implementations of `Clone` would ask the same of `R`.
 /// Calls a resolver for one object or node at a time.
-pub(crate) struct Unbatched<R>(pub Arc<R>);
-impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
+pub(crate) struct Unbatched<R> {
+    /// The path of the function.
+    pub name: &'static str,
+    pub function: Arc<R>,
+}
+impl<F: UnbatchedField, R, O> FieldInvoker<F> for Unbatched<R>
+where
+    R: Fn(FieldContext<F>) -> O + Send + Sync + 'static,
+    O: Future<Output = FieldResult<F>> + Send,
+{
     const IS_BATCHING: bool = false;
 
-    fn resolver_name() -> &'static str {
-        R::resolver_name()
+    fn resolver_name(&self) -> &'static str {
+        self.name
     }
     async fn invoke(
         &self,
@@ -234,7 +242,7 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
         let selector = single(selectors)?;
         let resolve = async {
             let context = executor.context(context, selector)?;
-            let value = handle_module_errors_async(R::resolver_name(), async { self.0.resolve(context.clone()).await });
+            let value = handle_module_errors_async(self.name, async { (self.function)(context.clone()).await });
             value.await?.to_engine(&context)
         };
         Ok(FieldResults::from_iter([(selector.clone(), resolve.await)]))
@@ -243,17 +251,25 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
 
 impl<R> Clone for Unbatched<R> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { name: self.name, function: self.function.clone() }
     }
 }
 
 /// Calls the resolver of a subscription field, which gives a stream of events.
-pub(crate) struct Subscribing<R>(pub Arc<R>);
-impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subscribing<R> {
+pub(crate) struct Subscribing<R> {
+    /// The path of the function.
+    pub name: &'static str,
+    pub function: Arc<R>,
+}
+impl<F: SubscriptionField, R, O> FieldInvoker<F> for Subscribing<R>
+where
+    R: Fn(SubscriptionContext<F>) -> O + Send + Sync + 'static,
+    O: Future<Output = SubscriptionResult<F>> + Send,
+{
     const IS_BATCHING: bool = false;
 
-    fn resolver_name() -> &'static str {
-        R::resolver_name()
+    fn resolver_name(&self) -> &'static str {
+        self.name
     }
     async fn invoke(
         &self,
@@ -266,13 +282,12 @@ impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subsc
             let context = ResolverContext::new(context.clone(), executor.fragments.clone());
             let context = SubscriptionContext::<F>::new(context, selector)?;
             let events =
-                handle_module_errors_async(R::resolver_name(), async { self.0.subscribe(context.clone()).await })
-                    .await?;
+                handle_module_errors_async(self.name, async { (self.function)(context.clone()).await }).await?;
             context.stream_runs();
             let events = stream::try_unfold((events, context), |(mut events, context)| async {
                 // The stream is code of the module too, and it can panic.
                 let next = async { events.next().await.transpose() };
-                let Some(event) = handle_module_errors_async(R::resolver_name(), next).await? else { return Ok(None) };
+                let Some(event) = handle_module_errors_async(self.name, next).await? else { return Ok(None) };
                 Ok(Some((event.to_engine(&context)?, (events, context))))
             });
             Ok(EventSource::value(events.boxed()))
@@ -283,7 +298,7 @@ impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subsc
 
 impl<R> Clone for Subscribing<R> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { name: self.name, function: self.function.clone() }
     }
 }
 
@@ -298,12 +313,20 @@ pub(crate) fn single<T>(selectors: &[T]) -> Result<&T, Throwable> {
 }
 
 /// Calls a resolver with all objects or nodes of a batch.
-pub(crate) struct Batched<R>(pub Arc<R>);
-impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
+pub(crate) struct Batched<R> {
+    /// The path of the function.
+    pub name: &'static str,
+    pub function: Arc<R>,
+}
+impl<F: BatchedField, R, O> FieldInvoker<F> for Batched<R>
+where
+    R: Fn(BatchFieldContext<F>) -> O + Send + Sync + 'static,
+    O: Future<Output = BatchFieldResult<F>> + Send,
+{
     const IS_BATCHING: bool = true;
 
-    fn resolver_name() -> &'static str {
-        R::resolver_name()
+    fn resolver_name(&self) -> &'static str {
+        self.name
     }
     async fn invoke(
         &self,
@@ -317,8 +340,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
             .map(|selector| executor.context(&invocation_context_for(context, &**selector)?, selector))
             .collect();
         let contexts = contexts?;
-        let results =
-            handle_module_errors_async(R::resolver_name(), async { self.0.batch_resolve(contexts.clone()).await });
+        let results = handle_module_errors_async(self.name, async { (self.function)(contexts.clone()).await });
         let results = results.await?;
         if results.len() != count {
             let message = format!(
@@ -337,7 +359,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
 
 impl<R> Clone for Batched<R> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { name: self.name, function: self.function.clone() }
     }
 }
 

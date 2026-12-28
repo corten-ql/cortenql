@@ -150,10 +150,13 @@ impl ResolverArguments {
         Ok(())
     }
 
-    /// The method `requires` of a resolver for `target`: the marker of a field, or the type of a node. Empty if there are
-    /// no properties.
-    pub(crate) fn requires(&self, target: &Type, requires: Requires) -> Result<Tokens> {
-        let Some(property) = self.properties.first() else { return Ok(quote!()) };
+    /// The `Requirements` of a resolver for `target`: the marker of a field, or the type of a node. `None` if this kind of
+    /// resolver cannot have any.
+    pub(crate) fn requirements(&self, target: &Type, requires: Requires) -> Result<Option<Tokens>> {
+        let api = quote!(::cortenql::module::api::resolver);
+        let Some(property) = self.properties.first() else {
+            return Ok(matches!(requires, Requires::Fields).then(|| quote!(#api::Requirements::default())));
+        };
         if let Requires::Nothing(kind) = requires {
             let message = format!("the resolver of {kind} cannot require fields, so it has no `{property}`");
             return Err(Error::new_spanned(property, message));
@@ -162,7 +165,6 @@ impl ResolverArguments {
         let variables = self.variables.iter().map(|(_, variable)| variable);
         let types = self.computed.iter().map(|(name, _, ty)| format!("{name}: {}", ty.value()));
         let types = quote!(&[#(#types),*]);
-        let api = quote!(::cortenql::module::api::resolver);
         // With the span of the function, also for the path of `new`, the compiler reports a wrong signature there.
         let provider = self.provider.iter().map(|function| {
             quote_spanned!(function.span()=>
@@ -172,16 +174,14 @@ impl ResolverArguments {
         let is_possible = quote_spanned! {property.span()=>
             const _: () = ::cortenql::module::api::resolver::can_require_fields::<#target>();
         };
-        Ok(quote! {
-            fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
-                #is_possible
-                #api::Requirements::default()
-                    #(.and_object(#object))*
-                    #(.and_query(#query))*
-                    #(.with_variable(#variables))*
-                    #(.with_variables_provider(#provider))*
-            }
-        })
+        Ok(Some(quote! {{
+            #is_possible
+            #api::Requirements::default()
+                #(.and_object(#object))*
+                #(.and_query(#query))*
+                #(.with_variable(#variables))*
+                #(.with_variables_provider(#provider))*
+        }}))
     }
 }
 
@@ -189,10 +189,10 @@ impl ResolverArguments {
 mod tests {
     use super::*;
 
-    fn requires(arguments: Tokens, requires: Requires) -> String {
-        let requires = syn::parse2::<ResolverArguments>(arguments)
-            .and_then(|arguments| arguments.requires(&syn::parse_quote!(character::Profile), requires));
-        requires.map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
+    fn requirements(arguments: Tokens, requires: Requires) -> String {
+        let requirements = syn::parse2::<ResolverArguments>(arguments)
+            .and_then(|arguments| arguments.requirements(&syn::parse_quote!(character::Profile), requires));
+        requirements.map_or_else(|error| error.to_string(), |tokens| quote!(#tokens).to_string())
     }
     #[test]
     fn properties_become_the_requirements() {
@@ -201,21 +201,20 @@ mod tests {
             query = "films { title }",
             variables(type = argument("film.type"), id = object_field("id",), last = query_field("last"),
                 max = computed("Int!"),),
-            provider = Self::variables,
+            provider = variables,
         };
         let api = quote!(::cortenql::module::api::resolver);
-        let expected = quote! {
-            fn requires(&self) -> #api::Requirements<<character::Profile as #api::ResolverField>::Arguments> {
-                const _: () = #api::can_require_fields::<character::Profile>();
-                #api::Requirements::default().and_object("id name").and_query("films { title }")
-                    .with_variable(#api::Variable::from_argument("type", "film.type"))
-                    .with_variable(#api::Variable::from_object_field("id", "id"))
-                    .with_variable(#api::Variable::from_query_field("last", "last"))
-                    .with_variables_provider(#api::VariablesProvider::new(&["max: Int!"], Self::variables))
-            }
-        };
-        assert_eq!(expected.to_string(), requires(arguments, Requires::Fields));
-        assert_eq!("", requires(quote!(), Requires::Nothing("a node")));
+        let expected = quote! {{
+            const _: () = #api::can_require_fields::<character::Profile>();
+            #api::Requirements::default().and_object("id name").and_query("films { title }")
+                .with_variable(#api::Variable::from_argument("type", "film.type"))
+                .with_variable(#api::Variable::from_object_field("id", "id"))
+                .with_variable(#api::Variable::from_query_field("last", "last"))
+                .with_variables_provider(#api::VariablesProvider::new(&["max: Int!"], variables))
+        }};
+        assert_eq!(expected.to_string(), requirements(arguments, Requires::Fields));
+        assert_eq!(quote!(#api::Requirements::default()).to_string(), requirements(quote!(), Requires::Fields));
+        assert_eq!("", requirements(quote!(), Requires::Nothing("a node")));
     }
     #[test]
     fn mistakes_with_properties() {
@@ -235,11 +234,11 @@ mod tests {
             (quote!(query = "b", provider = "variables"), "takes the name of an async function"),
             (quote!(query = "b", provider = variables), "that are `computed`, and there are none"),
         ] {
-            let error = requires(arguments, Requires::Fields);
+            let error = requirements(arguments, Requires::Fields);
             assert!(error.contains(message), "{error}");
         }
         for kind in ["a node", "a subscription"] {
-            let error = requires(quote!(query = "books"), Requires::Nothing(kind));
+            let error = requirements(quote!(query = "books"), Requires::Nothing(kind));
             assert!(error.contains(&format!("{kind} cannot require fields")), "{error}");
         }
     }

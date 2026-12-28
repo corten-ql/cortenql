@@ -1,13 +1,15 @@
 //! [`Resolvers`]: the resolvers of one module, and how they become what the engine loads.
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
 
 use crate::api::reflect::{Field, GraphQLType};
 use crate::api::resolver::{
-    BatchFieldResolver, BatchNodeResolver, BatchedField, BatchedNode, FieldResolver, NodeResolver, Requirements,
-    ResolverField, ResolverNode, SubscriptionField, SubscriptionResolver, UnbatchedField, UnbatchedNode, Variable,
-    VariableSource,
+    BatchFieldContext, BatchFieldResult, BatchNodeContext, BatchNodeResult, BatchedField, BatchedNode, FieldResult,
+    NodeResult, Requirements, ResolverField, ResolverNode, SubscriptionField, SubscriptionResult, UnbatchedField,
+    UnbatchedNode, Variable, VariableSource,
 };
+use crate::api::resolver_context::{FieldContext, NodeContext, SubscriptionContext};
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::field_resolver_executor::FieldResolverExecutor;
 use cortenql_engine::api::node_resolver_executor::NodeResolverExecutor;
@@ -37,30 +39,14 @@ type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Sen
 /// The resolvers of one module: a list of resolvers for fields and node types, and the named fragments they
 /// share.
 ///
-/// Normally made with [`resolvers!`](crate::resolvers!), which finds the resolvers that have
-/// `#[resolver]`. A type that implements one of the traits in `crate::api::resolver` can also be added by
-/// hand. That is for generic resolvers and for tests.
+/// Made with [`resolvers!`](crate::resolvers!), which finds the functions that have `#[resolver]`.
 ///
 /// A service takes its modules through [`load_modules`].
 ///
 /// ```no_run
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
-/// # use cortenql_module::api::resolver::FieldResolver;
-/// // With `#[resolver]` on the resolvers:
 /// fn users(database: Arc<Database>) -> Result<Resolvers> {
 ///     resolvers!("users", Services::default().with(database))
-/// }
-///
-/// // By hand:
-/// struct Greet;
-/// impl FieldResolver<query::Greet> for Greet {
-///     async fn resolve(&self, ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
-///         Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
-///     }
-/// }
-///
-/// fn greetings() -> Resolvers {
-///     Resolvers::new("greetings").with_field(Greet)
 /// }
 /// # fn main() {}
 /// ```
@@ -86,28 +72,64 @@ impl Resolvers {
         &self.name
     }
 
-    /// Adds the resolver of the field `F`. Calls its `requires()` now.
-    pub fn with_field<F: UnbatchedField, R: FieldResolver<F>>(self, resolver: R) -> Self {
-        let requirements = resolver.requires();
-        self.add_field::<F, _>(requirements, Unbatched(Arc::new(resolver)))
+    // `#[resolver]` calls the next five, which is why they are public. `name` is the path of the function.
+
+    /// Adds the resolver of the field `F`.
+    #[doc(hidden)]
+    pub fn __field<F: UnbatchedField, R, O>(
+        self,
+        name: &'static str,
+        requirements: Requirements<F::Arguments>,
+        function: R,
+    ) -> Self
+    where
+        R: Fn(FieldContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = FieldResult<F>> + Send + 'static,
+    {
+        self.add_field::<F, _>(requirements, Unbatched { name, function: Arc::new(function) })
     }
-    /// Adds the resolver of the field `F`, which has `@resolver(isBatching: true)`. Calls its `requires()` now.
-    pub fn with_batch_field<F: BatchedField, R: BatchFieldResolver<F>>(self, resolver: R) -> Self {
-        let requirements = resolver.requires();
-        self.add_field::<F, _>(requirements, Batched(Arc::new(resolver)))
+    /// Adds the resolver of the field `F`, which has `@resolver(isBatching: true)`.
+    #[doc(hidden)]
+    pub fn __batch_field<F: BatchedField, R, O>(
+        self,
+        name: &'static str,
+        requirements: Requirements<F::Arguments>,
+        function: R,
+    ) -> Self
+    where
+        R: Fn(BatchFieldContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = BatchFieldResult<F>> + Send + 'static,
+    {
+        self.add_field::<F, _>(requirements, Batched { name, function: Arc::new(function) })
     }
     /// Adds the resolver of the subscription field `F`.
-    pub fn with_subscription<F: SubscriptionField, R: SubscriptionResolver<F>>(self, resolver: R) -> Self {
-        self.add_field::<F, _>(Requirements::default(), Subscribing(Arc::new(resolver)))
+    #[doc(hidden)]
+    pub fn __subscription<F: SubscriptionField, R, O>(self, name: &'static str, function: R) -> Self
+    where
+        R: Fn(SubscriptionContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = SubscriptionResult<F>> + Send + 'static,
+    {
+        self.add_field::<F, _>(Requirements::default(), Subscribing { name, function: Arc::new(function) })
     }
     /// Adds the resolver of the node type `T`.
-    pub fn with_node<T: UnbatchedNode, R: NodeResolver<T>>(self, resolver: R) -> Self {
-        self.add_node::<T, _>(Unbatched(Arc::new(resolver)))
+    #[doc(hidden)]
+    pub fn __node<T: UnbatchedNode, R, O>(self, name: &'static str, function: R) -> Self
+    where
+        R: Fn(NodeContext<T>) -> O + Send + Sync + 'static,
+        O: Future<Output = NodeResult<T>> + Send + 'static,
+    {
+        self.add_node::<T, _>(Unbatched { name, function: Arc::new(function) })
     }
     /// Adds the resolver of the node type `T`, which has `@resolver(isBatching: true)`.
-    pub fn with_batch_node<T: BatchedNode, R: BatchNodeResolver<T>>(self, resolver: R) -> Self {
-        self.add_node::<T, _>(Batched(Arc::new(resolver)))
+    #[doc(hidden)]
+    pub fn __batch_node<T: BatchedNode, R, O>(self, name: &'static str, function: R) -> Self
+    where
+        R: Fn(BatchNodeContext<T>) -> O + Send + Sync + 'static,
+        O: Future<Output = BatchNodeResult<T>> + Send + 'static,
+    {
+        self.add_node::<T, _>(Batched { name, function: Arc::new(function) })
     }
+
     /// Adds a document of fragments that all operations and required selections of the module can use by name.
     /// Can be called several times. `resolvers!` calls it for each constant with `#[fragment]`. The document is parsed by [`resolvers`](Self::resolvers).
     pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
@@ -141,7 +163,7 @@ impl Resolvers {
                 module.metadata.clone(),
             );
             let executor = executor.map_err(|error| {
-                let resolver = I::resolver_name();
+                let resolver = invoker.resolver_name();
                 let message = format!("What the resolver {resolver} of {type_name}.{field_name} requires is not valid");
                 IllegalArgumentException(format!("{message}: {}", error))
             })?;

@@ -110,9 +110,9 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
 /// describes. The build of the service checks it against the schema, and the compiler does not.
 ///
-/// The function is not changed, so Rust code can call it as well. The attribute writes a struct with the services, whose
-/// `impl` of the trait calls the function, and adds an entry to a list that the linker collects, with the path of the
-/// Rust module, so that `resolvers!` can take the resolvers of its module.
+/// The function is not changed, so Rust code can call it as well. The attribute adds an entry to a list
+/// that the linker collects, with the path of the Rust module, so that `resolvers!` can take the resolvers of its module.
+/// The entry looks up the services and keeps a closure that calls the function with them.
 ///
 /// ```no_run
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));

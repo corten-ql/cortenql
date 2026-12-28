@@ -1,4 +1,4 @@
-//! What resolvers get and return, and the traits that `#[resolver]` implements for them.
+//! What the functions with `#[resolver]` return and require, and the kinds of fields and types that they are for.
 use std::future::Future;
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use futures_util::stream::BoxStream;
 use crate::api::input::Arguments;
 use crate::api::object::Object;
 use crate::api::reflect::{NodeObject, OutputField, Query};
-use crate::api::resolver_context::{FieldContext, NodeContext, SubscriptionContext, VariablesContext};
+use crate::api::resolver_context::{FieldContext, NodeContext, VariablesContext};
 use crate::api::variables::Variables;
 
 /// A field with `@resolver`.
@@ -49,7 +49,8 @@ pub const fn can_require_fields<F: HasObjectValue>() {}
 /// A field of the mutation type.
 pub trait MutationField: ResolverField {}
 #[diagnostic::on_unimplemented(message = "`{Self}` is not a field of the subscription type")]
-/// A field of the subscription type. Its resolver gives a value for each event, and gets a [`SubscriptionContext`].
+/// A field of the subscription type. Its resolver gives a value for each event, and gets a
+/// [`SubscriptionContext`](crate::api::resolver_context::SubscriptionContext).
 pub trait SubscriptionField: ResolverField {}
 
 /// A type with `@resolver`.
@@ -247,8 +248,29 @@ impl<A> Requirements<A> {
 
 /// The result of a resolver for the field `F`: a value of the type that the field has in the schema, with an `Option` if
 /// it is nullable, or an error.
+///
+/// An `Err` or a panic fails this field only: it becomes null with an error in the response, and the null moves up if the
+/// field is non-null. To return a node, use `ctx.node_ref` instead of loading it in the resolver of the field.
 pub type FieldResult<F> = Result<<F as OutputField>::Value, Throwable>;
-/// The result of a resolver for a node of type `T`.
+/// The result of a resolver for a node of type `T`. An `Err` fails every field that refers to the node.
+///
+/// The engine calls the resolver for every reference to such a node, as made with `ctx.node_ref`, and for the fields
+/// `node` and `nodes` of the query type. The node must be made with a builder, and not with
+/// [`node_ref`](crate::api::resolver_context::ResolverContext::node_ref). It needs the fields that have no resolver of
+/// their own; a selective resolver can leave out those that are not selected.
+///
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// /// Called for every reference to a user.
+/// #[resolver]
+/// async fn user_node(ctx: NodeContext<User>, database: &Database) -> NodeResult<User> {
+///     let id = ctx.id().internal_id();
+///     let user = database.users.lock().unwrap().get(id).cloned();
+///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
+///     User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
+/// }
+/// # fn main() {}
+/// ```
 pub type NodeResult<T> = Result<T, Throwable>;
 
 /// The result of a resolver for the subscription field `F`: a stream with a [`FieldResult`] for each event, or an error
@@ -256,6 +278,29 @@ pub type NodeResult<T> = Result<T, Throwable>;
 ///
 /// The first `Err` in the stream ends the subscription, after the client got it as an error. An event that only this
 /// client should not see is left out with `filter`.
+///
+/// The resolver is called once for each client that subscribes. The engine asks the stream for the next event when the
+/// client took the one before it, and drops the stream when the client leaves.
+///
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// # use futures_util::{stream, Stream, StreamExt};
+/// # struct BookNews;
+/// # impl BookNews {
+/// #     fn changes(&self, id: String) -> impl Stream<Item = String> + Send + use<> {
+/// #         stream::iter([id])
+/// #     }
+/// # }
+/// #[resolver]
+/// async fn book_changed(
+///     ctx: SubscriptionContext<subscription::BookChanged>,
+///     news: &BookNews,
+/// ) -> SubscriptionResult<subscription::BookChanged> {
+///     let changes = news.changes(ctx.arguments().id()?);
+///     Ok(changes.map(move |id| ctx.node_ref(&GlobalID::new(id))).boxed())
+/// }
+/// # fn main() {}
+/// ```
 pub type SubscriptionResult<F> = Result<BoxStream<'static, FieldResult<F>>, Throwable>;
 
 /// The objects whose field `F` a resolver resolves at once, for a field with `@resolver(isBatching: true)`. Each context
@@ -263,16 +308,30 @@ pub type SubscriptionResult<F> = Result<BoxStream<'static, FieldResult<F>>, Thro
 pub type BatchFieldContext<F> = Vec<FieldContext<F>>;
 /// The result for a [`BatchFieldContext`]: one [`FieldResult`] for each context, in the same order.
 ///
-/// An inner `Err` fails the field of that object only. An outer `Err`, or a list with another length, fails the field of
-/// every object in the batch.
+/// An inner `Err` fails the field of that object only. An outer `Err`, a panic, or a list with another length
+/// fails the field of every object in the batch.
 pub type BatchFieldResult<F> = Result<Vec<FieldResult<F>>, Throwable>;
 /// The nodes that a resolver loads at once, for a type with `@resolver(isBatching: true)`. A batch never has the same ID
 /// twice. [`Batch`] has methods to make the results.
 pub type BatchNodeContext<T> = Vec<NodeContext<T>>;
 /// The result for a [`BatchNodeContext`]: a [`NodeResult`] for each context, with the context as its key.
 ///
-/// An `Err` for a context fails that node only. An outer `Err`, a missing context or one that was not in the batch
-/// fails every node of the batch.
+/// An `Err` for a context fails that node only. An outer `Err`, a panic, a missing context or one that was not in the
+/// batch fails every node of the batch. As for [`NodeResult`], nodes must be made with a builder.
+///
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// /// Gets all characters of a request at once.
+/// #[resolver]
+/// async fn character_node(contexts: BatchNodeContext<Character>, characters: &Characters) -> BatchNodeResult<Character> {
+///     contexts.resolve_each(|ctx| {
+///         let id = ctx.id().internal_id();
+///         let name = characters.get(id).ok_or_else(|| Throwable::message(format!("Character not found: {id}")))?;
+///         Character::builder(ctx).id(ctx.id().clone()).name(name.clone()).build()
+///     })
+/// }
+/// # fn main() {}
+/// ```
 pub type BatchNodeResult<T> = Result<NodeResults<T>, Throwable>;
 /// The result for each node of a batch, by its context.
 pub type NodeResults<T> = IndexMap<NodeContext<T>, NodeResult<T>>;
@@ -374,184 +433,4 @@ impl<F: HasObjectValue> BatchObjectValues<F> for BatchFieldContext<F> {
         }
         Ok(values)
     }
-}
-
-/// Resolves the field `F`, one object at a time. `F` is the marker of a field with `@resolver` in the
-/// schema, such as `query::Greet` or `character::DisplayName`.
-///
-/// `#[resolver]` implements this for a function whose first parameter is a [`FieldContext`]. A resolver for a field
-/// that has no `@resolver`, or that batches, does not compile. The service does not start if a field with `@resolver`
-/// has no resolver.
-///
-/// ```no_run
-/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
-/// #[resolver]
-/// async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
-///     Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
-/// }
-///
-/// #[resolver(object = "name")]
-/// async fn display_name(ctx: FieldContext<character::DisplayName>) -> FieldResult<character::DisplayName> {
-///     ctx.object_value().await?.name_or_throw()
-/// }
-/// # fn main() {}
-/// ```
-pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
-    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
-    /// path of the function.
-    fn resolver_name() -> &'static str {
-        std::any::type_name::<Self>()
-    }
-    /// The fields that the resolver needs before it runs. None by default. The properties `object` and `query` of
-    /// `#[resolver]` write this method. Called once, when the resolver is added to its module, not for each request.
-    fn requires(&self) -> Requirements<F::Arguments> {
-        Requirements::default()
-    }
-    /// Computes the value of the field for one object. The type of the value is that of the field in the schema,
-    /// with an `Option` if it is nullable.
-    ///
-    /// An `Err` or a panic fails this field only: it becomes null with an error in the response, and the null
-    /// moves up if the field is non-null. To return a node, use `ctx.node_ref` instead of loading it here.
-    fn resolve(&self, ctx: FieldContext<F>) -> impl Future<Output = FieldResult<F>> + Send;
-}
-
-/// Gives the events of the subscription field `F`.
-///
-/// `#[resolver]` implements this for a function whose first parameter is a [`SubscriptionContext`]. It is called once
-/// for each client that subscribes, and returns a stream. Each item is the value of the field for one event, and the
-/// engine then resolves what the client selected on it, as for a new request.
-///
-/// ```no_run
-/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
-/// # use futures_util::{stream, Stream, StreamExt};
-/// # struct BookNews;
-/// # impl BookNews {
-/// #     fn changes(&self, id: String) -> impl Stream<Item = String> + Send + use<> {
-/// #         stream::iter([id])
-/// #     }
-/// # }
-/// #[resolver]
-/// async fn book_changed(
-///     ctx: SubscriptionContext<subscription::BookChanged>,
-///     news: &BookNews,
-/// ) -> SubscriptionResult<subscription::BookChanged> {
-///     let changes = news.changes(ctx.arguments().id()?);
-///     Ok(changes.map(move |id| ctx.node_ref(&GlobalID::new(id))).boxed())
-/// }
-/// # fn main() {}
-/// ```
-pub trait SubscriptionResolver<F: SubscriptionField>: Send + Sync + 'static {
-    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
-    /// path of the function.
-    fn resolver_name() -> &'static str {
-        std::any::type_name::<Self>()
-    }
-    /// Starts the subscription of one client. An `Err` or a panic is the answer to the client, and nothing starts.
-    ///
-    /// The engine asks the stream for the next event when the client took the one before it, and drops the stream when
-    /// the client leaves.
-    fn subscribe(&self, ctx: SubscriptionContext<F>) -> impl Future<Output = SubscriptionResult<F>> + Send;
-}
-
-/// Resolves the field `F` of several objects at once, for a field with `@resolver(isBatching: true)`.
-///
-/// The engine collects the calls for the same field that start together into one batch, so that the resolver
-/// can fetch what it needs with one call. `#[resolver]` implements this for a function whose first parameter is a
-/// [`BatchFieldContext`].
-///
-/// ```no_run
-/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
-/// # struct Catalog;
-/// # impl Catalog {
-/// #     async fn stock_of(&self, ids: &[GlobalID<Product>]) -> Result<Vec<i32>> {
-/// #         Ok(vec![0; ids.len()])
-/// #     }
-/// # }
-/// #[resolver(object = "id")]
-/// async fn stock(contexts: BatchFieldContext<product::Stock>, catalog: &Catalog) -> BatchFieldResult<product::Stock> {
-///     let products = contexts.object_values().await?;
-///     let ids = products.iter().map(|product| product.id_or_throw()).collect::<Result<Vec<_>>>()?;
-///     let stock = catalog.stock_of(&ids).await?;
-///     contexts.resolve_with(stock, |_, stock| Ok(stock))
-/// }
-/// # fn main() {}
-/// ```
-pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
-    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
-    /// path of the function.
-    fn resolver_name() -> &'static str {
-        std::any::type_name::<Self>()
-    }
-    /// The fields that the resolver needs before it runs. None by default. The properties `object` and `query` of
-    /// `#[resolver]` write this method. Called once, when the resolver is added to its module, not for each request.
-    fn requires(&self) -> Requirements<F::Arguments> {
-        Requirements::default()
-    }
-    /// Gives one result for each context, in the same order. Each context is one object, with its own arguments.
-    ///
-    /// An inner `Err` fails the field of that object only. An outer `Err`, a panic, or a list with another
-    /// length fails the field of every object in the batch.
-    fn batch_resolve(&self, contexts: BatchFieldContext<F>) -> impl Future<Output = BatchFieldResult<F>> + Send;
-}
-
-/// Resolves nodes of type `T` by their ID, one at a time. `T` is an object type that implements `Node` and
-/// has `@resolver` in the schema.
-///
-/// The engine calls it for every reference to such a node, as made with `ctx.node_ref`, and for the fields
-/// `node` and `nodes` of the query type. `#[resolver]` implements this for a function whose first parameter is a
-/// [`NodeContext`].
-///
-/// ```no_run
-/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
-/// /// Called for every reference to a user.
-/// #[resolver]
-/// async fn user_node(ctx: NodeContext<User>, database: &Database) -> NodeResult<User> {
-///     let id = ctx.id().internal_id();
-///     let user = database.users.lock().unwrap().get(id).cloned();
-///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
-///     User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
-/// }
-/// # fn main() {}
-/// ```
-pub trait NodeResolver<T: UnbatchedNode>: Send + Sync + 'static {
-    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
-    /// path of the function.
-    fn resolver_name() -> &'static str {
-        std::any::type_name::<Self>()
-    }
-    /// Loads the node with the ID of the context. An `Err` fails every field that refers to the node.
-    ///
-    /// The node must be made with a builder, and not with
-    /// [`node_ref`](crate::api::resolver_context::ResolverContext::node_ref). It needs the fields that have no
-    /// resolver of their own; a selective resolver can leave out those that are not selected.
-    fn resolve(&self, ctx: NodeContext<T>) -> impl Future<Output = NodeResult<T>> + Send;
-}
-
-/// Resolves several nodes of type `T` at once, for a type with `@resolver(isBatching: true)`. A batch never
-/// has the same ID twice. `#[resolver]` implements this for a function whose first parameter is a [`BatchNodeContext`].
-///
-/// ```no_run
-/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
-/// /// Gets all characters of a request at once.
-/// #[resolver]
-/// async fn character_node(contexts: BatchNodeContext<Character>, characters: &Characters) -> BatchNodeResult<Character> {
-///     contexts.resolve_each(|ctx| {
-///         let id = ctx.id().internal_id();
-///         let name = characters.get(id).ok_or_else(|| Throwable::message(format!("Character not found: {id}")))?;
-///         Character::builder(ctx).id(ctx.id().clone()).name(name.clone()).build()
-///     })
-/// }
-/// # fn main() {}
-/// ```
-pub trait BatchNodeResolver<T: BatchedNode>: Send + Sync + 'static {
-    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
-    /// path of the function.
-    fn resolver_name() -> &'static str {
-        std::any::type_name::<Self>()
-    }
-    /// Gives a result for each context, with the context as its key. The order does not matter.
-    ///
-    /// An `Err` for a context fails that node only. An outer `Err`, a panic, a missing context or one that was
-    /// not in the batch fails every node of the batch. As for [`NodeResolver`], nodes must be made with a builder.
-    fn batch_resolve(&self, contexts: BatchNodeContext<T>) -> impl Future<Output = BatchNodeResult<T>> + Send;
 }
