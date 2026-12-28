@@ -1,0 +1,11 @@
+interface Priced {
+  price: Int
+}
+type Item implements Priced {
+  price(currency: String = "EUR"): Int @resolver
+  amount(currency: String = "USD"): Int @resolver
+}
+extend type Query {
+  item: Item @resolver(isSelective: true)
+  priced: Priced @resolver(isSelective: true)
+}
