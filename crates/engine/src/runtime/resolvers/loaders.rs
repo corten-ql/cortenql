@@ -295,7 +295,7 @@ impl FieldResolverDispatcher {
             }
             let resolver = ResolverCall {
                 metadata: self.resolver_metadata(),
-                coordinate: context.current_resolver.as_ref().and_then(Caller::coordinate),
+                coordinate: context.current_resolver.as_deref().and_then(Caller::coordinate),
                 path: context.field_path.as_ref(),
                 operation_name: context.operation_name(),
             };
