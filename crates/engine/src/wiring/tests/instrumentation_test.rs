@@ -317,6 +317,35 @@ async fn the_first_instrumentation_is_around_the_others() {
     assert!(log.lock().unwrap().contains(&"outer completes Node:User in no name".to_owned()));
 }
 
+#[tokio::test]
+async fn what_a_check_requires_is_at_the_place_of_its_object() {
+    let sdl = "extend type Query { all: All } type Cell { owner: String }
+        type All { row: [Cell] table: [[Cell]] cube: [[[Cell]]] }";
+    let cell = || json!({});
+    let all = json!({
+        "row": [cell(), cell()],
+        "table": [[cell()], [cell(), cell()]],
+        "cube": [[[], [cell(), cell()]]],
+    });
+    let log = Log::default();
+    let around: Arc<dyn Instrumentation> = Arc::new(Around { name: "it", log: log.clone() });
+    let runner = module(sdl)
+        .object("Query.all", all)
+        .value("Cell.owner", json!("Ada"))
+        .type_checker("Cell", Checker::allowing().requiring("key", required("Cell", "owner")))
+        .config(|config| config.instrumentation = around)
+        .engine();
+    runner.run("{ all { row { __typename } table { __typename } cube { __typename } } }").await;
+    let paths = |field: &str| {
+        let start = format!("it starts Cell.owner at /all/{field}");
+        let log = log.lock().unwrap();
+        log.iter().filter_map(|line| line.strip_prefix(&start)?.split('/').next().map(str::to_owned)).collect()
+    };
+    assert_eq!(BTreeSet::from(["[0]", "[1]"].map(String::from)), paths("row"));
+    assert_eq!(BTreeSet::from(["[0][0]", "[1][0]", "[1][1]"].map(String::from)), paths("table"));
+    assert_eq!(BTreeSet::from(["[0][1][0]", "[0][1][1]"].map(String::from)), paths("cube"));
+}
+
 type AroundRequest = for<'a> fn(ExecutionInput, ExecuteRequest<'a>) -> Call<'a, EngineExecutionResult>;
 struct ChangeRequest(AroundRequest);
 impl Instrumentation for ChangeRequest {

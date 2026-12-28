@@ -781,7 +781,7 @@ impl PlainList {
 /// Makes an engine result of a fetched value.
 #[derive(Clone)]
 struct ResultBuilder {
-    /// The parameters of the field that was fetched.
+    /// The parameters of the field that was fetched. For a list in a list, those of the item that it is.
     parameters: Arc<ExecutionParameters>,
 }
 impl ResultBuilder {
@@ -887,6 +887,10 @@ impl ResultBuilder {
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
         let result = match FailedItem::of(item) {
             Some(failure) => Err(failure),
+            // The items of a list in a list are below the place of that list.
+            None if item_type.is_list() => {
+                Self { parameters: self.parameters.for_list_item(index)? }.build(item_type, fetched, true)
+            }
             None => self.build(item_type, fetched, true),
         };
         let result = result.unwrap_or_else(|failure| {
