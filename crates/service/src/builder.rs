@@ -18,9 +18,7 @@ use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
 use cortenql_engine::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use cortenql_engine::runtime::query_plan::cached::MeterRegistry;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
-use cortenql_engine::runtime::resolvers::exception_handler::{
-    CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler,
-};
+use cortenql_engine::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
@@ -59,7 +57,6 @@ type ModuleSource = Arc<dyn Fn(&Services) -> Result<Vec<ModuleResolvers>, Throwa
 #[derive(Clone)]
 pub struct CortenQLBuilder {
     engine_configuration: EngineConfiguration,
-    data_fetcher_exception_handler: Option<Arc<dyn DataFetcherExceptionHandler>>,
     resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
     schema_configuration: Option<SchemaConfiguration>,
     /// Replaces the scopes of the schema configuration.
@@ -80,7 +77,6 @@ impl Default for CortenQLBuilder {
     fn default() -> Self {
         Self {
             engine_configuration: EngineConfiguration::default(),
-            data_fetcher_exception_handler: None,
             resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
             schema_configuration: None,
             scopes: None,
@@ -211,20 +207,14 @@ impl CortenQLBuilder {
         self.engine_configuration.query_plan_cache_bytes = bytes - bytes / 3;
         self
     }
-    /// Told about failed resolvers, unless the service has its own exception handler.
+    /// Told about failed resolvers.
     pub fn with_resolver_error_reporter(mut self, reporter: Arc<dyn ErrorReporter>) -> Self {
         self.engine_configuration.resolver_error_reporter = reporter;
         self
     }
-    /// Turns failures of resolvers into errors, unless the service has its own exception handler.
+    /// Turns failures of resolvers into the errors of the response.
     pub fn with_resolver_error_builder(mut self, builder: Arc<dyn ResolverErrorBuilder>) -> Self {
         self.resolver_error_builder = builder;
-        self
-    }
-    /// Replaces how a failed resolver becomes the errors of the response. With a handler of its own, the service
-    /// does not use the resolver error reporter and the resolver error builder.
-    pub fn with_data_fetcher_exception_handler(mut self, handler: Arc<dyn DataFetcherExceptionHandler>) -> Self {
-        self.data_fetcher_exception_handler = Some(handler);
         self
     }
     /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
@@ -300,11 +290,9 @@ impl CortenQLBuilder {
         let dispatcher_registry = dispatcher_registry.map_err(to_build_error)?;
 
         let mut configuration = self.engine_configuration;
-        configuration.data_fetcher_exception_handler = self.data_fetcher_exception_handler.unwrap_or_else(|| {
-            Arc::new(CortenQLDataFetcherExceptionHandler {
-                error_reporter: configuration.resolver_error_reporter.clone(),
-                error_builder: self.resolver_error_builder,
-            })
+        configuration.data_fetcher_exception_handler = Arc::new(CortenQLDataFetcherExceptionHandler {
+            error_reporter: configuration.resolver_error_reporter.clone(),
+            error_builder: self.resolver_error_builder,
         });
         let engine_factory = EngineFactory::new(full_schema, configuration, dispatcher_registry);
         let document_cache_bytes = self.document_cache_bytes;
