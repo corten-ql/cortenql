@@ -853,9 +853,10 @@ async fn references_that_lead_in_a_circle_are_errors() {
     }
 }
 
-/// What the root field behind the reference requires leads to the same reference again.
+/// What the root field behind the reference requires leads to the same reference again. Nobody looks for such circles,
+/// so the request ends with its time.
 #[tokio::test]
-async fn references_to_fields_that_require_themselves_are_errors() {
+async fn references_to_fields_that_require_themselves_end_with_the_request() {
     let sdl = "type Thing { x: Int }
         extend type Query { own: Thing real: Thing first: Thing realFirst: Thing second: Thing realSecond: Thing }";
     let needs = |field: &'static str, of_object: bool| {
@@ -879,22 +880,17 @@ async fn references_to_fields_that_require_themselves_are_errors() {
             .field("Query.realFirst", needs("second", of_object))
             .field("Query.second", refer("Thing", "realSecond"))
             .field("Query.realSecond", needs("first", of_object))
+            .short_timeout()
             .engine();
         for query in ["{ own { x } }", "{ real { x } }", "{ first { x } }", "{ first { x } second { x } }"] {
-            let answer = tokio::time::timeout(Duration::from_secs(10), runner.run(query)).await;
-            let errors = errors(&answer.expect("it waits forever"));
-            assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{query} {errors:?}");
+            assert!(is_too_long(&runner.run(query).await), "{query}");
         }
     }
-}
-/// Whether the error says that something needs itself.
-fn is_circle(error: &str) -> bool {
-    error.contains("only there after the same check")
 }
 
 /// The check of each user reads the boss, and the boss is a reference to a user.
 #[tokio::test]
-async fn checks_that_need_each_other_through_references_are_errors() {
+async fn checks_that_need_each_other_through_references_end_with_the_request() {
     let sdl = "type User { name: String bossId: Int boss: User }
         extend type Query { me(id: Int): User user(id: Int): User }";
     // The first two are the boss of each other, the third one is their own boss, and the last one has none.
@@ -911,29 +907,27 @@ async fn checks_that_need_each_other_through_references_are_errors() {
     });
     let me = Resolver::new(|call| async move { Ok(call.root_field("User", "user", call.args.clone().into())) });
     let checker = Checker::new(|_, data| data["user"].get("boss").map(|_| ()));
-    let runner = module(sdl)
+    let module = module(sdl)
         .field("Query.me", me)
         .field("Query.user", user)
         .field("User.boss", boss.object(required("User", "bossId")))
-        .type_checker("User", checker.requiring("user", required("User", "boss { name }")))
-        .engine();
+        .type_checker("User", checker.requiring("user", required("User", "boss { name }")));
     let queries = [
         "me(id: $id) { name }",
         "me(id: $id) { name boss { name } }",
         "a: me(id: $id) { name } b: user(id: $id) { name } c: me(id: 1) { name }",
     ];
+    let runner = module.clone().short_timeout().engine();
     for (id, query) in (1..=3).flat_map(|id| queries.map(|query| (id, query))) {
         let result = runner.run_with(&format!("query($id: Int) {{ {query} }}"), json!({ "id": id })).await;
-        let errors = errors(&result);
-        assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{errors:?}");
-        assert!(data(&result).as_object().unwrap().values().all(JsonValue::is_null));
+        assert!(is_too_long(&result), "{id} {query} {result:?}");
     }
-    runner.assert_data("{ me(id: 4) { name } }", json!({"me": {"name": "user 4"}})).await;
+    module.engine().assert_data("{ me(id: 4) { name } }", json!({"me": {"name": "user 4"}})).await;
 }
 
 /// The check reads the viewer, who is the user that is checked, and somebody asked for the viewer before.
 #[tokio::test]
-async fn a_check_that_needs_a_field_with_the_checked_object_is_an_error() {
+async fn a_check_that_needs_a_field_with_the_checked_object_ends_with_the_request() {
     let user_of = |data: &SyncData| match data.get("page") {
         Ok(page) => child(data, "page")?.get("viewer").map(|_| drop(page)),
         Err(_) => data.get("user").map(|_| ()),
@@ -952,12 +946,12 @@ async fn a_check_that_needs_a_field_with_the_checked_object_is_an_error() {
                 "User",
                 Checker::new(move |_, data| user_of(&data["query"])).requiring("query", required("Query", requires)),
             )
+            .short_timeout()
             .engine();
         for query in
             ["{ viewer { name } }", "{ all { name } }", "{ page { viewer { name } } viewer { name } all { name } }"]
         {
-            let errors = errors(&runner.run(query).await);
-            assert!(!errors.is_empty() && errors.iter().all(|error| is_circle(error)), "{requires} {query} {errors:?}");
+            assert!(is_too_long(&runner.run(query).await), "{requires} {query}");
         }
     }
 }

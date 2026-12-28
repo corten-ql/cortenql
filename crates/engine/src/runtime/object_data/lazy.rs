@@ -21,7 +21,6 @@ use crate::api::engine_object_data::{
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-use crate::runtime::execution::check_waits::Awaited;
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::field_helpers::{illegal_state, is_selective};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
@@ -458,8 +457,6 @@ pub struct ObjectRootFieldReference {
     /// Whether the field is resolved. Locked by the place that resolves it, while the others wait. If that one is
     /// dropped, the next one goes on.
     is_resolved: tokio::sync::Mutex<bool>,
-    /// The field that the resolving place is for.
-    resolving: Mutex<Option<Awaited>>,
     /// What the field was resolved to. Fails as cancelled if the resolution was dropped, until another place has
     /// resolved it. `None` as long as the field is not resolved.
     result: Mutex<Option<RootFieldResult>>,
@@ -483,7 +480,6 @@ impl ObjectRootFieldReference {
             caller,
             owner: OnceLock::new(),
             is_resolved: tokio::sync::Mutex::new(false),
-            resolving: Mutex::default(),
             result: Mutex::default(),
             ready: SetOnce::new(),
         }
@@ -577,22 +573,15 @@ impl ObjectRootFieldReference {
             // The request resolves the field once for equal selections.
             return Ok((self.resolve(selections, context).await?, false));
         }
-        let field = context.execution.as_ref().filter(|place| place.field.is_some());
-        let field = field.map(|place| Awaited::value(place)).transpose()?;
-        let resolving = || self.resolving.lock().unwrap_or_else(PoisonError::into_inner);
-        let other = resolving().clone().filter(|other| field.as_ref() != Some(other));
-        if other.is_some() && !self.ready.initialized() && is_called(context) {
-            return Ok((self.resolve_alone(selections, context).await?, false));
-        }
-        let waiting = field.clone().zip(other);
-        let waiting = waiting.map(|(field, other)| context.request.caches.check_waits.wait(vec![field], other));
-        let waiting = waiting.transpose()?;
-        let mut is_resolved = self.is_resolved.lock().await;
-        drop(waiting);
+        let mut is_resolved = match self.is_resolved.try_lock() {
+            Ok(is_resolved) => is_resolved,
+            // Another place resolves the field now.
+            Err(_) if is_called(context) => return Ok((self.resolve_alone(selections, context).await?, false)),
+            Err(_) => self.is_resolved.lock().await,
+        };
         if *is_resolved {
             return Ok((self.result().await?, true));
         }
-        *resolving() = field;
         let result = self.resolve(selections, context).await;
         *is_resolved = true;
         Ok((result?, false))
