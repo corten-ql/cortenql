@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
-use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::future::{ready, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -78,11 +78,14 @@ async fn resolve(
         query_result: parameters.plan.query_engine_result.clone(),
         resolved: environment.resolved_variables().clone(),
     };
-    let object_value = Arc::new(RequiredData {
-        result: source.current_result.clone(),
-        selections: selections(&source, dispatcher.object_selection_set()).await?,
-        error_message: "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue",
-    });
+    let object_value: Arc<dyn EngineObjectDataFactory> = match environment.known_object() {
+        Some(known) => Arc::new(KnownData(known.clone())),
+        None => Arc::new(RequiredData {
+            result: source.current_result.clone(),
+            selections: selections(&source, dispatcher.object_selection_set()).await?,
+            error_message: OBJECT_VALUE_MESSAGE,
+        }),
+    };
     let query_value = Arc::new(RequiredData {
         result: source.query_result.clone(),
         selections: selections(&source, dispatcher.query_selection_set()).await?,
@@ -102,6 +105,21 @@ async fn selections(
     match required {
         Some(required) => source.selections(required).await.map(Some),
         None => Ok(None),
+    }
+}
+
+/// Tells the author of a resolver how to fix a read of a field of its object that was not required.
+pub(crate) const OBJECT_VALUE_MESSAGE: &str =
+    "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue";
+
+/// What a resolver requires, if all of it was in memory.
+struct KnownData(Arc<dyn SyncEngineObjectData>);
+impl EngineObjectDataFactory for KnownData {
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+        ready(Ok(self.0.clone())).boxed()
+    }
+    fn known(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
+        Some(&self.0)
     }
 }
 

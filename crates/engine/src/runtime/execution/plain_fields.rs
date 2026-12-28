@@ -17,6 +17,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
+use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
@@ -28,10 +29,13 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::collect_fields::{CollectContext, CollectedField};
 use crate::runtime::execution::field_helpers::collect_context;
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
-use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
+use crate::runtime::object_data::lazy::{as_node, as_object_data, LazyEngineObjectData};
+use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
+use crate::runtime::query_plan::QueryPlan;
+use crate::runtime::resolvers::resolver_data_fetcher::OBJECT_VALUE_MESSAGE;
 
 /// How many levels of objects one plain field can cover. What is below that is plain on its own. This limits the
 /// recursion, since a client decides how deep a query is.
@@ -261,6 +265,51 @@ impl<'a> PlainObject<'a> {
             [field.field_name(), field.response_key()],
         )
     }
+}
+
+/// What a resolver requires of the object of its field, if all of it is there and nothing guards it: only scalars that
+/// are read from an object in memory, or the `id` of a node. The parameters are those of the field.
+pub(crate) fn required_in_memory(
+    parameters: &ExecutionParameters,
+    plan: &QueryPlan,
+) -> Result<Option<Arc<dyn SyncEngineObjectData>>, Throwable> {
+    let is_simple = plan.child_plan_ids.is_empty() && plan.variables_resolvers.is_empty() && plan.has_fixed_fields();
+    if !is_simple || every_field_has_a_result(parameters) {
+        return Ok(None);
+    }
+    let object_type = parameters.current_object_engine_result.object_type();
+    let collected = plan.root_fields.get_or_collect(&object_type.name, || {
+        let context = CollectContext {
+            schema: parameters.schema().clone(),
+            variables: Arc::default(),
+            fragments: plan.fragments.clone(),
+            incremental_execution_enabled: false,
+        };
+        parameters.constants.collect_fields.collect(&context, &plan.selection_set, &object_type.name, None)
+    })?;
+    let Some(data) = as_object_data(&parameters.source) else { return Ok(None) };
+    let is_reference = LazyEngineObjectData::of(&data).is_some();
+    let mut values = IndexMap::default();
+    for field in collected.fields.values() {
+        let shape = field.plain_shape(|| Shape::of(parameters, object_type, field, MAX_LEVELS).ok().flatten());
+        let Some(Shape::Leaf(Type::Named(_) | Type::NonNullNamed(_))) = shape else { return Ok(None) };
+        let (name, key) = (field.field_name(), field.response_key());
+        if name != key {
+            return Ok(None);
+        }
+        let value = match (as_node(&parameters.source), data.as_sync()) {
+            (Some(node), _) if name == "id" => EngineValue::Scalar(node.id().into()),
+            (_, Some(data)) if !is_reference => match read_field(data, name, key) {
+                Ok(Some(value @ EngineValue::Scalar(_))) if !value.is_null() => value,
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        values.insert(name.to_string(), Ok(value));
+    }
+    let message = Some(OBJECT_VALUE_MESSAGE.to_owned());
+    let object = SyncProxyEngineObjectData::new(object_type.clone(), values, message, IndexSet::default());
+    Ok(Some(Arc::new(object)))
 }
 
 /// The JSON for a value of a scalar or enum type. `schema` is that of the client, which can hide values of an enum.

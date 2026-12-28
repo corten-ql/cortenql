@@ -284,13 +284,14 @@ impl FieldResolverDispatcher {
         async move {
             let context = resolver_context(context, self.resolver_metadata())?;
             let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
+            let is_waiting = object_value.known().is_none();
             if self.resolver.is_batching() && is_nested {
                 // A resolver or the root field behind a reference waits for this field. The data of another item can need
                 // what that gives, and must not hold up this item then. So each joins the batch once its own data is
                 // there. The resolver gets the failure when it reads the data.
                 let _ = join(object_value.create(), query_value.create()).await;
             }
-            if self.resolver.is_batching() && self.object_selection_set.is_some() {
+            if self.resolver.is_batching() && self.object_selection_set.is_some() && is_waiting {
                 wait_for_object(&context, &*object_value).await?;
             }
             let resolver = ResolverCall {
