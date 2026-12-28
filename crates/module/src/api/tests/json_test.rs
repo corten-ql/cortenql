@@ -162,6 +162,20 @@ fn json_has_the_selected_field_under_each_alias() {
     assert_eq!(json!({ "type": "A", "title": "secret", "name": "A", "__typename": "Film" }), json);
 }
 
+/// Whoever builds the object does not set its type.
+#[test]
+fn the_type_can_have_aliases() {
+    let selections = select::<Film>("kind: __typename title characters { __typename type: __typename }");
+    let luke = Human::builder(&context()).name(None).build().unwrap();
+    let film = Film::builder(&context()).title("A").characters(vec![luke.into()]).build().unwrap();
+    let json = selected_object_to_json(&context(), film, &selections).unwrap();
+    let characters = json!([{ "type": "Human", "__typename": "Human" }]);
+    let expected = json!({ "kind": "Film", "title": "A", "characters": characters, "__typename": "Film" });
+    assert_eq!(expected, json);
+    let copy: Film = selected_object_from_json(&context(), &json, &selections).unwrap();
+    assert_eq!(expected, selected_object_to_json(&context(), copy, &selections).unwrap());
+}
+
 /// Reading the JSON again would take the name of the film for its type.
 #[test]
 fn the_name_of_the_type_is_not_an_alias() {

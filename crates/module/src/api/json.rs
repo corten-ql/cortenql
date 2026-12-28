@@ -244,6 +244,11 @@ impl Mapper<'_> {
                 )));
             }
             let Some(field) = field else { continue };
+            // The type is known without a value for it in the object, and nobody sets one.
+            if field.name == TYPENAME {
+                result.insert(key, type_name.as_str().into());
+                continue;
+            }
             // The same holds for the arguments: a reader would take the value for that of the default ones.
             let is_default = |arguments: &Arc<JsonMap>| data.is_selection_of(&key, &key, arguments);
             if selections.selected.is_none() && !field.arguments.as_ref().is_some_and(is_default) {
