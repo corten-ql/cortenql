@@ -1,6 +1,6 @@
-//! Selection sets as module APIs and resolvers see them, and the factory that creates them.
+//! Selection sets as module APIs and resolvers see them.
 //!
-//! `runtime::select` has the implementation. The syntax behind a selection set is a
+//! `runtime::select` has the implementation, and the functions that create them. The syntax behind a selection set is a
 //! `ParsedSelections`, or a `Fragment` when it is turned back into text.
 use std::any::Any;
 use std::hash::{Hash, Hasher};
@@ -9,7 +9,6 @@ use std::sync::Arc;
 use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
 use cortenql_errors::throwable::Throwable;
-use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::fragment::Fragment;
@@ -120,23 +119,6 @@ impl Hash for dyn EngineSelectionSet {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.fingerprint().hash(state);
     }
-}
-
-/// Kotlin: `EngineSelectionSet.Factory`.
-pub trait EngineSelectionSetFactory: Send + Sync {
-    /// `selections` is either a list of fields or a document of fragments.
-    fn from_text(
-        &self,
-        type_name: &str,
-        selections: &str,
-        variables: JsonMap,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
-    /// A selection set from selections that are already parsed.
-    fn from_parsed(
-        &self,
-        selections: ParsedSelections,
-        variables: JsonMap,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
 }
 
 /// The directives on a selected field.

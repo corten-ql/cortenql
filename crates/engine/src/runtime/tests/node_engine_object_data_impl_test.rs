@@ -19,6 +19,7 @@ use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, NodeResolverDispatcher};
+use crate::runtime::select::create_selections_from_text;
 use crate::runtime::value::Outcome;
 
 type ObjectData = Arc<dyn EngineObjectData>;
@@ -70,7 +71,7 @@ impl Node {
         Self { data: Arc::new(NodeEngineObjectDataImpl::new("testID", object_type, Arc::new(registry), None)), context }
     }
     fn selections(&self, field: &str) -> Arc<dyn EngineSelectionSet> {
-        self.context.engine_selection_set_factory().from_text("Test", field, Default::default()).unwrap()
+        create_selections_from_text(self.context.full_schema(), "Test", field, Default::default()).unwrap()
     }
     async fn resolve(&self, field: &str) -> Outcome<ObjectData> {
         self.data.resolve_data(&self.selections(field), &self.context).await

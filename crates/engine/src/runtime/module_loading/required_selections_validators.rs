@@ -17,11 +17,11 @@ use super::executor_validator::required_at;
 use super::required_selection_set_graph::RequiredSelectionSetGraph;
 use super::TypeOrFieldCoordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::JsonMap;
 use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
-use crate::runtime::select::EngineSelectionSetFactoryImpl;
+use crate::runtime::select::create_selections;
 
 /// Required selections must not use `@defer`, as they must be available synchronously.
 ///
@@ -146,8 +146,7 @@ fn collect_from_required(
     required: &RequiredSelectionSet,
     coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
 ) -> Result<(), Throwable> {
-    let selections = EngineSelectionSetFactoryImpl::new(schema.clone())
-        .from_parsed(required.selections().clone(), JsonMap::new())?;
+    let selections = create_selections(schema, required.selections().clone(), JsonMap::new())?;
     collect_from_selections(schema, &*selections, coordinates)?;
     let mut nested = required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set());
     nested.try_for_each(|required| collect_from_required(schema, required, coordinates))

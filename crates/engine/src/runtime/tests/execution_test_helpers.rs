@@ -42,7 +42,6 @@ use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
-use crate::runtime::select::EngineSelectionSetFactoryImpl;
 use crate::runtime::value::{Outcome, Value};
 
 pub type Fetched = Outcome<Value<EngineValue>>;
@@ -178,7 +177,6 @@ impl Setup {
             scoped_schema: schema.clone(),
             active_schema: schema.clone(),
             request_context: None,
-            selection_set_factory: Arc::new(EngineSelectionSetFactoryImpl::new(schema)),
             dispatcher_registry: Arc::new(DispatcherRegistry {
                 field_resolvers: self.registry.field_resolvers.clone(),
                 node_resolvers: self.registry.node_resolvers.clone(),

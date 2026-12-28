@@ -44,6 +44,7 @@ use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
 use crate::runtime::resolvers::data_fetcher::{data_fetcher_for, field_location, DataFetchingEnvironment};
+use crate::runtime::select::create_selections;
 use crate::runtime::value::{Outcome, Value};
 
 /// Whether the fields of an object wait for each other. Mutations do.
@@ -369,7 +370,7 @@ pub async fn resolve_shallow_field_result(
         fragments: (*parameters.plan.query_plan.fragments.source).clone(),
     };
     let variables = (*parameters.plan.coerced_variables).clone();
-    let selections = parameters.request.selection_set_factory.from_parsed(selections, variables)?;
+    let selections = create_selections(&parameters.request.full_schema, selections, variables)?;
     let directives = selections.field_directives_of_selection(type_name, field.response_key())?;
     object.fetch_for_resolver(&result_key(parameters, field)?, directives).await
 }

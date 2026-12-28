@@ -15,6 +15,7 @@ use super::harness::*;
 use crate::api::batch_execution_context::invocation_context_for;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::node_resolver_executor::{NodeResults, NodeSelector};
+use crate::runtime::select::create_selections_from_text;
 
 const PRODUCTS: &str = "extend type Query { product(id: ID!, key: Int): Product healthy: String }
     type Product implements Node { id: ID! value: Int title: String expensive: String notes: String }";
@@ -69,7 +70,7 @@ async fn nodes_that_wait_for_each_other_fail() {
         let resolver = NodeResolver::batch(move |selectors, context| async move {
             let next = selectors[0].id.parse::<i32>().unwrap() % length + 1;
             let query = format!("baz(id: {next}) {{ x }}");
-            let selections = context.engine_selection_set_factory().from_text("Query", &query, Default::default())?;
+            let selections = create_selections_from_text(context.full_schema(), "Query", &query, Default::default())?;
             let data = context.resolve_selection_set(&selections, Default::default()).await?;
             child(&data, "baz")?.int("x")?;
             each(selectors, |_| Ok(object(context.full_schema(), "Baz", json!({ "x": 1 })) as _))
@@ -89,7 +90,7 @@ async fn a_node_can_need_another_one_of_its_batch() {
         let mut of_second = 0;
         if selectors.iter().any(|selector| selector.id == "1") {
             let selections =
-                context.engine_selection_set_factory().from_text("Query", "baz(id: 2) { x }", Default::default())?;
+                create_selections_from_text(context.full_schema(), "Query", "baz(id: 2) { x }", Default::default())?;
             let data = context.resolve_selection_set(&selections, Default::default()).await?;
             of_second = child(&data, "baz")?.int("x")?;
         }

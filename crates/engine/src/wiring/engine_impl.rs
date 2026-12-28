@@ -15,7 +15,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 use crate::api::engine::{Engine, OperationType};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
-use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -42,7 +42,7 @@ use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
-use crate::runtime::select::EngineSelectionSetFactoryImpl;
+use crate::runtime::select::{create_selections, create_selections_from_text};
 use crate::wiring::document_provider::{check_introspections, parse_and_validate, PreparsedDocumentProvider};
 use crate::wiring::engine_configuration::EngineConfiguration;
 
@@ -67,8 +67,6 @@ struct Shared {
     full_schema: FullSchema,
     /// Builds query plans, and may cache them.
     query_plan_factory: Arc<dyn QueryPlanFactory>,
-    /// Creates selection sets on the full schema.
-    selection_set_factory: Arc<dyn EngineSelectionSetFactory>,
     /// The configured instrumentation, and in it the one for metrics if there is a meter registry.
     instrumentation: Arc<dyn Instrumentation>,
 }
@@ -91,7 +89,6 @@ impl EngineImpl {
         full_schema: FullSchema,
         query_plan_factory: Arc<dyn QueryPlanFactory>,
     ) -> Self {
-        let selection_set_factory = Arc::new(EngineSelectionSetFactoryImpl::new((*full_schema).clone()));
         let metrics = config.meter_registry.clone().map(|meter_registry| {
             let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(meter_registry));
             metrics
@@ -106,7 +103,6 @@ impl EngineImpl {
             document_provider,
             full_schema,
             query_plan_factory,
-            selection_set_factory,
         }))
     }
 
@@ -198,14 +194,13 @@ impl EngineImpl {
         incremental_execution_enabled: bool,
         subscription: Option<Arc<SubscriptionStep>>,
     ) -> Arc<RequestState> {
-        let Shared { config, dispatcher_registry, schema, full_schema, selection_set_factory, .. } = &*self.0;
+        let Shared { config, dispatcher_registry, schema, full_schema, .. } = &*self.0;
         Arc::new(RequestState {
             full_schema: full_schema.clone(),
             scoped_schema: schema.clone(),
             // Questions about the schema get the answers that this client may see.
             active_schema: if is_introspective { schema.clone() } else { (**full_schema).clone() },
             request_context: input.request_context().cloned(),
-            selection_set_factory: selection_set_factory.clone(),
             dispatcher_registry: dispatcher_registry.clone(),
             instrumentation: instrumentation.clone(),
             missing_field_reporter: config.resolver_error_reporter.clone(),
@@ -387,7 +382,7 @@ impl EngineImpl {
             selections: vec![ast::Selection::Field(Node::new(field))],
             ..ParsedSelections::empty(owner_type.name.as_str())
         };
-        let field = self.0.selection_set_factory.from_parsed(field, variables)?;
+        let field = create_selections(&self.0.full_schema, field, variables)?;
 
         let target = ChildQueryPlanTarget::ExplicitObjectResult(owner);
         let object_parameters = self.parameters_for(&parent, &field, options.attribution, target)?;
@@ -452,7 +447,7 @@ impl EngineImpl {
         }
         let selections = path.iter().rev().fold("__typename".to_owned(), |below, name| format!("{name} {{ {below} }}"));
         let query_type = &self.root_type(OperationType::Query)?.name;
-        let selections = self.0.selection_set_factory.from_text(query_type, &selections, JsonMap::new())?;
+        let selections = create_selections_from_text(&self.0.full_schema, query_type, &selections, JsonMap::new())?;
         let options = ResolveSelectionSetOptions { attribution: attribution.clone(), ..Default::default() };
         self.resolve_selections(parameters, &selections, options, Some(&current)).await?;
         for name in path {

@@ -42,6 +42,7 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 pub use crate::runtime::execution::probe::{Probe, Step};
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
+use crate::runtime::select::create_selections_from_text;
 use crate::wiring::builtin_resolvers::builtin_modules;
 use crate::wiring::engine_configuration::EngineConfiguration;
 use crate::wiring::engine_factory::EngineFactory;
@@ -275,7 +276,7 @@ pub async fn execute_selections(
     selections: &str,
     variables: JsonValue,
 ) -> Outcome<SyncData> {
-    let selections = context.engine_selection_set_factory().from_text(type_name, selections, map(variables))?;
+    let selections = create_selections_from_text(context.full_schema(), type_name, selections, map(variables))?;
     let options = match type_name {
         "Mutation" => ResolveSelectionSetOptions::mutation(),
         _ => ResolveSelectionSetOptions::default(),

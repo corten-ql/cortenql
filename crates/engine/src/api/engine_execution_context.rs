@@ -12,7 +12,7 @@ use crate::api::batch_execution_context::BatchExecutionContext;
 use crate::api::caller::Caller;
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
-use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
 use crate::api::global_id_codec::GlobalIDCodec;
@@ -22,7 +22,7 @@ use crate::api::JsonMap;
 
 /// What module APIs can reach while a request executes.
 ///
-/// The schemas and factories are shared between requests, the request context belongs to one
+/// The schemas are shared between requests, the request context belongs to one
 /// request, and the [`field_scope`](Self::field_scope) changes from field to field.
 pub trait EngineExecutionContext: Any + Send + Sync {
     /// The schema used for planning and execution. It can have fields that clients do not see.
@@ -32,8 +32,6 @@ pub trait EngineExecutionContext: Any + Send + Sync {
     /// The schema that the operation is executed against: the full schema, or the scoped one for an
     /// introspection operation, so that questions about the schema get what the client may see.
     fn active_schema(&self) -> &EngineSchema;
-    /// Creates selection sets from text, parsed selections or the field that is being fetched.
-    fn engine_selection_set_factory(&self) -> &Arc<dyn EngineSelectionSetFactory>;
     /// Shared by all module APIs, so they can read each other's IDs.
     fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec>;
     /// The value that the service attached to the request, if any.
