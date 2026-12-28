@@ -43,7 +43,7 @@ pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
         return Err(load_error(message.into(), None));
     }
     let registry = TypeDefinitionRegistry::parse(sdl, "schema.graphqls").map_err(|error| {
-        let message = format!("Failed to parse GraphQL schema. Original error: {}", &*error);
+        let message = format!("Failed to parse GraphQL schema. Original error: {}", error);
         load_error(message, Some(error))
     })?;
     with_defaults(registry)
@@ -92,7 +92,7 @@ pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Thro
         if error.is::<SchemaProblem>() {
             return error;
         }
-        let message = format!("Failed to parse GraphQL schema from files: {names}. Original error: {}", &*error);
+        let message = format!("Failed to parse GraphQL schema from files: {names}. Original error: {}", error);
         load_error(message, Some(error))
     })
 }

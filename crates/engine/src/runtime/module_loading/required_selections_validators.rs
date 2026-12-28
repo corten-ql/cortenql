@@ -59,8 +59,7 @@ pub fn validate_against_schema(
         errors.retain(|error| error.error_type != ValidationErrorType::UnusedFragment);
         errors.extend(unused_fragments(selections));
         if !errors.is_empty() {
-            let (coordinate, required_selection_set) = (coordinate.clone(), required_selection_set.clone());
-            return Err(RequiredSelectionsAreInvalid { coordinate, required_selection_set, errors }.into());
+            return Err(RequiredSelectionsAreInvalid { coordinate: coordinate.clone(), errors }.into());
         }
     }
     Ok(())
@@ -101,18 +100,13 @@ fn unused_fragments(selections: &ParsedSelections) -> Vec<ValidationError> {
 pub struct RequiredSelectionsAreInvalid {
     /// The field or type whose resolver or checker requires them.
     pub coordinate: TypeOrFieldCoordinate,
-    /// The selections that are invalid.
-    pub required_selection_set: Arc<RequiredSelectionSet>,
     /// What is wrong with them.
     pub errors: Vec<ValidationError>,
 }
 impl fmt::Display for RequiredSelectionsAreInvalid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let kind = if self.coordinate.field_name.is_some() { "Coordinate" } else { "Type" };
-        writeln!(f, "{kind} {} has required selections that are not schematically valid", self.coordinate)?;
-        writeln!(f, "Required selections:\n{}", self.required_selection_set.selections())?;
-        writeln!(f, "Errors:")?;
-        self.errors.iter().try_for_each(|error| writeln!(f, "{}", error.message))
+        let errors: Vec<_> = self.errors.iter().map(|error| error.message.as_str()).collect();
+        write!(f, "Found GraphQL validation errors in what {} requires: [{}]", self.coordinate, errors.join(", "))
     }
 }
 impl fmt::Debug for RequiredSelectionsAreInvalid {
@@ -135,7 +129,7 @@ pub fn validate_acyclic(
     let mut builder =
         GraphBuilder { schema, registry, graph: RequiredSelectionSetGraph::default(), visited: HashSet::new() };
     builder.add_coordinate(coordinate)?;
-    Ok(builder.graph.assert_acyclic()?)
+    builder.graph.assert_acyclic()
 }
 
 /// The fields that are selected, and the types that they lead to, here and for the variables.

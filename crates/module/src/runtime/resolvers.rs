@@ -143,7 +143,7 @@ impl Resolvers {
             let executor = executor.map_err(|error| {
                 let resolver = I::resolver_name();
                 let message = format!("What the resolver {resolver} of {type_name}.{field_name} requires is not valid");
-                IllegalArgumentException(format!("{message}: {}", &*error))
+                IllegalArgumentException(format!("{message}: {}", error))
             })?;
             Ok(Arc::new(executor))
         };

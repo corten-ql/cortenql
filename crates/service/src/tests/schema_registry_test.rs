@@ -49,7 +49,7 @@ fn only_configured_schemas_exist() {
     ] {
         let error = schemas.schema(&missing).unwrap_err();
         assert_eq!(Some(&SchemaNotFoundException(missing)), error.downcast_ref());
-        assert_eq!(format!("No schema registered for schema ID: {text}"), (*error).to_string());
+        assert_eq!(format!("No schema registered for schema ID: {text}"), error.to_string());
     }
 }
 

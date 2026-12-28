@@ -10,13 +10,9 @@ use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use cortenql_engine::api::services::Services;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
-use cortenql_engine::runtime::module_loading::default_id_validator::{
-    validate_default_ids, InvalidDefaultGlobalIDException,
-};
+use cortenql_engine::runtime::module_loading::default_id_validator::validate_default_ids;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
-use cortenql_engine::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use cortenql_engine::runtime::query_plan::cached::MeterRegistry;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
@@ -160,6 +156,9 @@ impl CortenQLBuilder {
         self
     }
     /// If true, accepts `@resolver` on fields and types that have no resolver. By default `build` fails for them.
+    ///
+    /// Such a field is read from its object, which has one value for it. If the field has arguments, that value is used
+    /// for all of them, so a request can get a wrong one.
     pub fn with_lenient_resolver_validation(mut self, is_lenient: bool) -> Self {
         self.lenient_resolver_validation = is_lenient;
         self
@@ -353,20 +352,10 @@ impl CortenQLBuilder {
     }
 }
 
-/// Wraps a failure of loading the modules in a `GraphQLBuildError` whose message says what is wrong with them.
+/// Every failure of loading the modules is a `GraphQLBuildError` with its message.
 fn to_build_error(cause: Throwable) -> Throwable {
-    let message = if cause.is::<MissingResolversException>() {
-        (*cause).to_string()
-    } else if let Some(invalid) = cause.downcast_ref::<RequiredSelectionsAreInvalid>() {
-        let errors: Vec<_> = invalid.errors.iter().map(|error| error.message.as_str()).collect();
-        let coordinate = &invalid.coordinate;
-        format!("Found GraphQL validation errors in what {coordinate} requires: [{}]", errors.join(", "))
-    } else if cause.is::<InvalidDefaultGlobalIDException>() {
-        (*cause).to_string()
-    } else if cause.is::<IllegalArgumentException>() {
-        format!("Illegal Argument found : {}", &*cause)
-    } else {
-        format!("Invalid DispatcherRegistryFactory configuration. {}", &*cause)
-    };
-    GraphQLBuildError::new(message, Some(cause)).into()
+    if cause.is::<GraphQLBuildError>() {
+        return cause;
+    }
+    GraphQLBuildError::new(cause.to_string(), Some(cause)).into()
 }

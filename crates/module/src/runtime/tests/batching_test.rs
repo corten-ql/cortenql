@@ -45,7 +45,7 @@ fn shown(results: &NodeResults<Human>) -> Vec<String> {
     let result = |(ctx, result): (&NodeContext<Human>, &Result<Human>)| {
         let result = match result {
             Ok(human) => human.name_or_throw().unwrap().unwrap(),
-            Err(error) => (**error).to_string(),
+            Err(error) => error.to_string(),
         };
         format!("{}: {result}", ctx.id().internal_id())
     };
@@ -175,7 +175,7 @@ async fn a_key_that_cannot_be_determined_fails_the_batch() {
                 async { Ok(all(group.contexts)) }
             },
         );
-        assert_eq!("bad grouping key", (*results.await.err().unwrap()).to_string());
+        assert_eq!("bad grouping key", results.await.err().unwrap().to_string());
         assert!(calls.take().is_empty());
     })
     .await;
@@ -221,5 +221,5 @@ async fn an_empty_batch_has_no_groups() {
     assert!(results.await.unwrap().is_empty());
     assert!(calls.take().is_empty());
     let error = selections::<Human>(&[]).err().unwrap();
-    assert_eq!("Cannot construct a batch selection view from an empty context list", (*error).to_string());
+    assert_eq!("Cannot construct a batch selection view from an empty context list", error.to_string());
 }

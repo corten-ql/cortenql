@@ -5,12 +5,10 @@
 //! `RequiredSelectionSet` holds the resolvers for its variables.
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{ready, BoxFuture, FutureExt};
@@ -18,6 +16,7 @@ use futures_util::future::{ready, BoxFuture, FutureExt};
 use crate::api::engine_data_reader::EngineDataReader;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::input_value_reader::InputValueReader;
 use crate::api::print::print_selections;
@@ -311,7 +310,9 @@ impl<'a> Builder<'a> {
         // The selections for a variable can use that same variable. For example, with the
         // selections `x(a: $a)`, there is a cycle if `$a` is the value of `x`.
         if self.building.contains(&name) {
-            return Err(VariableCycleException { var_name: name.to_owned(), selections: selections.clone() }.into());
+            let selections = print_selections(&selections.selections);
+            let message = format!("Detected cycle for variable `{name}` in selection set:\n{selections}");
+            return Err(GraphQLBuildError::because(message).into());
         }
         self.building.push(name);
         let mut nested = Vec::new();
@@ -363,19 +364,3 @@ pub fn check_disjoint(resolvers: &[Arc<dyn VariablesResolver>]) -> Result<(), Il
     }
     Ok(())
 }
-
-/// The value of a variable depends on the variable itself, directly or through others.
-#[derive(Debug, Clone)]
-pub struct VariableCycleException {
-    /// The variable whose value depends on itself.
-    pub var_name: String,
-    /// The selections in which the cycle was found.
-    pub selections: ParsedSelections,
-}
-impl fmt::Display for VariableCycleException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let selections = print_selections(&self.selections.selections);
-        write!(f, "Detected cycle for variable `{}` in selection set:\n{selections}", self.var_name)
-    }
-}
-errors_for_clients!(VariableCycleException);

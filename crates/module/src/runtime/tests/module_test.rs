@@ -24,7 +24,7 @@ async fn resolvers_of_several_modules() {
 
 #[tokio::test]
 async fn a_module_has_one_resolver_for_each_field_and_node() {
-    let error = |module: Resolvers| async { (*service([module]).await.err().unwrap()).to_string() };
+    let error = |module: Resolvers| async { service([module]).await.err().unwrap().to_string() };
     let fields = module().with_field::<query::Echo, _>(Nothing).with_field::<query::Echo, _>(Nothing);
     assert_eq!("Module 'test' has more than one resolver for Query.echo", error(fields).await);
     let nodes = module().with_node::<Film, _>(Nothing).with_node::<Film, _>(Nothing);
@@ -53,5 +53,5 @@ fn a_module_has_one_fragment_for_each_name() {
     let module = module().with_named_fragments("fragment Title on Film { title } fragment Kind on Film { type }");
     assert!(module.clone().with_named_fragments("fragment Year on Film { id }").resolvers().is_ok());
     let error = module.with_named_fragments("fragment Kind on Film { id }").resolvers().err().unwrap();
-    assert_eq!("Module 'test' has more than one fragment named 'Kind'", (*error).to_string());
+    assert_eq!("Module 'test' has more than one fragment named 'Kind'", error.to_string());
 }

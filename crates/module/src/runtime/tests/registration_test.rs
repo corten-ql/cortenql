@@ -295,7 +295,7 @@ fn missing_services_are_named() {
         "Resolver human_node needs a dyn {path}::Names, which is not in the services and which the module does not \
          provide. The services are: {path}::Prefix"
     );
-    assert_eq!(expected, (*error).to_string());
+    assert_eq!(expected, error.to_string());
 }
 
 #[tokio::test]
@@ -338,7 +338,7 @@ fn a_given_service_that_nothing_needs_is_refused() {
 #[test]
 fn services_that_cannot_be_made_are_named() {
     let count = "cortenql_module::runtime::tests::registration_test::unprovided::Count";
-    let message = |module: Result<Resolvers>| (*module.err().unwrap()).to_string();
+    let message = |module: Result<Resolvers>| module.err().unwrap().to_string();
     let twice = format!("Module 'twice' provides a {count} more than once");
     assert_eq!(twice, message(unprovided::twice::module()));
     // The same in a test that gives a fake.

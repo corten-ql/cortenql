@@ -2,6 +2,9 @@
 //!
 //! The JSON of an object has the fields that were set, and a `__typename`. Reading it ignores
 //! unknown keys. An interface or union type needs the `__typename` to be read.
+//!
+//! The name of a field says nothing about its arguments. So without selections, a value in JSON is the one for the
+//! default arguments, and a value for others cannot be written.
 use std::sync::Arc;
 
 use apollo_compiler::ast::{FieldDefinition, Type};
@@ -17,6 +20,7 @@ use cortenql_errors::exceptions::{handle_framework_errors, UsageException};
 use cortenql_errors::throwable::Throwable;
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use cortenql_graphql::scalars::scalar_type;
+use cortenql_graphql::values_resolver::argument_values;
 use serde_json::Value;
 
 use crate::api::context::Context;
@@ -61,7 +65,8 @@ fn read_object<T: CompositeOutput + OutputValue>(
     })
 }
 
-/// Fails for a reference, since its fields are not known.
+/// Fails for a reference, since its fields are not known. Also fails if a field was selected with an alias, or with
+/// other arguments than the default ones, because the JSON could not say so.
 pub fn object_to_json<T: CompositeOutput + OutputValue>(context: &Context, object: T) -> Result<Value, Throwable> {
     write_object(context, object, None)
 }
@@ -170,7 +175,7 @@ impl Mapper<'_> {
             composite => {
                 let json = as_object(name, json)?;
                 let object = self.concrete_type(composite, json.get(TYPENAME).and_then(Value::as_str))?;
-                let selections = Keys::new(object, selections)?;
+                let selections = Keys::new(self.context, object, selections)?;
                 let mut builder = EngineObjectDataBuilder::from(object.clone());
                 for (key, value) in json {
                     // Without its arguments, the field fails where it is executed.
@@ -222,7 +227,7 @@ impl Mapper<'_> {
                     usage_error(format!("Only an object that was resolved can become JSON, but got {value:?}"))
                 })?;
                 let object = self.concrete_type(composite, Some(&data.object_type().name))?;
-                self.object_json(data, Keys::new(object, selections)?).map(Value::Object)
+                self.object_json(data, Keys::new(self.context, object, selections)?).map(Value::Object)
             }
         }
     }
@@ -230,15 +235,23 @@ impl Mapper<'_> {
         let mut result = JsonMap::new();
         for key in selections.names().map_or_else(|| data.get_selections(), Ok)? {
             let field = selections.field(&key)?;
+            let type_name = &selections.object.name;
             // The name would say that it is this field, and a reader would believe it.
             if selections.selected.is_none() && (field.is_none() || data.is_other_field(&key, &key)) {
                 return Err(usage_error(format!(
-                    "`{key}` of the {} is an alias. Select its fields without aliases to write all of them, or use \
-                     selected_object_to_json",
-                    selections.object.name
+                    "`{key}` of the {type_name} is an alias. Select its fields without aliases to write all of them, or \
+                     use selected_object_to_json"
                 )));
             }
             let Some(field) = field else { continue };
+            // The same holds for the arguments: a reader would take the value for that of the default ones.
+            let is_default = |arguments: &Arc<JsonMap>| data.is_selection_of(&key, &key, arguments);
+            if selections.selected.is_none() && !field.arguments.as_ref().is_some_and(is_default) {
+                return Err(usage_error(format!(
+                    "`{key}` of the {type_name} was selected with arguments, which its JSON cannot say. Use \
+                     selected_object_to_json"
+                )));
+            }
             let value = if selections.selected.is_none() {
                 data.get(&key)?
             } else {
@@ -310,6 +323,7 @@ impl Mapper<'_> {
 
 /// Which keys an object has: the names of its fields, or the aliases of selections.
 struct Keys<'a> {
+    context: &'a Context,
     object: &'a GraphQLObjectType,
     selected: Option<Selected>,
 }
@@ -330,8 +344,12 @@ struct Field {
     below: Option<Arc<dyn EngineSelectionSet>>,
 }
 impl<'a> Keys<'a> {
-    fn new(object: &'a GraphQLObjectType, selections: Option<&dyn EngineSelectionSet>) -> Result<Self, Throwable> {
-        let Some(selections) = selections else { return Ok(Self { object, selected: None }) };
+    fn new(
+        context: &'a Context,
+        object: &'a GraphQLObjectType,
+        selections: Option<&dyn EngineSelectionSet>,
+    ) -> Result<Self, Throwable> {
+        let Some(selections) = selections else { return Ok(Self { context, object, selected: None }) };
         let selections = selections.selection_set_for_type(&object.name)?;
         let mut fields = IndexMap::default();
         for selection in selections.selections() {
@@ -349,7 +367,7 @@ impl<'a> Keys<'a> {
         for selection in selections.traversable_selections() {
             fields.entry(selection.selection_name).and_modify(|(_, has_selections)| *has_selections = true);
         }
-        Ok(Self { object, selected: Some(Selected { selections, fields }) })
+        Ok(Self { context, object, selected: Some(Selected { selections, fields }) })
     }
     /// The keys of the selections, if there are any.
     fn names(&self) -> Option<Vec<String>> {
@@ -364,11 +382,14 @@ impl<'a> Keys<'a> {
             self.object.fields.get(name).map(|field: &_| FieldDefinition::clone(field).ty)
         };
         let Some(Selected { selections, fields }) = &self.selected else {
+            let definitions = self.object.fields.get(key).map_or(&[][..], |field| &field.arguments);
+            // Without them, the field cannot be selected without arguments, so nobody said which ones the value is for.
+            let defaults = argument_values(self.context.schema().schema(), definitions, &[], &JsonMap::new()).ok();
             return Ok(type_of(key).map(|ty| Field {
                 name: key.to_owned(),
                 ty,
-                arguments: Some(Arc::default()),
-                fits_all_arguments: true,
+                fits_all_arguments: definitions.is_empty() || defaults.is_none(),
+                arguments: Some(defaults.unwrap_or_default().into()),
                 below: None,
             }));
         };

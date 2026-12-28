@@ -55,7 +55,7 @@ fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Throwable>>>, CortenQLDa
     let reports = reported.clone();
     let report = move |error: &Throwable, _: &str, _: &Metadata| reports.lock().unwrap().push(error.clone());
     let build = move |error: &Throwable, _: &Metadata| {
-        ((**error).to_string() == message).then(|| {
+        (error.to_string() == message).then(|| {
             let extensions = map(json!({ "errorType": "NOT_FOUND", "fatal": false }));
             vec![GraphQLError { message: message.into(), path: None, locations: None, extensions }]
         })
@@ -69,7 +69,7 @@ async fn failures_are_classified_by_the_embedder() {
         let extensions = result.errors[0].extensions.clone().unwrap();
         assert_eq!((json!("NOT_FOUND"), json!(false)), (extensions["errorType"].clone(), extensions["fatal"].clone()));
         assert_eq!((1, 1), (result.errors.len(), reported.len()));
-        assert_eq!("not found", (*reported[0]).to_string());
+        assert_eq!("not found", reported[0].to_string());
     };
     // Runtimes of modules say which resolver failed.
     let not_found = || Throwable::from(ResolverException::new(failure("not found"), "Foo"));

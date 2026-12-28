@@ -108,7 +108,7 @@ fn a_page_has_limits() {
         (arguments().last(i32::MAX), Some("last must be at most 3, got: 2147483647")),
     ] {
         let result = page.build().unwrap().check_page_size(3);
-        assert_eq!(error, result.err().map(|error| (*error).to_string()).as_deref());
+        assert_eq!(error, result.err().map(|error| error.to_string()).as_deref());
     }
 }
 

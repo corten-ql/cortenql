@@ -73,19 +73,3 @@ fn has_mutation_fields(schema: &EngineSchema, type_name: &str) -> bool {
     schema.schema().root_operation(OperationType::Mutation).is_some_and(|name| name == type_name)
         || schema.is_mutation_namespace_type(type_name)
 }
-
-/// Declares exceptions that only have a message: a public tuple struct around a `String` for each name.
-macro_rules! message_exceptions {
-    ($($name:ident,)*) => {
-        $(/// A failed validation at startup, with its message.
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub struct $name(pub String);
-        impl std::fmt::Display for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(&self.0)
-            }
-        }
-        impl std::error::Error for $name {})*
-    };
-}
-use message_exceptions;

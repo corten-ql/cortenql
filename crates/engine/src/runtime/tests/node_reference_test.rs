@@ -198,7 +198,7 @@ async fn resolutions_that_can_not_succeed() {
     assert!(inner.set(node.data.clone()).is_ok());
     let error = failure::<IllegalStateException>(node.resolve("name").await);
     let expected = "Node resolver for Test(testID) returned a cycle of lazy object references";
-    assert_eq!(expected, (*error).to_string());
+    assert_eq!(expected, error.to_string());
 }
 
 /// Nobody else finishes a resolution that was dropped.

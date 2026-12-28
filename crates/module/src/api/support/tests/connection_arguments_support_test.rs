@@ -11,7 +11,7 @@ fn bounds(offset: i32, limit: i32) -> OffsetLimit {
 fn assert_invalid<T: std::fmt::Debug>(result: Result<T, Throwable>, message: &str) {
     let error = result.unwrap_err();
     assert!(error.is::<IllegalArgumentException>());
-    assert_eq!(message, (*error).to_string());
+    assert_eq!(message, error.to_string());
 }
 
 #[test]

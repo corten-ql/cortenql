@@ -7,16 +7,11 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::ModuleException;
-use crate::runtime::module_loading::checker_validators::{
-    CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
-};
+use crate::api::exceptions::{GraphQLBuildError, ModuleException};
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use crate::runtime::module_loading::module_resolvers::ModuleResolvers;
-use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
 use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
-use crate::runtime::module_loading::resolver_validators::SelectiveResolverOnMutationException;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tests::failure;
 
@@ -167,9 +162,10 @@ fn default_validation_of_resolvers() {
     let defer = check(vec![TestResolver::requiring("Foo.a", "... on Foo @defer { b }")]);
     assert_contains(&failure::<IllegalArgumentException>(defer), &["@defer", "Foo.a"]);
     let selective = TestResolver { is_selective: true, ..TestResolver::new("StayFooMutations.doThing") };
-    failure::<SelectiveResolverOnMutationException>(check(vec![selective]));
+    let selective = failure::<GraphQLBuildError>(check(vec![selective]));
+    assert_contains(&selective, &["isSelective", "StayFooMutations.doThing"]);
     let cycle = check(vec![TestResolver::requiring("Foo.a", "b"), TestResolver::requiring("Foo.b", "a")]);
-    failure::<RequiredSelectionsCycleException>(cycle);
+    assert_contains(&failure::<GraphQLBuildError>(cycle), &["Cyclic @Resolver selections detected"]);
 }
 
 #[test]
@@ -186,9 +182,10 @@ fn default_validation_of_checkers() {
         check(coordinate, TestChecker::default()).unwrap();
         let parent = check(coordinate, TestChecker::requiring(&[("rss", "User", "parent { name }")]));
         let expected = format!("{description} selects @parent fields (rss: [User.parent])");
-        assert_contains(&failure::<ParentFieldInCheckerSelectionSetException>(parent), &[&expected]);
+        assert_contains(&failure::<GraphQLBuildError>(parent), &[&expected]);
     }
-    failure::<CheckerOnParentFieldException>(check("User.parent", TestChecker::default()));
+    let on_parent = failure::<GraphQLBuildError>(check("User.parent", TestChecker::default()));
+    assert_contains(&on_parent, &["is registered on a @parent field"]);
     for malformed in [
         "nmae",
         "... on Nope { parent { name } }",

@@ -11,16 +11,11 @@ use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 
-use super::{message_exceptions, query_type_name, TypeOrFieldCoordinate};
+use super::{query_type_name, TypeOrFieldCoordinate};
 use crate::api::checker_executor::CheckerExecutor;
 use crate::api::engine_schema::EngineSchema;
+use crate::api::exceptions::GraphQLBuildError;
 use crate::api::required_selection_set::RequiredSelectionSet;
-
-message_exceptions! {
-    BadCheckerSelectionSetTypeException,
-    ParentFieldInCheckerSelectionSetException,
-    CheckerOnParentFieldException,
-}
 
 /// Names the checker in error messages, like `Field checker for Type.field`.
 fn describe(coordinate: &TypeOrFieldCoordinate) -> String {
@@ -43,7 +38,7 @@ pub fn validate_checker_selection_types(
     if mismatches.is_empty() {
         return Ok(());
     }
-    Err(BadCheckerSelectionSetTypeException(format!(
+    Err(GraphQLBuildError::because(format!(
         "{} has selection types ([{}]) that do not match object type ({type_name}) or root query type.",
         describe(coordinate),
         mismatches.into_iter().collect::<Vec<_>>().join(", ")
@@ -72,7 +67,7 @@ pub fn validate_checker_selects_no_parent_fields(
     if violations.is_empty() {
         return Ok(());
     }
-    Err(ParentFieldInCheckerSelectionSetException(format!(
+    Err(GraphQLBuildError::because(format!(
         "{} selects @parent fields ({}). Access checkers may not read @parent fields.",
         describe(coordinate),
         violations.join("; ")
@@ -152,7 +147,7 @@ pub fn validate_checker_is_not_on_parent_field(
     let Some(field) = &coordinate.field_name else { return Ok(()) };
     let object = schema.schema().get_object(&coordinate.type_name);
     if object.and_then(|object| object.fields.get(field.as_str())).is_some_and(|field| is_parent_field(field)) {
-        return Err(CheckerOnParentFieldException(format!(
+        return Err(GraphQLBuildError::because(format!(
             "{} is registered on a @parent field. Access checkers may not be registered on @parent fields.",
             describe(coordinate)
         ))

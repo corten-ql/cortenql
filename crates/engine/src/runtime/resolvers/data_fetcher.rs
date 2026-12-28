@@ -282,7 +282,7 @@ fn missing_field(environment: &DataFetchingEnvironment) -> EngineValue {
             request_context: request.request_context.clone(),
             ..Metadata::default()
         };
-        report(&*request.missing_field_reporter, &exception, &(*exception).to_string(), &metadata);
+        report(&*request.missing_field_reporter, &exception, &exception.to_string(), &metadata);
     }
     missing_result(environment, exception)
 }
@@ -294,7 +294,7 @@ fn missing_result(environment: &DataFetchingEnvironment, missing: Throwable) -> 
     let error = is_error.then(|| {
         let code = JsonValue::from(ResolverOutputMissingFieldException::GRAPHQL_ERROR_CODE);
         let extensions = Some(JsonMap::from_iter([("code".to_owned(), code)]));
-        GraphQLError { extensions, ..environment.error((*missing).to_string()) }
+        GraphQLError { extensions, ..environment.error(missing.to_string()) }
     });
     DataFetcherResult { data: EngineValue::Null, errors: error.into_iter().collect(), missing: Some(missing) }.into()
 }
