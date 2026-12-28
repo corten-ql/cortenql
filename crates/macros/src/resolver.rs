@@ -174,20 +174,24 @@ impl ResolverArguments {
         }
     }
 
+    /// Fails if there are properties, but this kind of resolver cannot require fields.
+    pub(crate) fn check_allowed(&self, requires: Requires) -> Result<()> {
+        let Requires::Nothing(kind) = requires else { return Ok(()) };
+        let Some(property) = self.properties.first() else { return Ok(()) };
+        let message = format!("the resolver of {kind} cannot require fields, so it has no `{property}`");
+        Err(Error::new_spanned(property, message))
+    }
+
     /// The `Requirements` of a resolver for `target`: the marker of a field, or the type of a node. `None` if this kind of
     /// resolver cannot have any.
-    pub(crate) fn requirements(&self, target: &Type, requires: Requires) -> Result<Option<Tokens>> {
+    pub(crate) fn write_requirements(&self, target: &Type, requires: Requires) -> Option<Tokens> {
+        if matches!(requires, Requires::Nothing(_)) {
+            return None;
+        }
         let api = quote!(::cortenql::module::api::resolver);
         let Some(property) = self.properties.first() else {
-            return match requires {
-                Requires::Fields => Ok(Some(quote!(#api::Requirements::default()))),
-                Requires::Nothing(_) => Ok(None),
-            };
+            return Some(quote!(#api::Requirements::default()));
         };
-        if let Requires::Nothing(kind) = requires {
-            let message = format!("the resolver of {kind} cannot require fields, so it has no `{property}`");
-            return Err(Error::new_spanned(property, message));
-        }
 
         let mut calls = vec![];
         if let Some(object) = &self.object {
@@ -207,10 +211,10 @@ impl ResolverArguments {
         let is_possible = quote_spanned! {property.span()=>
             const _: () = ::cortenql::module::api::resolver::can_require_fields::<#target>();
         };
-        Ok(Some(quote! {{
+        Some(quote! {{
             #is_possible
             #api::Requirements::default() #(#calls)*
-        }}))
+        }})
     }
 
     /// The code that makes a `VariablesProvider` of the function, with the variables that it has to return.
@@ -278,8 +282,10 @@ mod tests {
     use super::*;
 
     fn requirements(arguments: Tokens, requires: Requires) -> String {
-        let requirements = syn::parse2::<ResolverArguments>(arguments)
-            .and_then(|arguments| arguments.requirements(&syn::parse_quote!(character::Profile), requires));
+        let requirements = syn::parse2::<ResolverArguments>(arguments).and_then(|arguments| {
+            arguments.check_allowed(requires)?;
+            Ok(arguments.write_requirements(&syn::parse_quote!(character::Profile), requires))
+        });
         requirements.map_or_else(|error| error.to_string(), |tokens| quote!(#tokens).to_string())
     }
     #[test]

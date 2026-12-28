@@ -56,112 +56,91 @@ struct Service {
     argument: Tokens,
 }
 impl Service {
-    /// Reads the parameter, and fails if it is neither a `&T` nor an `Arc<T>`.
-    fn read(position: usize, ty: &Type) -> Result<Self> {
-        refuse_impl_trait(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
+    /// Describes a parameter that `check_service` let through, so it is an `Arc<T>` or a `&T`.
+    fn new(position: usize, ty: &Type) -> Self {
         let variable = format_ident!("__service_{position}");
-        let plain_type = plain(ty);
-        if is_arc(plain_type) {
-            return Ok(Self { argument: quote!(#variable), ty: quote!(#plain_type), variable });
-        }
-
-        let not_shared = "a service is shared by all resolvers, so it is a `&T` or an `Arc<T>`";
-        let Type::Reference(reference) = plain_type else {
-            return Err(Error::new_spanned(plain_type, not_shared));
-        };
-        if reference.mutability.is_some() {
-            return Err(Error::new_spanned(plain_type, not_shared));
-        }
-        if let Some(lifetime) = &reference.lifetime {
-            if lifetime.ident == "static" {
-                let message = "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
-                return Err(Error::new_spanned(lifetime, message));
+        match plain(ty) {
+            Type::Reference(reference) => {
+                let service = plain(&reference.elem);
+                let argument = quote!(&*#variable);
+                Self { variable, ty: quote_spanned!(service.span()=> ::std::sync::Arc<#service>), argument }
             }
+            arc => Self { argument: quote!(#variable), ty: quote!(#arc), variable },
         }
-        let service = plain(&reference.elem);
-        if is_arc(service) {
-            let message = "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
-            return Err(Error::new_spanned(ty, message));
-        }
-
-        let argument = quote!(&*#variable);
-        Ok(Self { variable, ty: quote_spanned!(service.span()=> ::std::sync::Arc<#service>), argument })
     }
 }
-fn is_arc(ty: &Type) -> bool {
-    generic(ty).is_some_and(|(outer, _)| outer.ident == "Arc")
-}
 
-/// What `#[resolver]` has to know about its function.
+/// A function that can be a resolver, since `validate_function` made it.
 struct ResolverFunction<'a> {
     name: &'a Ident,
     /// What it resolves, which its first parameter says.
     kind: Kind<'a>,
-    /// Its other parameters.
-    services: Vec<Service>,
+    /// The types of its other parameters.
+    service_types: Vec<&'a Type>,
     /// What it returns.
     output: &'a Type,
 }
-impl<'a> ResolverFunction<'a> {
-    /// Reads the function, and fails if it cannot be a resolver.
-    fn read(function: &'a ItemFn) -> Result<Self> {
-        let signature = &function.sig;
-        if signature.asyncness.is_none() {
-            return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
-        }
-        refuse_generics(
-            &signature.generics,
-            "a resolver cannot be generic, because it is for one field or type of the schema",
-        )?;
 
-        let first =
-            "the first parameter of a resolver is a `FieldContext<...>` or a `NodeContext<...>`, with `Batch` in front \
-            for a field or a type with `@resolver(isBatching: true)`, or a `SubscriptionContext<...>`";
-        let parameters = parameter_types(signature)?;
-        let Some((context, others)) = parameters.split_first() else {
-            return Err(Error::new_spanned(&signature.ident, first));
-        };
-        let Some(kind) = Kind::of(context) else {
-            return Err(Error::new_spanned(context, first));
-        };
-        let mut services = vec![];
-        for (position, ty) in others.iter().enumerate() {
-            services.push(Service::read(position, ty)?);
-        }
+/// All that can be wrong with the function itself. No code is written here.
+fn validate_function(function: &ItemFn) -> Result<ResolverFunction<'_>> {
+    let signature = &function.sig;
+    if signature.asyncness.is_none() {
+        return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
+    }
+    refuse_generics(
+        &signature.generics,
+        "a resolver cannot be generic, because it is for one field or type of the schema",
+    )?;
 
-        let ReturnType::Type(_, output) = &signature.output else {
-            return Err(Error::new_spanned(signature, "a resolver returns a result, such as `FieldResult<...>`"));
-        };
-        Ok(Self { name: &signature.ident, kind, services, output })
+    let first =
+        "the first parameter of a resolver is a `FieldContext<...>` or a `NodeContext<...>`, with `Batch` in front \
+        for a field or a type with `@resolver(isBatching: true)`, or a `SubscriptionContext<...>`";
+    let parameters = parameter_types(signature)?;
+    let Some((context, service_types)) = parameters.split_first() else {
+        return Err(Error::new_spanned(&signature.ident, first));
+    };
+    let Some(kind) = Kind::of(context) else {
+        return Err(Error::new_spanned(context, first));
+    };
+    for ty in service_types {
+        check_service(ty)?;
     }
 
-    /// The code that adds the function to the resolvers of its module when the service is built.
-    fn registration(&self, requirements: Option<Tokens>) -> Tokens {
-        let Self { name, kind, services, output } = self;
-        let text = name.unraw().to_string();
-        let path = quote!(::core::concat!(::core::module_path!(), "::", #text));
-        let requirements = requirements.map(|requirements| quote!(#requirements,));
-        // At the result of the function, so that the compiler reports a wrong one there.
-        let at_result = Span::call_site().located_at(output.span());
-        let (register, target) = (Ident::new(kind.register, at_result), kind.target);
-        let add = quote_spanned!(at_result=> __module.#register::<#target, _, _>);
-        if services.is_empty() {
-            return quote!(|__module, _| ::core::result::Result::Ok(#add(#path, #requirements #name)));
-        }
-        let variables: Vec<_> = services.iter().map(|service| &service.variable).collect();
-        let types = services.iter().map(|service| &service.ty);
-        let arguments = services.iter().map(|service| &service.argument);
-        // The closure keeps the services. Each call gets its own `Arc` of them, because its future can outlive the closure.
-        quote! {
-            |__module, __services| {
-                #(let #variables: #types = __services.require(#text)?;)*
-                ::core::result::Result::Ok(#add(#path, #requirements move |__context| {
-                    #(let #variables = ::std::sync::Arc::clone(&#variables);)*
-                    async move { #name(__context, #(#arguments),*).await }
-                }))
-            }
+    let ReturnType::Type(_, output) = &signature.output else {
+        return Err(Error::new_spanned(signature, "a resolver returns a result, such as `FieldResult<...>`"));
+    };
+    Ok(ResolverFunction { name: &signature.ident, kind, service_types: service_types.to_vec(), output })
+}
+
+/// Fails if a parameter of this type cannot be given a service: it is neither an `Arc<T>` nor a `&T`.
+fn check_service(ty: &Type) -> Result<()> {
+    refuse_impl_trait(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
+    let plain_type = plain(ty);
+    if is_arc(plain_type) {
+        return Ok(());
+    }
+    let not_shared = "a service is shared by all resolvers, so it is a `&T` or an `Arc<T>`";
+    let Type::Reference(reference) = plain_type else {
+        return Err(Error::new_spanned(plain_type, not_shared));
+    };
+    if reference.mutability.is_some() {
+        return Err(Error::new_spanned(plain_type, not_shared));
+    }
+    if let Some(lifetime) = &reference.lifetime {
+        if lifetime.ident == "static" {
+            let message = "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
+            return Err(Error::new_spanned(lifetime, message));
         }
     }
+    if is_arc(&reference.elem) {
+        let message = "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
+        return Err(Error::new_spanned(ty, message));
+    }
+    Ok(())
+}
+
+fn is_arc(ty: &Type) -> bool {
+    generic(ty).is_some_and(|(outer, _)| outer.ident == "Arc")
 }
 
 /// The type of each parameter.
@@ -201,10 +180,17 @@ pub(crate) fn register_resolver(arguments: Tokens, item: Tokens) -> Tokens {
 }
 
 fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
-    let resolver = ResolverFunction::read(function)?;
+    let resolver = validate_function(function)?;
     let arguments = syn::parse2::<ResolverArguments>(arguments)?;
-    let requirements = arguments.requirements(resolver.kind.target, resolver.kind.requires)?;
-    let registration = resolver.registration(requirements);
+    arguments.check_allowed(resolver.kind.requires)?;
+
+    // Everything is allowed from here on: nothing below can fail.
+    let mut services = vec![];
+    for (position, ty) in resolver.service_types.iter().enumerate() {
+        services.push(Service::new(position, ty));
+    }
+    let requirements = arguments.write_requirements(resolver.kind.target, resolver.kind.requires);
+    let registration = write_registration(&resolver, &services, requirements);
     // The names with `__` cannot hide the function, or be hidden by a constant. A deprecated service is reported in the
     // function, and not again here.
     Ok(quote! {
@@ -219,6 +205,34 @@ fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
             }
         };
     })
+}
+
+/// The code that adds the function to the resolvers of its module when the service is built.
+fn write_registration(resolver: &ResolverFunction, services: &[Service], requirements: Option<Tokens>) -> Tokens {
+    let ResolverFunction { name, kind, output, .. } = resolver;
+    let text = name.unraw().to_string();
+    let path = quote!(::core::concat!(::core::module_path!(), "::", #text));
+    let requirements = requirements.map(|requirements| quote!(#requirements,));
+    // At the result of the function, so that the compiler reports a wrong one there.
+    let at_result = Span::call_site().located_at(output.span());
+    let (register, target) = (Ident::new(kind.register, at_result), kind.target);
+    let add = quote_spanned!(at_result=> __module.#register::<#target, _, _>);
+    if services.is_empty() {
+        return quote!(|__module, _| ::core::result::Result::Ok(#add(#path, #requirements #name)));
+    }
+    let variables: Vec<_> = services.iter().map(|service| &service.variable).collect();
+    let types = services.iter().map(|service| &service.ty);
+    let arguments = services.iter().map(|service| &service.argument);
+    // The closure keeps the services. Each call gets its own `Arc` of them, because its future can outlive the closure.
+    quote! {
+        |__module, __services| {
+            #(let #variables: #types = __services.require(#text)?;)*
+            ::core::result::Result::Ok(#add(#path, #requirements move |__context| {
+                #(let #variables = ::std::sync::Arc::clone(&#variables);)*
+                async move { #name(__context, #(#arguments),*).await }
+            }))
+        }
+    }
 }
 
 #[cfg(test)]
