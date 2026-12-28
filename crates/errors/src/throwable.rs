@@ -15,7 +15,9 @@ use std::sync::Arc;
 /// The `is_*` methods classify the error, and all default to `false`. Implement the trait for your own error
 /// types to give them a class name in messages; most module errors need no overrides.
 ///
-/// ```ignore
+/// ```
+/// # use std::fmt;
+/// # use cortenql_errors::throwable::{CortenQLException, Throwable};
 /// #[derive(Debug)]
 /// struct SecurityException;
 /// impl fmt::Display for SecurityException {
@@ -26,7 +28,8 @@ use std::sync::Arc;
 /// impl std::error::Error for SecurityException {}
 /// impl CortenQLException for SecurityException {}
 ///
-/// return Err(Throwable::new(SecurityException));
+/// let error = Throwable::new(SecurityException);
+/// assert_eq!("SecurityException: Insufficient permissions!", error.to_string());
 /// ```
 pub trait CortenQLException: Error + Any + Send + Sync {
     /// Whether the error is already classified. The `handle_*` wrappers never wrap such an error again.
@@ -73,20 +76,25 @@ pub trait CortenQLException: Error + Any + Send + Sync {
 /// the class name if the message is empty. `Debug` also shows the chain of causes. Two values are equal only if
 /// they are the same error, not if they look the same.
 ///
-/// A resolver that fails with a `Throwable` fails its field, not the request:
+/// A resolver that fails with a `Throwable` fails its field, not the request. The three usual ways to make one:
 ///
-/// ```ignore
-/// async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
-///     let id = ctx.id().internal_id();
-///     let user = self.database.users.lock().unwrap().get(id).cloned();
-///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
-///     ...
+/// ```
+/// # use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+/// fn parse_price(text: &str) -> Result<f64, Throwable> {
+///     if text.is_empty() {
+///         return Err(Throwable::message("The price is missing"));
+///     }
+///     // An error of another library:
+///     let price = text.parse::<f64>().map_err(Throwable::from_error)?;
+///     if price < 0.0 {
+///         // A typed error:
+///         return Err(IllegalArgumentException(format!("The price is negative: {price}")).into());
+///     }
+///     Ok(price)
 /// }
 ///
-/// // An error of another library:
-/// let age = text.parse::<f64>().map_err(Throwable::from_error)?;
-/// // A typed error:
-/// return Err(IllegalArgumentException(message).into());
+/// assert_eq!("MessageException: The price is missing", parse_price("").unwrap_err().to_string());
+/// assert_eq!("IllegalArgumentException: The price is negative: -1", parse_price("-1").unwrap_err().to_string());
 /// ```
 #[derive(Clone)]
 pub struct Throwable(Arc<dyn CortenQLException>);
