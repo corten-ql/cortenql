@@ -12,9 +12,9 @@ use super::namespace_type_constraints_rule::NamespaceTypeConstraintsRule;
 use super::parent_field_constraints_rule::ParentFieldConstraintsRule;
 use super::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
-    NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, NodesRequireResolverRule, SelectiveResolverNeedsSubfieldsRule,
-    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    MutationAndSubscriptionResolversRule, NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule,
+    NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule, NodesRequireResolverRule,
+    SelectiveResolverNeedsSubfieldsRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use super::{validate, SchemaValidationError, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
@@ -48,6 +48,7 @@ static RULES: LazyLock<Vec<Box<dyn ValidationRule>>> = LazyLock::new(|| {
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
         Box::new(NodesRequireResolverRule),
         Box::new(SelectiveResolverNeedsSubfieldsRule),
+        Box::new(MutationAndSubscriptionResolversRule),
         Box::new(InaccessibleFieldsRule),
         Box::new(NodeInterfaceIdConsistencyRule),
     ]

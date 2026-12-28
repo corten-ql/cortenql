@@ -1,9 +1,9 @@
 use super::{assert_errors, schema, schema_of_files, validate, Expected};
 use crate::schema::validation::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
-    NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, NodesRequireResolverRule, SelectiveResolverNeedsSubfieldsRule,
-    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    MutationAndSubscriptionResolversRule, NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule,
+    NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule, NodesRequireResolverRule,
+    SelectiveResolverNeedsSubfieldsRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use crate::schema::validation::ValidationRule;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
@@ -45,6 +45,34 @@ fn a_selective_resolver_needs_something_to_select_from() {
     for ty in ["Film!", "[U]", "I"] {
         check(SelectiveResolverNeedsSubfieldsRule, &sdl(&format!("{ty} @resolver(isSelective: true)")), &[]);
     }
+}
+
+#[test]
+fn mutations_and_subscriptions_are_neither_selective_nor_batching() {
+    let directives =
+        "directive @resolver(isSelective: Boolean! = false, isBatching: Boolean! = false) on FIELD_DEFINITION
+        directive @namespaceType on OBJECT  type Film { a: Int }";
+    let code = "UNSUPPORTED_RESOLVER_ARGUMENT";
+    let rule = MutationAndSubscriptionResolversRule;
+    let sdl = format!(
+        "{directives}  type Query {{ a: Film @resolver(isSelective: true, isBatching: true) }}
+        type Mutation {{ b: Film @resolver(isSelective: false) c: Film }}  type Subscription {{ d: Film @resolver }}"
+    );
+    check(rule, &sdl, &[]);
+
+    let sdl = format!(
+        "{directives}  schema {{ query: Query mutation: Changes subscription: Events }}  type Query {{ a: Int }}
+        type Changes {{ b: Film @resolver(isBatching: true) films: Films }}
+        type Films @namespaceType {{ publish: Film @resolver(isSelective: true) again: Films }}
+        type Events {{ d: Film @resolver(isSelective: true, isBatching: true) }}"
+    );
+    let expected: [Expected; 4] = [
+        (code, &["Events.d", "isSelective", "subscription"]),
+        (code, &["Events.d", "isBatching", "subscription"]),
+        (code, &["Changes.b", "isBatching", "mutation"]),
+        (code, &["Films.publish", "isSelective", "mutation"]),
+    ];
+    check(MutationAndSubscriptionResolversRule, &sdl, &expected);
 }
 
 #[test]

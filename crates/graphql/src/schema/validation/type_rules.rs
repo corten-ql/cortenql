@@ -360,6 +360,51 @@ impl ValidationRule for SelectiveResolverNeedsSubfieldsRule {
     }
 }
 
+/// The resolver of a mutation or of a subscription is neither selective nor batching.
+///
+/// Running the resolver of a mutation again would repeat its side effects. That of a subscription runs once for each
+/// client, before there is anything to select from.
+pub struct MutationAndSubscriptionResolversRule;
+impl MutationAndSubscriptionResolversRule {
+    /// Reports what the resolver of the field cannot be. `kind` is "mutation" or "subscription".
+    fn check_field(context: &mut ValidationContext<'_>, field: Field<'_>, kind: &str) {
+        let Some(resolver) = field.applied_directive("resolver") else { return };
+        for argument in ["isSelective", "isBatching"] {
+            let is_set = resolver.arguments.get(argument).and_then(|value| value.as_bool()) == Some(true);
+            if is_set {
+                let coordinate = field.coordinate();
+                let message = format!("@resolver({argument}: true) is not supported on {kind} field {coordinate}");
+                context.report_error("UNSUPPORTED_RESOLVER_ARGUMENT", message, SchemaLocation::of_field(field));
+            }
+        }
+    }
+}
+impl ValidationRule for MutationAndSubscriptionResolversRule {
+    fn visit_schema(&self, context: &mut ValidationContext<'_>) {
+        let schema = context.schema();
+        if let Some(subscription) = schema.subscription_type() {
+            for field in subscription.fields() {
+                Self::check_field(context, field, "subscription");
+            }
+        }
+
+        // The fields of a namespace in the mutation type are mutations too.
+        let mut seen = BTreeSet::new();
+        let mut to_visit: Vec<_> = schema.mutation_type().into_iter().collect();
+        while let Some(def) = to_visit.pop() {
+            if !seen.insert(def.name()) {
+                continue;
+            }
+            for field in def.fields() {
+                Self::check_field(context, field, "mutation");
+                if field.base_type().has_applied_directive("namespaceType") {
+                    to_visit.push(field.base_type());
+                }
+            }
+        }
+    }
+}
+
 /// A node can be loaded by its ID, for which its type needs `@resolver`.
 pub struct NodesRequireResolverRule;
 impl ValidationRule for NodesRequireResolverRule {
