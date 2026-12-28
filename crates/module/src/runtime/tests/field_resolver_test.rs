@@ -167,14 +167,17 @@ async fn clients_do_not_read_errors_that_are_not_for_them() {
         });
     let id = global_id("Film", "1");
     let query = format!("{{ film(id: \"{id}\") {{ summary }} echo {{ int }} }}");
-    let Response { errors, .. } = run(module, &query).await;
-    for field in ["film.summary: ", "echo: "] {
-        assert!(errors.iter().any(|error| error.starts_with(field)), "{field} {errors:?}");
+    for show_details in [false, true] {
+        let service = builder([module.clone()]).unwrap().with_error_details(show_details).build().await.unwrap();
+        let result = service.execute(ExecutionInput::new(&query), &SchemaId::Base).await.unwrap().to_specification();
+        let errors = result["errors"].as_array().unwrap();
+        for path in [json!(["film", "summary"]), json!(["echo"])] {
+            let error = errors.iter().find(|error| error["path"] == path).expect("each field has an error");
+            let message = error["message"].as_str().unwrap();
+            assert_eq!(show_details, message.contains("Error: secret"), "{message}");
+            assert_eq!(!show_details, message.contains("could not be loaded"), "{message}");
+        }
     }
-    assert!(
-        errors.iter().all(|error| error.contains("could not be loaded") && !error.contains("secret")),
-        "{errors:?}"
-    );
 }
 
 #[tokio::test]

@@ -64,6 +64,8 @@ pub struct RequestState {
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported
     /// either way.
     pub missing_field_errors_enabled: bool,
+    /// Whether the response has the whole failure of a field, also what is not for clients. For development.
+    pub error_details_enabled: bool,
     /// Whether the client accepts parts of the result later. `Constants::can_deliver_in_parts` tells if there can be any.
     pub incremental_execution_enabled: bool,
     /// What to do with the subscription field, if this executes a subscription.

@@ -91,13 +91,19 @@ impl FieldFetchingException {
         Self { path, location, cause }.into()
     }
 }
-/// What the client reads of a failure of the field at `path`. If that leaves something out, the log has it.
+/// What the client reads of a failure of the field at `path`. If that leaves something out, the log has it, and the
+/// response too if the service wants that.
 pub fn message_for_client(failure: &Throwable, path: &ResultPath, parameters: &ExecutionParameters) -> String {
+    let show_details = parameters.request.error_details_enabled;
+    if let Some(internal) = failure.downcast_ref::<InternalError>().filter(|_| show_details) {
+        return format!("{internal}: {}", internal.detail());
+    }
     if failure.has_hidden_message() {
         let operation = parameters.constants.operation.operation_name.as_deref().unwrap_or("without a name");
-        log::error!(
-            "The field {path} of the operation {operation} failed, and the client does not get the reason: {failure:?}"
-        );
+        log::error!("The field {path} of the operation {operation} failed: {failure:?}");
+        if show_details {
+            return format!("{failure:?}");
+        }
     }
     failure.client_message().to_string()
 }

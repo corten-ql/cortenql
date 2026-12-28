@@ -30,6 +30,14 @@ An error of another library needs nothing more than `?`. Here `parse` fails if t
 
 Clients do not read the text of such an error, because it can have the name of a table or of a server. They get `The field could not be loaded.`, and the log has the rest. The same holds for a panic, and for your own error types. Clients read only what you wrote for them, with `Throwable::message` or `Throwable::for_clients`.
 
+A client is whoever sends the query, so also somebody who looks at the network traffic of your page. While you develop, you want to read the reason in the response. Turn that on with `with_error_details`, but not in production:
+
+```rust,ignore
+let builder = CortenQL::builder().with_error_details(cfg!(debug_assertions));
+```
+
+`cfg!(debug_assertions)` is true for `cargo run` and false for `cargo run --release`. The response then has the type of the error, its message and its causes. The log always has them, with the path of the field and the name of the operation.
+
 `?` works for every type that implements Rust's `std::error::Error`. The error type of the crate `anyhow` and `Box<dyn Error>` do not, so turn them into a message with `.map_err(|error| Throwable::message(error.to_string()))`.
 
 ## Null where null is not allowed

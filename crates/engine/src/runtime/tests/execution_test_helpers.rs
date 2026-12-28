@@ -187,6 +187,7 @@ impl Setup {
             missing_field_reporter: self.missing_field_reporter.clone(),
             timeout: None,
             missing_field_errors_enabled: self.missing_field_errors_enabled,
+            error_details_enabled: false,
             subscription: None,
             incremental_execution_enabled: false,
             engine: Arc::new(TestEngine),

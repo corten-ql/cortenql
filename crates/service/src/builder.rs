@@ -271,6 +271,15 @@ impl CortenQLBuilder {
         self.engine_configuration.missing_field_errors_enabled = is_enabled;
         self
     }
+    /// Puts the whole failure of a field into the response: the type of the error, its message and its causes. By
+    /// default the client only reads messages that were written for it, and the log has the rest.
+    ///
+    /// This is for development. A failure can have the name of a table or a secret, so do not turn it on where others
+    /// can send requests. An error builder still decides about the errors that it handles.
+    pub fn with_error_details(mut self, is_enabled: bool) -> Self {
+        self.engine_configuration.error_details_enabled = is_enabled;
+        self
+    }
 
     /// Loads the schema and the modules, and validates them.
     ///
