@@ -407,11 +407,17 @@ fn complete_value(
 
 /// Applies the non-null rule. At a nullable type, a failure becomes null. At a non-null type, a null adds
 /// an error and fails, so that it goes on to the next value that can be null. If the operation turned off
-/// null propagation, the null stays where it is.
+/// null propagation, a failure becomes null here too, and the null stays where it is.
+///
+/// The error of a failure was added where it failed.
 fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
     if !parameters.step_info.ty.is_non_null() {
         return completed.or_else(|_| Ok(completed_null()));
     }
+    let completed = match parameters.constants.operation.propagates_nulls {
+        true => completed,
+        false => completed.or_else(|_| Ok(completed_null()))?,
+    };
     let parameters = parameters.clone();
     completed.and_then(move |value| {
         if !value.json.is_null() {
