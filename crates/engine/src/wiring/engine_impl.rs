@@ -215,6 +215,7 @@ impl EngineImpl {
             subscription,
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             max_argument_bytes: config.query_limits.max_argument_bytes,
+            timeout: config.request_timeout,
             global_id_codec: config.global_id_codec.clone(),
             caches: Default::default(),
             #[cfg(test)]

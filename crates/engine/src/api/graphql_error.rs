@@ -22,6 +22,9 @@ impl ErrorClassification {
     /// A field that cannot be null resolved to null.
     pub const NULL_VALUE_IN_NON_NULLABLE_FIELD: Self = Self::of("NullValueInNonNullableField");
 
+    /// The operation was stopped before it was done.
+    pub const EXECUTION_ABORTED: Self = Self::of("ExecutionAborted");
+
     /// A classification with a fixed name. Usable in constants.
     pub const fn of(name: &'static str) -> Self {
         Self(Cow::Borrowed(name))
