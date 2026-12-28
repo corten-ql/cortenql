@@ -212,6 +212,17 @@ impl Film {
     pub fn notes_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>>> {
         self.0.read_or_throw("notes", None)
     }
+    /// The field `sources`.
+    ///
+    /// `None` if the value is null or the field failed.
+    /// Fails if the field is not there, as when it was not selected.
+    pub fn sources(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>>> {
+        self.0.read("sources", None)
+    }
+    /// Like [`sources`](Self::sources), but gives the failure if there was one.
+    pub fn sources_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>> {
+        self.0.read_or_throw("sources", None)
+    }
 }
 impl FilmBuilder {
     /// Sets the field `id`.
@@ -264,6 +275,11 @@ impl FilmBuilder {
         self.0.put("notes", value.into_field());
         self
     }
+    /// Sets the field `sources`.
+    pub fn sources(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>>) -> Self {
+        self.0.put("sources", value.into_field());
+        self
+    }
 }
 impl ::cortenql_module::api::reflect::NodeOutput for Film {}
 impl ::cortenql_module::api::reflect::NodeObject for Film {}
@@ -294,6 +310,8 @@ pub mod film {
         pub Rating: super::Film, "rating" => Option<f64>;
         /// The field `notes` of [`Film`](super::Film).
         pub Notes: super::Film, "notes" => Option<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>>;
+        /// The field `sources` of [`Film`](super::Film).
+        pub Sources: super::Film, "sources" => ::cortenql_module::api::scalars::BackingData<crate::tests::Notes>;
         /// The name of the object type, for selections.
         pub Typename: super::Film, "__typename";
     }

@@ -10,6 +10,7 @@ use crate::api::json::*;
 use crate::api::object::{EngineObjectRef, Object};
 use crate::api::object_builder::ObjectBuilder;
 use crate::api::reflect::GraphQLType;
+use crate::api::scalars::BackingData;
 use crate::api::selection_set::SelectionSet;
 
 fn select<T: GraphQLType>(selections: &str) -> SelectionSet<T> {
@@ -38,6 +39,19 @@ fn objects_become_json_and_back() {
     let copy: Film = object_from_json(&context, &json).unwrap();
     assert_eq!(Some(Episode::Jedi), copy.episode().unwrap());
     assert!(matches!(copy.characters().unwrap().unwrap()[..], [Character::Human(_)]));
+    assert_eq!(expected, object_to_json(&context, copy).unwrap());
+}
+
+#[test]
+fn backing_data_is_null_in_json_each_time() {
+    let context = context();
+    let notes = || BackingData::new(Notes(vec!["a".into()]));
+    let film = Film::builder(&context).notes(notes()).sources(notes()).build().unwrap();
+    let expected = json!({ "notes": null, "sources": null, "__typename": "Film" });
+    let json = object_to_json(&context, film).unwrap();
+    assert_eq!(expected, json);
+    // A cache can read it and write it again.
+    let copy: Film = object_from_json(&context, &json).unwrap();
     assert_eq!(expected, object_to_json(&context, copy).unwrap());
 }
 

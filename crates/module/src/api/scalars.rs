@@ -179,7 +179,12 @@ fn parse_offset(text: &str) -> Option<FixedOffset> {
     if text.eq_ignore_ascii_case("z") {
         return FixedOffset::east_opt(0);
     }
-    let (sign, digits) = text.split_at_checked(1)?;
+    let (is_negative, digits) = match text.split_at_checked(1)? {
+        ("+", digits) => (false, digits),
+        ("-", digits) => (true, digits),
+        // Such as `Z01`.
+        _ => return None,
+    };
     let mut units = [3600, 60, 1].into_iter();
     let mut seconds = 0;
     for part in digits.split(':') {
@@ -190,7 +195,7 @@ fn parse_offset(text: &str) -> Option<FixedOffset> {
     if seconds > 18 * 3600 {
         return None;
     }
-    FixedOffset::east_opt(if sign == "-" { -seconds } else { seconds })
+    FixedOffset::east_opt(if is_negative { -seconds } else { seconds })
 }
 impl Scalar for OffsetTime {
     fn parse(value: &Value) -> Option<Self> {
