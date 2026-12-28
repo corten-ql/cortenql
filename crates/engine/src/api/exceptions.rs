@@ -1,10 +1,11 @@
-//! Exceptions of the engine that have a message and an optional cause.
+//! Exceptions of the engine that others can meet, most with a message and an optional cause.
 use std::fmt;
 
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::{Kind, Throwable};
 
-/// Defines an exception type with a message and an optional cause, and implements `CortenQLException`
-/// for it.
+use crate::api::graphql_error::GraphQLError;
+
+/// Defines an exception type with a message and an optional cause, and how it becomes a `Throwable`.
 macro_rules! exception_with_cause {
     ($($(#[$doc:meta])* $name:ident,)*) => {
         $($(#[$doc])*
@@ -26,10 +27,10 @@ macro_rules! exception_with_cause {
                 f.write_str(&self.message)
             }
         }
-        impl std::error::Error for $name {}
-        impl CortenQLException for $name {
-            fn throwable_cause(&self) -> Option<&Throwable> {
-                self.cause.as_ref()
+        impl From<$name> for Throwable {
+            fn from(error: $name) -> Self {
+                let cause = error.cause.clone();
+                Self::of_kind(Kind::Resolver, error, cause)
             }
         })*
     };
@@ -59,3 +60,17 @@ impl SubqueryExecutionException {
         Self::new("ExecutionHandle does not contain valid ExecutionParameters for subquery execution", None)
     }
 }
+
+/// A resolver read a field that has errors. A data failure, not a mistake in the code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldErrorsException {
+    /// The errors of the field. The message joins their messages with `; `.
+    pub errors: Vec<GraphQLError>,
+}
+impl fmt::Display for FieldErrorsException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let messages: Vec<_> = self.errors.iter().map(|error| error.message.as_str()).collect();
+        f.write_str(&messages.join("; "))
+    }
+}
+impl std::error::Error for FieldErrorsException {}

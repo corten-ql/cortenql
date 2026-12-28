@@ -35,7 +35,7 @@ pub fn arguments_input_type(
     });
     Ok(Node::new(InputObjectType {
         description: None,
-        name: Name::new(name).map_err(Throwable::from_error)?,
+        name: Name::new(name)?,
         directives: Default::default(),
         fields: fields.collect(),
     }))

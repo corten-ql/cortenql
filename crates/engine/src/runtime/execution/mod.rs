@@ -58,7 +58,7 @@ use std::time::Duration;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType};
 use apollo_compiler::Node;
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::validation::TOO_LARGE;
 use cortenql_graphql::values_resolver::{
@@ -188,7 +188,6 @@ impl fmt::Display for RequestTimeoutException {
     }
 }
 impl std::error::Error for RequestTimeoutException {}
-impl CortenQLException for RequestTimeoutException {}
 
 /// Stops the work of an operation when the time is over. Dropping the work cancels all of it.
 ///

@@ -21,6 +21,14 @@ async fn stars(_: FieldContext<book::Stars>) -> FieldResult<book::Stars> {
 }
 // ANCHOR_END: message
 
+// ANCHOR: library
+/// Reads the number of stars from the answer of the review service, such as `stars=4.5`.
+pub fn stars_in(answer: &str) -> Result<f64> {
+    let stars = answer.trim_start_matches("stars=").parse()?;
+    Ok(stars)
+}
+// ANCHOR_END: library
+
 // ANCHOR: field_error
 use cortenql::{ErroneousFieldException, FieldError};
 
@@ -33,8 +41,6 @@ async fn excerpt(_: FieldContext<book::Excerpt>) -> FieldResult<book::Excerpt> {
 // ANCHOR_END: field_error
 
 // ANCHOR: exception
-use cortenql::errors::throwable::CortenQLException;
-
 #[derive(Debug)]
 struct NoPrice;
 
@@ -44,11 +50,10 @@ impl fmt::Display for NoPrice {
     }
 }
 impl std::error::Error for NoPrice {}
-impl CortenQLException for NoPrice {}
 
 #[resolver]
 async fn price(_: FieldContext<book::Price>) -> FieldResult<book::Price> {
-    Err(Throwable::new(NoPrice))
+    Err(NoPrice.into())
 }
 // ANCHOR_END: exception
 

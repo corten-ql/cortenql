@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::{Kind, Throwable};
 use tokio::sync::SetOnce;
 
 use crate::runtime::value::{Outcome, Value};
@@ -93,7 +93,7 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
     }
     /// Sets both slots to a [`CellComputeException`] with this cause.
     fn fail(&self, cause: Throwable) {
-        let failure = Throwable::new(CellComputeException(cause));
+        let failure = Throwable::from(CellComputeException(cause));
         self.write([Value::Failed(failure.clone()), Value::Failed(failure)]);
     }
 }
@@ -114,9 +114,9 @@ impl fmt::Display for CellComputeException {
         f.write_str("Cell.compute block failed")
     }
 }
-impl std::error::Error for CellComputeException {}
-impl CortenQLException for CellComputeException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.0)
+impl From<CellComputeException> for Throwable {
+    fn from(error: CellComputeException) -> Self {
+        let cause = error.0.clone();
+        Self::of_kind(Kind::Resolver, error, cause)
     }
 }

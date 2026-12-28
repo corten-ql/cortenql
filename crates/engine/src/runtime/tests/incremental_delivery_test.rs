@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Kind, Throwable};
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::oneshot;
@@ -231,5 +231,5 @@ fn results_of_groups() {
     assert!(to_result(Err(null()), vec![]).is_err());
     let failure = || Throwable::from(IllegalStateException("broken".into()));
     assert!(to_result(Err(failure()), errors.clone()).is_err());
-    assert!(to_result(Err(cancellation("stopped")), errors).unwrap_err().is_cancellation());
+    assert!(to_result(Err(cancellation("stopped")), errors).unwrap_err().kind() == Kind::Cancelled);
 }

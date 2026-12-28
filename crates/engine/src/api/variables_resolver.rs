@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -378,4 +378,3 @@ impl fmt::Display for VariableCycleException {
     }
 }
 impl std::error::Error for VariableCycleException {}
-impl CortenQLException for VariableCycleException {}

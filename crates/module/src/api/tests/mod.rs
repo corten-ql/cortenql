@@ -5,6 +5,7 @@ mod object_test;
 mod scalars_test;
 mod selection_set_test;
 
+use cortenql_errors::throwable::Kind;
 use std::sync::{Arc, LazyLock};
 
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
@@ -44,6 +45,6 @@ fn assert_error<T>(expected: &str, result: Result<T, Throwable>) {
 #[track_caller]
 fn assert_usage_error<T>(expected: &str, result: Result<T, Throwable>) {
     let error = result.err().expect("should fail");
-    assert!(error.is_usage_error(), "{error}");
+    assert!(error.kind() == Kind::Usage, "{error}");
     assert_error::<T>(expected, Err(error));
 }

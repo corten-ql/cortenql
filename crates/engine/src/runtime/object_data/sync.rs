@@ -9,17 +9,18 @@ use std::sync::Arc;
 use apollo_compiler::ast::{FieldDefinition, Type};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Kind, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
 use crate::api::engine_value::EngineValue;
+use crate::api::exceptions::FieldErrorsException;
 use crate::api::resolved_engine_object_data::{find_selection, RenamedSelection, RenamedSelections, TypeInfo};
 use crate::api::JsonMap;
 use crate::runtime::execution::field_helpers::illegal_state;
-use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
+use crate::runtime::execution::field_resolution_result::EngineResult;
 use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::object_engine_result::{
     resolver_checker_failure, FieldCell, Key, ObjectEngineResult, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -148,10 +149,10 @@ impl fmt::Display for UnreadableException {
         f.write_str("A required value could not be read")
     }
 }
-impl std::error::Error for UnreadableException {}
-impl CortenQLException for UnreadableException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.reason)
+impl From<UnreadableException> for Throwable {
+    fn from(error: UnreadableException) -> Self {
+        let cause = error.reason.clone();
+        Self::of_kind(Kind::Resolver, error, cause)
     }
 }
 
@@ -341,5 +342,5 @@ fn below(
 
 /// Checks that a string is a GraphQL name.
 fn graphql_name(name: &str) -> Result<Name, Throwable> {
-    Name::new(name).map_err(Throwable::from_error)
+    Ok(Name::new(name)?)
 }

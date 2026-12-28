@@ -7,7 +7,9 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, InternalError, ResolverException};
+use cortenql_errors::exceptions::{
+    is_module_error, ErroneousFieldException, FrameworkException, InternalError, ResolverException,
+};
 use cortenql_errors::throwable::{PanicException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 
@@ -149,7 +151,7 @@ fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Met
     let resolver_failure = exception.downcast_ref::<ResolverException>();
     let is_framework_error = if exception.is::<FrameworkException>() || exception.is::<InternalError>() {
         Some(true)
-    } else if resolver_failure.is_some() || exception.is_module_error() || exception.is::<ModuleException>() {
+    } else if resolver_failure.is_some() || is_module_error(exception) || exception.is::<ModuleException>() {
         Some(false)
     } else {
         None

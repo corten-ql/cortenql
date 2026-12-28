@@ -18,11 +18,12 @@ use tokio::sync::SetOnce;
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_selection_set::FieldDirectives;
+use crate::api::exceptions::FieldErrorsException;
 use crate::api::JsonMap;
 use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_helpers::internal_error;
-use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
+use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::value::{Outcome, Value};
 
 /// Identifies a field of an object: its name, alias and coerced arguments, and whether the value is refused to the client.

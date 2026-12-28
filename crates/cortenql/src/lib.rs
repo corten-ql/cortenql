@@ -55,7 +55,7 @@ mod compose;
 pub use compose::{compose, Module};
 pub use cortenql_codegen::build;
 pub use cortenql_errors::exceptions::{ErroneousFieldException, FieldError};
-pub use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException};
+pub use cortenql_errors::throwable::IllegalArgumentException;
 #[doc(hidden)]
 pub use cortenql_macros::__module_types;
 pub use cortenql_macros::schema;

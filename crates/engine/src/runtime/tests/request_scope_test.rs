@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{CancellationException, IllegalStateException, Kind, Throwable};
 use tokio::sync::Notify;
 
 use super::failure;
@@ -163,7 +163,10 @@ async fn a_panic_cancels_the_request_but_a_failure_does_not() {
         }))
         .await;
         let error = result.unwrap_err();
-        assert!(error.is_cancellation() && format!("{error:?}").contains("fatal background failure"), "{error:?}");
+        assert!(
+            error.kind() == Kind::Cancelled && format!("{error:?}").contains("fatal background failure"),
+            "{error:?}"
+        );
         assert!(sibling.is_stopped());
     }
 }
@@ -217,5 +220,5 @@ async fn other_values_go_on_if_one_has_failed() {
 async fn work_that_starts_after_the_request_is_cancelled() {
     let scope = in_time(RequestScope::run(|scope| async move { Ok(scope) })).await.unwrap();
     let late = scope.start(async { Ok("late") });
-    assert!(in_time(late.wait()).await.unwrap_err().is_cancellation());
+    assert!(in_time(late.wait()).await.unwrap_err().kind() == Kind::Cancelled);
 }

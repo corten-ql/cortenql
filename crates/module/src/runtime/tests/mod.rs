@@ -53,7 +53,7 @@ impl std::fmt::Display for TestError {
 }
 impl std::error::Error for TestError {}
 fn failure(message: &'static str) -> Throwable {
-    Throwable::from_error(TestError(message))
+    Throwable::new(TestError(message))
 }
 
 /// Resolvers made from functions.
@@ -220,7 +220,7 @@ async fn data(module: Resolvers, query: &str) -> JsonValue {
 
 /// The error and its causes.
 fn causes(error: Throwable) -> String {
-    let chain = std::iter::successors(Some(error), |error| error.throwable_cause().cloned());
+    let chain = std::iter::successors(Some(error), |error| error.cause().cloned());
     chain.map(|error| error.to_string()).collect::<Vec<_>>().join("\n")
 }
 

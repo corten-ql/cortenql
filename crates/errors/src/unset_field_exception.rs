@@ -3,7 +3,7 @@
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/UnsetFieldException.kt
 use std::fmt;
 
-use crate::throwable::CortenQLException;
+use crate::throwable::{Kind, Throwable};
 
 /// What [`UnsetFieldException`] needs to know about an object type.
 /// The GraphQL crate sits above this one, so it supplies the implementation.
@@ -15,7 +15,7 @@ pub trait ObjectTypeInfo {
 }
 
 /// Raised when module code reads a field that was not set. A `UsageException`
-/// upstream, so it carries the same classification.
+/// upstream, so it has the same kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsetFieldException {
     /// The name of the GraphQL type that contains the unset field.
@@ -45,13 +45,9 @@ impl fmt::Display for UnsetFieldException {
         f.write_str(&self.message)
     }
 }
-impl std::error::Error for UnsetFieldException {}
-impl CortenQLException for UnsetFieldException {
-    fn is_module_error(&self) -> bool {
-        true
-    }
-    fn is_usage_error(&self) -> bool {
-        true
+impl From<UnsetFieldException> for Throwable {
+    fn from(error: UnsetFieldException) -> Self {
+        Self::of_kind(Kind::Usage, error, None)
     }
 }
 
