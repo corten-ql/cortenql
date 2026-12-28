@@ -37,18 +37,18 @@ pub(crate) fn initial_result(mut result: engine::IncrementalExecutionResult) -> 
 
 /// One update of an incremental result, with the errors of each entry sorted.
 pub(crate) fn update_result(mut update: engine::IncrementalUpdate) -> UpdateResult {
-    let incremental = update.incremental.iter_mut().map(|entry| {
+    let mut incremental = Vec::with_capacity(update.incremental.len());
+    for entry in &mut update.incremental {
         let engine::IncrementalEntry::Object { errors, sub_path, .. } = entry;
         let errors = sorted(errors);
         let sub_path = sub_path.as_ref().map(|path| path.to_vec());
-        IncrementalEntry::Object(ObjectIncrementalEntry { errors, sub_path, entry: entry.clone() })
-    });
-    let incremental = incremental.collect();
-    let completed = update.completed.iter_mut().map(|entry| {
+        incremental.push(IncrementalEntry::Object(ObjectIncrementalEntry { errors, sub_path, entry: entry.clone() }));
+    }
+    let mut completed = Vec::with_capacity(update.completed.len());
+    for entry in &mut update.completed {
         let errors = sorted(&mut entry.errors);
-        CompletedEntry { errors, entry: entry.clone() }
-    });
-    let completed = completed.collect();
+        completed.push(CompletedEntry { errors, entry: entry.clone() });
+    }
     UpdateResult { incremental, completed, pending: pending_entries(&update.pending), update }
 }
 
