@@ -15,8 +15,6 @@ The engine plans each query before it runs it. If a resolver needs data of anoth
 
 A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It is not affiliated with or endorsed by Airbnb.
 
-[SideNote](https://sidenote.md), a workspace for Markdown documents, runs on CortenQL.
-
 > **Status: 0.3.0, unstable.** This is an early release. Test it well before you depend on it.
 >
 > - The API will change before 1.0 without a deprecation period. A version that breaks something raises the second number, as from 0.3 to 0.4.

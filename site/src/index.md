@@ -25,7 +25,7 @@
 </div>
 
 > [!WARNING]
-> CortenQL is at an early stage. [SideNote](https://sidenote.md) runs on it, but its API can still change before 1.0.
+> CortenQL is at an early stage, and its API can still change before 1.0.
 
 ## How it works
 
