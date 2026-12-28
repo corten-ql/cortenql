@@ -129,53 +129,67 @@ const ARGUMENT_BYTES_PER_BYTE: usize = 8;
 /// goes on after the first result. Its state is released when it ends, also if it is cancelled.
 pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResult> {
     let release = Release(operation.request.clone());
-    let failed = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
+    let refused = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
     let definition = match find_operation(&operation.document, operation.operation_name.as_deref()) {
         Ok(definition) => definition.clone(),
-        Err(error) => return failed(error),
+        Err(error) => return refused(error),
     };
-    let fragments = FragmentDefinitions::of_document(&operation.document);
-    let schema = &operation.request.active_schema;
-    // Before they are coerced, because that adds the default values.
-    let bytes = ArgumentSize::new(schema, &fragments, &JsonMap::new())
-        .sent_variables(&definition.variables, &operation.variables);
-    if let Some(error) = excessive_arguments(&operation, bytes) {
-        return failed(error);
-    }
-    let variables = match coerce_variables(&operation, &definition) {
+    let variables = match checked_variables(&operation, &definition)? {
         Ok(variables) => variables,
-        Err(failure) => {
-            return failed(variable_error(&failure, &operation.document, &definition).ok_or(failure)?);
-        }
+        Err(error) => return refused(error),
     };
-    let bytes = schema.schema().root_operation(definition.operation_type).map_or(0, |root| {
-        ArgumentSize::new(schema, &fragments, &variables).selections(root, &definition.selection_set)
-    });
-    if let Some(error) = excessive_arguments(&operation, bytes) {
-        return failed(error);
-    }
+
     let (delivery, delivered) = delivery();
     let timeout = operation.request.timeout;
     let request = async move {
         // The request goes on after the first result if parts are deferred.
         let _release = release;
         let name = definition.name.clone();
-        let work =
-            RequestScope::run(
-                |scope| async move { execute_in(scope, operation, &definition, variables, delivery).await },
-            );
+        let work = RequestScope::run(|scope| async move {
+            execute_in_scope(scope, operation, &definition, variables, delivery).await
+        });
         within(timeout, name.as_deref(), work).await
     };
     match delivered.from_request(request.boxed()).await {
-        // Nothing was delivered yet, so the client gets an ordinary result. Its data is null and not left out, because
-        // that would say that the operation never ran.
-        Err(failure) if failure.is::<RequestTimeoutException>() => {
-            let error_type = ErrorClassification::EXECUTION_ABORTED;
-            let error = GraphQLError { error_type, ..GraphQLError::new(REQUEST_TOO_LONG) };
-            Ok(EngineExecutionResult::Complete(ExecutionResult::new(None, vec![error])))
-        }
+        // Nothing was delivered yet, so the client gets an ordinary result.
+        Err(failure) if failure.is::<RequestTimeoutException>() => Ok(timeout_result()),
         result => result,
     }
+}
+
+/// The variables that the operation is executed with. The inner `Err` is a mistake of the client: the arguments are
+/// too large, or a variable is wrong. The outer one is a mistake in the engine.
+fn checked_variables(
+    operation: &OperationRequest,
+    definition: &OperationDefinition,
+) -> Outcome<Result<JsonMap, GraphQLError>> {
+    let fragments = FragmentDefinitions::of_document(&operation.document);
+    let schema = &operation.request.active_schema;
+    // Before they are coerced, because that adds the default values.
+    let sent_bytes = ArgumentSize::new(schema, &fragments, &JsonMap::new())
+        .sent_variables(&definition.variables, &operation.variables);
+    if let Some(error) = excessive_arguments(operation, sent_bytes) {
+        return Ok(Err(error));
+    }
+    let variables = match coerce_variables(operation, definition) {
+        Ok(variables) => variables,
+        Err(failure) => return variable_error(&failure, &operation.document, definition).map(Err).ok_or(failure),
+    };
+    let argument_bytes = schema.schema().root_operation(definition.operation_type).map_or(0, |root| {
+        ArgumentSize::new(schema, &fragments, &variables).selections(root, &definition.selection_set)
+    });
+    if let Some(error) = excessive_arguments(operation, argument_bytes) {
+        return Ok(Err(error));
+    }
+    Ok(Ok(variables))
+}
+
+/// The result of an operation that took too long. Its data is null and not left out, because that would say that the
+/// operation never ran.
+fn timeout_result() -> EngineExecutionResult {
+    let error_type = ErrorClassification::EXECUTION_ABORTED;
+    let error = GraphQLError { error_type, ..GraphQLError::new(REQUEST_TOO_LONG) };
+    EngineExecutionResult::Complete(ExecutionResult::new(None, vec![error]))
 }
 
 const REQUEST_TOO_LONG: &str = "The request took too long.";
@@ -235,7 +249,7 @@ fn coerce_variables(operation: &OperationRequest, definition: &OperationDefiniti
 /// then `delivery` got the first result and the later ones, and this returns when all are delivered.
 ///
 /// Queries run their root fields together, mutations and subscriptions one after the other.
-async fn execute_in(
+async fn execute_in_scope(
     scope: RequestScope,
     operation: OperationRequest,
     definition: &Node<OperationDefinition>,
@@ -431,18 +445,16 @@ pub(crate) fn find_operation<'a>(
         error_type: ErrorClassification::VALIDATION_ERROR,
         ..GraphQLError::new(message)
     };
-    let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+    let operations: Vec<_> = document.definitions.iter().filter_map(Definition::as_operation_definition).collect();
     let name = name.filter(|name| !name.is_empty());
+    if name.is_none() && operations.len() > 1 {
+        return Err(error("Must provide operation name if query contains multiple operations.".into()));
+    }
+
+    let mut operations = operations.into_iter();
     let found = match name {
         Some(name) => operations.find(|operation| operation.name.as_ref().is_some_and(|own| own == name)),
-        None => {
-            let first = operations.next();
-            if operations.next().is_some() {
-                let message = "Must provide operation name if query contains multiple operations.";
-                return Err(error(message.into()));
-            }
-            first
-        }
+        None => operations.next(),
     };
     found.ok_or_else(|| error(format!("Unknown operation named '{}'.", name.unwrap_or("null"))))
 }
