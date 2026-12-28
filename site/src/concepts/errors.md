@@ -33,7 +33,7 @@ Clients do not read the text of such an error, because it can have the name of a
 A client is whoever sends the query, so also somebody who looks at the network traffic of your page. While you develop, you want to read the reason in the response. Turn that on with `with_error_details`, but not in production:
 
 ```rust,ignore
-let builder = CortenQL::builder().with_error_details(cfg!(debug_assertions));
+{{#include ../../snippets/src/errors.rs:details}}
 ```
 
 `cfg!(debug_assertions)` is true for `cargo run` and false for `cargo run --release`. The response then has the type of the error, its message and its causes. The log always has them, with the path of the field and the name of the operation.
