@@ -37,7 +37,6 @@ use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::dataloader::waits::{CallId, Waits};
-use crate::runtime::execution::check_waits::CheckWaits;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
@@ -96,8 +95,6 @@ pub struct RequestCaches {
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
     /// What the calls of all these loaders wait for.
     waits: Arc<Waits>,
-    /// What waits for references to root fields.
-    pub check_waits: Arc<CheckWaits>,
     /// How many bytes of arguments were copied into the variables of required selections, see `VariableSource::resolve`.
     pub copied_argument_bytes: AtomicUsize,
     /// How many operations resolvers started deep within others, see `ExecutionParameters::for_operation`.
