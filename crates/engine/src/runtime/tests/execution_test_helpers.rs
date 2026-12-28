@@ -189,6 +189,7 @@ impl Setup {
             }),
             instrumentation: Arc::new(NoInstrumentation),
             missing_field_reporter: self.missing_field_reporter.clone(),
+            timeout: None,
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             subscription: None,
             incremental_execution_enabled: false,

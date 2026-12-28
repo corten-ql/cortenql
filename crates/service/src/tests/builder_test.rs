@@ -302,3 +302,12 @@ async fn missing_fields_are_errors_if_the_service_wants_that() {
         assert_eq!(is_enabled, paths == [&json!(["film", "year"])], "{result}");
     }
 }
+
+#[tokio::test]
+async fn a_request_that_takes_too_long_is_stopped() {
+    let module = Module::new("test").field("Query.field", |_, _| std::future::pending());
+    let builder = module.builder(FIELD).with_request_timeout(std::time::Duration::from_millis(50));
+    let response = run(&builder.build().await.unwrap(), QUERY).await;
+    assert_eq!(json!(null), response["data"]);
+    assert_eq!("The request took too long.", response["errors"][0]["message"]);
+}
