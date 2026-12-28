@@ -87,8 +87,8 @@ fn the_base_is_only_read_for_fields_that_are_not_replaced() {
     assert_eq!(&object_type, twice.object_type());
     assert_eq!(EngineValue::from(json!("second")), twice.get("a").unwrap());
     assert!(twice.is_present("b") && !twice.is_present("c"));
-    assert_eq!("unreadable", (*twice.get("b").unwrap_err()).to_string());
-    assert_eq!("unreadable", (*twice.get_or_null("b").unwrap_err()).to_string());
+    assert_eq!("unreadable", twice.get("b").unwrap_err().to_string());
+    assert_eq!("unreadable", twice.get_or_null("b").unwrap_err().to_string());
 }
 
 /// Each copy used to keep the one before it, and dropping or reading a long chain of them overflows the stack.

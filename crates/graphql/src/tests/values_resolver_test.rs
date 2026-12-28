@@ -60,21 +60,21 @@ fn missing_values() {
     ] {
         let error = coerce(argument, variables).unwrap_err();
         assert!(error.is::<NonNullableValueCoercedAsNullException>());
-        assert_eq!(expected, (*error).to_string());
+        assert_eq!(expected, error.to_string());
     }
     assert!(coerce("required: 1, withDefault: null", json!({})).is_err());
     let error = coerce("required: 1, list: [1, $v]", json!({ "v": null })).unwrap_err();
-    assert_eq!("List item has coerced Null value for NonNull type 'Int!'", (*error).to_string());
+    assert_eq!("List item has coerced Null value for NonNull type 'Int!'", error.to_string());
     for (point, variables) in [("{}", json!({})), ("{x: $v}", json!({ "v": null }))] {
         let error = coerce(&format!("required: 1, point: {point}"), variables).unwrap_err();
         assert!(error.is::<NonNullableValueCoercedAsNullException>());
-        assert_eq!("Field 'x' has coerced Null value for NonNull type 'Int!'", (*error).to_string());
+        assert_eq!("Field 'x' has coerced Null value for NonNull type 'Int!'", error.to_string());
     }
 }
 
 #[test]
 fn enums() {
-    let message = |color: &str| (*coerce(&format!("required: 1, color: {color}"), json!({})).unwrap_err()).to_string();
+    let message = |color: &str| coerce(&format!("required: 1, color: {color}"), json!({})).unwrap_err().to_string();
     assert_eq!("Expected an AST type of 'EnumValue' but it was a 'StringValue'", message(r#""RED""#));
     assert!(message("BLUE").starts_with("Literal value not in allowable values for enum 'Color' - "));
 }
@@ -103,7 +103,7 @@ fn one_of() {
     ] {
         let error = coerce(&format!("required: 1, {argument}"), variables).unwrap_err();
         assert!(error.is::<OneOfException>());
-        assert_eq!(expected, (*error).to_string());
+        assert_eq!(expected, error.to_string());
     }
 }
 
@@ -160,13 +160,13 @@ fn invalid_variables() {
     ] {
         let error = coerce_variables(definitions, raw).unwrap_err();
         assert!(error.is::<InvalidVariableException>(), "{definitions}");
-        assert_eq!(format!("Variable 'v' has an invalid value: {expected}"), (*error).to_string());
+        assert_eq!(format!("Variable 'v' has an invalid value: {expected}"), error.to_string());
     }
     // These do not name the variable.
     let error = coerce_variables("$v: Point", json!({ "v": { "x": 1, "z": 1 } })).unwrap_err();
     assert!(error.is::<InputMapDefinesTooManyFieldsException>());
     let expected = "The variables input contains a field name 'z' that is not defined for input object type 'Point' ";
-    assert_eq!(expected, (*error).to_string());
+    assert_eq!(expected, error.to_string());
     for (value, expected) in [
         (json!({}), "Exactly one key must be specified for OneOf type 'Choice'."),
         (json!({ "a": 1, "b": "x" }), "Exactly one key must be specified for OneOf type 'Choice'."),
@@ -175,7 +175,7 @@ fn invalid_variables() {
         for (definitions, value) in [("$v: Choice!", value.clone()), ("$v: [Choice]", json!([value]))] {
             let error = coerce_variables(definitions, json!({ "v": value })).unwrap_err();
             assert!(error.is::<OneOfException>());
-            assert_eq!(expected, (*error).to_string());
+            assert_eq!(expected, error.to_string());
         }
     }
 }

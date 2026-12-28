@@ -48,9 +48,9 @@ fn types_of_resolver_selections() {
     let error = |object, query| failure::<GraphQLBuildError>(check_types(name, object, query));
     let object_type = "Object selection type (Query) does not match coordinate type (User)";
     let query_type = "Query selection type (User) does not match query type (Query)";
-    assert_eq!(object_type, (*error(Some(query), None)).to_string());
-    assert_eq!(query_type, (*error(None, Some(user))).to_string());
-    assert_eq!(format!("{object_type} and {query_type}"), (*error(Some(query), Some(user))).to_string());
+    assert_eq!(object_type, error(Some(query), None).to_string());
+    assert_eq!(query_type, error(None, Some(user)).to_string());
+    assert_eq!(format!("{object_type} and {query_type}"), error(Some(query), Some(user)).to_string());
 }
 
 #[test]

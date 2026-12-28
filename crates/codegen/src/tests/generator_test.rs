@@ -8,7 +8,7 @@ fn generate(sdl: &str) -> String {
     generate_from_sdl(sdl).unwrap()
 }
 fn error(sdl: &str) -> String {
-    (*generate_from_sdl(sdl).unwrap_err()).to_string()
+    generate_from_sdl(sdl).unwrap_err().to_string()
 }
 
 /// The tests of `cortenql_module` use this code. Set `UPDATE_GENERATED` to replace it.

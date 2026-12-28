@@ -22,7 +22,7 @@ fn variables_must_be_bound() {
     let error = failure::<GraphQLBuildError>(required("x(y: $var)", None));
     assert_eq!(
         "Selections contain unresolvable variable references: [var]\nSelection set:\n{\n  x(y: $var)\n}",
-        (*error).to_string()
+        error.to_string()
     );
 }
 #[test]

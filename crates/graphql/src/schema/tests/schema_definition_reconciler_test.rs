@@ -25,7 +25,7 @@ fn conflict(sources: &[(&str, &str)]) -> String {
     let error = parse_sources(sources.iter().copied()).err();
     let error = error.unwrap_or_else(|| panic!("no conflict in {sources:?}"));
     assert!(error.is::<IllegalArgumentException>());
-    (*error).to_string()
+    error.to_string()
 }
 
 #[test]

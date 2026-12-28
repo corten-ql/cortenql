@@ -29,7 +29,7 @@ fn assert_input(type_name: &str, data: Value, problem: Option<&str>) {
     let Value::Object(data) = data else { panic!("not an object") };
     let error = validate_fields(&ty, &data).err();
     assert!(error.iter().all(|error| error.is::<IllegalStateException>()));
-    assert_eq!(problem, error.map(|error| (*error).to_string()).as_deref());
+    assert_eq!(problem, error.map(|error| error.to_string()).as_deref());
 }
 
 #[test]
@@ -78,6 +78,6 @@ fn types_and_fields_that_do_not_fit() {
         (input_object_type("Query", &schema).unwrap_err(), "Type Query is not an input type."),
     ] {
         assert!(error.is::<IllegalArgumentException>());
-        assert_eq!(message, (*error).to_string());
+        assert_eq!(message, error.to_string());
     }
 }

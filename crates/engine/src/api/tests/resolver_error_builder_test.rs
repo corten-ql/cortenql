@@ -32,7 +32,7 @@ fn closures_can_handle_some_exceptions_only() {
 fn works_with_the_error_builder() {
     let builder = |throwable: &Throwable, metadata: &Metadata| {
         let error = ErrorBuilder::from_metadata(metadata)
-            .message(format!("Error: {}", &**throwable))
+            .message(format!("Error: {}", throwable))
             .extension("exceptionClass", throwable.class_name());
         Some(vec![error.build()])
     };

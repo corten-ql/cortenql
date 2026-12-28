@@ -151,7 +151,7 @@ async fn a_panic_cancels_the_request_but_a_failure_does_not() {
         let result = in_time(RequestScope::run(move |scope| async move {
             inner.start_in(&scope).await;
             let failed = scope.start(async { Err::<(), _>(error("isolated failure")) });
-            assert_eq!("isolated failure", (*failed.wait().await.unwrap_err()).to_string());
+            assert_eq!("isolated failure", failed.wait().await.unwrap_err().to_string());
             assert!(!scope.is_cancelled());
             let broken = async { panic!("fatal background failure") };
             match in_part {

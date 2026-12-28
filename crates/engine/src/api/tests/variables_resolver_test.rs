@@ -93,7 +93,7 @@ fn variables_of_variables() {
 fn cycles() {
     let a = SelectionSetVariable::from_object_field("a", "a");
     let error = failure::<GraphQLBuildError>(build("a(x: $a)", None, std::slice::from_ref(&a)));
-    assert_eq!("Detected cycle for variable `a` in selection set:\n{\n  a(x: $a)\n}", (*error).to_string());
+    assert_eq!("Detected cycle for variable `a` in selection set:\n{\n  a(x: $a)\n}", error.to_string());
     let b = SelectionSetVariable::from_object_field("b", "b");
     let error = failure::<GraphQLBuildError>(build("a(x: $b) b(x: $a)", None, &[a, b]));
     assert!(error.to_string().starts_with("Detected cycle for variable"), "{error}");

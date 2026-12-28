@@ -38,7 +38,7 @@ async fn batches_with_the_same_ids_run_concurrently() {
     let results = timeout(Duration::from_secs(5), results).await.unwrap();
     assert_eq!([vec!["A1", "B1"], vec!["A2"]], batches.lock().unwrap()[..]);
     assert_eq!(("a1", "a2"), (results[0].as_deref().unwrap(), results[2].as_deref().unwrap()));
-    assert_eq!("item failed", (**results[1].as_ref().unwrap_err()).to_string());
+    assert_eq!("item failed", results[1].as_ref().unwrap_err().to_string());
 }
 
 #[tokio::test]

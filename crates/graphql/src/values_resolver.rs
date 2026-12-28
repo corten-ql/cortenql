@@ -296,7 +296,7 @@ fn variable_values<'a>(
             if !is_parse_failure && !failure.is::<NonNullableValueCoercedAsNullException>() {
                 return failure;
             }
-            InvalidVariableException { variable: name.clone(), message: (*failure).to_string() }.into()
+            InvalidVariableException { variable: name.clone(), message: failure.to_string() }.into()
         })?;
         coerced.insert(name.to_string(), value);
     }

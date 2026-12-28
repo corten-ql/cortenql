@@ -101,5 +101,5 @@ fn nothing_is_copied_without_variables() {
 fn unknown_directives() {
     let inliner = inliner("type Query { f: Int }", json!({ "v": 3 }));
     let failure = failure::<IllegalArgumentException>(inliner.field(&fields("{ f @missing(a: $v) }")[0]));
-    assert_eq!("Directive @missing is not defined", (*failure).to_string());
+    assert_eq!("Directive @missing is not defined", failure.to_string());
 }

@@ -44,7 +44,7 @@ impl Fragment {
         let result = self.definition.get_or_init(|| {
             self.find_definition().map_err(|cause| {
                 let text = self.document();
-                let message = format!("Error when parsing fragment: {}. Fragment string:\n\n=====\n{text}", &*cause);
+                let message = format!("Error when parsing fragment: {}. Fragment string:\n\n=====\n{text}", cause);
                 FragmentException { message, cause }.into()
             })
         });

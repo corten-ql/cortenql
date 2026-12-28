@@ -113,7 +113,7 @@ async fn a_cancellation_is_not_replaced() {
     assert!(complete.send(Err(cancellation("stop"))).is_ok());
     for value in [value, Failed(cancellation("stop"))] {
         let value = value.or_else(|_| panic!("cancelled")).unwrap();
-        assert_eq!("stop", (*value.wait().await.unwrap_err()).to_string());
+        assert_eq!("stop", value.wait().await.unwrap_err().to_string());
     }
 }
 

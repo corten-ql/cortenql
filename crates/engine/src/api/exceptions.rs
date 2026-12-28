@@ -65,10 +65,10 @@ impl SubqueryExecutionException {
             Some(cause),
         )
     }
-    /// There is no running execution to join: the context has no execution handle, or the handle is not
+    /// There is no running request to join: the context has no execution handle, or the handle is not
     /// one of this engine.
     pub fn invalid_execution_handle() -> Self {
-        Self::new("ExecutionHandle does not contain valid ExecutionParameters for subquery execution", None)
+        Self::new("ctx.query and ctx.mutation only work while a request runs", None)
     }
 }
 

@@ -81,10 +81,10 @@ async fn a_refused_request_has_no_data() {
 async fn failures_of_the_engine_are_passed_on() {
     let cortenql = cortenql_over(|_, _| async { Err(failure("broken")) });
     let error = cortenql.execute(ExecutionInput::new("{ test }"), &SchemaId::Base).await.err().unwrap();
-    assert_eq!("broken", (*error).to_string());
+    assert_eq!("broken", error.to_string());
     let results = stream(&cortenql, "{ test }").await;
     assert_eq!(1, results.len());
-    assert_eq!("broken", (**results[0].as_ref().unwrap_err()).to_string());
+    assert_eq!("broken", results[0].as_ref().unwrap_err().to_string());
 
     let cortenql = cortenql_over(|_, _| async {
         let updates = stream::iter([Ok(update(true, "first", json!(1))), Err(failure("deferred"))]);
@@ -94,7 +94,7 @@ async fn failures_of_the_engine_are_passed_on() {
     });
     let results = stream(&cortenql, "{ test }").await;
     assert_eq!([true, true, false], [results[0].is_ok(), results[1].is_ok(), results[2].is_ok()]);
-    assert_eq!("deferred", (**results[2].as_ref().unwrap_err()).to_string());
+    assert_eq!("deferred", results[2].as_ref().unwrap_err().to_string());
     // The engine must not do this if the client cannot take it.
     let error = cortenql.execute(ExecutionInput::new("{ test }"), &SchemaId::Base).await.err().unwrap();
     assert_eq!("Expected a standard execution result", error.downcast_ref::<InternalError>().unwrap().detail());

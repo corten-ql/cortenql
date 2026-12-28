@@ -25,6 +25,6 @@ fn paths_end_at_any_value() {
 fn paths_go_only_through_objects() {
     assert_eq!(Ok(Some(Value::Null)), read("x.y", json!({ "x": null })));
     let error = failure::<IllegalStateException>(read("x.y", json!({ "x": 1 })));
-    assert_eq!("Expected Map value but found: 1", (*error).to_string());
+    assert_eq!("Expected Map value but found: 1", error.to_string());
     failure::<IllegalStateException>(read("x.y", json!({ "x": [1] })));
 }

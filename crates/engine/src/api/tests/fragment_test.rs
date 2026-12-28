@@ -41,9 +41,9 @@ fn unbound_variables() {
     assert_eq!(
         "Fragment 'Foo' has unbound variables:\n* var2\n* var3\n\
          Ensure they are passed in the `vars` argument when creating this fragment.",
-        (**cause).to_string()
+        cause.to_string()
     );
-    assert!((*error).to_string().ends_with(&format!("Fragment string:\n\n=====\n{text}")));
+    assert!(error.to_string().ends_with(&format!("Fragment string:\n\n=====\n{text}")));
 }
 #[test]
 fn invalid_fragments() {
