@@ -32,7 +32,7 @@ impl CallId {
 }
 
 /// The values of a batch by key, or the failure of all of it.
-pub type Loaded<K, V> = Result<HashMap<K, V>, Throwable>;
+pub type Loaded<K, V> = Result<IndexMap<K, V>, Throwable>;
 
 /// Loads the values for a batch of keys.
 pub trait BatchLoader: Send + Sync + 'static {
@@ -64,8 +64,8 @@ pub trait BatchLoader: Send + Sync + 'static {
     /// Whether loads are collected into batches. Otherwise each key is loaded on its own right away, which leaves
     /// only the caching.
     fn is_batching(&self) -> bool;
-    /// The cache key. Keys with the same one share a result.
-    fn cache_key(&self, key: &Self::Key) -> Self::CacheKey;
+    /// The cache key. Keys with the same one share a result. `None` if the key shares it with no other.
+    fn cache_key(&self, key: &Self::Key) -> Option<Self::CacheKey>;
 }
 
 /// The result of a load.
@@ -181,7 +181,7 @@ impl<L: BatchLoader> DataLoader<L> {
 impl<L: BatchLoader> Inner<L> {
     /// The shared result for a key, and whether it was just created.
     fn find_or_create(&self, key: &L::Key) -> (Arc<LoadResult<L::Value>>, bool) {
-        let cache_key = self.loader.cache_key(key);
+        let Some(cache_key) = self.loader.cache_key(key) else { return (Arc::new(LoadResult::new()), true) };
         match lock(&self.cache).entry(cache_key) {
             CacheEntry::Occupied(cached) => (cached.get().clone(), false),
             CacheEntry::Vacant(free) => (free.insert(Arc::new(LoadResult::new())).clone(), true),
@@ -192,7 +192,7 @@ impl<L: BatchLoader> Inner<L> {
     fn evict(&self, results: &[(L::Key, Arc<LoadResult<L::Value>>)]) {
         let mut cache = lock(&self.cache);
         for (key, result) in results {
-            let cache_key = self.loader.cache_key(key);
+            let Some(cache_key) = self.loader.cache_key(key) else { continue };
             // A load that a call needed of its own batch is not in the cache.
             if cache.get(&cache_key).is_some_and(|cached| Arc::ptr_eq(cached, result)) {
                 cache.remove(&cache_key);
@@ -212,8 +212,10 @@ impl<L: BatchLoader> Inner<L> {
         // The inner block also covers a loader that panics before it returns its future.
         match result_of_module_call_async(async { self.loader.load_batch(batch, call).await }).await {
             Ok(values) => {
-                for (key, result) in std::mem::take(&mut loading.results) {
-                    let _ = result.value.set(Some(Ok(values.get(&key).cloned())));
+                for (index, (key, result)) in std::mem::take(&mut loading.results).into_iter().enumerate() {
+                    // Usually they are in the same order.
+                    let value = values.get_index(index).filter(|(other, _)| **other == key).map(|(_, value)| value);
+                    let _ = result.value.set(Some(Ok(value.or_else(|| values.get(&key)).cloned())));
                 }
             }
             Err(failure) => loading.fail(&failure),

@@ -57,7 +57,10 @@ fn batch_context<K: Clone + Eq + Hash>(
     let keys: Vec<_> = batch.keys().cloned().collect();
     for context in batch.values_mut() {
         if is_batching {
-            *context = Arc::new(EngineExecutionContextImpl::of(context)?.clone().outside_of_part());
+            let own = EngineExecutionContextImpl::of(context)?;
+            if own.is_in_part() {
+                *context = Arc::new(own.clone().outside_of_part());
+            }
         }
         EngineExecutionContextImpl::of(context)?.set_call(call);
     }
@@ -84,8 +87,7 @@ impl BatchLoader for FieldBatchLoader {
     /// A failure of the resolver is a value here, so that it is kept like one.
     type Value = Result<EngineValue, Throwable>;
     type Context = Context;
-    /// Selectors are their own cache keys: equal selectors share one call.
-    type CacheKey = Arc<FieldSelector>;
+    type CacheKey = ();
 
     fn load_batch(
         &self,
@@ -95,7 +97,7 @@ impl BatchLoader for FieldBatchLoader {
         async move {
             let contexts = |fields| BatchContexts { fields, ..BatchContexts::default() };
             let (selectors, context) = batch_context(batch, call, self.0.is_batching(), contexts)?;
-            Ok(self.0.batch_resolve(&selectors, &context).await?.into_iter().collect())
+            self.0.batch_resolve(&selectors, &context).await
         }
         .boxed()
     }
@@ -111,8 +113,9 @@ impl BatchLoader for FieldBatchLoader {
         let context = EngineExecutionContextImpl::of(context).ok();
         context.and_then(|context| context.execution.as_ref()).map_or(0, |place| place.plan.operation_depth)
     }
-    fn cache_key(&self, selector: &Arc<FieldSelector>) -> Arc<FieldSelector> {
-        selector.clone()
+    /// Each item has a selector of its own, so nothing would be found.
+    fn cache_key(&self, _: &Arc<FieldSelector>) -> Option<()> {
+        None
     }
 }
 
@@ -160,7 +163,7 @@ impl BatchLoader for NodeBatchLoader {
         async move {
             let contexts = |nodes| BatchContexts { nodes, ..BatchContexts::default() };
             let (selectors, context) = batch_context(batch, call, self.resolver.is_batching(), contexts)?;
-            Ok(self.resolver.resolve(&selectors, &context).await?.into_iter().collect())
+            self.resolver.resolve(&selectors, &context).await
         }
         .boxed()
     }
@@ -171,8 +174,8 @@ impl BatchLoader for NodeBatchLoader {
         caller(context)
     }
     /// The result of a selective resolver can only be used for the same selections.
-    fn cache_key(&self, selector: &NodeSelector) -> Self::CacheKey {
-        (selector.id.clone(), self.resolver.is_selective().then(|| selector.selections.clone()))
+    fn cache_key(&self, selector: &NodeSelector) -> Option<Self::CacheKey> {
+        Some((selector.id.clone(), self.resolver.is_selective().then(|| selector.selections.clone())))
     }
 }
 
@@ -195,15 +198,19 @@ impl NodeDataLoader {
 }
 
 /// The context for a resolver. What it executes is attributed to it.
-fn resolver_context(context: &Context, metadata: &ResolverMetadata) -> Result<EngineExecutionContextImpl, Throwable> {
-    let attribution = ExecutionAttribution::from_resolver(&metadata.name);
-    Ok(EngineExecutionContextImpl::of(context)?.clone().with_attribution(attribution))
+fn resolver_context(
+    context: &Context,
+    attribution: &ExecutionAttribution,
+) -> Result<Arc<EngineExecutionContextImpl>, Throwable> {
+    Ok(Arc::new(EngineExecutionContextImpl::of(context)?.clone().with_attribution(attribution.clone())))
 }
 
 /// Runs the resolver of a field through the loader of the request, and the instrumentation around it.
 pub struct FieldResolverDispatcher {
     /// The executor of the module.
     resolver: Arc<dyn FieldResolverExecutor>,
+    /// Of what the resolver executes.
+    attribution: ExecutionAttribution,
     /// What the resolver requires on its parent, with variables from arguments added.
     object_selection_set: Option<Arc<RequiredSelectionSet>>,
     /// What the resolver requires on the query type, with variables from arguments added.
@@ -221,6 +228,7 @@ impl FieldResolverDispatcher {
         Ok(Self {
             object_selection_set: adapt(resolver.object_selection_set())?,
             query_selection_set: adapt(resolver.query_selection_set())?,
+            attribution: ExecutionAttribution::from_resolver(&resolver.metadata().name),
             resolver,
         })
     }
@@ -282,7 +290,7 @@ impl FieldResolverDispatcher {
         context: &'a Context,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            let context = resolver_context(context, self.resolver_metadata())?;
+            let context = resolver_context(context, &self.attribution)?;
             let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
             let is_waiting = object_value.known().is_none();
             if self.resolver.is_batching() && is_nested {
@@ -308,7 +316,7 @@ impl FieldResolverDispatcher {
             };
             let load = async {
                 let loader = context.request.field_data_loader(&self.resolver);
-                loader.load(Arc::new(selector), &(Arc::new(context.clone()) as Context)).await
+                loader.load(Arc::new(selector), &(context.clone() as Context)).await
             };
             context.request.instrumentation.around_resolver(resolver, load.boxed()).await
         }
@@ -348,11 +356,13 @@ fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
 pub struct NodeResolverDispatcher {
     /// The executor of the module.
     resolver: Arc<dyn NodeResolverExecutor>,
+    /// Of what the resolver executes.
+    attribution: ExecutionAttribution,
 }
 impl NodeResolverDispatcher {
     /// Wraps `resolver`.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
-        Self { resolver }
+        Self { attribution: ExecutionAttribution::from_resolver(&resolver.metadata().name), resolver }
     }
     /// Describes the resolver for instrumentation and error reports.
     pub fn resolver_metadata(&self) -> &ResolverMetadata {
@@ -374,7 +384,7 @@ impl NodeResolverDispatcher {
         context: &'a Context,
     ) -> BoxFuture<'a, Result<ObjectData, Throwable>> {
         async move {
-            let context = resolver_context(context, self.resolver_metadata())?;
+            let context = resolver_context(context, &self.attribution)?;
             let resolver = ResolverCall {
                 metadata: self.resolver_metadata(),
                 coordinate: None,
@@ -384,7 +394,7 @@ impl NodeResolverDispatcher {
             let load = async {
                 let loader = context.request.node_data_loader(&self.resolver);
                 let selector = NodeSelector { id: id.to_owned(), selections };
-                loader.load(selector, &(Arc::new(context.clone()) as Context)).await.map(EngineValue::Object)
+                loader.load(selector, &(context.clone() as Context)).await.map(EngineValue::Object)
             };
             match context.request.instrumentation.around_resolver(resolver, load.boxed()).await? {
                 EngineValue::Object(data) => Ok(data),
