@@ -22,6 +22,9 @@ default-theme = "light"
 # Also for readers whose system is dark. They can choose the dark theme in the menu.
 preferred-dark-theme = "light"
 no-section-label = true
+# With a hash in their names, the style sheets of the last version are gone after publishing, and a page that the
+# browser still has, or loaded ahead for "next", shows without any style.
+hash-files = false
 
 [output.html.redirect]
 "/concepts/tenants.html" = "modules.html"
