@@ -171,6 +171,49 @@ async fn no_mutation_runs_after_a_failure_that_makes_the_answer_null() {
     }
 }
 
+/// A resolver that runs mutations reads each of them, so it also learns which ones did not run.
+#[tokio::test]
+async fn no_mutation_of_a_resolver_runs_after_such_a_failure() {
+    let sdl = "extend type Mutation { run(all: String!): String fails: Int! maybe: Int box: Box! hidden: Any! kind: Kind! ok: Int }
+        type Box { value: Int! } interface Any { value: Int } type Hidden implements Any { value: Int } enum Kind { SHOWN HIDDEN }";
+    let scoped = schema(&sdl.replace("type Hidden implements Any { value: Int }", "").replace(" HIDDEN", ""));
+    for (all, ran, last) in [
+        ("fails ok", vec!["fails"], "The field was not executed, because a field before it failed"),
+        ("box { value } ok", vec!["box"], "The field was not executed, because a field before it failed"),
+        ("maybe ok", vec!["maybe", "ok"], "1"),
+        // The client does not have the type or the value of the enum, but the resolver does.
+        ("hidden { value } ok", vec!["hidden", "ok"], "1"),
+        ("kind ok", vec!["kind", "ok"], "1"),
+    ] {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut module = module(sdl).field(
+            "Mutation.run",
+            Resolver::new(|call| async move {
+                let result = call.run_mutation(call.args.text("all")?.as_str(), json!({})).await?;
+                Ok(json!(result.int("ok").map_or_else(|error| error.to_string(), |value| value.to_string())))
+            }),
+        );
+        for name in ["fails", "maybe", "box", "hidden", "kind", "ok"] {
+            let calls = calls.clone();
+            let resolver = Resolver::new(move |call| {
+                calls.lock().unwrap().push(name);
+                std::future::ready(match name {
+                    "box" => Ok(call.new_object("Box", json!({ "value": null }))),
+                    "hidden" => Ok(call.new_object("Hidden", json!({ "value": 1 }))),
+                    "kind" => Ok(json!("HIDDEN").into()),
+                    "ok" => Ok(json!(1).into()),
+                    _ => Err(failure("it broke")),
+                })
+            });
+            module = module.field(&format!("Mutation.{name}"), resolver);
+        }
+        let result = module.engine_for(scoped.clone()).run(&format!("mutation {{ run(all: \"{all}\") }}")).await;
+        let run = data(&result)["run"].as_str().map(str::to_owned).unwrap_or_default();
+        assert!(run.ends_with(last), "{all}: {run} {:?}", errors(&result));
+        assert_eq!(ran, *calls.lock().unwrap(), "{all}");
+    }
+}
+
 /// Its arguments are not even looked at, as if it was not there.
 #[tokio::test]
 async fn a_skipped_mutation_with_invalid_arguments_has_no_error() {

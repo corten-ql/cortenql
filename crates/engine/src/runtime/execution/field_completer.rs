@@ -480,12 +480,13 @@ fn complete_list(
 }
 
 /// Whether the schema of the client does not have this object here: its type, or that this is one of the types of the
-/// interface or union. Resolvers work with the full schema, so they can return it.
+/// interface or union. Resolvers work with the full schema, so they can return it, and read it from `ctx.mutation`.
 fn is_hidden(parameters: &ExecutionParameters, object: &ObjectEngineResult) -> bool {
     let RequestState { scoped_schema, active_schema, .. } = &*parameters.request;
     let (declared, actual) = (parameters.step_info.ty.inner_named_type(), &object.object_type().name);
     let schema = scoped_schema.schema();
-    scoped_schema != active_schema && declared != actual && !schema.is_subtype(declared, actual)
+    let is_scoped = scoped_schema != active_schema && !parameters.is_child_plan;
+    is_scoped && declared != actual && !schema.is_subtype(declared, actual)
 }
 
 /// Completes the object that a field or item resolved to. For a `@parent` field, that is the object around
@@ -523,7 +524,7 @@ fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outco
             let json = complete_enum(definition, json)?;
             let is_visible = matches!(scoped_schema.schema().types.get(name),
                 Some(ExtendedType::Enum(visible)) if json.as_str().is_some_and(|value| visible.values.contains_key(value)));
-            if !is_visible {
+            if !is_visible && !parameters.is_child_plan {
                 let message = "The client gets no value here, because its schema does not have this value of the enum";
                 return Err(illegal_state(message));
             }

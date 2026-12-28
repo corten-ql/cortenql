@@ -97,6 +97,8 @@ fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static 
         Some("CortenQL denies access if a check misses a field, and Viaduct lets the check read null")
     } else if keeps_other_nodes(viaduct, cortenql) {
         Some("A wrong ID in `nodes` is an error of its item, and Viaduct fails the whole list")
+    } else if stops_after_failure(viaduct, cortenql) {
+        Some("`ctx.mutation` stops after a failed mutation of a non-null type, and Viaduct runs the others")
     } else {
         None
     }
@@ -106,6 +108,17 @@ fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static 
 /// gives one.
 fn has_review_without_rating(request: &Value) -> bool {
     request["query"].as_str().is_some_and(|query| query.contains("failItems"))
+}
+
+/// Whether the resolver of `pipeline` got to its `bump(by: 13)`, which always fails, and only Viaduct ran the
+/// `bump(by: 2)` after it.
+fn stops_after_failure(viaduct: &Value, cortenql: &Value) -> bool {
+    let count = |answer: &Value, line: &str| {
+        answer["log"].as_array().into_iter().flatten().filter(|it| it.as_str() == Some(line)).count()
+    };
+    let fails = count(cortenql, "Mutation.bump 13");
+    let is_left_out = count(viaduct, "Mutation.bump 2").checked_sub(count(cortenql, "Mutation.bump 2"));
+    fails > 0 && is_left_out.is_some_and(|left_out| (1..=fails).contains(&left_out))
 }
 
 /// Whether Viaduct has an error about a wrong ID at a list, and CortenQL has the same one at an item of that list.
