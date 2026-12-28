@@ -12,7 +12,11 @@ impl App {
         Self(crate::server::router().await.unwrap_or_else(|error| panic!("{error}")))
     }
     async fn send(&self, method: &str, path: &str, access: Option<&str>, body: String) -> (StatusCode, String) {
-        let mut request = Request::builder().method(method).uri(path).header("content-type", "application/json");
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "localhost:8080")
+            .header("content-type", "application/json");
         if let Some(access) = access {
             request = request.header("security-access", access);
         }
@@ -532,5 +536,15 @@ async fn graphiql_is_served() {
         let (status, body) = app.send("GET", path, None, String::new()).await;
         assert_eq!(StatusCode::OK, status);
         assert!(texts.iter().all(|text| body.contains(text)), "{path}");
+    }
+}
+
+/// The browser of somebody who visits a website sends its requests with the name of the website.
+#[tokio::test]
+async fn other_hosts_are_refused() {
+    let router = App::new().await.0;
+    for (host, status) in [("127.0.0.1:8080", StatusCode::OK), ("evil.example:8080", StatusCode::FORBIDDEN)] {
+        let request = Request::get("/graphiql").header("host", host).body(Body::empty()).unwrap();
+        assert_eq!(status, router.clone().oneshot(request).await.unwrap().status(), "{host}");
     }
 }

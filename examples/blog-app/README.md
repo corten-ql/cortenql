@@ -10,7 +10,7 @@ Open http://localhost:8080/graphiql. There is nothing to install or start beside
 
 | Variable | Default | |
 | --- | --- | --- |
-| `ADDRESS` | `127.0.0.1:8080` | where the server listens |
+| `ADDRESS` | `127.0.0.1:8080` | where the server listens. It only answers requests for `localhost` and `127.0.0.1`: for another name, change `only_this_computer` in `src/server.rs` |
 | `DATABASE_URL` | `sqlite::memory:` | `sqlite:blog.db` keeps the data in a file, which is created |
 | `RUST_LOG` | `info,tower_http=debug` | what is logged. `sqlx=debug` adds every SQL statement |
 

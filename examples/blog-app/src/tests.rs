@@ -31,7 +31,8 @@ impl App {
     }
     /// The response to a request, of this author if there is one.
     async fn send(&self, author_id: Option<&str>, query: &str, variables: Value) -> Value {
-        let mut request = Request::post("/graphql").header("content-type", "application/json");
+        let mut request =
+            Request::post("/graphql").header("host", "localhost:8080").header("content-type", "application/json");
         if let Some(id) = author_id {
             request = request.header("x-author-id", id);
         }
@@ -226,6 +227,21 @@ async fn only_signed_in_clients_see_emails_and_publish() {
     let expected =
         json!({ "id": created["id"], "title": "Mine", "comments": { "edges": [{ "node": { "text": "First!" } }] } });
     assert_eq!(expected, app.data(None, node, id).await["node"]);
+}
+
+/// The browser of somebody who visits a website sends its requests with the name of the website.
+#[tokio::test]
+async fn other_hosts_are_refused() {
+    let router = App::new().await.router;
+    for (host, status) in [
+        ("localhost:8080", StatusCode::OK),
+        ("127.0.0.1:8080", StatusCode::OK),
+        ("evil.example:8080", StatusCode::FORBIDDEN),
+        ("localhost.evil.example", StatusCode::FORBIDDEN),
+    ] {
+        let request = Request::get("/graphiql").header("host", host).body(Body::empty()).unwrap();
+        assert_eq!(status, router.clone().oneshot(request).await.unwrap().status(), "{host}");
+    }
 }
 
 #[tokio::test]
