@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::{header, StatusCode, Uri};
+use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 const JAVASCRIPT: &str = "text/javascript";
 
@@ -34,7 +35,22 @@ pub fn router(cortenql: CortenQL) -> Router {
         .route("/graphql", post(graphql))
         .route("/graphiql", get(|| async { Html(graphiql_html(&GraphiQLHtmlConfig::default())) }))
         .fallback(graphiql_file)
+        .layer(middleware::from_fn(only_this_computer))
         .with_state(Arc::new(cortenql))
+}
+
+/// Refuses requests for any other host. A website can let its own name point to this computer, and could otherwise
+/// send queries from the browser of whoever visits it. In production, this is the name of the service.
+async fn only_this_computer(request: axum::extract::Request, next: Next) -> Response {
+    let host = request.headers().get(header::HOST);
+    let host = host.and_then(|host| host.to_str().ok()).unwrap_or_default();
+    let name = host.split(':').next().unwrap_or_default();
+    if ["localhost", "127.0.0.1"].contains(&name) {
+        return next.run(request).await;
+    }
+    let message = format!("src/server.rs does not allow the host `{name}`");
+    let errors = json!({ "errors": [{ "message": message }] });
+    (StatusCode::FORBIDDEN, Json(errors)).into_response()
 }
 
 /// Executes the operation of a request. The response has the status 500 only if the engine fails.

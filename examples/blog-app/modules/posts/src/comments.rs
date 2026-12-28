@@ -30,12 +30,12 @@ async fn comments_of_post(
     database: &SqlitePool,
 ) -> BatchFieldResult<post::Comments> {
     let posts = contexts.object_values().await?;
-    let keys = posts.iter().map(|post| key(&post.id_or_throw()?)).collect::<Result<Vec<_>>>()?;
+    let keys: Vec<Result<i64>> = posts.iter().map(|post| key(&post.id_or_throw()?)).collect();
     // A query can ask for other pages under another name, as in `more: comments(after: "...")`.
     let mut posts_by_page: HashMap<Page, Vec<i64>> = HashMap::new();
     for (ctx, key) in contexts.iter().zip(&keys) {
-        // A wrong page is an error of its own field, below.
-        if let Ok(page) = page_of(ctx) {
+        // A wrong ID or page is an error of its own field, below.
+        if let (Ok(key), Ok(page)) = (key, page_of(ctx)) {
             posts_by_page.entry(page).or_default().push(*key);
         }
     }
@@ -46,6 +46,7 @@ async fn comments_of_post(
         }
     }
     contexts.resolve_with(keys, |ctx, key| {
+        let key = key?;
         let page = page_of(ctx)?;
         let rows = comments.get(&(page, key)).map_or(&[][..], Vec::as_slice);
         let has_next_page = rows.len() > page.limit as usize;
