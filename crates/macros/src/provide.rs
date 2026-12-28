@@ -1,7 +1,7 @@
 //! `#[provide]`: keeps the struct or the function as it is, and adds an entry to the list of providers.
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
-use syn::{Error, FnArg, GenericArgument, Item, ItemFn, ItemStruct, PathArguments, Result, ReturnType, Type};
+use syn::{Error, FnArg, GenericArgument, Ident, Item, ItemFn, ItemStruct, PathArguments, Result, ReturnType, Type};
 
 use crate::types::{plain, refuse_cfg, refuse_generics, refuse_impl_trait};
 
@@ -30,28 +30,46 @@ fn read_service(arguments: Tokens, item: Tokens) -> Result<ProvidedService> {
         return Err(Error::new_spanned(arguments, "#[provide] takes no arguments"));
     }
     match syn::parse2(item) {
-        Ok(Item::Struct(item)) => read_struct(&item),
-        Ok(Item::Fn(item)) => read_function(&item),
+        Ok(Item::Struct(item)) => {
+            validate_struct(&item)?;
+            Ok(service_of_struct(&item.ident))
+        }
+        Ok(Item::Fn(item)) => {
+            let function = validate_function(&item)?;
+            Ok(service_of_function(&function))
+        }
         _ => Err(Error::new(Span::call_site(), USAGE)),
     }
 }
 
-/// A struct is made with `Default`.
-fn read_struct(item: &ItemStruct) -> Result<ProvidedService> {
+/// All that can be wrong with a struct.
+fn validate_struct(item: &ItemStruct) -> Result<()> {
     if !item.generics.params.is_empty() {
         let message = "#[provide] cannot make a generic struct: write a function that returns it";
         return Err(Error::new_spanned(&item.generics, message));
     }
-
-    let name = &item.ident;
-    Ok(ProvidedService {
-        service_type: quote!(#name),
-        make_arc: quote!(::std::sync::Arc::new(<#name as ::core::default::Default>::default())),
-    })
+    Ok(())
 }
 
-/// A function is called with a service for each parameter. It returns `T` or `Arc<T>`, also in a `Result`.
-fn read_function(function: &ItemFn) -> Result<ProvidedService> {
+/// A struct is made with `Default`.
+fn service_of_struct(name: &Ident) -> ProvidedService {
+    ProvidedService {
+        service_type: quote!(#name),
+        make_arc: quote!(::std::sync::Arc::new(<#name as ::core::default::Default>::default())),
+    }
+}
+
+/// A function that passed `validate_function`, so it can make a service.
+struct ProviderFunction<'a> {
+    name: &'a Ident,
+    /// How many services it takes. The compiler knows from the function which type each of them has.
+    parameter_count: usize,
+    /// `T` or `Arc<T>`, also in a `Result`.
+    return_type: &'a Type,
+}
+
+/// All that can be wrong with a function. No code is written here.
+fn validate_function(function: &ItemFn) -> Result<ProviderFunction<'_>> {
     let signature = &function.sig;
     if let Some(asyncness) = &signature.asyncness {
         let message = "a function with #[provide] cannot be async: modules are put together before anything runs";
@@ -65,20 +83,23 @@ fn read_function(function: &ItemFn) -> Result<ProvidedService> {
     for parameter in &signature.inputs {
         check_parameter(parameter)?;
     }
+    Ok(ProviderFunction { name: &signature.ident, parameter_count: signature.inputs.len(), return_type })
+}
 
-    let name = &signature.ident;
-    // The compiler knows from the function which type each of them has.
-    let services = vec![quote!(__injector.require_for(stringify!(#name))?); signature.inputs.len()];
+/// A function is called with a service for each parameter. An error that it returns is passed on.
+fn service_of_function(function: &ProviderFunction) -> ProvidedService {
+    let ProviderFunction { name, parameter_count, return_type } = *function;
+    let services = vec![quote!(__injector.require_for(stringify!(#name))?); parameter_count];
     let mut call = quote!(#name(#(#services),*));
-    let mut returned: &Type = return_type;
+    let mut returned = return_type;
     if let Some(success) = type_inside(returned, "Result") {
         call = quote!(#call.map_err(|__error| __injector.failed(stringify!(#name), __error.into()))?);
         returned = success;
     }
     if let Some(service) = type_inside(returned, "Arc") {
-        return Ok(ProvidedService { service_type: quote!(#service), make_arc: call });
+        return ProvidedService { service_type: quote!(#service), make_arc: call };
     }
-    Ok(ProvidedService { service_type: quote!(#returned), make_arc: quote!(::std::sync::Arc::new(#call)) })
+    ProvidedService { service_type: quote!(#returned), make_arc: quote!(::std::sync::Arc::new(#call)) }
 }
 
 /// Fails if the parameter cannot be given a service.
