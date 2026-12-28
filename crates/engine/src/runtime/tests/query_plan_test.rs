@@ -5,7 +5,8 @@ use std::sync::{Arc, Weak};
 
 use apollo_compiler::ast::{self, Document};
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::exceptions::InternalError;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::ast_node::parse_document;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::BoxFuture;
@@ -343,7 +344,7 @@ fn invalid_documents() {
     let fixture = Fixture::new("type Query { x: Int }", MockRegistry::default());
     let build = |query: &str, key| {
         let parameters = fixture.with(query);
-        failure::<IllegalStateException>(DefaultQueryPlanFactory.build(&parameters, &document(query), key, None))
+        failure::<InternalError>(DefaultQueryPlanFactory.build(&parameters, &document(query), key, None))
     };
     let operation = |name: &str| Some(DocumentKey::Operation(Some(name.into())));
     for (query, key, message) in [
@@ -355,7 +356,7 @@ fn invalid_documents() {
         ("{ ... on Missing { x } }", None, "Type Missing not found in schema."),
         ("type A { x: Int }", None, "document contains no fragment or operation definitions"),
     ] {
-        assert_eq!(message, (*build(query, key)).to_string());
+        assert_eq!(message, build(query, key).downcast_ref::<InternalError>().unwrap().detail());
     }
     let query = "query A { x } query B { b: x }";
     let plan = DefaultQueryPlanFactory.build(&fixture.with(query), &document(query), operation("B"), None);
@@ -690,7 +691,7 @@ fn cache() {
 
     // Failures are not kept.
     let parameters = fixture.with("{ x }");
-    failure::<IllegalStateException>(factory.build(&parameters, &document("{ z }"), None, None));
+    failure::<InternalError>(factory.build(&parameters, &document("{ z }"), None, None));
     factory.build(&parameters, &document("{ x }"), None, None).unwrap();
 }
 

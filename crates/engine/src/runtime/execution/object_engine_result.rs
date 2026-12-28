@@ -11,7 +11,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use serde_json::Value as JsonValue;
 use tokio::sync::SetOnce;
 
@@ -21,6 +21,7 @@ use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
 use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
 use crate::runtime::value::{Outcome, Value};
 
@@ -286,7 +287,7 @@ impl ObjectEngineResult {
     pub fn is_resolved_to_null(&self) -> Outcome<bool> {
         let state = self.0.lazy_resolution_state.get().cloned().unwrap_or_else(|| {
             let message = "Cannot call isResolvedToNull before resolution completes";
-            Err(IllegalStateException(message.into()).into())
+            Err(internal_error(message))
         });
         Ok(state? == LazyResolutionResult::Null)
     }
@@ -296,9 +297,9 @@ impl ObjectEngineResult {
         if self.0.lazy_resolution_state.set(Err(failure.clone())).is_ok() {
             return Ok(());
         }
-        match self.0.lazy_resolution_state.get().and_then(|state| state.clone().err()) {
-            Some(current) if current == failure => Ok(()),
-            cause => Err(AlreadyResolvedException { message: "Invariant: already resolved", cause }.into()),
+        match self.0.lazy_resolution_state.get() {
+            Some(Err(current)) if *current == failure => Ok(()),
+            current => Err(internal_error(format!("The object is resolved already: {current:?}"))),
         }
     }
 
@@ -311,28 +312,25 @@ impl ObjectEngineResult {
 
     /// Fails if this object is resolved to something else.
     pub fn resolve_to_value(&self) -> Outcome<()> {
-        self.resolve(LazyResolutionResult::Value, "Invariant: already resolved to null")
+        self.resolve(LazyResolutionResult::Value)
     }
 
     /// The field with this object turned out to be null. Fails if this object is resolved to
     /// something else.
     pub fn resolve_to_null(&self) -> Outcome<()> {
-        self.resolve(LazyResolutionResult::Null, "Invariant: already resolved with VALUE")
+        self.resolve(LazyResolutionResult::Null)
     }
 
-    /// Resolves a pending object. Resolving again to the same result is allowed. Otherwise fails with
-    /// an `AlreadyResolvedException`, with `conflict` as the message unless the object had failed.
-    fn resolve(&self, result: LazyResolutionResult, conflict: &'static str) -> Outcome<()> {
+    /// Resolves a pending object. Resolving again to the same result is allowed.
+    fn resolve(&self, result: LazyResolutionResult) -> Outcome<()> {
         let state = &self.0.lazy_resolution_state;
         if state.set(Ok(result)).is_ok() {
             return Ok(());
         }
-        let (message, cause) = match state.get() {
-            Some(Ok(current)) if *current == result => return Ok(()),
-            Some(Err(failure)) => ("Invariant: already resolved exceptionally", Some(failure.clone())),
-            _ => (conflict, None),
-        };
-        Err(AlreadyResolvedException { message, cause }.into())
+        match state.get() {
+            Some(Ok(current)) if *current == result => Ok(()),
+            current => Err(internal_error(format!("The object is resolved already: {current:?}"))),
+        }
     }
 
     /// Reads a field for a resolver, waiting for its value and its access check. The error of the access
@@ -350,7 +348,7 @@ impl ObjectEngineResult {
         }
         let SlotValue::Raw(result) = result? else {
             let message = format!("Expected raw slot for `{key:?}` to contain a FieldResolutionResult");
-            return Err(IllegalStateException(message).into());
+            return Err(internal_error(message));
         };
         if !result.errors.is_empty() {
             return Err(FieldErrorsException { errors: result.errors.clone() }.into());
@@ -373,7 +371,7 @@ pub fn resolver_checker_failure(
         }
         other @ (SlotValue::Raw(_) | SlotValue::Skipped) => {
             let message = format!("Expected access check slot to contain a CheckerResult, got {other:?}");
-            Some(IllegalStateException(message).into())
+            Some(internal_error(message))
         }
     }
 }
@@ -382,24 +380,5 @@ pub fn resolver_checker_failure(
 impl fmt::Debug for ObjectEngineResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "ObjectEngineResult({})", self.0.object_type.name)
-    }
-}
-
-/// An object was resolved for the second time. Upstream: an `IllegalStateException` with a cause.
-#[derive(Debug, Clone)]
-pub struct AlreadyResolvedException {
-    message: &'static str,
-    /// The failure that the object was resolved with before, if it was one.
-    cause: Option<Throwable>,
-}
-impl fmt::Display for AlreadyResolvedException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.message)
-    }
-}
-impl std::error::Error for AlreadyResolvedException {}
-impl CortenQLException for AlreadyResolvedException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        self.cause.as_ref()
     }
 }

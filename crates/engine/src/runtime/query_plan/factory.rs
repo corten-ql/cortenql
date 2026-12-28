@@ -37,7 +37,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::VariablesResolver;
 use crate::runtime::constraints::{conditional_directive_variable_name, is_conditional_directive, Constraints, Ctx};
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 
 /// What plans are built for. Cheap to clone.
@@ -82,7 +82,7 @@ impl DocumentKey {
         }
         match document.definitions.iter().find_map(Definition::as_fragment_definition) {
             Some(fragment) => Ok(Self::Fragment(fragment.name.to_string())),
-            None => Err(illegal_state("document contains no fragment or operation definitions")),
+            None => Err(internal_error("document contains no fragment or operation definitions")),
         }
     }
 }
@@ -178,7 +178,7 @@ pub(crate) fn build_document_plan(
                 name.is_none() || operation.name.as_deref() == name.as_deref()
             };
             let operation = operations.find(is_match).ok_or_else(|| {
-                illegal_state(format!("Operation `{}` not found in document", name.as_deref().unwrap_or("null")))
+                internal_error(format!("Operation `{}` not found in document", name.as_deref().unwrap_or("null")))
             })?;
             let roots = &schema.schema().schema_definition;
             let (kind, root) = match operation.operation_type {
@@ -186,12 +186,13 @@ pub(crate) fn build_document_plan(
                 OperationType::Mutation => ("mutation", &roots.mutation),
                 OperationType::Subscription => ("subscription", &roots.subscription),
             };
-            let root = root.as_ref().ok_or_else(|| illegal_state(format!("The schema has no {kind} type")))?;
+            let root = root.as_ref().ok_or_else(|| internal_error(format!("The schema has no {kind} type")))?;
             (operation.selection_set.clone(), root.name.clone())
         }
         DocumentKey::Fragment(name) => {
-            let fragment =
-                fragments.get(name).ok_or_else(|| illegal_state(format!("Fragment `{name}` not found in document")))?;
+            let fragment = fragments
+                .get(name)
+                .ok_or_else(|| internal_error(format!("Fragment `{name}` not found in document")))?;
             (fragment.selection_set.clone(), composite_type(schema, &fragment.type_condition)?)
         }
     };
@@ -220,9 +221,13 @@ pub(super) fn build_selections_plan(
 
 /// The name of this object, interface or union type.
 fn composite_type(schema: &EngineSchema, name: &str) -> Result<Name, Throwable> {
-    match schema.schema().types.get_key_value(name) {
-        Some((name, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_))) => Ok(name.clone()),
-        _ => Err(illegal_state(format!("Type {name} not found in schema."))),
+    find_composite_type(schema, name).ok_or_else(|| internal_error(format!("Type {name} not found in schema.")))
+}
+/// `None` if there is no object, interface or union type with this name.
+fn find_composite_type(schema: &EngineSchema, name: &str) -> Option<Name> {
+    match schema.schema().types.get_key_value(name)? {
+        (name, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_)) => Some(name.clone()),
+        _ => None,
     }
 }
 
@@ -276,7 +281,7 @@ pub(crate) fn build_top_level_required_plan(
     required: &RequiredSelectionSet,
 ) -> Result<Arc<QueryPlan>, Throwable> {
     let plan = build_required_plan(parameters, plans, &mut Vec::new(), required)?;
-    plan.ok_or_else(|| illegal_state("RequiredSelectionSet plan build was skipped due to a cycle"))
+    plan.ok_or_else(|| internal_error("RequiredSelectionSet plan build was skipped due to a cycle"))
 }
 
 /// The plan from `plans`, or a new one. Gives `None` if this one is being built right now.
@@ -546,7 +551,7 @@ impl<'a> QueryPlanBuilder<'a> {
             .schema
             .schema()
             .type_field(parent_type, &field.name)
-            .map_err(|_| illegal_state(format!("Field {parent_type}.{} not found in schema.", field.name)))?;
+            .map_err(|_| internal_error(format!("Field {parent_type}.{} not found in schema.", field.name)))?;
         let field_type = definition.ty.inner_named_type();
         let possible_parent_types = parameters.schema.rels().possible_object_types(parent_type)?;
 
@@ -591,7 +596,7 @@ impl<'a> QueryPlanBuilder<'a> {
             Some(Arc::new(self.selection_set(&field.selection_set, &below, dependencies)?))
         };
         let field_type_child_plans: Arc<dyn FieldTypeChildPlans> =
-            match composite_type(&parameters.schema, field_type).is_ok() {
+            match find_composite_type(&parameters.schema, field_type).is_some() {
                 true => self.lazy_child_plans.clone(),
                 false => Arc::new(NoChildPlans),
             };
@@ -783,7 +788,7 @@ fn find_fragment<'a>(
     fragments: &'a FragmentDefinitions,
     name: &str,
 ) -> Result<&'a Node<ast::FragmentDefinition>, Throwable> {
-    fragments.get(name).ok_or_else(|| illegal_state(format!("Missing fragment definition: {name}")))
+    fragments.get(name).ok_or_else(|| internal_error(format!("Missing fragment definition: {name}")))
 }
 
 /// Whether the constraints rule the selection out for all variables and types.

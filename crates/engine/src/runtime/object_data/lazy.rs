@@ -22,7 +22,7 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
-use crate::runtime::execution::field_helpers::{illegal_state, is_selective};
+use crate::runtime::execution::field_helpers::{illegal_state, internal_error, is_selective};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::value::cancellation;
 
@@ -335,7 +335,7 @@ impl NodeEngineObjectDataImpl {
         match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
             State::Available(data) => Ok(data.clone()),
             State::Failed(failure) => Err(failure.clone()),
-            State::Pending => Err(illegal_state("The node is not resolved")),
+            State::Pending => Err(internal_error("The node is not resolved")),
         }
     }
     /// The first resolution that has the selection, if any, together with all resolutions. If there is only one, it
@@ -381,7 +381,7 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
             let (source, all) = self.first_with(selection).await?;
             // The first one explains best what is missing.
             let source = source.or_else(|| all.first().cloned());
-            source.ok_or_else(|| illegal_state("The node is not resolved"))?.fetch(selection).await
+            source.ok_or_else(|| internal_error("The node is not resolved"))?.fetch(selection).await
         }
         .boxed()
     }
@@ -539,7 +539,7 @@ impl ObjectRootFieldReference {
     async fn result(&self) -> RootFieldResult {
         self.ready.wait().await;
         let result = self.result.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        result.unwrap_or_else(|| Err(illegal_state("The root field is not resolved")))
+        result.unwrap_or_else(|| Err(internal_error("The root field is not resolved")))
     }
     /// Waits for the object at the end, since a root field can be another reference. Fails if they lead in a circle:
     /// the request resolves a root field once for the same arguments, so the value of one can be itself.

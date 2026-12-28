@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::exceptions::InternalError;
+use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 
 use super::{failure, key, key_with, object_type, plain_schema, TestException};
@@ -18,7 +19,7 @@ use crate::api::JsonMap;
 use crate::runtime::cell::CellComputeException;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
-    AlreadyResolvedException, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+    Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::value::Value;
 
@@ -114,7 +115,7 @@ fn only_one_thread_computes() {
 #[tokio::test]
 async fn pending_objects() {
     let (failed, test, value) = (object(true), key("test"), raw(json!("value")));
-    failure::<IllegalStateException>(failed.is_resolved_to_null());
+    failure::<InternalError>(failed.is_resolved_to_null());
     write(&failed, &test, &value, SlotValue::Checker(CheckerResult::Success));
     assert_raw(&value, &failed.fetch(&test, RAW_VALUE_SLOT).await.unwrap());
 
@@ -146,24 +147,15 @@ fn objects_are_resolved_once() {
         |object: &ObjectEngineResult| object.resolve_to_null(),
         |object: &ObjectEngineResult| object.resolve_exceptionally(TestException.into()),
     ];
-    let expected = [
-        [None, Some("Invariant: already resolved with VALUE"), Some("Invariant: already resolved")],
-        [Some("Invariant: already resolved to null"), None, Some("Invariant: already resolved")],
-        [
-            Some("Invariant: already resolved exceptionally"),
-            Some("Invariant: already resolved exceptionally"),
-            Some("Invariant: already resolved"),
-        ],
-    ];
-    for (first, expected) in resolve.iter().zip(expected) {
-        for (second, expected) in resolve.iter().zip(expected) {
+    for (first, resolve_first) in resolve.iter().enumerate() {
+        for (second, resolve_again) in resolve.iter().enumerate() {
             let object = object(true);
-            first(&object).unwrap();
-            match expected {
-                None => second(&object).unwrap(),
-                Some(expected) => {
-                    assert_eq!(expected, (*failure::<AlreadyResolvedException>(second(&object))).to_string());
-                }
+            resolve_first(&object).unwrap();
+            let again = resolve_again(&object);
+            // The third one gives a new exception each time.
+            match first == second && first < 2 {
+                true => again.unwrap(),
+                false => assert!(failure::<InternalError>(again).is_passthrough()),
             }
         }
     }
@@ -216,7 +208,7 @@ async fn fetch_for_resolver() {
     assert_eq!(errors, error.downcast_ref::<FieldErrorsException>().unwrap().errors);
 
     let swapped = with(&value, SlotValue::Raw(value.clone())).fetch_for_resolver(&test, None).await;
-    failure::<IllegalStateException>(swapped);
+    failure::<InternalError>(swapped);
 }
 
 /// Only the start of large arguments is hashed.

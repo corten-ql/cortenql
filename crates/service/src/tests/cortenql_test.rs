@@ -8,6 +8,7 @@ use cortenql_engine::api::execution_result::{
 };
 use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::result_path::ResultPath;
+use cortenql_errors::exceptions::InternalError;
 use futures_util::stream::{self, StreamExt};
 use tokio::sync::Semaphore;
 
@@ -96,7 +97,7 @@ async fn failures_of_the_engine_are_passed_on() {
     assert_eq!("deferred", (**results[2].as_ref().unwrap_err()).to_string());
     // The engine must not do this if the client cannot take it.
     let error = cortenql.execute(ExecutionInput::new("{ test }"), &SchemaId::Base).await.err().unwrap();
-    assert_eq!("Expected a standard execution result", (*error).to_string());
+    assert_eq!("Expected a standard execution result", error.downcast_ref::<InternalError>().unwrap().detail());
 }
 
 #[tokio::test]

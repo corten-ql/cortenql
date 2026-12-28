@@ -72,6 +72,8 @@ The default shows more than some services want. An error builder decides for all
 
 Logs still have the original error, through the [error reporter](instrumentation.md#get-every-failure).
 
+If the engine itself makes a mistake, clients only see `Internal error`. The log has the details, and the line of the code. Please [report it](https://github.com/corten-ql/cortenql/issues).
+
 ## Errors that stop more
 
 - A document that is not valid is not executed at all. The response has `errors` and no `data`, not even `"data": null`. The same holds for variables that do not fit, and for a subscription whose only field is left out with `@skip` or `@include`. `is_data_present()` of the result tells you which one it is.

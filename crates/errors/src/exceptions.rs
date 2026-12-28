@@ -15,7 +15,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::future::Future;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{catch_unwind, AssertUnwindSafe, Location};
 use std::pin::pin;
 use std::task::Poll;
 
@@ -74,6 +74,41 @@ message_and_cause_exception! {
 message_and_cause_exception! {
     /// An error due to invalid usage of the module API by module code.
     UsageException { is_module_error, is_usage_error }
+}
+
+/// A mistake in the engine itself. Neither the client nor a module can do anything about it.
+///
+/// Its message is always `Internal error`, wherever it goes, so no part of a response can tell a client what is inside
+/// of the engine. What went wrong is in the log, with the line of the code. An error reporter can ask for
+/// [`detail`](Self::detail).
+#[derive(Debug, Clone)]
+pub struct InternalError {
+    detail: String,
+}
+impl InternalError {
+    /// Logs what went wrong, and gives the error for it. Only for what cannot happen if the engine is right.
+    #[track_caller]
+    pub fn new(detail: impl Into<String>) -> Self {
+        let detail = detail.into();
+        log::error!("Internal error at {}: {detail}", Location::caller());
+        Self { detail }
+    }
+    /// What went wrong. Not for clients.
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+impl fmt::Display for InternalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Internal error")
+    }
+}
+impl std::error::Error for InternalError {}
+/// It is nobody else's, so it is never attributed to the resolver that ran.
+impl CortenQLException for InternalError {
+    fn is_passthrough(&self) -> bool {
+        true
+    }
 }
 
 /// Wraps a non-framework failure raised while executing a specific resolver.

@@ -418,6 +418,7 @@ dependencies = [
 name = "cortenql_errors"
 version = "0.2.0"
 dependencies = [
+ "log",
  "serde_json",
 ]
 
