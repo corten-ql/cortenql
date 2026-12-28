@@ -42,6 +42,7 @@ use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::{create_selections, create_selections_from_text};
+use crate::runtime::value::Value;
 use crate::wiring::document_provider::{check_introspections, parse_and_validate, PreparsedDocumentProvider};
 use crate::wiring::engine_configuration::EngineConfiguration;
 
@@ -261,54 +262,43 @@ impl EngineImpl {
     ) -> Outcome<Arc<dyn SyncEngineObjectData>> {
         let operation_type = options.operation_type;
         let root_type = self.root_type(operation_type)?;
-        let type_name = selection_set.type_name();
-        if root_type.name != type_name {
-            return Err(subquery_failure(format!(
-                "Cannot execute selections with type {type_name} on schema root type {}",
-                root_type.name
-            )));
-        }
+        check_type_of_selections(selection_set, root_type)?;
         let parameters = &parameters.for_operation()?;
-        let new_result = |object_type: &GraphQLObjectType| {
-            let result = ObjectEngineResult::new(object_type.clone());
-            parameters.request.add_result(&result);
-            result
-        };
+
+        // With a target, others may wait for the same fields.
         let is_shared = target.is_some();
         // The resolver of a mutation can read, change something and read again.
         if !is_shared && operation_type == OperationType::Query && is_in_mutation(parameters) {
             parameters.request.forget_loaded();
         }
-        let root_result = target.cloned().unwrap_or_else(|| new_result(root_type));
+        let root_result = target.cloned().unwrap_or_else(|| new_result(parameters, root_type));
         // What the fields of a mutation require of the query type is not shared with the request,
         // nor with other mutations.
-        let (query_result, mode, name) = match operation_type {
-            OperationType::Query => (root_result.clone(), ExecutionMode::Normal, "query"),
-            OperationType::Mutation => {
-                (new_result(self.root_type(OperationType::Query)?), ExecutionMode::Serial, "mutation")
-            }
+        let query_result = match operation_type {
+            OperationType::Query => root_result.clone(),
+            OperationType::Mutation => new_result(parameters, self.root_type(OperationType::Query)?),
+        };
+        let (mode, context_method) = match operation_type {
+            OperationType::Query => (ExecutionMode::Normal, "query"),
+            OperationType::Mutation => (ExecutionMode::Serial, "mutation"),
         };
         let target = ChildQueryPlanTarget::IsolatedRootResults { root_result: root_result.clone(), query_result };
         let child = self.parameters_for(parameters, selection_set, options.attribution, target)?;
-        // Operations can be within each other, and all of them together may need more than one stack.
-        let fetch = |child: Arc<ExecutionParameters>| {
-            let scope = child.scope().clone();
-            scope.start_on_new_stack(async move { fetch_object(&child, mode)?.wait().await })
-        };
+
+        if !is_shared && operation_type == OperationType::Mutation {
+            child.scope().wait_for_cancelled_parts().await;
+        }
         let fetched = if is_shared {
-            // Others may wait for the same fields.
-            fetch(child).wait().await
+            start_fetching(child, mode).wait().await
         } else {
-            if operation_type == OperationType::Mutation {
-                child.scope().wait_for_cancelled_parts().await;
-            }
             let scope = child.scope().clone();
-            scope.run_part(|part| fetch(child.in_scope(part)).wait()).await
+            scope.run_part(|part| start_fetching(child.in_scope(part), mode).wait()).await
         };
         fetched.map_err(SubqueryExecutionException::field_resolution_failed)?;
 
-        let error_message =
-            format!("add it to the selection set provided to Context.{name}() in order to access it from the result");
+        let error_message = format!(
+            "add it to the selection set provided to Context.{context_method}() in order to access it from the result"
+        );
         let reader = Reader { error_message: &error_message, skip_access_check: false };
         Ok(Arc::new(reader.read(&root_result, Some(selection_set)).await?))
     }
@@ -475,6 +465,33 @@ impl EngineImpl {
 /// The result of a request that was not executed.
 fn refused(errors: Vec<GraphQLError>) -> EngineExecutionResult {
     EngineExecutionResult::Complete(ExecutionResult::from_errors(errors))
+}
+
+/// Refuses selections that are not on this root type.
+fn check_type_of_selections(selection_set: &Arc<dyn EngineSelectionSet>, root_type: &GraphQLObjectType) -> Outcome<()> {
+    let type_name = selection_set.type_name();
+    if root_type.name != type_name {
+        return Err(subquery_failure(format!(
+            "Cannot execute selections with type {type_name} on schema root type {}",
+            root_type.name
+        )));
+    }
+    Ok(())
+}
+
+/// An empty result for an object, which the request knows.
+fn new_result(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -> ObjectEngineResult {
+    let result = ObjectEngineResult::new(object_type.clone());
+    parameters.request.add_result(&result);
+    result
+}
+
+/// Starts to fetch the fields that the parameters select, and everything below them.
+///
+/// Operations can be within each other, and all of them together may need more than one stack.
+fn start_fetching(parameters: Arc<ExecutionParameters>, mode: ExecutionMode) -> Value<()> {
+    let scope = parameters.scope().clone();
+    scope.start_on_new_stack(async move { fetch_object(&parameters, mode)?.wait().await })
 }
 
 /// Whether the resolver that is at this place is that of a mutation.
