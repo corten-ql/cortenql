@@ -1,9 +1,14 @@
+use std::sync::Arc;
+
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use serde_json::{json, Value};
 
 use super::{failure, query_type};
 use crate::api::engine_value::EngineValue;
-use crate::api::resolved_engine_object_data::{ResolvedEngineObjectData, TypeInfo};
+use crate::api::resolved_engine_object_data::{
+    EngineObjectDataBuilder, RenamedSelection, ResolvedEngineObjectData, TypeInfo,
+};
+use crate::api::JsonMap;
 
 #[tokio::test]
 async fn properties() {
@@ -31,6 +36,18 @@ fn built_objects_do_not_change() {
     let second = builder.put("x", json!(2)).build();
     assert_eq!(Ok(json!(1).into()), first.get("x"));
     assert_eq!(Ok(json!(2).into()), second.get("x"));
+}
+#[test]
+fn a_value_is_for_what_was_put_last() {
+    let mut builder = ResolvedEngineObjectData::builder(query_type("x: Int y: Int"));
+    let renamed = || RenamedSelection { field_name: "y".into(), arguments: Some(Arc::default()) };
+    let get = |builder: &EngineObjectDataBuilder, field: &str| builder.build().get_field(field, &JsonMap::new(), field);
+    builder.put_selection("x", renamed(), json!(1));
+    assert_eq!((Ok(None), Ok(Some(json!(1).into()))), (get(&builder, "x"), get(&builder, "y")));
+    builder.put("x", json!(2));
+    assert_eq!((Ok(Some(json!(2).into())), Ok(None)), (get(&builder, "x"), get(&builder, "y")));
+    builder.put_selection("x", renamed(), json!(3));
+    assert_eq!((Ok(None), Ok(Some(json!(3).into()))), (get(&builder, "x"), get(&builder, "y")));
 }
 #[test]
 fn unset_field_messages() {

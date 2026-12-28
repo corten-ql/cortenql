@@ -147,9 +147,11 @@ impl EngineObjectDataBuilder {
     pub fn object_type(&self) -> &GraphQLObjectType {
         &self.object_type
     }
-    /// `selection` is the alias, or the field name if there is none.
+    /// `selection` is the alias, or the field name if there is none. This replaces what `put_selection` set for the name.
     pub fn put(&mut self, selection: impl Into<String>, value: impl Into<EngineValue>) -> &mut Self {
-        self.data.insert(selection.into(), value.into());
+        let selection = selection.into();
+        self.renamed.shift_remove(&selection);
+        self.data.insert(selection, value.into());
         self
     }
     /// Sets the value of the selection called `name`, which has an alias or arguments. Whoever asks for the field with
@@ -161,7 +163,8 @@ impl EngineObjectDataBuilder {
         value: impl Into<EngineValue>,
     ) -> &mut Self {
         self.renamed.insert(name.to_owned(), selection);
-        self.put(name, value)
+        self.data.insert(name.to_owned(), value.into());
+        self
     }
     /// An object with the values set so far. Later changes to the builder do not affect it.
     pub fn build(&self) -> Arc<dyn SyncEngineObjectData> {
