@@ -175,26 +175,36 @@ impl Mapper<'_> {
             ExtendedType::Scalar(_) => Ok(scalar_type(name).parse_value(json)?.into()),
             ExtendedType::Enum(definition) => check_enum(definition, json).map(|()| json.clone().into()),
             ExtendedType::InputObject(_) => Err(wrong_value(ty, json)),
-            composite => {
-                let json = as_object(name, json)?;
-                let object = self.concrete_type(composite, json.get(TYPENAME).and_then(Value::as_str))?;
-                let selections = Keys::new(self.context, object, selections)?;
-                let mut builder = EngineObjectDataBuilder::from(object.clone());
-                for (key, value) in json {
-                    // Without its arguments, the field fails where it is executed.
-                    let Some(field) = selections.field(key)? else { continue };
-                    let Some(arguments) = field.arguments else { continue };
-                    let value = self.read_value(&field.ty, value, field.below.as_deref())?;
-                    if field.name == *key && field.fits_all_arguments {
-                        builder.put(key.as_str(), value);
-                    } else {
-                        let field_name = field.name.clone();
-                        builder.put_selection(key, RenamedSelection { field_name, arguments: Some(arguments) }, value);
-                    }
-                }
-                Ok(builder.into_object().into())
+            composite => self.read_fields(composite, json, selections),
+        }
+    }
+
+    /// Reads the fields of an object. `ty` is its type, or an interface or a union that it belongs to.
+    fn read_fields(
+        &self,
+        ty: &ExtendedType,
+        json: &Value,
+        selections: Option<&dyn EngineSelectionSet>,
+    ) -> Result<EngineValue, Throwable> {
+        let json = as_object(ty.name(), json)?;
+        let type_name = json.get(TYPENAME).and_then(Value::as_str);
+        let object = self.concrete_type(ty, type_name)?;
+        let keys = Keys::new(self.context, object, selections)?;
+
+        let mut builder = EngineObjectDataBuilder::from(object.clone());
+        for (key, value) in json {
+            let Some(field) = keys.field(key)? else { continue };
+            // Without its arguments, the field fails where it is executed.
+            let Some(arguments) = field.arguments else { continue };
+            let value = self.read_value(&field.ty, value, field.below.as_deref())?;
+            if field.name == *key && field.fits_all_arguments {
+                builder.put(key.as_str(), value);
+            } else {
+                let selection = RenamedSelection { field_name: field.name.clone(), arguments: Some(arguments) };
+                builder.put_selection(key, selection, value);
             }
         }
+        Ok(builder.into_object().into())
     }
 
     /// The JSON for a value of the engine of type `ty`. Objects must already be resolved.
@@ -221,62 +231,95 @@ impl Mapper<'_> {
                 Ok(value)
             }
             ExtendedType::InputObject(_) => Err(wrong_value(ty, value)),
-            composite => {
-                let data = match value {
-                    EngineValue::Object(data) => data.as_sync(),
-                    _ => None,
-                };
-                let data = data.ok_or_else(|| {
-                    usage_error(format!("Only an object that was resolved can become JSON, but got {value:?}"))
-                })?;
-                let object = self.concrete_type(composite, Some(&data.object_type().name))?;
-                self.write_fields(data, Keys::new(self.context, object, selections)?).map(Value::Object)
-            }
+            composite => self.write_fields(composite, value, selections),
         }
     }
-    fn write_fields(&self, data: &dyn SyncEngineObjectData, selections: Keys) -> Result<JsonMap, Throwable> {
-        let mut result = JsonMap::new();
-        for key in selections.names().map_or_else(|| data.get_selections(), Ok)? {
-            let field = selections.field(&key)?;
-            let type_name = &selections.object.name;
-            // The name would say that it is this field, and a reader would believe it.
-            if selections.selected.is_none() && (field.is_none() || data.is_other_field(&key, &key)) {
+
+    /// Writes the fields of an object, with its `__typename`. `ty` is its type, or an interface or a union that it
+    /// belongs to.
+    fn write_fields(
+        &self,
+        ty: &ExtendedType,
+        value: &EngineValue,
+        selections: Option<&dyn EngineSelectionSet>,
+    ) -> Result<Value, Throwable> {
+        let data = match value {
+            EngineValue::Object(data) => data.as_sync(),
+            _ => None,
+        };
+        let Some(data) = data else {
+            return Err(usage_error(format!("Only an object that was resolved can become JSON, but got {value:?}")));
+        };
+        let object = self.concrete_type(ty, Some(&data.object_type().name))?;
+        let keys = Keys::new(self.context, object, selections)?;
+        let mut json = match &keys.selected {
+            Some(selected) => self.write_selected_fields(data, &keys, selected)?,
+            None => self.write_all_fields(data, &keys)?,
+        };
+        json.insert(TYPENAME.into(), object.name.as_str().into());
+        Ok(Value::Object(json))
+    }
+
+    /// Writes every field that the object has. Fails if a field was selected with an alias or with arguments: the JSON
+    /// has only the name of the field, so a reader would take the value for that of the field without arguments.
+    fn write_all_fields(&self, data: &dyn SyncEngineObjectData, keys: &Keys) -> Result<JsonMap, Throwable> {
+        let type_name = &keys.object.name;
+        let mut json = JsonMap::new();
+        for key in data.get_selections()? {
+            let field = keys.field(&key)?.filter(|_| !data.is_other_field(&key, &key));
+            let Some(field) = field else {
                 return Err(usage_error(format!(
                     "`{key}` of the {type_name} is an alias. Select its fields without aliases to write all of them, or \
                      use selected_object_to_json"
                 )));
-            }
-            let Some(field) = field else { continue };
+            };
             // The type is known without a value for it in the object, and nobody sets one.
             if field.name == TYPENAME {
-                result.insert(key, type_name.as_str().into());
+                json.insert(key, type_name.as_str().into());
                 continue;
             }
-            // The same holds for the arguments: a reader would take the value for that of the default ones.
-            let is_default = |arguments: &Arc<JsonMap>| data.is_selection_of(&key, &key, arguments);
-            if selections.selected.is_none() && !field.arguments.as_ref().is_some_and(is_default) {
+            let default_arguments = field.arguments.as_ref();
+            let has_default_arguments =
+                default_arguments.is_some_and(|arguments| data.is_selection_of(&key, &key, arguments));
+            if !has_default_arguments {
                 return Err(usage_error(format!(
                     "`{key}` of the {type_name} was selected with arguments, which its JSON cannot say. Use \
                      selected_object_to_json"
                 )));
             }
-            let value = if selections.selected.is_none() {
-                data.get(&key)?
-            } else {
-                // By field, because the object can have other names than the selections. One of them can even be the
-                // name of another field.
-                let Some(arguments) = field.arguments else { continue };
-                match data.get_field(&field.name, &arguments, &key) {
-                    Ok(Some(value)) => value,
-                    Ok(None) => continue,
-                    Err(error) if error.is::<UnsetFieldException>() => continue,
-                    Err(error) => return Err(error),
-                }
-            };
-            result.insert(key, self.write_value(&field.ty, &value, field.below.as_deref())?);
+            let value = data.get(&key)?;
+            json.insert(key, self.write_value(&field.ty, &value, None)?);
         }
-        result.insert(TYPENAME.into(), selections.object.name.as_str().into());
-        Ok(result)
+        Ok(json)
+    }
+
+    /// Writes the selected fields, by the aliases of the selections. Leaves out those that the object does not have.
+    fn write_selected_fields(
+        &self,
+        data: &dyn SyncEngineObjectData,
+        keys: &Keys,
+        selected: &Selected,
+    ) -> Result<JsonMap, Throwable> {
+        let mut json = JsonMap::new();
+        for key in selected.fields.keys() {
+            let Some(field) = keys.field(key)? else { continue };
+            // The type is known without a value for it in the object, and nobody sets one.
+            if field.name == TYPENAME {
+                json.insert(key.clone(), keys.object.name.as_str().into());
+                continue;
+            }
+            let Some(arguments) = field.arguments else { continue };
+            // By field, because the object can have other names than the selections. One of them can even be the
+            // name of another field.
+            let value = match data.get_field(&field.name, &arguments, key) {
+                Ok(Some(value)) => value,
+                Ok(None) => continue,
+                Err(error) if error.is::<UnsetFieldException>() => continue,
+                Err(error) => return Err(error),
+            };
+            json.insert(key.clone(), self.write_value(&field.ty, &value, field.below.as_deref())?);
+        }
+        Ok(json)
     }
 
     /// Reads the fields of an input object. Unknown keys are ignored.
@@ -378,10 +421,6 @@ impl<'a> Keys<'a> {
             fields.entry(selection.selection_name).and_modify(|(_, has_selections)| *has_selections = true);
         }
         Ok(Self { context, object, selected: Some(Selected { selections, fields }) })
-    }
-    /// The keys of the selections, if there are any.
-    fn names(&self) -> Option<Vec<String>> {
-        self.selected.as_ref().map(|selected| selected.fields.keys().cloned().collect())
     }
     /// `None` if there is no such field or selection.
     fn field(&self, key: &str) -> Result<Option<Field>, Throwable> {
