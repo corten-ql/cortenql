@@ -108,16 +108,18 @@ impl Package {
     /// Fails if there is a schema file that the program was built without, because Cargo does not see new files in
     /// a folder. Says nothing where the sources are not there.
     fn check_schema_files(&self, name: &str) -> Result<()> {
-        let files = schema_files(&Path::new(self.directory).join("schema")).unwrap_or_default();
-        let files = files.into_iter().map(|file| format!("schema/{file}"));
-        match files.into_iter().find(|file| !self.schema_files.contains(&&**file)) {
-            Some(file) => Err(IllegalArgumentException(format!(
-                "Module '{name}' was built without its schema file {file}, because Cargo does not notice new files. \
-                 Save a source file of the module, such as src/lib.rs, and build again"
-            ))
-            .into()),
-            None => Ok(()),
+        let folder = Path::new(self.directory).join("schema");
+        for file in schema_files(&folder).unwrap_or_default() {
+            let file = format!("schema/{file}");
+            if !self.schema_files.contains(&file.as_str()) {
+                return Err(IllegalArgumentException(format!(
+                    "Module '{name}' was built without its schema file {file}, because Cargo does not notice new files. \
+                     Save a source file of the module, such as src/lib.rs, and build again"
+                ))
+                .into());
+            }
         }
+        Ok(())
     }
 }
 
@@ -189,23 +191,39 @@ impl Module {
 pub fn compose(modules: impl IntoIterator<Item = Module>) -> Result<CortenQLBuilder> {
     let modules: Vec<_> = modules.into_iter().collect();
     let schema = combined_schema(&modules)?;
-    let resolvers = move |services: &Services| {
-        let needed = Needed::default();
-        let resolvers = modules.iter().cloned().map(|module| module.into_resolvers(services, &needed));
-        let resolvers = resolvers.collect::<Result<Vec<_>>>()?;
-        check_given("The service", services, &needed)?;
-        load_modules(resolvers)
-    };
     let schema = SchemaConfiguration::from_sdl(schema);
-    Ok(CortenQL::builder().with_schema_configuration(schema).with_module_source(resolvers))
+    let create_modules = move |services: &Services| load_modules(create_resolvers(&modules, services)?);
+    Ok(CortenQL::builder().with_schema_configuration(schema).with_module_source(create_modules))
 }
 
-/// The schemas of the modules, in their order. Fails if two have one name.
+/// The resolvers of the modules, with what the app gives them. Fails if it gives something that no module needs.
+fn create_resolvers(modules: &[Module], services: &Services) -> Result<Vec<Resolvers>> {
+    let needed = Needed::default();
+    let mut resolvers = Vec::with_capacity(modules.len());
+    for module in modules {
+        resolvers.push(module.clone().into_resolvers(services, &needed)?);
+    }
+    check_given("The service", services, &needed)?;
+    Ok(resolvers)
+}
+
+/// The schemas of the modules, in their order. Fails if a module cannot be used.
 fn combined_schema(modules: &[Module]) -> Result<String> {
+    check_modules(modules)?;
     let mut schema = String::new();
+    for module in modules {
+        schema.push_str(module.sdl);
+        schema.push('\n');
+    }
+    Ok(schema)
+}
+
+/// Fails if two modules have one name, or if the program was built without a schema file of a module.
+fn check_modules(modules: &[Module]) -> Result<()> {
     let mut names = HashSet::new();
     for module in modules {
-        if !names.insert(module.name()) {
+        let is_new = names.insert(module.name());
+        if !is_new {
             let message = format!(
                 "Module '{}' is composed more than once: each needs a name of its own, which is that of its package or in resolvers!",
                 module.name()
@@ -215,10 +233,8 @@ fn combined_schema(modules: &[Module]) -> Result<String> {
         if let Some(package) = module.package.filter(|_| cfg!(debug_assertions)) {
             package.check_schema_files(module.name())?;
         }
-        schema.push_str(module.sdl);
-        schema.push('\n');
     }
-    Ok(schema)
+    Ok(())
 }
 
 #[cfg(test)]
