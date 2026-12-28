@@ -205,12 +205,7 @@ pub trait ConnectionBuilder: Sized {
         build_node: impl FnMut(I) -> Result<Option<Node<Self::Connection>>, Throwable>,
     ) -> Self {
         let count = i32::try_from(items.len()).unwrap_or(i32::MAX);
-        let offset_limit = if default_page_size > 0 {
-            arguments.to_offset_limit_with_total(count, default_page_size)
-        } else {
-            Err(invalid(format!("defaultPageSize must be positive, got: {default_page_size}")))
-        };
-        let OffsetLimit { offset, limit } = match offset_limit {
+        let OffsetLimit { offset, limit } = match arguments.to_offset_limit_with_total(count, default_page_size) {
             Ok(offset_limit) => offset_limit,
             Err(error) => {
                 self.object_builder().fail(error);

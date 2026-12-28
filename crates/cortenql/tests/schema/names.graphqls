@@ -2,7 +2,7 @@
 extend type Query {
   _: Boolean
   result: Result @resolver
-  pages(first: Int, _: Int, clone: Int): Some @resolver
+  pages(first: Int, _: Int, clone: Int, validate: Boolean): Some @resolver
 }
 
 union Result = Ok | Err

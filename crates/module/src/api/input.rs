@@ -234,7 +234,7 @@ pub trait ConnectionArguments: Arguments {
     /// arguments do not say.
     ///
     /// The offset is negative if it depends on the number of items. Fails with an `IllegalArgumentException` if
-    /// the arguments are invalid, see [`validate`](Self::validate).
+    /// the arguments are invalid, see [`validate`](Self::validate), or if `default_page_size` is not positive.
     fn to_offset_limit(&self, default_page_size: i32) -> Result<OffsetLimit, Throwable> {
         offset_limit(self.paging()?, None, default_page_size)
     }
@@ -283,6 +283,11 @@ pub trait ConnectionArguments: Arguments {
 
 /// The offset and limit for these paging arguments, with the total count if it is known.
 fn offset_limit(paging: Paging, total_count: Option<i32>, default_size: i32) -> Result<OffsetLimit, Throwable> {
+    // Also if the client gives a size. Otherwise the mistake waits for the first client who does not.
+    if default_size <= 0 {
+        let message = format!("defaultPageSize must be positive, got: {default_size}");
+        return Err(IllegalArgumentException(message).into());
+    }
     if let Some(total_count) = total_count.filter(|count| *count < 0) {
         let message = format!("totalCount must be non-negative, got: {total_count}");
         return Err(IllegalArgumentException(message).into());

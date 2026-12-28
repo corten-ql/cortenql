@@ -32,6 +32,19 @@ const STANDARD_NAMES: [(&str, &str); 7] = [
     ("Ok", "::std::result::Result::Ok"),
 ];
 
+/// The arguments that choose a page.
+const PAGE_ARGUMENTS: [&str; 4] = ["first", "after", "last", "before"];
+
+/// The functions of the trait `ConnectionArguments`, which the arguments for a page have.
+const PAGE_FUNCTIONS: [&str; 6] = [
+    "check_page_size",
+    "paging",
+    "requires_total_count_for_offset_limit",
+    "to_offset_limit",
+    "to_offset_limit_with_total",
+    "validate",
+];
+
 /// Where the generated code finds the API of CortenQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ApiPath {
@@ -353,13 +366,15 @@ impl<'a> Generator<'a> {
         };
         fields.into_iter().zip(functions).zip(strict_functions).map(accessor).collect()
     }
-    /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types.
+    /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types. `scope` has the
+    /// names that no getter can have.
     fn input_accessors<'f>(
         &self,
+        mut scope: Scope,
         fields: impl IntoIterator<Item = &'f InputValueDefinition>,
     ) -> Result<Vec<Accessor<'f>>, Throwable> {
         let fields: Vec<_> = fields.into_iter().collect();
-        let functions = Scope::default().add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
+        let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
         let accessor = |(field, function): (&'f InputValueDefinition, String)| {
             Ok(Accessor {
                 name: &field.name,
@@ -683,7 +698,7 @@ impl<'a> Generator<'a> {
     /// An input object type.
     fn input_object(&mut self, input: &InputObjectType) -> Result<(), Throwable> {
         let name = self.names[&input.name].clone();
-        let accessors = self.input_accessors(input.fields.values().map(|field| &***field))?;
+        let accessors = self.input_accessors(Scope::default(), input.fields.values().map(|field| &***field))?;
         self.input(&name, &format!("\"{}\"", input.name), input.description.as_deref(), &accessors, "");
         Ok(())
     }
@@ -710,19 +725,28 @@ impl<'a> Generator<'a> {
     /// Generates the type for the arguments of a field, and gives its name.
     fn arguments(&mut self, object: &ObjectType, field: &FieldDefinition) -> Result<String, Throwable> {
         let name = self.arguments[&(object.name.clone(), field.name.clone())].clone();
-        let accessors = self.input_accessors(field.arguments.iter().map(|argument: &Node<_>| &**argument))?;
+        let mut scope = Scope::default();
+        let result = self.schema.get_object(field.ty.inner_named_type());
+        let is_for_pages = result.is_some_and(|result| is_connection(result))
+            && field.arguments.iter().any(|argument| PAGE_ARGUMENTS.contains(&argument.name.as_str()));
+        if is_for_pages {
+            // Rust would call the getter in place of the function, and `validate()` would check nothing.
+            for function in PAGE_FUNCTIONS {
+                scope.add(function.into());
+            }
+        }
+        let accessors = self.input_accessors(scope, field.arguments.iter().map(|argument: &Node<_>| &**argument))?;
         let description = format!("The arguments of `{}.{}`.", object.name, field.name);
         let schema_name = format!("\"{}_{}_Arguments\"", object.name, capitalized(&field.name));
         let arguments_of = format!(", arguments of \"{}\", \"{}\"", object.name, field.name);
         self.input(&name, &schema_name, Some(&description), &accessors, &arguments_of);
-        let result = self.schema.get_object(field.ty.inner_named_type());
-        if result.is_some_and(|result| is_connection(result)) {
+        if is_for_pages {
             self.connection_arguments(&name, &accessors);
         }
         Ok(name)
     }
 
-    /// Only if the field has arguments for pages.
+    /// Only for a field that has arguments for pages.
     fn connection_arguments(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
         let (some, none, ok) = (self.standard("Some"), self.standard("None"), self.standard("Ok"));
@@ -732,8 +756,7 @@ impl<'a> Generator<'a> {
         let (kind, arguments): (_, &[&str]) = match (is_forward, is_backward) {
             (true, true) => ("Multidirectional", &["first", "after", "last", "before"]),
             (true, false) => ("Forward", &["first", "after"]),
-            (false, true) => ("Backward", &["last", "before"]),
-            (false, false) => return,
+            _ => ("Backward", &["last", "before"]),
         };
         let arguments = arguments.iter().map(|argument| match find(argument) {
             Some(it) if it.ty.is_non_null() => format!("            {argument}: {some}(self.{}()?),\n", it.function),

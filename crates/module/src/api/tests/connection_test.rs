@@ -33,6 +33,19 @@ fn offset_and_limit() {
 }
 
 #[test]
+fn a_page_needs_a_positive_default_size() {
+    for size in [0, -5, i32::MIN] {
+        // Also if the client gives a size: the mistake is in the resolver, and should not wait for one who does not.
+        for arguments in [arguments(), arguments().first(2), arguments().last(2)] {
+            let arguments = arguments.build().unwrap();
+            let message = format!("defaultPageSize must be positive, got: {size}");
+            assert_error(&message, arguments.to_offset_limit(size));
+            assert_error(&message, arguments.to_offset_limit_with_total(10, size));
+        }
+    }
+}
+
+#[test]
 fn errors_wait_until_the_connection_is_built() {
     let build = |arguments: QueryFilmsArgumentsBuilder, default_size: i32| {
         let connection = FilmConnection::builder(&context());
