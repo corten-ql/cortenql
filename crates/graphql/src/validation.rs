@@ -1491,5 +1491,10 @@ fn is_valid_object(
         failure.reason = format!("Exactly one key must be specified for OneOf type '{}'.", object.name);
         return false;
     }
+    if let Some((name, _)) = fields.iter().find(|(_, value)| object.directives.has("oneOf") && value.is_null()) {
+        failure.is_one_of = true;
+        failure.reason = format!("OneOf type field '{}.{name}' must be non-null.", object.name);
+        return false;
+    }
     true
 }

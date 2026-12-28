@@ -115,3 +115,24 @@ fn errors_are_not_much_longer_than_the_query() {
     let errors = validate_document(&schema, &parse_document(&format!("{{ {unknown} }}")).unwrap());
     assert_eq!([ValidationErrorType::FieldUndefined], errors.iter().map(|it| it.error_type).collect::<Vec<_>>()[..]);
 }
+
+/// graphql-java accepts these, and the field fails when it is executed. A mutation before it has run by then.
+#[test]
+fn the_field_of_a_one_of_input_is_not_null() {
+    let sdl = "input Choice @oneOf { a: Int b: Int } type Query { x(choice: Choice, choices: [Choice]): Int }";
+    let schema = GraphQLSchema::parse(sdl, "test.graphqls").unwrap();
+    let messages = |text: &str| -> Vec<String> {
+        let errors = validate_document(&schema, &parse_document(text).unwrap());
+        errors.iter().map(|error| error.message.clone()).collect()
+    };
+    let default = |value: &str| format!("query ($choice: Choice = {value}) {{ x(choice: $choice) }}");
+    assert_eq!(Vec::<String>::new(), messages(&default("{ a: 1 }")));
+    assert_eq!(Vec::<String>::new(), messages(&default("null")));
+    let errors = messages(&default("{ a: null }"));
+    assert!(matches!(&errors[..], [error] if error.contains("Bad default value")), "{errors:?}");
+    for argument in ["choice: { a: null }", "choices: [{ b: 1 }, { a: null }]"] {
+        let errors = messages(&format!("{{ x({argument}) }}"));
+        let expected = "OneOf type field 'Choice.a' must be non-null.";
+        assert!(matches!(&errors[..], [error] if error.contains(expected)), "{errors:?}");
+    }
+}

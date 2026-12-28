@@ -64,6 +64,7 @@
 - `selected_object_from_json` remembers that a field was selected without its optional arguments. Before, its value was also used for the same field with any arguments.
 - `selected_object_to_json` and `selected_object_from_json` fail for a field with the alias `__typename`. Before, its value was lost, because the JSON has the type of the object there.
 - The mutations in one `ctx.mutation` stop after a failure of one whose type is non-null, as those of a request do. Before, the ones after it ran. Reading one that did not run is an error.
+- A null for the field of a `@oneOf` input in a query, or in the default value of its variable, refuses the query. Before, only the field with it failed, after the mutations before it had run.
 
 ### Changed
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.
