@@ -195,11 +195,9 @@ async fn price(context: &Context, id: &str) -> Outcome<i64> {
 #[tokio::test]
 async fn nodes_of_a_batch_run_queries_of_their_own() {
     let batches = Batches::default();
-    let handles = Arc::new(Mutex::new(Vec::new()));
-    let (seen, seen_handles) = (batches.clone(), handles.clone());
+    let seen = batches.clone();
     let resolver = NodeResolver::batch(move |selectors, context| {
         record(&seen, &selectors);
-        let handles = seen_handles.clone();
         async move {
             let values = join_all(selectors.iter().map(async |selector| {
                 let own = invocation_context_for(&context, selector)?;
@@ -209,7 +207,6 @@ async fn nodes_of_a_batch_run_queries_of_their_own() {
                     "trail-kit" => "compass",
                     _ => "lantern",
                 };
-                handles.lock().unwrap().push(own.execution_handle().unwrap());
                 Ok(price(&own, component).await? + 5)
             }));
             let data = |value: Outcome<i64>| Ok(product(&context, json!({"value": value?})));
@@ -225,8 +222,6 @@ async fn nodes_of_a_batch_run_queries_of_their_own() {
     all.sort();
     assert_eq!(vec!["camp-kit", "compass", "lantern", "trail-kit"], all);
     assert!(batches.iter().any(|batch| batch == &["trail-kit", "camp-kit"]), "{batches:?}");
-    let handles = handles.lock().unwrap();
-    assert!(!Arc::ptr_eq(&handles[0], &handles[1]), "nodes must not share an execution handle");
 }
 
 #[tokio::test]

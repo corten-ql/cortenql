@@ -10,7 +10,6 @@ use futures_util::future::BoxFuture;
 
 use crate::api::batch_execution_context::BatchExecutionContext;
 use crate::api::caller::Caller;
-use crate::api::engine::Engine;
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
@@ -39,10 +38,6 @@ pub trait EngineExecutionContext: Any + Send + Sync {
     fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec>;
     /// The value that the service attached to the request, if any.
     fn request_context(&self) -> Option<&RequestContext>;
-    /// The engine that is executing the request.
-    fn engine(&self) -> &Arc<dyn Engine>;
-    /// Ties this context to the running execution. `None` before execution starts.
-    fn execution_handle(&self) -> Option<Arc<dyn ExecutionHandle>>;
     /// The fragments, variables and attribution that apply to the current field.
     fn field_scope(&self) -> &FieldExecutionScope;
 
@@ -85,9 +80,6 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         None
     }
 }
-
-/// Opaque outside the engine. Lets more work join the running execution.
-pub trait ExecutionHandle: Any + Send + Sync {}
 
 /// The part of the context that changes while the engine goes through the selections.
 #[derive(Debug, Clone, Default)]

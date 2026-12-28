@@ -13,7 +13,6 @@ use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine::{Engine, OperationType};
-use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
@@ -213,7 +212,7 @@ impl EngineImpl {
             missing_field_errors_enabled: config.missing_field_errors_enabled,
             incremental_execution_enabled,
             subscription,
-            engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
+            engine: Arc::new(self.clone()),
             max_argument_bytes: config.query_limits.max_argument_bytes,
             global_id_codec: config.global_id_codec.clone(),
             caches: Default::default(),
@@ -490,52 +489,16 @@ impl Engine for EngineImpl {
     ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
         self.execute_input(execution_input, incremental_execution).boxed()
     }
-    fn resolve_selection_set<'a>(
-        &'a self,
-        execution_handle: &'a Arc<dyn ExecutionHandle>,
-        selection_set: &'a Arc<dyn EngineSelectionSet>,
-        options: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
-        async move {
-            let parameters = ExecutionParameters::from_handle(execution_handle)?;
-            self.resolve_selections(&parameters, selection_set, options, None).await
-        }
-        .boxed()
-    }
-    fn resolve_root_field_reference<'a>(
-        &'a self,
-        execution_handle: &'a Arc<dyn ExecutionHandle>,
-        root_field_path: &'a [String],
-        arguments: &'a JsonMap,
-        selection_set: &'a Arc<dyn EngineSelectionSet>,
-        options: ResolveRootFieldReferenceOptions,
-    ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
-        async move {
-            let parameters = ExecutionParameters::from_handle(execution_handle)?;
-            self.resolve_reference(&parameters, root_field_path, arguments, selection_set, options).await
-        }
-        .boxed()
-    }
 }
 
-/// The engine as the parts of one request see it.
-struct RequestEngine {
-    /// The engine, for the methods that take execution parameters.
-    engine: EngineImpl,
-    /// The same engine as a trait object, which execution contexts hand out.
-    as_engine: Arc<dyn Engine>,
-}
-impl RuntimeEngine for RequestEngine {
-    fn as_engine(&self) -> &Arc<dyn Engine> {
-        &self.as_engine
-    }
+impl RuntimeEngine for EngineImpl {
     fn resolve_selection_set<'a>(
         &'a self,
         parameters: &'a Arc<ExecutionParameters>,
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveSelectionSetOptions,
     ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
-        self.engine.resolve_selections(parameters, selection_set, options, None).boxed()
+        self.resolve_selections(parameters, selection_set, options, None).boxed()
     }
     fn resolve_root_field_reference<'a>(
         &'a self,
@@ -545,6 +508,6 @@ impl RuntimeEngine for RequestEngine {
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveRootFieldReferenceOptions,
     ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
-        self.engine.resolve_reference(parameters, root_field_path, arguments, selection_set, options).boxed()
+        self.resolve_reference(parameters, root_field_path, arguments, selection_set, options).boxed()
     }
 }

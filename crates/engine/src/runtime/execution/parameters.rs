@@ -5,7 +5,6 @@
 //! changes from place to place: the current object and its results, the plan and selection set, and the
 //! path and type (`ExecutionStepInfo`). Each move makes new parameters with a `for_...` method and records where it came from in `ExecutionOrigin`, so that the caller and the
 //! enclosing objects can be found again.
-use std::any::Any;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
@@ -14,7 +13,7 @@ use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 
 use crate::api::caller::Caller;
-use crate::api::engine_execution_context::{ExecutionHandle, FieldExecutionScope};
+use crate::api::engine_execution_context::FieldExecutionScope;
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
@@ -201,7 +200,6 @@ pub struct ExecutionParameters {
     /// Whether this is in a child plan, and not in the plan of the operation.
     pub is_child_plan: bool,
 }
-impl ExecutionHandle for ExecutionParameters {}
 
 /// The results that a child plan works on, as `child_plan_results` picks them for a target.
 struct ChildPlanResults {
@@ -214,13 +212,6 @@ struct ChildPlanResults {
 }
 
 impl ExecutionParameters {
-    /// The parameters behind a handle that was given to module code. Fails if the handle comes from
-    /// another engine.
-    pub fn from_handle(handle: &Arc<dyn ExecutionHandle>) -> Result<Arc<Self>, Throwable> {
-        let handle: Arc<dyn Any + Send + Sync> = handle.clone();
-        handle.downcast().map_err(|_| SubqueryExecutionException::invalid_execution_handle().into())
-    }
-
     /// The path of this place in the response.
     pub fn path(&self) -> &ResultPath {
         &self.step_info.path
