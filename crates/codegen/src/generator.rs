@@ -418,27 +418,9 @@ impl<'a> Generator<'a> {
             emit!(self, "{indent}/// {fallback}");
             return;
         };
-        // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
-        let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
-        // What the block of code that a line is in started with.
-        let mut fence: Option<&str> = None;
-        for line in description.lines() {
-            // `rustdoc` takes indented lines and code without a language for Rust, and warns that it is not valid.
-            let line = line.trim();
-            let (marks, language) = code_fence(line).unwrap_or_default();
-            let mut text = line.to_owned();
-            match fence {
-                Some(open) if marks.starts_with(open) && language.is_empty() => fence = None,
-                None if !marks.is_empty() => {
-                    fence = Some(marks);
-                    if language.is_empty() {
-                        text += "text";
-                    }
-                }
-                _ => {}
-            }
+        for line in documentation_lines(description) {
             // `cargo test` runs the code in documentation. Descriptions are not written for that, so it does not see them.
-            emit!(self, "{indent}#[cfg_attr(not(doctest), doc = {text:?})]");
+            emit!(self, "{indent}#[cfg_attr(not(doctest), doc = {line:?})]");
         }
     }
 
@@ -508,18 +490,7 @@ impl<'a> Generator<'a> {
         let markers = scope.add_all(accessors.iter().map(|accessor| accessor.name.as_str()), pascal_case);
         for (Accessor { name, ty, base, .. }, marker) in accessors.iter().zip(&markers) {
             emit!(self, "        /// The field `{name}` of [`{parent}`](super::{parent}).");
-            let value = if is_output {
-                let value = self.type_text(ty, base, Place::FieldModule);
-                let composite = match self.schema.types.get(ty.inner_named_type()) {
-                    Some(ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_)) => {
-                        format!(", composite {}", self.base_text(base, Place::FieldModule))
-                    }
-                    _ => String::new(),
-                };
-                format!(" => {value}{composite}")
-            } else {
-                String::new()
-            };
+            let value = if is_output { self.marker_value(ty, base) } else { String::new() };
             emit!(self, "        pub {marker}: super::{parent}, \"{name}\"{value};");
         }
         if is_output {
@@ -528,6 +499,20 @@ impl<'a> Generator<'a> {
         }
         emit!(self, "    }}\n}}");
         (module, markers)
+    }
+
+    /// What a marker says about the value of its field: the Rust type, and the type to select from if it has fields.
+    fn marker_value(&self, ty: &Type, base: &Base) -> String {
+        let value = self.type_text(ty, base, Place::FieldModule);
+        let has_fields = match self.schema.types.get(ty.inner_named_type()) {
+            Some(ty) => ty.is_object() || ty.is_interface() || ty.is_union(),
+            None => false,
+        };
+        if !has_fields {
+            return format!(" => {value}");
+        }
+        let composite = self.base_text(base, Place::FieldModule);
+        format!(" => {value}, composite {composite}")
     }
 
     /// An implementation of a trait of `cortenql_module` with this body.
@@ -918,6 +903,34 @@ fn edges_of_connection<'a>(
         return Err(invalid(format!("Connection type '{name}' has @connection directive but no edge type")));
     };
     Ok(Some(edges))
+}
+
+/// The lines of a description in the way that Rust and `rustdoc` need them.
+fn documentation_lines(description: &str) -> Vec<String> {
+    // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
+    let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
+    let mut lines = vec![];
+    // What the block of code that a line is in started with.
+    let mut fence: Option<&str> = None;
+    for line in description.lines() {
+        // `rustdoc` takes indented lines and code without a language for Rust, and warns that it is not valid.
+        let line = line.trim();
+        let (marks, language) = code_fence(line).unwrap_or_default();
+        let starts_block = fence.is_none() && !marks.is_empty();
+        let ends_block = fence.is_some_and(|open| marks.starts_with(open)) && language.is_empty();
+        if starts_block {
+            fence = Some(marks);
+        }
+        if ends_block {
+            fence = None;
+        }
+        if starts_block && language.is_empty() {
+            lines.push(format!("{line}text"));
+        } else {
+            lines.push(line.to_owned());
+        }
+    }
+    lines
 }
 
 /// The marks that a block of code starts or ends with, and what follows them. The block can be in a quote or a list.
