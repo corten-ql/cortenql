@@ -15,7 +15,7 @@ pub(crate) fn plain(ty: &Type) -> &Type {
 }
 
 /// Fails with `message` if there is a type or a constant among the generics. Lifetimes change nothing for a call.
-pub(crate) fn only_lifetimes(generics: &Generics, message: &str) -> Result<()> {
+pub(crate) fn refuse_generics(generics: &Generics, message: &str) -> Result<()> {
     for parameter in &generics.params {
         if !matches!(parameter, GenericParam::Lifetime(_)) {
             return Err(Error::new_spanned(generics, message));
@@ -26,7 +26,7 @@ pub(crate) fn only_lifetimes(generics: &Generics, message: &str) -> Result<()> {
 
 /// Fails if a parameter with these attributes is only there in some builds. The attribute that is expanded cannot know
 /// in which.
-pub(crate) fn always_there(attributes: &[Attribute]) -> Result<()> {
+pub(crate) fn refuse_cfg(attributes: &[Attribute]) -> Result<()> {
     for attribute in attributes {
         if is_cfg(attribute) {
             return Err(Error::new_spanned(attribute, "#[cfg] does not work on a parameter: put it on the function"));
@@ -50,7 +50,7 @@ fn is_cfg(attribute: &Attribute) -> bool {
 }
 
 /// Fails if the type has an `impl Trait`, which no other code can name. `instead` is what to write for it.
-pub(crate) fn has_name(ty: &Type, instead: &str) -> Result<()> {
+pub(crate) fn refuse_impl_trait(ty: &Type, instead: &str) -> Result<()> {
     if has_impl(ty.to_token_stream()) {
         let message =
             format!("a service is found by its type, so the type needs a name: write {instead} for `impl Trait`");

@@ -9,7 +9,7 @@ use syn::{
 };
 
 use crate::resolver::{Requires, ResolverArguments};
-use crate::types::{always_there, has_name, only_lifetimes, plain};
+use crate::types::{plain, refuse_cfg, refuse_generics, refuse_impl_trait};
 
 /// The last name of a path with one type as its argument, and that type: `FieldContext` and `query::Books`.
 fn generic(ty: &Type) -> Option<(&PathSegment, &Type)> {
@@ -57,7 +57,7 @@ struct Service {
 }
 impl Service {
     fn read(position: usize, ty: &Type) -> Result<Self> {
-        has_name(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
+        refuse_impl_trait(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
         let variable = format_ident!("__service_{position}");
         match plain(ty) {
             Type::Reference(reference) if reference.mutability.is_none() => {
@@ -101,7 +101,7 @@ impl<'a> ResolverFunction<'a> {
         if signature.asyncness.is_none() {
             return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
         }
-        only_lifetimes(
+        refuse_generics(
             &signature.generics,
             "a resolver cannot be generic, because it is for one field or type of the schema",
         )?;
@@ -162,7 +162,7 @@ fn parameter_types(signature: &Signature) -> Result<Vec<&Type>> {
     for parameter in &signature.inputs {
         match parameter {
             FnArg::Typed(parameter) => {
-                always_there(&parameter.attrs)?;
+                refuse_cfg(&parameter.attrs)?;
                 types.push(&*parameter.ty);
             }
             FnArg::Receiver(_) => {
@@ -173,26 +173,26 @@ fn parameter_types(signature: &Signature) -> Result<Vec<&Type>> {
     Ok(types)
 }
 
-/// The expansion of `#[resolver(arguments)]` on `item`.
+/// What `#[resolver(arguments)]` writes for `item`: the function as it is, and its registration.
 ///
 /// After a mistake, `item` is still there next to the compile error. Without it, an editor would know nothing of
 /// the function while somebody types the arguments, and complete nothing in it.
-pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
-    let expanded = match syn::parse2(item.clone()) {
-        Ok(Item::Fn(function)) => expand_function(arguments, &function),
+pub(crate) fn register_resolver(arguments: Tokens, item: Tokens) -> Tokens {
+    let written = match syn::parse2(item.clone()) {
+        Ok(Item::Fn(function)) => write_resolver(arguments, &function),
         Ok(_) => Err(Error::new(
             Span::call_site(),
             "#[resolver] goes on an async function. Its first parameter is the context, and the others are services",
         )),
         Err(error) => Err(error),
     };
-    expanded.unwrap_or_else(|error| {
+    written.unwrap_or_else(|error| {
         let error = error.into_compile_error();
         quote!(#item #error)
     })
 }
 
-fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
+fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     let resolver = ResolverFunction::read(function)?;
     let arguments = syn::parse2::<ResolverArguments>(arguments)?;
     let requirements = arguments.requirements(resolver.kind.target, resolver.kind.requires)?;
@@ -219,14 +219,14 @@ mod tests {
     use syn::parse_quote;
 
     fn expanded(function: ItemFn) -> String {
-        expand_function(quote!(), &function).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
+        write_resolver(quote!(), &function).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
     }
     #[test]
     fn the_function_stays_and_a_closure_calls_it() {
         let function: ItemFn = parse_quote! {
             async fn books(_: FieldContext<query::Books>, all: &Books, names: Arc<dyn Names>) -> Result<i32> { Ok(1) }
         };
-        let code = expand(quote!(object = "id"), quote!(#function)).to_string();
+        let code = register_resolver(quote!(object = "id"), quote!(#function)).to_string();
         let api = quote!(::cortenql::module::api::resolver);
         let register = quote! {
             |__module, __services| {
@@ -280,7 +280,7 @@ mod tests {
             (quote!(first second), function, "compile_error"),
             (quote!(), quote!(impl Books {}), "goes on an async function"),
         ] {
-            let code = expand(arguments, item.clone()).to_string();
+            let code = register_resolver(arguments, item.clone()).to_string();
             assert!(code.starts_with(&item.to_string()) && code.contains(message), "{code}");
         }
     }

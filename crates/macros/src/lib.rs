@@ -136,7 +136,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// of the schema. To share code between resolvers, call another function from each of them.
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
-    function::expand(arguments.into(), item.into()).into()
+    function::register_resolver(arguments.into(), item.into()).into()
 }
 
 /// Makes the fragments in a constant known to the module, so that its resolvers can spread them by name in what
