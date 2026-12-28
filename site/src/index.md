@@ -25,16 +25,13 @@
 </div>
 
 > [!WARNING]
-> CortenQL is at an early stage. It has not been used in production, and its API can still change before 1.0.
+> CortenQL is at an early stage. [SideNote](https://sidenote.md) runs on it, but its API can still change before 1.0.
 
 ## How it works
 
 Each team owns a *module*: a part of the schema and the resolvers for it. The service puts the modules together. For every request, CortenQL plans which resolvers have to run, collects what can be fetched together into batches, and puts the response together.
 
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="images/how-it-works-dark.svg">
-<img src="images/how-it-works-light.svg" alt="A client sends a query to the engine. The engine checks it, plans it, runs the resolvers of the modules and builds the answer. A resolver reads its data from a database or a service, and can ask the engine for more.">
-</picture>
+<img src="images/how-it-works.svg" alt="A client sends a query to the engine. The engine checks it, plans it, runs the resolvers of the modules and builds the answer. A resolver reads its data from a database or a service, and can ask the engine for more.">
 
 [How it works](how-it-works.md) follows one query through these steps.
 
