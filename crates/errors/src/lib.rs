@@ -4,7 +4,7 @@
 //!
 //! - [`throwable`]: [`throwable::Throwable`], a cheaply clonable error value, and
 //!   [`throwable::CortenQLException`], the trait that the error types behind it implement. The trait says how an
-//!   error is classified: whether module code or the framework is to blame, and whether it is a failure of data.
+//!   error is classified: whether module code or the framework is to blame.
 //! - [`exceptions`]: the error types of the framework, and the functions that attribute a failure to module code
 //!   or to the framework at the borders between them.
 //! - [`unset_field_exception`]: the error for reading a field that was never set.
