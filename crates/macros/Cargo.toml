@@ -23,5 +23,10 @@ proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
 
+[dev-dependencies]
+# Only for the examples in the documentation. Without a version, `cargo publish` leaves it out: `cortenql` is
+# published after this package.
+cortenql = { path = "../cortenql" }
+
 [lints]
 workspace = true

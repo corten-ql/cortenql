@@ -437,6 +437,7 @@ name = "cortenql_macros"
 version = "0.2.0"
 dependencies = [
  "apollo-compiler",
+ "cortenql",
  "cortenql_codegen",
  "proc-macro2",
  "quote",

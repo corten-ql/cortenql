@@ -7,7 +7,7 @@ use cortenql::prelude::*;
 use schema::*;
 
 mod schema {
-    cortenql::schema!("testdata/examples.graphqls");
+    cortenql::schema!("../module/testdata/examples.graphqls");
 }
 
 #[derive(Default)]
