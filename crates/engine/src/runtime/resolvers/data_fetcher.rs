@@ -8,13 +8,12 @@ use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use apollo_compiler::ast::{Field, FieldDefinition};
+use apollo_compiler::ast::FieldDefinition;
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
-use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
@@ -72,10 +71,6 @@ pub struct DataFetchingEnvironment {
     definition: Node<FieldDefinition>,
     /// The argument values, with variables and defaults applied.
     arguments: Arc<JsonMap>,
-    /// The AST nodes of all occurrences, built on first use.
-    merged_field: OnceLock<Vec<Node<Field>>>,
-    /// The context of this field, built on first use.
-    context: OnceLock<Arc<dyn EngineExecutionContext>>,
     /// The variables of what the resolver and the checker of the field require.
     resolved_variables: OnceLock<Arc<ResolvedVariables>>,
 }
@@ -95,8 +90,6 @@ impl DataFetchingEnvironment {
             definition: parameters.step_info.field_definition()?.clone(),
             arguments,
             parameters: parameters.clone(),
-            merged_field: OnceLock::new(),
-            context: OnceLock::new(),
             resolved_variables: OnceLock::new(),
         }))
     }
@@ -131,15 +124,6 @@ impl DataFetchingEnvironment {
             path: Some(self.path().clone()),
             ..GraphQLError::new(message)
         }
-    }
-    /// The execution context of the field.
-    pub fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext> {
-        self.context.get_or_init(|| Arc::new(self.context_impl()))
-    }
-    /// All occurrences of the field that end up in the same entry of the response. Never empty.
-    pub fn merged_field(&self) -> &[Node<Field>] {
-        let fields = || self.field.occurrences().iter().map(|occurrence| occurrence.field.field.clone()).collect();
-        self.merged_field.get_or_init(fields)
     }
     /// The definition of the field in the schema.
     pub fn field_definition(&self) -> &Node<FieldDefinition> {
