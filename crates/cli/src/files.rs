@@ -21,17 +21,19 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
 /// Opens a file to change it, and gives its text too. Another `cortenql` that wants the same file waits until this one
 /// is done with it.
 pub fn open(path: &Path) -> Result<(File, String)> {
+    lock_and_read(path).map_err(|error| format!("cannot change {}: {error}", path.display()).into())
+}
+
+fn lock_and_read(path: &Path) -> std::io::Result<(File, String)> {
+    let mut file = File::options().read(true).write(true).open(path)?;
+    match file.lock() {
+        // Some network drives have no locks.
+        Err(error) if error.kind() == ErrorKind::Unsupported => {}
+        locked => locked?,
+    }
     let mut text = String::new();
-    let file = File::options().read(true).write(true).open(path).and_then(|mut file| {
-        match file.lock() {
-            // Some network drives have no locks.
-            Err(error) if error.kind() == ErrorKind::Unsupported => {}
-            locked => locked?,
-        }
-        file.read_to_string(&mut text)?;
-        Ok(file)
-    });
-    Ok((file.map_err(|error| format!("cannot change {}: {error}", path.display()))?, text))
+    file.read_to_string(&mut text)?;
+    Ok((file, text))
 }
 
 /// Replaces the text of a file from [`open`]. Windows lets only the one who locked the file write to it.

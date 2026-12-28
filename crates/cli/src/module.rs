@@ -20,8 +20,9 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     if crate_name == "module" {
         return Err("a module cannot have the name `module`".into());
     }
-    let app = find_app(folder)
-        .ok_or("there is no service here. Go to its folder, or create one with `cortenql new my-app`")?;
+    let Some(app) = find_app(folder) else {
+        return Err("there is no service here. Go to its folder, or create one with `cortenql new my-app`".into());
+    };
 
     // Before the manifest is locked, because Windows does not let Cargo read it then.
     let packages = packages(app);
@@ -31,18 +32,10 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     let (manifest_file, old_manifest) = open(&manifest_path)?;
     let manifest = add_dependency(&old_manifest, name)?;
     check_workspace(app, &old_manifest)?;
-    if let Some((_, manifest)) = packages.iter().find(|(package, _)| package == name) {
-        return Err(format!("the workspace already has a package with the name {name}: {manifest}").into());
-    }
-    if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
-        return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
-    }
-    let (field, marker) = (name::field(name), name::marker(name));
-    if let Some(owner) = schema::owner_of_query_field(app, &field)? {
-        return Err(
-            format!("{owner} already has the field `{field}` of Query, which a module {name} starts with").into()
-        );
-    }
+    check_packages(&packages, name)?;
+    check_source_files(app, &crate_name)?;
+    let field = name::field(name);
+    check_query_field(app, name, &field)?;
     let main_path = app.join("src/main.rs");
     let old_main = read(&main_path)?;
     let main = add_to_compose(&old_main, &crate_name);
@@ -52,18 +45,9 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
         );
     }
 
-    let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
-    let files = [
-        ("Cargo.toml".to_owned(), include_str!("../templates/module/Cargo.toml.txt")),
-        (format!("schema/{name}.graphqls"), include_str!("../templates/module/schema.graphqls")),
-        ("src/lib.rs".to_owned(), include_str!("../templates/module/lib.rs.txt")),
-    ];
     let module = app.join("modules").join(name);
-    write_new(&module, &files.map(|(path, text)| (path, fill(text, &values))))?;
-    let written = replace(&manifest_file, &manifest_path, &manifest).and_then(|()| match &main {
-        Some(main) => write(&main_path, main),
-        None => Ok(()),
-    });
+    write_new(&module, &module_files(name))?;
+    let written = write_app(&manifest_file, &manifest_path, &manifest, &main_path, main.as_deref());
     if let Err(error) = written {
         // Half a module would be in the way of the next try. What cannot be written now was not changed before either.
         let _ = write(&main_path, &old_main);
@@ -72,12 +56,13 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
         return Err(error);
     }
 
-    let composed = match main {
-        Some(_) => "The app composes it in src/main.rs.".to_owned(),
-        None => format!("One step is left: add `{crate_name}::module()` to the modules that the app composes."),
+    let next_step = if main.is_some() {
+        "The app composes it in src/main.rs.".to_owned()
+    } else {
+        format!("One step is left: add `{crate_name}::module()` to the modules that the app composes.")
     };
     Ok(format!(
-        "Added the module {name}. {composed}
+        "Added the module {name}. {next_step}
 
     modules/{name}/schema/{name}.graphqls   its part of the schema
     modules/{name}/src/lib.rs   its resolvers
@@ -86,13 +71,75 @@ Run `cargo run` and try {{ {field} }}."
     ))
 }
 
+/// Refuses a name that another package of the workspace has.
+fn check_packages(packages: &[(String, String)], name: &str) -> Result<()> {
+    for (package, manifest) in packages {
+        if package == name {
+            return Err(format!("the workspace already has a package with the name {name}: {manifest}").into());
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a crate that a file or a folder in the source of the app would hide.
+fn check_source_files(app: &Path, crate_name: &str) -> Result<()> {
+    let source = app.join("src");
+    if source.join(format!("{crate_name}.rs")).exists() || source.join(crate_name).exists() {
+        return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
+    }
+    Ok(())
+}
+
+/// Refuses a module whose first field is already in the schema of the service.
+fn check_query_field(app: &Path, name: &str, field: &str) -> Result<()> {
+    if let Some(owner) = schema::owner_of_query_field(app, field)? {
+        let message = format!("{owner} already has the field `{field}` of Query, which a module {name} starts with");
+        return Err(message.into());
+    }
+    Ok(())
+}
+
+/// The files of a new module: the path of each in the folder of the module, and its text.
+fn module_files(name: &str) -> [(String, String); 3] {
+    let (crate_name, field, marker) = (name::in_code(name), name::field(name), name::marker(name));
+    let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
+    let manifest = fill(include_str!("../templates/module/Cargo.toml.txt"), &values);
+    let schema = fill(include_str!("../templates/module/schema.graphqls"), &values);
+    let lib = fill(include_str!("../templates/module/lib.rs.txt"), &values);
+    [("Cargo.toml".to_owned(), manifest), (format!("schema/{name}.graphqls"), schema), ("src/lib.rs".to_owned(), lib)]
+}
+
+/// Writes the files of the app that name the module. `main` is `None` if `src/main.rs` stays as it is.
+fn write_app(
+    manifest_file: &fs::File,
+    manifest_path: &Path,
+    manifest: &str,
+    main_path: &Path,
+    main: Option<&str>,
+) -> Result<()> {
+    replace(manifest_file, manifest_path, manifest)?;
+    if let Some(main) = main {
+        write(main_path, main)?;
+    }
+    Ok(())
+}
+
 /// The service that a folder is in. A program with a folder `modules` goes first, because a module or a tool of the
 /// service can be a program too.
 fn find_app(folder: &Path) -> Option<&Path> {
-    let programs = || {
-        folder.ancestors().filter(|folder| folder.join("Cargo.toml").is_file() && folder.join("src/main.rs").is_file())
-    };
-    programs().find(|folder| folder.join("modules").is_dir()).or_else(|| programs().next())
+    let mut nearest_program = None;
+    for folder in folder.ancestors() {
+        if !folder.join("Cargo.toml").is_file() || !folder.join("src/main.rs").is_file() {
+            continue;
+        }
+        if folder.join("modules").is_dir() {
+            return Some(folder);
+        }
+        if nearest_program.is_none() {
+            nearest_program = Some(folder);
+        }
+    }
+    nearest_program
 }
 
 /// Checks that a module can take the framework from the workspace, so that all crates of the service use the same
@@ -121,9 +168,13 @@ fn packages(app: &Path) -> Vec<(String, String)> {
     cargo.args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(app);
     let output = cargo.output().map(|output| output.stdout).unwrap_or_default();
     let metadata: serde_json::Value = serde_json::from_slice(&output).unwrap_or_default();
-    let text = |package: &serde_json::Value, key: &str| Some(package[key].as_str()?.to_owned());
-    let packages = metadata["packages"].as_array().into_iter().flatten();
-    packages.filter_map(|package| Some((text(package, "name")?, text(package, "manifest_path")?))).collect()
+    let mut packages = vec![];
+    for package in metadata["packages"].as_array().into_iter().flatten() {
+        if let (Some(name), Some(manifest)) = (package["name"].as_str(), package["manifest_path"].as_str()) {
+            packages.push((name.to_owned(), manifest.to_owned()));
+        }
+    }
+    packages
 }
 
 fn missing_framework(manifest: &Path) -> Box<dyn Error> {
@@ -135,14 +186,7 @@ fn missing_framework(manifest: &Path) -> Box<dyn Error> {
 /// The manifest of the app with a dependency on the module.
 fn add_dependency(source: &str, name: &str) -> Result<String> {
     let mut manifest: DocumentMut = source.parse().map_err(|error| format!("Cargo.toml: {error}"))?;
-    let taken = |other: &str| name::in_code(other) == name::in_code(name);
-    let package = manifest.get("package").and_then(|package| package.get("name")?.as_str());
-    if package.is_some_and(taken) {
-        return Err(format!("the app itself has the name {name}").into());
-    }
-    if dependencies(&manifest).any(|(other, package)| taken(other) || package.is_some_and(taken)) {
-        return Err(format!("the app already depends on a crate with the name {name}").into());
-    }
+    check_dependencies(&manifest, name)?;
     let dependencies = manifest.entry("dependencies").or_insert(toml_edit::table());
     let dependencies = dependencies.as_table_like_mut().ok_or("Cargo.toml: `dependencies` is not a table")?;
     let path = InlineTable::from_iter([("path", format!("modules/{name}"))]);
@@ -152,16 +196,41 @@ fn add_dependency(source: &str, name: &str) -> Result<String> {
     Ok(if source.contains("\r\n") { manifest.replace("\r\n", "\n").replace('\n', "\r\n") } else { manifest })
 }
 
+/// Refuses a name that the app or one of its dependencies has already.
+fn check_dependencies(manifest: &DocumentMut, name: &str) -> Result<()> {
+    let is_taken_by = |other: &str| name::in_code(other) == name::in_code(name);
+    let app = manifest.get("package").and_then(|package| package.get("name")?.as_str());
+    if app.is_some_and(is_taken_by) {
+        return Err(format!("the app itself has the name {name}").into());
+    }
+    for (name_in_code, package) in dependencies(manifest) {
+        if is_taken_by(name_in_code) || package.is_some_and(is_taken_by) {
+            return Err(format!("the app already depends on a crate with the name {name}").into());
+        }
+    }
+    Ok(())
+}
+
 /// All dependencies of a package, also those for tests or for one system: the name in the code, and the name of the
 /// package if it is another one.
-fn dependencies(manifest: &DocumentMut) -> impl Iterator<Item = (&str, Option<&str>)> {
-    let systems = manifest.get("target").and_then(Item::as_table_like).into_iter().flat_map(|systems| systems.iter());
-    std::iter::once(manifest.as_item())
-        .chain(systems.map(|(_, system)| system))
-        .flat_map(|item| ["dependencies", "dev-dependencies", "build-dependencies"].map(|kind| item.get(kind)))
-        .flat_map(|table| table.and_then(Item::as_table_like))
-        .flat_map(|table| table.iter())
-        .map(|(name, item)| (name, item.get("package").and_then(Item::as_str)))
+fn dependencies(manifest: &DocumentMut) -> Vec<(&str, Option<&str>)> {
+    // The tables with dependencies are in the manifest itself, and again in the table of each system.
+    let mut places = vec![manifest.as_item()];
+    if let Some(systems) = manifest.get("target").and_then(Item::as_table_like) {
+        for (_, system) in systems.iter() {
+            places.push(system);
+        }
+    }
+    let mut found = vec![];
+    for place in places {
+        for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            let Some(table) = place.get(kind).and_then(Item::as_table_like) else { continue };
+            for (name, dependency) in table.iter() {
+                found.push((name, dependency.get("package").and_then(Item::as_str)));
+            }
+        }
+    }
+    found
 }
 
 /// The source of the app with the module as the first one in `compose([..])`. Nothing if the call is not there, or if
@@ -176,15 +245,26 @@ fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
         return None;
     }
     let (before, after) = source.split_at(bracket.end);
-    // In a list with a line for each module, the new one gets the indentation of the next line.
-    let indentation = after.find('\n').filter(|end| after[..*end].trim().is_empty()).map(|end| {
-        let next = &after[end + 1..];
-        &after[..end + 1 + next.len() - next.trim_start_matches([' ', '\t']).len()]
-    });
-    let space = if after.starts_with(']') || indentation.is_some() { "" } else { " " };
-    let comma = if after.trim_start().starts_with(']') { "" } else { "," };
-    let indentation = indentation.unwrap_or_default();
-    Some(format!("{before}{indentation}{crate_name}::module(){comma}{space}{after}"))
+    let is_empty = after.trim_start().starts_with(']');
+    let comma = if is_empty { "" } else { "," };
+    let module = format!("{crate_name}::module(){comma}");
+    if let Some(indentation) = first_indentation(after) {
+        return Some(format!("{before}{indentation}{module}{after}"));
+    }
+    let space = if after.starts_with(']') { "" } else { " " };
+    Some(format!("{before}{module}{space}{after}"))
+}
+
+/// The end of the line and the spaces in front of the first module, if the list has a line for each module. `list` is the
+/// source after the bracket that opens the list.
+fn first_indentation(list: &str) -> Option<&str> {
+    let line_end = list.find('\n')?;
+    if !list[..line_end].trim().is_empty() {
+        return None;
+    }
+    let next_line = &list[line_end + 1..];
+    let spaces = next_line.len() - next_line.trim_start_matches([' ', '\t']).len();
+    Some(&list[..line_end + 1 + spaces])
 }
 
 /// Whether a source has a module with this name or gives it to something else, as in `use movies as films`. The name

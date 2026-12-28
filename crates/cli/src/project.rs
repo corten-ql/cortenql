@@ -11,16 +11,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result<String> {
     name::check_service(name)?;
     check_workspaces(parent, name)?;
-    let cortenql = match cortenql_path {
-        Some(path) => {
-            if !has_cortenql(path) {
-                return Err(format!("{} is not the folder of the crate `cortenql`", path.display()).into());
-            }
-            let path = toml_edit::Value::from(std::path::absolute(path)?.display().to_string());
-            format!("{{ path = {path} }}")
-        }
-        None => format!("\"{VERSION}\""),
-    };
+    let cortenql = framework(cortenql_path)?;
     let module = [("name", "greetings")];
     let files = [
         (".gitignore", "/target/\n".to_owned()),
@@ -46,6 +37,18 @@ To add a module, run `cortenql add module films` in the folder."
     ))
 }
 
+/// Where the service takes the framework from, as Cargo.toml writes it. Fails if the folder does not have it.
+fn framework(folder: Option<&Path>) -> Result<String> {
+    let Some(folder) = folder else {
+        return Ok(format!("\"{VERSION}\""));
+    };
+    if !has_cortenql(folder) {
+        return Err(format!("{} is not the folder of the crate `cortenql`", folder.display()).into());
+    }
+    let path = toml_edit::Value::from(std::path::absolute(folder)?.display().to_string());
+    Ok(format!("{{ path = {path} }}"))
+}
+
 /// Refuses a service if a workspace in a folder above takes it or its module for a member. It is a workspace itself, and
 /// Cargo refuses both if one is in the other.
 fn check_workspaces(parent: &Path, name: &str) -> Result<()> {
@@ -54,27 +57,45 @@ fn check_workspaces(parent: &Path, name: &str) -> Result<()> {
         let path = folder.join("Cargo.toml");
         let manifest = std::fs::read_to_string(&path).unwrap_or_default();
         let manifest = manifest.parse::<toml_edit::DocumentMut>().unwrap_or_default();
-        let has = |package: &Path, key: &str, fits: fn(&Path, &Path) -> bool| {
-            let paths = manifest.get("workspace").and_then(|workspace| workspace.get(key)?.as_array());
-            let within = package.strip_prefix(folder).unwrap_or(package);
-            paths.is_some_and(|paths| {
-                paths.iter().filter_map(|path| path.as_str()).any(|path| fits(within, &shortest(path)))
-            })
-        };
-        let starts_with = |service: &Path, folder: &Path| service.starts_with(folder);
-        // For Cargo, a member that is given without a pattern is one even if it is excluded.
-        let is_excluded = |package| has(package, "exclude", starts_with) && !has(package, "members", starts_with);
-        let packages = [service.clone(), service.join("modules/greetings")];
-        if packages.iter().any(|package| has(package, "members", fits_pattern) && !is_excluded(package)) {
-            let path = path.display();
-            return Err(format!(
-                "the workspace of {path} has {name} as a member, but a service is a workspace itself. \
-                 Add its folder to `exclude` there, or create it somewhere else"
-            )
-            .into());
+        let Some(workspace) = manifest.get("workspace") else { continue };
+        let members = workspace_paths(workspace, "members");
+        let excluded = workspace_paths(workspace, "exclude");
+        for package in [service.clone(), service.join("modules/greetings")] {
+            let package = package.strip_prefix(folder).unwrap_or(&package);
+            if is_member(package, &members, &excluded) {
+                let path = path.display();
+                return Err(format!(
+                    "the workspace of {path} has {name} as a member, but a service is a workspace itself. \
+                     Add its folder to `exclude` there, or create it somewhere else"
+                )
+                .into());
+            }
         }
     }
     Ok(())
+}
+
+/// The paths that a workspace lists as its `members`, or in `exclude`.
+fn workspace_paths(workspace: &toml_edit::Item, key: &str) -> Vec<PathBuf> {
+    let mut paths = vec![];
+    for path in workspace.get(key).and_then(|paths| paths.as_array()).into_iter().flatten() {
+        if let Some(path) = path.as_str() {
+            paths.push(shortest(path));
+        }
+    }
+    paths
+}
+
+/// Whether Cargo takes a package for a member of a workspace. All paths start at the folder of the workspace.
+fn is_member(package: &Path, members: &[PathBuf], excluded: &[PathBuf]) -> bool {
+    if !members.iter().any(|member| fits_pattern(package, member)) {
+        return false;
+    }
+    // For Cargo, a member that is given without a pattern is one even if it is excluded.
+    if members.iter().any(|member| package.starts_with(member)) {
+        return true;
+    }
+    !excluded.iter().any(|folder| package.starts_with(folder))
 }
 
 /// Whether a path fits a member of a workspace such as `crates/*`, with the rules of Cargo.
@@ -86,7 +107,8 @@ fn fits_pattern(path: &Path, pattern: &Path) -> bool {
 
 /// `apps/my-app` for `./apps/../apps/my-app`.
 fn shortest(path: &str) -> PathBuf {
-    Path::new(path).components().fold(PathBuf::new(), |mut shortest, component| {
+    let mut shortest = PathBuf::new();
+    for component in Path::new(path).components() {
         match component {
             Component::CurDir => {}
             Component::ParentDir if shortest.file_name().is_some() => {
@@ -94,8 +116,8 @@ fn shortest(path: &str) -> PathBuf {
             }
             component => shortest.push(component),
         }
-        shortest
-    })
+    }
+    shortest
 }
 
 /// Whether a folder has the crate `cortenql`, and not the repository around it or another crate.
