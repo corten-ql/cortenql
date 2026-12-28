@@ -4,7 +4,7 @@ The facade package and its library target are both named `cortenql`.
 
 ## Consumer contract
 
-A single application adds `cortenql = "0.2"` under `[dependencies]` and imports `cortenql::prelude::*`. For a workspace that inherits a dependency named `cortenql`, declare `cortenql = "0.2"` once in `[workspace.dependencies]`. The [package README](../crates/cortenql/README.md) contains the tested example.
+A single application adds `cortenql = "0.3"` under `[dependencies]` and imports `cortenql::prelude::*`. For a workspace that inherits a dependency named `cortenql`, declare `cortenql = "0.3"` once in `[workspace.dependencies]`. The [package README](../crates/cortenql/README.md) contains the tested example.
 
 Rust 1.89 is the minimum for consumers. Use current stable Rust for development and packaging. Some workspace-only dev dependencies require a newer compiler. Run the tests in the checkout, where the packages share the generator's golden files.
 
@@ -43,7 +43,7 @@ Before 1.0, a breaking change of `cortenql` raises the second number and everyth
 To raise the version:
 
 1. Change `version` in `[workspace.package]` and the eight `version = "=..."` entries in `[workspace.dependencies]` of the root `Cargo.toml`.
-2. Run `cargo check --workspace` to update `Cargo.lock`, and search the repository for the old version. `cortenql = "0.2"` in the documents changes only with the second number.
+2. Run `cargo check --workspace` to update `Cargo.lock`, and search the repository for the old version. `cortenql = "0.3"` in the documents changes only with the second number.
 3. Give the changes a heading with the version and the date in `CHANGELOG.md`. Below it, before the details, say in a few lines what is new and what a service has to change, with the old and the new name of what was renamed.
 4. Merge that, and rehearse on the merged commit.
 
