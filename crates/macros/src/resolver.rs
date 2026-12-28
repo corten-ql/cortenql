@@ -1,5 +1,4 @@
-//! What is in the parentheses of `#[resolver]`, and the method `requires` that it stands for. `function` writes the
-//! rest of the expansion.
+//! What is in the parentheses of `#[resolver]`, and the requirements that it stands for. `function` writes the rest.
 use proc_macro2::TokenStream as Tokens;
 use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
@@ -33,76 +32,60 @@ pub(crate) struct ResolverArguments {
     object: Option<LitStr>,
     /// The selections on the query type.
     query: Option<LitStr>,
-    /// The variables of the selections: each name, and the code that makes a `Variable` of it.
-    variables: Vec<(Ident, Tokens)>,
-    /// The variables that `provider` computes: each name, the word `computed`, and the type.
-    computed: Vec<(Ident, Ident, LitStr)>,
+    /// The variables of the selections that are read from a path.
+    variables: Vec<PathVariable>,
+    /// The variables that `provider` computes.
+    computed: Vec<ComputedVariable>,
     /// The function that computes them.
     provider: Option<Path>,
 }
+
+/// A variable such as `short = argument("short")`.
+struct PathVariable {
+    name: Ident,
+    /// The code that makes a `Variable` of it.
+    code: Tokens,
+}
+
+/// A variable such as `first = computed("Int!")`.
+struct ComputedVariable {
+    name: Ident,
+    /// The word `computed`, where an error about it is reported.
+    source: Ident,
+    graphql_type: LitStr,
+}
+
 impl Parse for ResolverArguments {
     fn parse(input: ParseStream) -> Result<Self> {
         let mut arguments = Self::default();
         while !input.is_empty() {
-            let name = input.parse()?;
-            if input.peek(Token![=]) || input.peek(Paren) {
-                arguments.parse_property(name, input)?;
-            } else if let Some((_, example)) = PROPERTIES.iter().find(|(property, _)| name == property) {
-                let message = format!("`{name}` needs a value, as in `{example}`");
-                return Err(Error::new_spanned(name, message));
-            } else {
-                let message = format!("`{name}` has no value. If it is a service, make it a parameter of the function");
-                return Err(Error::new_spanned(name, message));
-            }
+            arguments.parse_property(input)?;
             if !input.is_empty() {
                 input.parse::<Token![,]>()?;
             }
         }
-        let is_missing = |text: &Option<LitStr>| text.as_ref().is_none_or(|text| text.value().trim().is_empty());
-        let has_selections = !(is_missing(&arguments.object) && is_missing(&arguments.query));
-        let property = arguments.properties.iter().find(|name| *name == "variables" || *name == "provider");
-        if let Some(property) = property.filter(|_| !has_selections) {
-            let message = "the variables are for the selections in `object` and `query`, and there are none";
-            return Err(Error::new_spanned(property, message));
-        }
-        match (arguments.computed.first(), &arguments.provider) {
-            (Some((_, computed, _)), None) => {
-                let message = "a computed variable needs `provider` with the function that computes it";
-                Err(Error::new_spanned(computed, message))
-            }
-            (None, Some(provider)) => {
-                let message = "the function computes the variables that are `computed`, and there are none";
-                Err(Error::new_spanned(provider, message))
-            }
-            _ => Ok(arguments),
-        }
+        arguments.check_variables_have_selections()?;
+        arguments.check_computed_variables_have_provider()?;
+        Ok(arguments)
     }
 }
 impl ResolverArguments {
-    /// Reads what comes after the name of a property.
-    fn parse_property(&mut self, name: Ident, input: ParseStream) -> Result<()> {
+    /// Reads a property, such as `object = "id"`.
+    fn parse_property(&mut self, input: ParseStream) -> Result<()> {
+        let name: Ident = input.parse()?;
+        let has_value = input.peek(Token![=]) || input.peek(Paren);
+        if !has_value {
+            return Err(property_without_value(&name));
+        }
         if self.properties.contains(&name) {
             return Err(Error::new_spanned(&name, format!("#[resolver] already has `{name}`")));
         }
-        let text = |input: ParseStream| input.parse::<Token![=]>().and_then(|_| input.parse().map(Some));
+
         match name.to_string().as_str() {
-            "object" => self.object = text(input)?,
-            "query" => self.query = text(input)?,
-            "variables" => {
-                let content;
-                parenthesized!(content in input);
-                while !content.is_empty() {
-                    self.parse_variable(&content)?;
-                    if !content.is_empty() {
-                        content.parse::<Token![,]>()?;
-                    }
-                }
-            }
-            "provider" => {
-                input.parse::<Token![=]>()?;
-                let message = "`provider` takes the name of an async function, as in `provider = function`";
-                self.provider = Some(input.parse().map_err(|error: Error| Error::new(error.span(), message))?);
-            }
+            "object" => self.object = Some(parse_selections(input)?),
+            "query" => self.query = Some(parse_selections(input)?),
+            "variables" => self.parse_variables(input)?,
+            "provider" => self.provider = Some(parse_provider(input)?),
             _ => {
                 let known = "`object`, `query`, `variables` and `provider`";
                 let message = format!("unknown property `{name}`: #[resolver] has {known}");
@@ -112,42 +95,83 @@ impl ResolverArguments {
         self.properties.push(name);
         Ok(())
     }
+
+    /// Reads what comes after `variables`: a list in parentheses.
+    fn parse_variables(&mut self, input: ParseStream) -> Result<()> {
+        let content;
+        parenthesized!(content in input);
+        while !content.is_empty() {
+            self.parse_variable(&content)?;
+            if !content.is_empty() {
+                content.parse::<Token![,]>()?;
+            }
+        }
+        Ok(())
+    }
+
     /// Reads a variable, such as `short = argument("short")`.
     fn parse_variable(&mut self, input: ParseStream) -> Result<()> {
         // It can have the name of a Rust keyword, such as `$type`.
         let name = input.call(Ident::parse_any)?.unraw();
-        let (variables, computed) = (self.variables.iter().map(|it| &it.0), self.computed.iter().map(|it| &it.0));
-        if variables.chain(computed).any(|other| *other == name) {
+        if self.has_variable(&name) {
             return Err(Error::new_spanned(&name, format!("there is already a variable `{name}`")));
         }
         input.parse::<Token![=]>()?;
         let no_source = |error: Error| Error::new(error.span(), "expected a source, such as `argument(\"path\")`");
         let source: Ident = input.parse().map_err(no_source)?;
+
         let constructor = match source.to_string().as_str() {
             "argument" => quote!(from_argument),
             "object_field" => quote!(from_object_field),
             "query_field" => quote!(from_query_field),
-            "computed" => quote!(),
+            "computed" => {
+                let graphql_type = parse_graphql_type(input)?;
+                self.computed.push(ComputedVariable { name, source, graphql_type });
+                return Ok(());
+            }
             _ => {
                 let known = "`argument`, `object_field`, `query_field` and `computed`";
                 let message = format!("unknown source `{source}`: there are {known}");
                 return Err(Error::new_spanned(source, message));
             }
         };
-        let content;
-        parenthesized!(content in input);
-        let path: LitStr = content.parse()?;
-        content.parse::<Option<Token![,]>>()?;
-        if source == "computed" {
-            if path.value().trim().is_empty() || path.value().contains(':') {
-                return Err(Error::new_spanned(path, "expected a GraphQL type, as in `computed(\"Int!\")`"));
-            }
-            self.computed.push((name, source, path));
+        let path = parse_text_in_parentheses(input)?;
+        let text = name.to_string();
+        let code = quote!(::cortenql::module::api::resolver::Variable::#constructor(#text, #path));
+        self.variables.push(PathVariable { name, code });
+        Ok(())
+    }
+
+    fn has_variable(&self, name: &Ident) -> bool {
+        self.variables.iter().any(|variable| variable.name == *name)
+            || self.computed.iter().any(|variable| variable.name == *name)
+    }
+
+    fn check_variables_have_selections(&self) -> Result<()> {
+        if has_text(&self.object) || has_text(&self.query) {
             return Ok(());
         }
-        let text = name.to_string();
-        self.variables.push((name, quote!(::cortenql::module::api::resolver::Variable::#constructor(#text, #path))));
+        for property in &self.properties {
+            if property == "variables" || property == "provider" {
+                let message = "the variables are for the selections in `object` and `query`, and there are none";
+                return Err(Error::new_spanned(property, message));
+            }
+        }
         Ok(())
+    }
+
+    fn check_computed_variables_have_provider(&self) -> Result<()> {
+        match (self.computed.first(), &self.provider) {
+            (Some(variable), None) => {
+                let message = "a computed variable needs `provider` with the function that computes it";
+                Err(Error::new_spanned(&variable.source, message))
+            }
+            (None, Some(provider)) => {
+                let message = "the function computes the variables that are `computed`, and there are none";
+                Err(Error::new_spanned(provider, message))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The `Requirements` of a resolver for `target`: the marker of a field, or the type of a node. `None` if this kind of
@@ -155,34 +179,98 @@ impl ResolverArguments {
     pub(crate) fn requirements(&self, target: &Type, requires: Requires) -> Result<Option<Tokens>> {
         let api = quote!(::cortenql::module::api::resolver);
         let Some(property) = self.properties.first() else {
-            return Ok(matches!(requires, Requires::Fields).then(|| quote!(#api::Requirements::default())));
+            return match requires {
+                Requires::Fields => Ok(Some(quote!(#api::Requirements::default()))),
+                Requires::Nothing(_) => Ok(None),
+            };
         };
         if let Requires::Nothing(kind) = requires {
             let message = format!("the resolver of {kind} cannot require fields, so it has no `{property}`");
             return Err(Error::new_spanned(property, message));
         }
-        let (object, query) = (self.object.iter(), self.query.iter());
-        let variables = self.variables.iter().map(|(_, variable)| variable);
-        let types = self.computed.iter().map(|(name, _, ty)| format!("{name}: {}", ty.value()));
-        let types = quote!(&[#(#types),*]);
-        // With the span of the function, also for the path of `new`, the compiler reports a wrong signature there.
-        let provider = self.provider.iter().map(|function| {
-            quote_spanned!(function.span()=>
-                ::cortenql::module::api::resolver::VariablesProvider::new(#types, #function))
-        });
+
+        let mut calls = vec![];
+        if let Some(object) = &self.object {
+            calls.push(quote!(.and_object(#object)));
+        }
+        if let Some(query) = &self.query {
+            calls.push(quote!(.and_query(#query)));
+        }
+        for PathVariable { code, .. } in &self.variables {
+            calls.push(quote!(.with_variable(#code)));
+        }
+        if let Some(function) = &self.provider {
+            let provider = self.write_provider(function);
+            calls.push(quote!(.with_variables_provider(#provider)));
+        }
         // With the span of the property, so that the error for a mutation is there.
         let is_possible = quote_spanned! {property.span()=>
             const _: () = ::cortenql::module::api::resolver::can_require_fields::<#target>();
         };
         Ok(Some(quote! {{
             #is_possible
-            #api::Requirements::default()
-                #(.and_object(#object))*
-                #(.and_query(#query))*
-                #(.with_variable(#variables))*
-                #(.with_variables_provider(#provider))*
+            #api::Requirements::default() #(#calls)*
         }}))
     }
+
+    /// The code that makes a `VariablesProvider` of the function, with the variables that it has to return.
+    fn write_provider(&self, function: &Path) -> Tokens {
+        let mut variables = vec![];
+        for ComputedVariable { name, graphql_type, .. } in &self.computed {
+            variables.push(format!("{name}: {}", graphql_type.value()));
+        }
+        let variables = quote!(&[#(#variables),*]);
+        // With the span of the function, also for the path of `new`, the compiler reports a wrong signature there.
+        quote_spanned!(function.span()=>
+            ::cortenql::module::api::resolver::VariablesProvider::new(#variables, #function))
+    }
+}
+
+/// The error for a name that has neither `=` nor parentheses behind it.
+fn property_without_value(name: &Ident) -> Error {
+    for (property, example) in PROPERTIES {
+        if name == property {
+            return Error::new_spanned(name, format!("`{name}` needs a value, as in `{example}`"));
+        }
+    }
+    let message = format!("`{name}` has no value. If it is a service, make it a parameter of the function");
+    Error::new_spanned(name, message)
+}
+
+/// Reads what comes after `object` or `query`, such as `= "id"`.
+fn parse_selections(input: ParseStream) -> Result<LitStr> {
+    input.parse::<Token![=]>()?;
+    input.parse()
+}
+
+/// Reads what comes after `provider`, such as `= function`.
+fn parse_provider(input: ParseStream) -> Result<Path> {
+    input.parse::<Token![=]>()?;
+    let message = "`provider` takes the name of an async function, as in `provider = function`";
+    input.parse().map_err(|error: Error| Error::new(error.span(), message))
+}
+
+/// Reads what comes after `computed`, such as `("Int!")`.
+fn parse_graphql_type(input: ParseStream) -> Result<LitStr> {
+    let graphql_type = parse_text_in_parentheses(input)?;
+    let text = graphql_type.value();
+    if text.trim().is_empty() || text.contains(':') {
+        return Err(Error::new_spanned(graphql_type, "expected a GraphQL type, as in `computed(\"Int!\")`"));
+    }
+    Ok(graphql_type)
+}
+
+/// Reads `("text")`. A comma after the text is allowed.
+fn parse_text_in_parentheses(input: ParseStream) -> Result<LitStr> {
+    let content;
+    parenthesized!(content in input);
+    let text = content.parse()?;
+    content.parse::<Option<Token![,]>>()?;
+    Ok(text)
+}
+
+fn has_text(selections: &Option<LitStr>) -> bool {
+    selections.as_ref().is_some_and(|selections| !selections.value().trim().is_empty())
 }
 
 #[cfg(test)]
