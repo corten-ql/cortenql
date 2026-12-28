@@ -2,12 +2,12 @@ A selective node resolver is not called again for other fields.
 
 --- a/crates/engine/src/runtime/resolvers/loaders.rs
 +++ b/crates/engine/src/runtime/resolvers/loaders.rs
-@@ -179,7 +179,7 @@ impl BatchLoader for NodeBatchLoader {
+@@ -175,7 +175,7 @@
      }
      /// The result of a selective resolver can only be used for the same selections.
-     fn cache_key(&self, selector: &NodeSelector) -> Self::CacheKey {
--        (selector.id.clone(), self.resolver.is_selective().then(|| selector.selections.clone()))
-+        (selector.id.clone(), None)
+     fn cache_key(&self, selector: &NodeSelector) -> Option<Self::CacheKey> {
+-        Some((selector.id.clone(), self.resolver.is_selective().then(|| selector.selections.clone())))
++        Some((selector.id.clone(), None))
      }
  }
  
