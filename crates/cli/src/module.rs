@@ -20,8 +20,9 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     if crate_name == "module" {
         return Err("a module cannot have the name `module`".into());
     }
-    let app = find_app(folder)
-        .ok_or("there is no service here. Go to its folder, or create one with `cortenql new my-app`")?;
+    let Some(app) = find_app(folder) else {
+        return Err("there is no service here. Go to its folder, or create one with `cortenql new my-app`".into());
+    };
 
     // Before the manifest is locked, because Windows does not let Cargo read it then.
     let packages = packages(app);
@@ -31,18 +32,10 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     let (manifest_file, old_manifest) = open(&manifest_path)?;
     let manifest = add_dependency(&old_manifest, name)?;
     check_workspace(app, &old_manifest)?;
-    if let Some((_, manifest)) = packages.iter().find(|(package, _)| package == name) {
-        return Err(format!("the workspace already has a package with the name {name}: {manifest}").into());
-    }
-    if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
-        return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
-    }
-    let (field, marker) = (name::field(name), name::marker(name));
-    if let Some(owner) = schema::owner_of_query_field(app, &field)? {
-        return Err(
-            format!("{owner} already has the field `{field}` of Query, which a module {name} starts with").into()
-        );
-    }
+    check_packages(&packages, name)?;
+    check_source_files(app, &crate_name)?;
+    let field = name::field(name);
+    check_query_field(app, name, &field)?;
     let main_path = app.join("src/main.rs");
     let old_main = read(&main_path)?;
     let main = add_to_compose(&old_main, &crate_name);
@@ -52,18 +45,9 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
         );
     }
 
-    let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
-    let files = [
-        ("Cargo.toml".to_owned(), include_str!("../templates/module/Cargo.toml.txt")),
-        (format!("schema/{name}.graphqls"), include_str!("../templates/module/schema.graphqls")),
-        ("src/lib.rs".to_owned(), include_str!("../templates/module/lib.rs.txt")),
-    ];
     let module = app.join("modules").join(name);
-    write_new(&module, &files.map(|(path, text)| (path, fill(text, &values))))?;
-    let written = replace(&manifest_file, &manifest_path, &manifest).and_then(|()| match &main {
-        Some(main) => write(&main_path, main),
-        None => Ok(()),
-    });
+    write_new(&module, &module_files(name))?;
+    let written = write_app(&manifest_file, &manifest_path, &manifest, &main_path, main.as_deref());
     if let Err(error) = written {
         // Half a module would be in the way of the next try. What cannot be written now was not changed before either.
         let _ = write(&main_path, &old_main);
@@ -72,18 +56,72 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
         return Err(error);
     }
 
-    let composed = match main {
-        Some(_) => "The app composes it in src/main.rs.".to_owned(),
-        None => format!("One step is left: add `{crate_name}::module()` to the modules that the app composes."),
+    let next_step = if main.is_some() {
+        "The app composes it in src/main.rs.".to_owned()
+    } else {
+        format!("One step is left: add `{crate_name}::module()` to the modules that the app composes.")
     };
     Ok(format!(
-        "Added the module {name}. {composed}
+        "Added the module {name}. {next_step}
 
     modules/{name}/schema/{name}.graphqls   its part of the schema
     modules/{name}/src/lib.rs   its resolvers
 
 Run `cargo run` and try {{ {field} }}."
     ))
+}
+
+/// Refuses a name that another package of the workspace has.
+fn check_packages(packages: &[(String, String)], name: &str) -> Result<()> {
+    for (package, manifest) in packages {
+        if package == name {
+            return Err(format!("the workspace already has a package with the name {name}: {manifest}").into());
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a crate that a file or a folder in the source of the app would hide.
+fn check_source_files(app: &Path, crate_name: &str) -> Result<()> {
+    let source = app.join("src");
+    if source.join(format!("{crate_name}.rs")).exists() || source.join(crate_name).exists() {
+        return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
+    }
+    Ok(())
+}
+
+/// Refuses a module whose first field is already in the schema of the service.
+fn check_query_field(app: &Path, name: &str, field: &str) -> Result<()> {
+    if let Some(owner) = schema::owner_of_query_field(app, field)? {
+        let message = format!("{owner} already has the field `{field}` of Query, which a module {name} starts with");
+        return Err(message.into());
+    }
+    Ok(())
+}
+
+/// The files of a new module: the path of each in the folder of the module, and its text.
+fn module_files(name: &str) -> [(String, String); 3] {
+    let (crate_name, field, marker) = (name::in_code(name), name::field(name), name::marker(name));
+    let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
+    let manifest = fill(include_str!("../templates/module/Cargo.toml.txt"), &values);
+    let schema = fill(include_str!("../templates/module/schema.graphqls"), &values);
+    let lib = fill(include_str!("../templates/module/lib.rs.txt"), &values);
+    [("Cargo.toml".to_owned(), manifest), (format!("schema/{name}.graphqls"), schema), ("src/lib.rs".to_owned(), lib)]
+}
+
+/// Writes the files of the app that name the module. `main` is `None` if `src/main.rs` stays as it is.
+fn write_app(
+    manifest_file: &fs::File,
+    manifest_path: &Path,
+    manifest: &str,
+    main_path: &Path,
+    main: Option<&str>,
+) -> Result<()> {
+    replace(manifest_file, manifest_path, manifest)?;
+    if let Some(main) = main {
+        write(main_path, main)?;
+    }
+    Ok(())
 }
 
 /// The service that a folder is in. A program with a folder `modules` goes first, because a module or a tool of the
