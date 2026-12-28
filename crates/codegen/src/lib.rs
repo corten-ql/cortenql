@@ -64,8 +64,15 @@ pub fn generate_for_module<N: AsRef<Path>>(
     for (name, sdl) in sources {
         registry.parse_more(sdl, name)?;
     }
-    let foreign = registry.sources().iter().filter(|(_, file)| !is_own(file.path())).map(|(id, _)| *id).collect();
-    generate_with(&checked(registry)?, ApiPath::Facade, foreign)
+    let schema_sources = registry.sources();
+    let mut foreign = HashSet::new();
+    for (id, file) in schema_sources.iter() {
+        if !is_own(file.path()) {
+            foreign.insert(*id);
+        }
+    }
+    let schema = checked(registry)?;
+    generate_with(&schema, ApiPath::Facade, foreign)
 }
 
 /// The code for a package with its schema in the folder `schema`: what `cortenql::schema!()` generates without files.
@@ -96,17 +103,30 @@ pub fn generate_package(manifest_dir: &Path) -> Result<String, String> {
 /// The types come from the texts as they were read. Every file is also in an `include_str!`, because that is how
 /// stable Rust learns that a crate depends on it: the compiler cannot see what a macro reads.
 pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
-    let include = |source: &Source| {
-        format!("::core::include_str!(::core::concat!(::core::env!(\"CARGO_MANIFEST_DIR\"), \"/\", {:?}))", source.path)
-    };
-    let (own, foreign): (Vec<_>, Vec<_>) = sources.iter().partition(|source| source.is_own);
-    let sdl: String = own.into_iter().map(|source| format!("    {},\n    \"\\n\",\n", include(source))).collect();
-    let dependencies: String =
-        foreign.into_iter().map(|source| format!("const _: &str = {};\n", include(source))).collect();
+    let mut texts = vec![];
+    let mut own_paths = HashSet::new();
+    for source in sources {
+        let path = Path::new(&source.path);
+        texts.push((path, source.text.as_str()));
+        if source.is_own {
+            own_paths.insert(path);
+        }
+    }
+    let types = generate_for_module(&texts, |path| own_paths.contains(path))
+        .map_err(|error| format!("the schema is not valid: {error}"))?;
 
-    let texts: Vec<_> = sources.iter().map(|source| (Path::new(&source.path), source.text.as_str())).collect();
-    let is_own = |path: &Path| sources.iter().any(|source| source.is_own && Path::new(&source.path) == path);
-    let types = generate_for_module(&texts, is_own).map_err(|error| format!("the schema is not valid: {error}"))?;
+    let mut sdl = String::new();
+    let mut dependencies = String::new();
+    for source in sources {
+        let path = &source.path;
+        let include =
+            format!("::core::include_str!(::core::concat!(::core::env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?}))");
+        if source.is_own {
+            sdl += &format!("    {include},\n    \"\\n\",\n");
+        } else {
+            dependencies += &format!("const _: &str = {include};\n");
+        }
+    }
     Ok(format!(
         "{types}\n\
          /// The text of the schema files of this module in their order, each followed by a newline.\n\

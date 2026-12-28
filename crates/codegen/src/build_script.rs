@@ -23,22 +23,35 @@ use crate::sources::{source_fingerprint, watched_paths};
 /// notice a new folder. `module!` does when the module is compiled again, and makes the types itself until then. If the
 /// schema cannot be read or is not valid, the build fails with a message that names the file.
 pub fn build() {
-    let directory = |name| std::env::var_os(name).map(PathBuf::from).ok_or(format!("Cargo did not set {name}"));
-    let result = directory("CARGO_MANIFEST_DIR").and_then(|manifest_dir| {
-        // First, so that Cargo runs the script again after a mistake in a schema is corrected.
-        for path in watched_paths(&manifest_dir) {
-            println!("cargo::rerun-if-changed={}", path.display());
-        }
-        let file = write_types(&manifest_dir, &directory("OUT_DIR")?)?;
-        // How `module!` learns that there is a file.
-        println!("cargo::rustc-env=CORTENQL_SCHEMA={}", file.display());
-        println!("cargo::rustc-env=CORTENQL_SCHEMA_SOURCES={}", source_fingerprint(&manifest_dir)?);
-        Ok(())
-    });
-    if let Err(message) = result {
+    if let Err(message) = build_types() {
         // Cargo reads one line for each instruction, and fails the build if there is an error.
-        message.lines().for_each(|line| println!("cargo::error={line}"));
+        for line in message.lines() {
+            println!("cargo::error={line}");
+        }
     }
+}
+
+/// Writes the types, and tells Cargo when to do it again and where they are.
+fn build_types() -> Result<(), String> {
+    let manifest_dir = directory("CARGO_MANIFEST_DIR")?;
+    // First, so that Cargo runs the script again after a mistake in a schema is corrected.
+    for path in watched_paths(&manifest_dir) {
+        println!("cargo::rerun-if-changed={}", path.display());
+    }
+    let out_dir = directory("OUT_DIR")?;
+    let file = write_types(&manifest_dir, &out_dir)?;
+    // How `module!` learns that there is a file.
+    println!("cargo::rustc-env=CORTENQL_SCHEMA={}", file.display());
+    println!("cargo::rustc-env=CORTENQL_SCHEMA_SOURCES={}", source_fingerprint(&manifest_dir)?);
+    Ok(())
+}
+
+/// A folder that Cargo names in an environment variable.
+fn directory(variable: &str) -> Result<PathBuf, String> {
+    let Some(path) = std::env::var_os(variable) else {
+        return Err(format!("Cargo did not set {variable}"));
+    };
+    Ok(PathBuf::from(path))
 }
 
 fn write_types(manifest_dir: &Path, out_dir: &Path) -> Result<PathBuf, String> {

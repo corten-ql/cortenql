@@ -34,13 +34,13 @@ pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
     let (server_dir, packages) = find_packages(manifest_dir);
     let mut sources = Vec::new();
     for package in packages {
-        let is_own = package == manifest_dir;
-        let schema_dir = package.join("schema");
         // A package whose name is not UTF-8 cannot be written into a path of the code.
         let Some(to_package) = path_to_package(&package, manifest_dir, server_dir) else { continue };
+        let schema_dir = package.join("schema");
         if !schema_dir.is_dir() {
             continue;
         }
+        let is_own = package == manifest_dir;
         let graphql_files = schema_files(&schema_dir)
             .map_err(|error| format!("cannot read the schema folder `{}`: {error}", schema_dir.display()))?;
         for graphql_file in graphql_files {
@@ -65,20 +65,36 @@ pub fn source_fingerprint(manifest_dir: &Path) -> Result<String, String> {
 
 /// The folder of the app that this package is part of, and the folders of all its packages.
 fn find_packages(manifest_dir: &Path) -> (&Path, Vec<PathBuf>) {
-    // The folder `modules` that this package is in, if it is in one.
-    let modules_dir = manifest_dir.parent().filter(|parent| parent.file_name().is_some_and(|name| name == "modules"));
-    // A package that is not a module is a server itself. The folder can also just be called `modules`, and then what is
-    // next to the package has nothing to do with it.
-    let server_dir = modules_dir.and_then(Path::parent).filter(|server_dir| server_dir.join("Cargo.toml").is_file());
-    let server_dir = server_dir.unwrap_or(manifest_dir);
+    let server_dir = find_server(manifest_dir).unwrap_or(manifest_dir);
     // The server first, then its modules in the order of their names.
     let mut packages = vec![server_dir.to_owned()];
-    if let Ok(entries) = std::fs::read_dir(server_dir.join("modules")) {
-        let mut module_dirs: Vec<_> = entries.filter_map(|entry| Some(entry.ok()?.path())).collect();
-        module_dirs.sort();
-        packages.extend(module_dirs.into_iter().filter(|module| module.join("Cargo.toml").is_file()));
+    let Ok(entries) = std::fs::read_dir(server_dir.join("modules")) else {
+        return (server_dir, packages);
+    };
+    let mut modules = vec![];
+    for entry in entries.flatten() {
+        let folder = entry.path();
+        if folder.join("Cargo.toml").is_file() {
+            modules.push(folder);
+        }
     }
+    modules.sort();
+    packages.extend(modules);
     (server_dir, packages)
+}
+
+/// The folder of the server that a module is part of. `None` for a package that is not a module: it is a server itself.
+fn find_server(manifest_dir: &Path) -> Option<&Path> {
+    let modules_dir = manifest_dir.parent()?;
+    if modules_dir.file_name()? != "modules" {
+        return None;
+    }
+    let server_dir = modules_dir.parent()?;
+    // The folder can also just be called `modules`, and then what is next to the package has nothing to do with it.
+    if !server_dir.join("Cargo.toml").is_file() {
+        return None;
+    }
+    Some(server_dir)
 }
 
 /// What Cargo has to watch, so that the types of this package are generated again when they change.
@@ -88,8 +104,18 @@ fn find_packages(manifest_dir: &Path) -> (&Path, Vec<PathBuf>) {
 /// new folders see [`source_fingerprint`].
 pub(crate) fn watched_paths(manifest_dir: &Path) -> Vec<PathBuf> {
     let (server_dir, packages) = find_packages(manifest_dir);
-    let schema_dirs = packages.iter().map(|package| package.join("schema")).filter(|schema_dir| schema_dir.is_dir());
-    schema_dirs.chain([server_dir.join("Cargo.toml")]).filter(|path| path.exists()).collect()
+    let mut watched = vec![];
+    for package in packages {
+        let schema_dir = package.join("schema");
+        if schema_dir.is_dir() {
+            watched.push(schema_dir);
+        }
+    }
+    let manifest = server_dir.join("Cargo.toml");
+    if manifest.exists() {
+        watched.push(manifest);
+    }
+    watched
 }
 
 /// What to put in front of a file of `package`, so that its path starts at the folder of the package that is
