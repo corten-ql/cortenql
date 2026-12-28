@@ -13,7 +13,12 @@ use cortenql_conformance_model::gen::exclusion::shows;
 use cortenql_conformance_model::gen::{self, Draw, GenConfig};
 use cortenql_conformance_model::normalize::{compare, compare_parts};
 use cortenql_conformance_model::reference;
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::query_size::Measure;
 use futures_util::future::join_all;
+
+/// An operation with more fragments with `@defer` is refused, see `site/src/concepts/limits.md`.
+const MAX_DEFERRED_FRAGMENTS: usize = 100;
 
 fn config() -> GenConfig {
     GenConfig {
@@ -111,7 +116,8 @@ fn on_threads(case: &Case, variants: Vec<Case>) -> Result<(), String> {
     })
 }
 
-/// The document with `@defer` in some places. At the root of a mutation that is not allowed.
+/// The document with `@defer` in some places, and how many deferred fragments an operation of it has. At the root of a
+/// mutation that is not allowed.
 fn with_defer(case: &Case, draw: &mut Draw) -> (String, usize) {
     let mut document = Document::parse(case.operation.to_document(), "case").expect("the case is valid");
     let mut count = 0;
@@ -129,7 +135,14 @@ fn with_defer(case: &Case, draw: &mut Draw) -> (String, usize) {
         };
         defer(selections, is_root, &mut count, draw);
     }
-    (document.to_string(), count)
+    (document.to_string(), deferred_fragments(&document))
+}
+/// The most of one operation. A fragment counts wherever it is spread, so this can be more than what the text has.
+fn deferred_fragments(document: &Document) -> usize {
+    let fragments = FragmentDefinitions::of_document(document);
+    let mut measure = Measure::new(&fragments);
+    let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+    operations.map(|operation| measure.selections(&operation.selection_set).deferred_fragments).max().unwrap_or(0)
 }
 fn defer(selections: &mut [Selection], is_root: bool, count: &mut usize, draw: &mut Draw) {
     let directive = |chance: f64, count: &mut usize, draw: &mut Draw| {
@@ -173,8 +186,8 @@ fn deferred_parts() {
     let judge = |case: &Case, number: u64| {
         let mut draw = Draw::new(number);
         let expected = reference::execute(case);
-        let (document, count) = with_defer(case, &mut draw);
-        if expected.is_too_large() || count == 0 {
+        let (document, deferred_fragments) = with_defer(case, &mut draw);
+        if expected.is_too_large() || !(1..=MAX_DEFERRED_FRAGMENTS).contains(&deferred_fragments) {
             return Ok(vec![]);
         }
         let payloads = draw.below(3);
