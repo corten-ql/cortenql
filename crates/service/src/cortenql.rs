@@ -30,14 +30,14 @@ use crate::schema_registry::SchemaNotFoundException;
 /// Upstream also has entry points for graphql-java, and runs requests on an executor that is
 /// configured. Here they run wherever the caller polls them.
 ///
-/// ```ignore
-/// async fn create_cortenql() -> Result<CortenQL> {
-///     let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
+/// ```no_run
+/// # use cortenql::prelude::*;
+/// async fn create(schema: SchemaConfiguration, resolvers: Resolvers) -> Result<CortenQL> {
 ///     let builder = CortenQL::builder().with_schema_configuration(schema);
-///     builder.with_modules(load_modules([resolvers::module()?])?).build().await
+///     builder.with_modules(load_modules([resolvers])?).build().await
 /// }
 ///
-/// async fn run(cortenql: &CortenQL, query: &str) -> Result<Map<String, Value>> {
+/// async fn run(cortenql: &CortenQL, query: &str) -> Result<serde_json::Map<String, serde_json::Value>> {
 ///     let result = cortenql.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
 ///     Ok(result.to_specification())
 /// }
@@ -94,7 +94,14 @@ impl CortenQL {
     /// The future does nothing until it is polled, and runs wherever the caller polls it. To run it on another
     /// task or runtime, spawn the future there.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use cortenql::prelude::*;
+    /// # struct Request {
+    /// #     query: String,
+    /// #     variables: Option<serde_json::Map<String, serde_json::Value>>,
+    /// #     operation_name: Option<String>,
+    /// # }
+    /// # async fn example(cortenql: CortenQL, request: Request) -> Result<()> {
     /// let mut input =
     ///     ExecutionInput::builder().operation_text(request.query).variables(request.variables.unwrap_or_default());
     /// if let Some(name) = request.operation_name {
@@ -102,6 +109,8 @@ impl CortenQL {
     /// }
     /// let result = cortenql.execute(input.build()?, &SchemaId::Base).await?;
     /// let response: serde_json::Map<String, serde_json::Value> = result.to_specification();
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn execute(
         &self,

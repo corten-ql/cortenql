@@ -11,13 +11,26 @@
 //! - [`api::execution_result`]: the results, with `to_specification()` for the response as JSON.
 //! - [`graphiql_html`]: the GraphiQL IDE as a page to serve.
 //!
-//! ```ignore
-//! let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
+//! ```
+//! # use cortenql::prelude::*;
+//! # mod schema {
+//! #     cortenql::schema!("../cortenql/schema/greetings.graphqls");
+//! # }
+//! # #[resolver]
+//! # async fn greeting(_: FieldContext<schema::query::Greeting>) -> FieldResult<schema::query::Greeting> {
+//! #     Ok("Hello, World!".into())
+//! # }
+//! # #[tokio::main(flavor = "current_thread")]
+//! # async fn main() -> Result<()> {
+//! let schema = SchemaConfiguration::from_sdl("extend type Query { greeting: String! @resolver }");
 //! let builder = CortenQL::builder().with_schema_configuration(schema);
-//! let cortenql = builder.with_modules(load_modules([resolvers::module()?])?).build().await?;
+//! let cortenql = builder.with_modules(load_modules([resolvers!("greetings")?])?).build().await?;
 //!
 //! let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
-//! println!("{:?}", result.to_specification());
+//! let response = serde_json::to_string(&result.to_specification()).unwrap();
+//! assert_eq!(r#"{"data":{"greeting":"Hello, World!"}}"#, response);
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! [`CortenQL::builder`]: cortenql::CortenQL::builder

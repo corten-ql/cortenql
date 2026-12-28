@@ -47,12 +47,24 @@ type ModuleSource = Arc<dyn Fn(&Services) -> Result<Vec<ModuleResolvers>, Throwa
 ///
 /// Upstream reads some of the settings from a flag manager.
 ///
-/// ```ignore
+/// ```
+/// # use cortenql::prelude::*;
+/// # mod schema {
+/// #     cortenql::schema!("../cortenql/schema/greetings.graphqls");
+/// # }
+/// # #[resolver]
+/// # async fn greeting(_: FieldContext<schema::query::Greeting>) -> FieldResult<schema::query::Greeting> {
+/// #     Ok("Hello, World!".into())
+/// # }
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<()> {
 /// let cortenql = CortenQL::builder()
-///     .with_schema_configuration(SchemaConfiguration::from_sdl(include_str!("../schema.graphqls")))
-///     .with_modules(load_modules([resolvers::module()?])?)
+///     .with_schema_configuration(SchemaConfiguration::from_sdl("extend type Query { greeting: String! @resolver }"))
+///     .with_modules(load_modules([resolvers!("greetings")?])?)
 ///     .build()
 ///     .await?;
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone)]
 pub struct CortenQLBuilder {
@@ -119,8 +131,13 @@ impl CortenQLBuilder {
     /// Only for modules that are made by `module!`, and `build` fails if none of them needs the service. The resolvers
     /// of a module that is put together by hand have theirs from `resolvers!`.
     ///
-    /// ```ignore
-    /// let service = compose([accounts::module(), posts::module()])?.provide(database).build().await?;
+    /// ```no_run
+    /// # use cortenql::prelude::*;
+    /// # struct Database;
+    /// # async fn example(accounts: Module, posts: Module, database: std::sync::Arc<Database>) -> Result<()> {
+    /// let service = compose([accounts, posts])?.provide(database).build().await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn provide<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
         self.services = self.services.with(service);

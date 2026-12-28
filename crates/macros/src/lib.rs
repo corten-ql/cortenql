@@ -114,10 +114,11 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// `impl` of the trait calls the function, and adds an entry to a list that the linker collects, with the path of the
 /// Rust module, so that `resolvers!` can take the resolvers of its module.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));
 /// #[resolver]
-/// async fn greeting(_: FieldContext<query::Greeting>) -> FieldResult<query::Greeting> {
-///     Ok(Some("Hello, World!".into()))
+/// async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
+///     Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
 /// }
 ///
 /// // Needs two other fields of the user:
@@ -134,6 +135,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 ///     let id = database.add(&input.firstname()?, &input.lastname()?);
 ///     ctx.node_ref(&GlobalID::new(id))
 /// }
+/// # fn main() {}
 /// ```
 ///
 /// A generic function is a compile error. For a generic resolver, implement one of the traits in
@@ -156,14 +158,17 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// the type does not have, and two fragments with one name in different constants of a module, are found when the
 /// service starts, also if no resolver uses the fragment. So is a mistake in another value, such as `concat!`.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));
 /// #[fragment]
-/// const CHARACTER_IDENTITY_FIELDS: &str = "fragment CharacterIdentityFields on Character { name birthYear }";
+/// const USER_NAMES: &str = "fragment UserNames on User { firstname lastname }";
 ///
-/// #[resolver(object = "fragment _ on Character { ...CharacterIdentityFields }")]
-/// async fn display_name(ctx: FieldContext<character::DisplayName>) -> FieldResult<character::DisplayName> {
-///     ctx.object_value().await?.name_or_throw()
+/// #[resolver(object = "fragment _ on User { ...UserNames }")]
+/// async fn full_name(ctx: FieldContext<user::FullName>) -> FieldResult<user::FullName> {
+///     let user = ctx.object_value().await?;
+///     Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
 /// }
+/// # fn main() {}
 /// ```
 #[proc_macro_attribute]
 pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
@@ -191,23 +196,39 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// `async`, because modules are put together before anything runs: what needs to wait, such as a database connection,
 /// is made by the app and given with `provide`.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));
+/// # use std::sync::atomic::{AtomicU32, Ordering};
+/// # struct Greeter {
+/// #     visits: Arc<Visits>,
+/// #     names: Arc<Vec<String>>,
+/// # }
+/// # impl Greeter {
+/// #     fn greet(&self, name: &str) -> Result<String> {
+/// #         let count = self.visits.0.fetch_add(1, Ordering::Relaxed);
+/// #         Ok(format!("{name} is visitor {count}, known: {}", self.names.iter().any(|known| known == name)))
+/// #     }
+/// # }
 /// #[provide]
 /// #[derive(Default)]
-/// pub struct Characters(Mutex<BTreeMap<u32, Character>>);
+/// struct Visits(AtomicU32);
 ///
 /// #[provide]
-/// fn films() -> FilmsById {
-///     BTreeMap::from([("1", Film { title: "A New Hope" })])
+/// fn names() -> Vec<String> {
+///     vec!["Luke".into(), "Leia".into()]
 /// }
 ///
+/// // Made of the two services above:
 /// #[provide]
-/// fn cast(characters: Arc<Characters>, films: Arc<FilmsById>) -> Cast {
-///     Cast::of(&characters, &films)
+/// fn greeter(visits: Arc<Visits>, names: Arc<Vec<String>>) -> Greeter {
+///     Greeter { visits, names }
 /// }
 ///
 /// #[resolver]
-/// async fn all_characters(ctx: FieldContext<query::AllCharacters>, characters: &Characters) -> FieldResult<query::AllCharacters> { ... }
+/// async fn greet(ctx: FieldContext<query::Greet>, greeter: &Greeter) -> FieldResult<query::Greet> {
+///     greeter.greet(&ctx.arguments().name()?).map(Some)
+/// }
+/// # fn main() {}
 /// ```
 #[proc_macro_attribute]
 pub fn provide(arguments: TokenStream, item: TokenStream) -> TokenStream {

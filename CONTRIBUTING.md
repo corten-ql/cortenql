@@ -59,7 +59,9 @@ UPDATE_GENERATED=1 cargo test -p cortenql_codegen
 
 ## Examples in the documentation of the code
 
-`cargo test` compiles the examples in the comments of `cortenql_errors` and `cortenql_module`, so an example that no longer fits the code fails. Those of `cortenql_module` include `testdata/examples.rs` in a hidden line, a line that starts with `# `. That file has the schema and the services that they use. Do not mark an example there as `ignore`. The examples of the other packages are not compiled yet.
+`cargo test` compiles the examples in the comments, so an example that no longer fits the code fails. Lines that start with `# ` are compiled but not shown. Examples that need a schema include `crates/module/testdata/examples.rs` in such a line. That file has the schema and the services that they share.
+
+Mark an example as `ignore` only if it cannot be compiled, because it shows several files or needs a library that the package does not have.
 
 ## The documentation site
 

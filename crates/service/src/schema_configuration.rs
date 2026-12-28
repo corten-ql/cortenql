@@ -13,12 +13,18 @@ use cortenql_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 /// A request chooses a schema with the `SchemaId` that [`schema_id`](Self::schema_id) returns: `SchemaId::Base`
 /// for [`Base`](Self::Base), or `SchemaId::scoped` with the same ID and scopes.
 ///
-/// ```ignore
+/// ```no_run
+/// # use cortenql::prelude::*;
+/// # const SCHEMA: &str = "";
+/// # fn example() -> Result<SchemaConfiguration> {
+/// # Ok(
 /// SchemaConfiguration::from_sdl(SCHEMA).with_scopes([
 ///     ScopeConfig::scoped("CUSTOMER_API", ["USER"])?,
 ///     ScopeConfig::scoped("ADMIN_API", ["ADMIN"])?,
 ///     ScopeConfig::scoped("INTERNAL_API", ["USER", "ADMIN"])?,
 /// ])
+/// # )
+/// # }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScopeConfig {
@@ -74,15 +80,20 @@ pub(crate) enum SchemaSource {
 ///
 /// Upstream also has a deprecated way to add prebuilt schemas later.
 ///
-/// ```ignore
+/// ```no_run
+/// # use cortenql::prelude::*;
+/// # const SCHEMA: &str = "";
+/// # fn example() -> Result<()> {
 /// // One schema for all clients:
-/// let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
+/// let schema = SchemaConfiguration::from_sdl(SCHEMA);
 ///
 /// // Different schemas for different clients:
 /// let schema = SchemaConfiguration::from_sdl(SCHEMA).with_scopes([
 ///     ScopeConfig::scoped("CUSTOMER_API", ["USER"])?,
 ///     ScopeConfig::scoped("ADMIN_API", ["ADMIN"])?,
 /// ]);
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone)]
 pub struct SchemaConfiguration {

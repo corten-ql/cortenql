@@ -77,9 +77,9 @@ macro_rules! module {
 ///
 /// Normally made by [`module!`](crate::module!). [`Module::new`] is for a module that is not a package of its own:
 ///
-/// ```ignore
+/// ```no_run
 /// mod generated {
-///     cortenql::schema!("schemas/characters.graphqls");
+///     cortenql::schema!("tests/schema/characters.graphqls");
 /// }
 ///
 /// pub fn characters() -> cortenql::Result<cortenql::Module> {
@@ -179,8 +179,12 @@ impl Module {
 /// which makes the resolvers: a service that a resolver needs and that is not there, a definition that two modules both
 /// have, a field that has two resolvers, and a field with `@resolver` that nobody resolves.
 ///
-/// ```ignore
-/// let service = compose([characters::module(), planets::module()])?.build().await?;
+/// ```no_run
+/// # use cortenql::prelude::*;
+/// # async fn example(characters: Module, planets: Module) -> Result<()> {
+/// let service = compose([characters, planets])?.build().await?;
+/// # Ok(())
+/// # }
 /// ```
 pub fn compose(modules: impl IntoIterator<Item = Module>) -> Result<CortenQLBuilder> {
     let modules: Vec<_> = modules.into_iter().collect();
