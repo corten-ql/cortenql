@@ -37,27 +37,39 @@ where
 {
     let mut results: Vec<_> = inputs.iter().map(|_| None).collect();
     let groups = partition_by_unique_key(inputs.into_iter().enumerate(), |(_, input)| input.internal_id.clone());
-    let (invoke, unwrap) = (&invoke, &unwrap);
-    let groups = groups.into_iter().map(|group| async move {
-        let contexts: Vec<_> = group.iter().map(|(_, input)| input.context.clone()).collect();
-        let values = handle_module_errors_result_async(type_name, async {
-            check_contexts(&contexts, invoke(contexts.clone()).await?, type_name)
-        });
-        let values = values.await;
-        let indices = group.into_iter().map(|(index, _)| index);
-        match values {
-            Ok(values) => indices.zip(values.into_iter().map(unwrap)).collect::<Vec<_>>(),
-            Err(error) => indices.map(|index| (index, Err(error.clone()))).collect(),
-        }
-    });
-    for (index, result) in join_all(groups).await.into_iter().flatten() {
+    let batches = groups.into_iter().map(|group| execute_group(group, type_name, &invoke, &unwrap));
+    for (index, result) in join_all(batches).await.into_iter().flatten() {
         results[index] = Some(result);
     }
     results.into_iter().map(|result| result.expect("every input is in a group")).collect()
 }
 
-/// The values in the order of the contexts.
-fn check_contexts<C: Eq + Hash + Debug, V>(
+/// Calls the batch function for inputs that all have another ID. Gives the result of each input with its index.
+async fn execute_group<C, V, R, F>(
+    group: Vec<(usize, NodeBatchContext<C>)>,
+    type_name: &str,
+    invoke: &impl Fn(Vec<C>) -> F,
+    unwrap: &impl Fn(V) -> Result<R, Throwable>,
+) -> Vec<(usize, Result<R, Throwable>)>
+where
+    C: Clone + Eq + Hash + Debug,
+    F: Future<Output = Result<IndexMap<C, V>, Throwable>>,
+{
+    let contexts: Vec<_> = group.iter().map(|(_, input)| input.context.clone()).collect();
+    let values = handle_module_errors_result_async(type_name, async {
+        let values = invoke(contexts.clone()).await?;
+        values_in_order(&contexts, values, type_name)
+    })
+    .await;
+    let indices = group.into_iter().map(|(index, _)| index);
+    match values {
+        Ok(values) => indices.zip(values.into_iter().map(unwrap)).collect(),
+        Err(error) => indices.map(|index| (index, Err(error.clone()))).collect(),
+    }
+}
+
+/// The values in the order of the contexts. Fails if there is not exactly one value for each context.
+fn values_in_order<C: Eq + Hash + Debug, V>(
     contexts: &[C],
     values: IndexMap<C, V>,
     type_name: &str,

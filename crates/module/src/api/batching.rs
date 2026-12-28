@@ -99,21 +99,37 @@ where
     for context in contexts {
         groups.entry(group_by(&context.selections())?).or_default().push(context);
     }
-    let resolve = &resolve;
-    let results = groups.into_iter().map(|(key, contexts)| async move {
-        let selections = SelectionSet::any(contexts.iter().map(|context| context.selections()));
-        let group = Group { contexts: contexts.clone(), key, selections };
-        let results = result_of_module_call_async(async { resolve(group).await }).await;
-        let allowed: HashSet<_> = contexts.iter().collect();
-        let results = results.and_then(|results| {
-            if results.keys().all(|context| allowed.contains(context)) {
-                Ok(results)
-            } else {
-                let message = "Batch group returned a context that was not a member of that group";
-                Err(IllegalArgumentException(message.into()).into())
-            }
-        });
-        results.unwrap_or_else(|error| contexts.into_iter().map(|context| (context, Err(error.clone()))).collect())
-    });
+    let results = groups.into_iter().map(|(key, contexts)| resolve_group(key, contexts, &resolve));
     Ok(join_all(results).await.into_iter().flatten().collect())
+}
+
+/// Calls `resolve` for one group. If that fails, the failure is the result for each context of the group.
+async fn resolve_group<T: SelectiveNode, K, F>(
+    key: K,
+    contexts: Vec<NodeContext<T>>,
+    resolve: &impl Fn(Group<T, K>) -> F,
+) -> NodeResults<T>
+where
+    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+{
+    let selections = SelectionSet::any(contexts.iter().map(|context| context.selections()));
+    let group = Group { contexts: contexts.clone(), key, selections };
+    let results = result_of_module_call_async(async { resolve(group).await }).await;
+    match results.and_then(|results| check_members(&contexts, results)) {
+        Ok(results) => results,
+        Err(error) => contexts.into_iter().map(|context| (context, Err(error.clone()))).collect(),
+    }
+}
+
+/// Fails if there is a result for a context that is not in the group.
+fn check_members<T: SelectiveNode>(
+    contexts: &[NodeContext<T>],
+    results: NodeResults<T>,
+) -> Result<NodeResults<T>, Throwable> {
+    let members: HashSet<_> = contexts.iter().collect();
+    if !results.keys().all(|context| members.contains(context)) {
+        let message = "Batch group returned a context that was not a member of that group";
+        return Err(IllegalArgumentException(message.into()).into());
+    }
+    Ok(results)
 }
