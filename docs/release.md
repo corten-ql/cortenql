@@ -44,7 +44,7 @@ To raise the version:
 
 1. Change `version` in `[workspace.package]` and the eight `version = "=..."` entries in `[workspace.dependencies]` of the root `Cargo.toml`.
 2. Run `cargo check --workspace` to update `Cargo.lock`, and search the repository for the old version. `cortenql = "0.2"` in the documents changes only with the second number.
-3. Give the changes a heading with the version and the date in `CHANGELOG.md`.
+3. Give the changes a heading with the version and the date in `CHANGELOG.md`. Below it, before the details, say in a few lines what is new and what a service has to change, with the old and the new name of what was renamed.
 4. Merge that, and rehearse on the merged commit.
 
 ## Publishing
