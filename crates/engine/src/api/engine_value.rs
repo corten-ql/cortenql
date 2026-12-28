@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::api::engine_object_data::{EngineObjectData, NodeReference, RootFieldReference, SyncEngineObjectData};
+use crate::api::engine_object_data::{
+    EngineObject, EngineObjectData, NodeReference, RootFieldReference, SyncEngineObjectData,
+};
 
 /// A value produced by a resolver or read from an object. Kotlin uses `Any?` for these.
 /// Cheap to clone, except for large JSON scalars.
@@ -23,9 +25,9 @@ pub enum EngineValue {
     /// An object, whose fields may still be resolving.
     Object(Arc<dyn EngineObjectData>),
     /// A node that the engine resolves by its global ID when its fields are needed.
-    NodeReference(Arc<dyn NodeReference>),
+    NodeReference(Arc<NodeReference>),
     /// A root field that the engine resolves when the value is needed.
-    RootFieldReference(Arc<dyn RootFieldReference>),
+    RootFieldReference(Arc<RootFieldReference>),
     /// A value only its module understands. Its fields must have resolvers.
     Opaque(Arc<dyn Any + Send + Sync>),
 }

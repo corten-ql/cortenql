@@ -18,7 +18,7 @@ use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, Node
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
-use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
+use crate::runtime::object_data::lazy::NodeReference;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::NodeResolverDispatcher;
 use crate::runtime::select::create_selections_from_text;
@@ -55,7 +55,7 @@ impl NodeResolverExecutor for Resolver {
 }
 
 struct Node {
-    data: Arc<NodeEngineObjectDataImpl>,
+    data: Arc<NodeReference>,
     context: EngineExecutionContextImpl,
 }
 const SDL: &str = "type Query { empty: Int } type Test { id: ID! name: String age: Int nickname: String }";
@@ -74,7 +74,7 @@ impl Node {
     fn with(registry: DispatcherRegistry) -> Self {
         let context = EngineExecutionContextImpl::new(Setup::new(SDL).request_state());
         let object_type = context.full_schema().schema().get_object("Test").unwrap().clone();
-        Self { data: Arc::new(NodeEngineObjectDataImpl::new("testID", object_type, Arc::new(registry), None)), context }
+        Self { data: Arc::new(NodeReference::new("testID", object_type, Arc::new(registry), None)), context }
     }
     fn selections(&self, field: &str) -> Arc<dyn EngineSelectionSet> {
         create_selections_from_text(self.context.full_schema(), "Test", field, Default::default()).unwrap()

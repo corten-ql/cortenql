@@ -12,6 +12,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
+pub use crate::runtime::object_data::lazy::{NodeReference, RootFieldReference};
 
 /// An object type of a schema. Cheap to clone.
 pub type GraphQLObjectType = Node<ObjectType>;
@@ -98,18 +99,4 @@ pub trait SyncEngineObjectData: EngineObjectData {
     }
     /// The selections that this object has.
     fn get_selections(&self) -> Result<Vec<String>, Throwable>;
-}
-
-/// A reference to a node. It gives access to the ID, but not to the fields.
-pub trait NodeReference: EngineObject {
-    /// The serialized global ID.
-    fn id(&self) -> &str;
-}
-
-/// A reference to a root field that is not resolved yet.
-pub trait RootFieldReference: EngineObject {
-    /// From the root type to the field, such as `["_factories", "translatedText", "create"]`.
-    fn root_field_path(&self) -> &[String];
-    /// The arguments of the root field.
-    fn args(&self) -> &JsonMap;
 }

@@ -61,7 +61,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
 
     /// A reference to the node with this serialized global ID. Its fields are resolved by the node
     /// resolver of the type when the engine needs them.
-    fn create_node_reference(&self, id: &str, object_type: &GraphQLObjectType) -> Arc<dyn NodeReference>;
+    fn create_node_reference(&self, id: &str, object_type: &GraphQLObjectType) -> Arc<NodeReference>;
 
     /// A reference to a root field that the engine resolves when it is needed. The path starts at
     /// the query type, such as `["foo", "myRootField"]`.
@@ -70,7 +70,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         root_field_path: Vec<String>,
         object_type: &GraphQLObjectType,
         args: JsonMap,
-    ) -> Arc<dyn RootFieldReference>;
+    ) -> Arc<RootFieldReference>;
 
     /// This context if it belongs to a batch. See
     /// [`invocation_context_for`](crate::api::batch_execution_context::invocation_context_for).
