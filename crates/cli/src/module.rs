@@ -233,10 +233,9 @@ fn dependencies(manifest: &DocumentMut) -> Vec<(&str, Option<&str>)> {
     found
 }
 
-/// The source of the app with the module as the first one in `compose([..])`. Nothing if the call is not there, or if
-/// there are several calls, because only the author knows which one is the service.
-/// The first place is the only one that needs no look at what else is in the list.
-fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
+/// Where the list of `compose([..])` starts in the source of the app, after its bracket. Nothing if the call is not
+/// there, or if there are several calls, because only the author knows which one is the service.
+fn start_of_compose_list(source: &str) -> Option<usize> {
     let mut calls = ComposeCalls(Vec::new());
     calls.visit_file(&syn::parse_file(source).ok()?);
     let [Some(bracket)] = &calls.0[..] else { return None };
@@ -244,7 +243,13 @@ fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
     if source.get(bracket.clone()) != Some("[") {
         return None;
     }
-    let (before, after) = source.split_at(bracket.end);
+    Some(bracket.end)
+}
+
+/// The source of the app with the module as the first one in `compose([..])`. Nothing if there is no such list that the
+/// module can be added to. The first place is the only one that needs no look at what else is in the list.
+fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
+    let (before, after) = source.split_at(start_of_compose_list(source)?);
     let is_empty = after.trim_start().starts_with(']');
     let comma = if is_empty { "" } else { "," };
     let module = format!("{crate_name}::module(){comma}");
