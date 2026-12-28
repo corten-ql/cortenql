@@ -44,13 +44,18 @@ pub fn replace(mut file: &File, path: &Path, text: &str) -> Result<()> {
         .map_err(|error| format!("cannot write {}: {error}", path.display()).into())
 }
 
-/// Creates a folder with these files, each a path in it and a text. The folder must not be there yet, and it is not
-/// there either if this fails.
-pub fn write_new(folder: &Path, files: &[(String, String)]) -> Result<()> {
+/// Refuses a folder that is already there.
+pub fn check_is_new(folder: &Path) -> Result<()> {
     // A link counts too, also one that leads nowhere.
     if folder.symlink_metadata().is_ok() {
         return Err(format!("{} is already there", folder.display()).into());
     }
+    Ok(())
+}
+
+/// Creates a folder with these files, each a path in it and a text. If this fails, the folder is removed, so
+/// [`check_is_new`] must have accepted it.
+pub fn write_new(folder: &Path, files: &[(String, String)]) -> Result<()> {
     let written = files.iter().try_for_each(|(path, text)| write(&folder.join(path), text));
     if written.is_err() {
         let _ = fs::remove_dir_all(folder);
