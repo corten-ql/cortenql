@@ -22,6 +22,7 @@
 //! - [`ast_node::parse_document`] parses an executable document, and [`ast_node::AstNode`] gives a uniform
 //!   view of its nodes.
 //! - [`validation::validate_document`] checks a document against a schema.
+//! - [`query_size::Measure`] says how large a query is.
 //! - [`selections_parser`] and [`parsed_selections::ParsedSelections`] handle the selections that resolvers
 //!   declare, in shorthand, fragment or operation form.
 //! - [`query_traverser::traverse_query`] walks selections together with their schema types;
@@ -42,6 +43,7 @@ pub mod graphql_schema;
 pub mod ids;
 pub mod masked_set;
 pub mod parsed_selections;
+pub mod query_size;
 pub mod query_traverser;
 pub mod scalars;
 pub mod schema;

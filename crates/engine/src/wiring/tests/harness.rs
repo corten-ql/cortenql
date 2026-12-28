@@ -736,6 +736,10 @@ impl Module {
         change(&mut self.config);
         self
     }
+    /// Accepts queries of any size, up to what the engine itself can execute.
+    pub fn any_query_size(self) -> Self {
+        self.config(|config| (config.query_limits.max_fields, config.query_limits.max_depth) = (usize::MAX, usize::MAX))
+    }
     pub fn engine(self) -> Runner {
         let schema = self.schema.clone();
         self.engine_for(schema)

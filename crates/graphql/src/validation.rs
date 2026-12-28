@@ -2,7 +2,7 @@
 //! `OperationValidator`, with the same messages.
 //!
 //! Viaduct turns off the limits of graphql-java on the size of queries and on introspection, so these are left out.
-//! In their place there are [`MAX_SELECTION_DEPTH`] and [`MAX_VALIDATION_STEPS`].
+//! In their place there are [`MAX_LEVELS`] and [`MAX_VALIDATION_STEPS`].
 //! The rules for `@defer` are not part of this either, since graphql-java only applies them if incremental
 //! support is enabled in its context, which is never the case during validation.
 //!
@@ -26,6 +26,8 @@ use cortenql_errors::throwable::Throwable;
 use serde_json::Map;
 
 use crate::graphql_schema::GraphQLSchema;
+use crate::parsed_selections::FragmentDefinitions;
+use crate::query_size::{Measure, MAX_LEVELS};
 use crate::scalars::{literal_text, parse_enum_literal, scalar_type};
 use crate::source_location::SourceLocation;
 
@@ -39,18 +41,17 @@ const MAX_ERROR_BYTES: usize = 256 * 1024;
 /// What a location takes in a response, such as `{"line":1,"column":1000}`. A conflict has one for each of its fields.
 const LOCATION_BYTES: usize = 25;
 
-/// How deeply selections can be nested, with fragments where they are spread.
-///
-/// Upstream has no limit. On the JVM a query that is too deep fails with a `StackOverflowError`, but
-/// here it would end the process. Queries of real clients nest less than 50.
-pub const MAX_SELECTION_DEPTH: usize = 250;
-
 /// How much work the validation of one document may take, about one step for each selection that it looks at.
 ///
 /// The rules look at a selection again for each operation that uses it, and for each combination of fields that end up
 /// in the same place of the response. Large queries of real clients take some ten thousand steps, but one of a few
 /// kilobytes can be written to take billions. graphql-java has limits too, which upstream turns off.
 pub const MAX_VALIDATION_STEPS: usize = 1_000_000;
+
+/// What a client is told about a query that nests too much. The limits are in the documentation.
+pub const TOO_DEEP: &str = "The query is nested too deeply.";
+/// What a client is told about a query that asks for too much.
+pub const TOO_LARGE: &str = "The query is too large.";
 
 /// The kind of a [`ValidationError`].
 ///
@@ -127,21 +128,17 @@ pub enum ValidationErrorType {
     UniqueObjectFieldName,
     /// A mutation or subscription is sent to a schema that has no such root type.
     UnknownOperation,
-    /// Selections are nested more deeply than [`MAX_SELECTION_DEPTH`]. Then this is the only error.
-    MaxQueryDepthExceeded,
-    /// Validation took more than [`MAX_VALIDATION_STEPS`]. Then this is the only error.
-    MaxValidationStepsExceeded,
-    /// An operation selects more fields than the engine allows.
-    MaxQueryFieldsExceeded,
-    /// A question about the schema whose answer would be much larger than the schema.
-    BadFaithIntrospection,
+    /// See [`ValidationError::too_deep`].
+    TooDeep,
+    /// See [`ValidationError::too_large`].
+    TooLarge,
     /// A question about the schema, although the engine does not allow any.
     IntrospectionDisabled,
 }
 impl ValidationErrorType {
     /// Whether the document is too large to be checked, so that nobody knows what else is wrong with it.
     pub fn is_limit(self) -> bool {
-        matches!(self, Self::MaxQueryDepthExceeded | Self::MaxValidationStepsExceeded)
+        matches!(self, Self::TooDeep | Self::TooLarge)
     }
 }
 impl fmt::Display for ValidationErrorType {
@@ -167,91 +164,32 @@ impl ValidationError {
     pub fn new(error_type: ValidationErrorType, message: impl Into<String>) -> Self {
         Self { error_type, message: message.into(), locations: Vec::new(), query_path: Vec::new() }
     }
+    /// The only error of a document that nests too many fields or fragments.
+    pub fn too_deep() -> Self {
+        Self::new(ValidationErrorType::TooDeep, TOO_DEEP)
+    }
+    /// The only error of a document that asks for too much, or that takes too long to check.
+    pub fn too_large() -> Self {
+        Self::new(ValidationErrorType::TooLarge, TOO_LARGE)
+    }
 }
 
 /// All mistakes in a document, in the order graphql-java finds them.
 ///
 /// An empty list means the document is valid. At most [`MAX_VALIDATION_ERRORS`] errors are returned. A
-/// document that nests selections more deeply than [`MAX_SELECTION_DEPTH`] gets that one error and is not
+/// document that nests selections more deeply than [`MAX_LEVELS`] gets that one error and is not
 /// checked further, and neither is one that takes more than [`MAX_VALIDATION_STEPS`].
 pub fn validate_document(schema: &GraphQLSchema, document: &Document) -> Vec<ValidationError> {
-    if let Some(depth) = excessive_depth(document) {
-        let message = format!("Query depth {depth} exceeds maximum allowed depth {MAX_SELECTION_DEPTH}");
-        return vec![ValidationError::new(ValidationErrorType::MaxQueryDepthExceeded, message)];
+    let fragments = FragmentDefinitions::of_document(document);
+    let mut measure = Measure::new(&fragments);
+    let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+    if operations.any(|operation| measure.selections(&operation.selection_set).levels > MAX_LEVELS) {
+        return vec![ValidationError::too_deep()];
     }
     let mut validator = Validator::new(schema, document);
     // An `Err` only says that validation stopped early, and the last error says why.
     let _ = validator.check_document();
     validator.errors
-}
-
-/// The depth of the deepest operation, if it is over the limit. Does not recurse through fragments.
-fn excessive_depth(document: &Document) -> Option<usize> {
-    /// The depth, and the spreads with the depth they are at.
-    fn measure(selections: &[Selection]) -> (usize, Vec<(&Name, usize)>) {
-        let (mut deepest, mut spreads, mut pending) = (0, Vec::new(), vec![(selections, 1)]);
-        while let Some((selections, depth)) = pending.pop() {
-            deepest = deepest.max(depth);
-            for selection in selections {
-                match selection {
-                    Selection::Field(field) if field.selection_set.is_empty() => {}
-                    Selection::Field(field) => pending.push((&field.selection_set, depth + 1)),
-                    Selection::InlineFragment(fragment) => pending.push((&fragment.selection_set, depth + 1)),
-                    Selection::FragmentSpread(spread) => spreads.push((&spread.fragment_name, depth)),
-                }
-            }
-        }
-        (deepest, spreads)
-    }
-    let fragments = fragments_by_name(document);
-    let measured: HashMap<&Name, _> =
-        fragments.iter().map(|(name, fragment)| (*name, measure(&fragment.selection_set))).collect();
-    // Circular fragments are visited once. They are at most as deep as all fragments together.
-    let all_fragments: usize = measured.values().map(|(depth, _)| depth).sum();
-    let operations: Vec<_> = document
-        .definitions
-        .iter()
-        .filter_map(Definition::as_operation_definition)
-        .map(|operation| measure(&operation.selection_set))
-        .collect();
-    let deepest_operation = operations.iter().map(|(depth, _)| *depth).max()?;
-    if deepest_operation + all_fragments <= MAX_SELECTION_DEPTH {
-        return None;
-    }
-
-    // Children before parents, with an explicit stack.
-    let mut depths: HashMap<&Name, usize> = HashMap::new();
-    let mut open: HashSet<&Name> = HashSet::new();
-    for root in measured.keys() {
-        let mut stack = vec![(*root, 0)];
-        while let Some((name, next)) = stack.pop() {
-            if next == 0 && (depths.contains_key(name) || !open.insert(name)) {
-                continue;
-            }
-            let (own, spreads) = &measured[name];
-            match spreads.get(next) {
-                Some((child, _)) => {
-                    stack.push((name, next + 1));
-                    if open.contains(child) {
-                        return Some(deepest_operation + all_fragments);
-                    }
-                    if measured.contains_key(child) && !depths.contains_key(child) {
-                        stack.push((child, 0));
-                    }
-                }
-                None => {
-                    let nested = spreads.iter().filter_map(|(child, at)| Some(at + depths.get(child)?)).max();
-                    depths.insert(name, nested.unwrap_or(0).max(*own));
-                    open.remove(name);
-                }
-            }
-        }
-    }
-    let depth = operations.iter().map(|(own, spreads)| {
-        let nested = spreads.iter().filter_map(|(child, at)| Some(at + depths.get(child)?)).max();
-        nested.unwrap_or(0).max(*own)
-    });
-    depth.max().filter(|depth| *depth > MAX_SELECTION_DEPTH)
 }
 
 /// If a name is used twice, the last fragment counts.
@@ -412,10 +350,7 @@ impl<'a> Validator<'a> {
         if self.steps <= MAX_VALIDATION_STEPS {
             return Ok(());
         }
-        let message =
-            "The query is too complex to be checked. Use fewer operations in one document, or fewer fragments \
-                       that select the same fields.";
-        self.errors = vec![ValidationError::new(E::MaxValidationStepsExceeded, message)];
+        self.errors = vec![ValidationError::too_large()];
         Err(Stopped)
     }
 
@@ -1307,7 +1242,7 @@ impl<'a> Validator<'a> {
 /// circles of different lengths have so many combinations of fields that following them would overflow the stack. The
 /// document is refused because of the circles anyway.
 fn is_in_circle(path: &[&Name]) -> bool {
-    path.len() > MAX_SELECTION_DEPTH
+    path.len() > MAX_LEVELS
 }
 fn address(field: &Node<Field>) -> usize {
     std::ptr::from_ref::<Field>(field).addr()

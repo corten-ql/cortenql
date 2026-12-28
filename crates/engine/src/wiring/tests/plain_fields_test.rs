@@ -45,6 +45,7 @@ fn engine(threads: Value, probe: Probe) -> Runner {
         .type_checker("Secret", Checker::denying("denied"))
         .node("Page", NodeResolver::new(load_page))
         .config(|config| config.probe = probe)
+        .any_query_size()
         .engine()
 }
 

@@ -8,9 +8,8 @@
 //! the text of a request can be megabytes long.
 use apollo_compiler::ast::Selection;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::query_size::Measure;
 use sha2::{Digest, Sha256};
-
-use crate::runtime::query_size::Measure;
 
 /// An entry of a cache with its weight.
 #[derive(Clone)]

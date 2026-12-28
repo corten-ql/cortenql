@@ -145,7 +145,7 @@ fn owned_selections_have_a_largest_size() {
         project_owned_selections(&set, &registry(&[]), ResolverType::Field).map(|_| ())
     };
     project(5).unwrap();
-    assert!(project(40).unwrap_err().to_string().contains("More than 50000 fields are needed"));
+    assert!(project(40).unwrap_err().to_string().contains("The query is too large."));
 }
 
 #[test]

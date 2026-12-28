@@ -222,7 +222,7 @@ async fn thousands_of_mutations_run_one_after_the_other() {
     };
     let sdl = "extend type Query { empty: Int } extend type Mutation { like: Int admin: Admin }
         type Admin @namespaceType { like: Int }";
-    let runner = module(sdl).field("Mutation.like", like()).field("Admin.like", like()).engine();
+    let runner = module(sdl).field("Mutation.like", like()).field("Admin.like", like()).any_query_size().engine();
     let likes: String = (0..3_000).map(|index| format!("a{index}: like ")).collect();
     for query in [format!("mutation {{ {likes} }}"), format!("mutation {{ admin {{ {likes} }} }}")] {
         let result = runner.run(&query).await;
