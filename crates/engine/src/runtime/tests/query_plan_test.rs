@@ -13,15 +13,13 @@ use futures_util::future::BoxFuture;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use serde_json::json;
 
+use super::execution_test_helpers::TestResolver;
 use super::mock_registry::MockRegistry;
 use super::{failure, name, plain_schema, schema, select};
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
-use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
@@ -39,7 +37,8 @@ use crate::runtime::query_plan::{
     flatten_index, Field, FragmentSpread, InlineFragment, NoChildPlans, QueryPlan, QueryPlanIndex, Selection,
     SelectionSet, SelectionVariableReference, VariableUse,
 };
-use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, EngineObjectDataFactory, FieldResolverDispatcher};
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 
 /// Such as `Query{x<Query.x:Query{y}> q{z}}`. The plans for a field's resolver and checker are in
 /// angle brackets. `needs[..]` has the plans for the variables, `is[..]` those for type checkers, and
@@ -625,40 +624,14 @@ fn many_cycles_between_implementations() {
     assert!(fixture.describe("{ i { x } }").contains("<A.z:Query{v{v}}>"));
 }
 
-struct MockResolver {
-    is_selective: bool,
-    metadata: ResolverMetadata,
-}
-impl FieldResolverDispatcher for MockResolver {
-    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
-        None
-    }
-    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
-        None
-    }
-    fn is_selective(&self) -> bool {
-        self.is_selective
-    }
-    fn resolver_metadata(&self) -> &ResolverMetadata {
-        &self.metadata
-    }
-    fn resolve<'a>(
-        &'a self,
-        _: Arc<JsonMap>,
-        _: Arc<dyn EngineObjectDataFactory>,
-        _: Arc<dyn EngineObjectDataFactory>,
-        _: Option<Arc<dyn EngineSelectionSet>>,
-        _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
-        unreachable!()
-    }
-}
 /// `Query.q` has a resolver and `Query.s` a selective one.
 fn dispatchers() -> Arc<DispatcherRegistry> {
     let mut registry = DispatcherRegistry::default();
     for (field, is_selective) in [("q", false), ("s", true)] {
-        let resolver = MockResolver { is_selective, metadata: ResolverMetadata::for_mock(field) };
-        registry.field_resolvers.insert(("Query".into(), field.into()), Arc::new(resolver));
+        let mut resolver = TestResolver::new(|_, _| async { unreachable!("only planned") });
+        resolver.is_selective = is_selective;
+        let dispatcher = FieldResolverDispatcher::new(Arc::new(resolver)).unwrap();
+        registry.field_resolvers.insert(("Query".into(), field.into()), Arc::new(dispatcher));
     }
     Arc::new(registry)
 }

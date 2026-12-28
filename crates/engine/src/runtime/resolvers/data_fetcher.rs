@@ -32,8 +32,8 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::object_data::sync::UnreadableException;
-use crate::runtime::resolvers::dispatcher::FieldResolverDispatcher;
 use crate::runtime::resolvers::exception_handler::report;
+use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
@@ -173,7 +173,7 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
     if field_name.starts_with("__") || object_type.name.starts_with("__") {
         return INTROSPECTION.clone();
     }
-    let resolver = |resolver: &Arc<dyn FieldResolverDispatcher>| -> Arc<dyn DataFetcher> {
+    let resolver = |resolver: &Arc<FieldResolverDispatcher>| -> Arc<dyn DataFetcher> {
         Arc::new(ResolverDataFetcher::new(&object_type.name, field_name, resolver.clone()))
     };
     let resolver =

@@ -19,7 +19,8 @@ use crate::runtime::execution::field_helpers::{engine_selection_set, VariableSou
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
-use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher};
+use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
+use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
 
@@ -32,11 +33,11 @@ pub struct ResolverDataFetcher {
     /// The module that the resolver belongs to, if its metadata says so.
     module_name: Option<String>,
     /// The dispatcher of the resolver.
-    dispatcher: Arc<dyn FieldResolverDispatcher>,
+    dispatcher: Arc<FieldResolverDispatcher>,
 }
 impl ResolverDataFetcher {
     /// Creates the fetcher of `type_name.field_name`.
-    pub fn new(type_name: &Name, field_name: &Name, dispatcher: Arc<dyn FieldResolverDispatcher>) -> Self {
+    pub fn new(type_name: &Name, field_name: &Name, dispatcher: Arc<FieldResolverDispatcher>) -> Self {
         let module = dispatcher.resolver_metadata().module_metadata.as_ref();
         Self {
             type_name: type_name.clone(),
@@ -65,7 +66,7 @@ impl DataFetcher for ResolverDataFetcher {
 /// The variables of both required selection sets are resolved before the call, so a failure there fails the
 /// field. The selections themselves are only waited for when the resolver reads `object_value` or `query_value`.
 async fn resolve(
-    dispatcher: Arc<dyn FieldResolverDispatcher>,
+    dispatcher: Arc<FieldResolverDispatcher>,
     environment: Arc<DataFetchingEnvironment>,
     resolver: Caller,
 ) -> Outcome<EngineValue> {
