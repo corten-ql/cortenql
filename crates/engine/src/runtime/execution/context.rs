@@ -36,7 +36,7 @@ use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetO
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::dataloader::waits::{CallId, Waits};
+use crate::dataloader::loader::CallId;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
@@ -93,8 +93,6 @@ pub struct RequestCaches {
     field_loaders: Mutex<HashMap<String, Arc<FieldDataLoader>>>,
     /// By the name of the node type.
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
-    /// What the calls of all these loaders wait for.
-    waits: Arc<Waits>,
     /// How many bytes of arguments were copied into the variables of required selections, see `VariableSource::resolve`.
     pub copied_argument_bytes: AtomicUsize,
     /// How many operations resolvers started deep within others, see `ExecutionParameters::for_operation`.
@@ -129,14 +127,14 @@ impl RequestState {
     pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
         let mut loaders = lock(&self.caches.field_loaders);
         let loader = loaders.entry(resolver.resolver_id().to_owned());
-        loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
+        loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone()))).clone()
     }
     /// The loader that batches the calls of a node resolver in this request, created on first use. There is
     /// one per node type.
     pub fn node_data_loader(&self, resolver: &Arc<dyn NodeResolverExecutor>) -> Arc<NodeDataLoader> {
         let mut loaders = lock(&self.caches.node_loaders);
         let loader = loaders.entry(resolver.type_name().to_owned());
-        loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
+        loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone()))).clone()
     }
 
     /// Forgets what the data loaders and kept references have loaded, since a mutation may have changed it. Loads that are running go on,

@@ -7,19 +7,29 @@ mod tests;
 use std::collections::hash_map::Entry as CacheEntry;
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::exceptions::result_of_module_call_async;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{join_all, BoxFuture};
 use tokio::sync::SetOnce;
 
 use crate::dataloader::next_tick_dispatcher::next_tick;
-use crate::dataloader::waits::{CallId, Pending, Waits};
 
 /// The most loads that go into one batch.
 const MAX_BATCH_SIZE: usize = 1000;
+
+/// One call of a batch loader. No two calls of a process have the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallId(u64);
+impl CallId {
+    fn new() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed))
+    }
+}
 
 /// The values of a batch by key, or the failure of all of it.
 pub type Loaded<K, V> = Result<HashMap<K, V>, Throwable>;
@@ -51,8 +61,6 @@ pub trait BatchLoader: Send + Sync + 'static {
     fn group(&self, _context: &Self::Context) -> usize {
         0
     }
-    /// What the key stands for, for error messages.
-    fn describe(&self, key: &Self::Key) -> String;
     /// Whether loads are collected into batches. Otherwise each key is loaded on its own right away, which leaves
     /// only the caching.
     fn is_batching(&self) -> bool;
@@ -71,8 +79,7 @@ impl<V> LoadResult<V> {
     fn new() -> Self {
         Self { value: SetOnce::new(), call: OnceLock::new() }
     }
-}
-impl<V: Send + Sync> Pending for LoadResult<V> {
+    /// The call that is working on it. `None` before it starts and after it is done.
     fn running(&self) -> Option<CallId> {
         self.call.get().copied().filter(|_| !self.value.initialized())
     }
@@ -88,8 +95,6 @@ struct Inner<L: BatchLoader> {
     cache: Mutex<Cache<L>>,
     /// The loads that wait for the next tick.
     waiting: Mutex<Vec<Entry<L>>>,
-    /// What the calls of this and other loaders wait for.
-    waits: Arc<Waits>,
 }
 
 /// One load: the key, where it comes from and the result to set.
@@ -106,19 +111,18 @@ impl<L: BatchLoader> Clone for DataLoader<L> {
 }
 
 impl<L: BatchLoader> DataLoader<L> {
-    /// A loader with an empty cache, which lives as long as the loader. Loaders whose loads can wait for each other
-    /// must have the same `waits`.
-    pub fn new(loader: L, waits: Arc<Waits>) -> Self {
-        Self(Arc::new(Inner { loader, cache: Mutex::default(), waiting: Mutex::default(), waits }))
+    /// A loader with an empty cache, which lives as long as the loader.
+    pub fn new(loader: L) -> Self {
+        Self(Arc::new(Inner { loader, cache: Mutex::default(), waiting: Mutex::default() }))
     }
 
     /// Loads one key. `None` if the loader has no value for it.
     ///
     /// Loads that are made in the same tick go into one batch. A key that was loaded before, or is loading, shares
-    /// that result. The failure of a batch is never cached. Fails if the load is for a call that the key waits for.
+    /// that result. The failure of a batch is never cached.
     ///
     /// A call can also need a key of its own batch, while loading that one does not need the call. So the key is loaded
-    /// again on its own then. If it does need the call, that load fails.
+    /// again on its own then. If it does need the call, both wait until the time of the request is over.
     pub async fn load(&self, key: L::Key, context: L::Context) -> Result<Option<L::Value>, Throwable> {
         loop {
             let (mut result, mut is_new) = self.0.find_or_create(&key);
@@ -126,8 +130,6 @@ impl<L: BatchLoader> DataLoader<L> {
             if caller.is_some() && result.running() == caller {
                 (result, is_new) = (Arc::new(LoadResult::new()), true);
             }
-            let waiting = caller.map(|caller| self.0.waits.wait(caller, result.clone()).ok_or(()));
-            let Ok(_waiting) = waiting.transpose() else { return Err(self.0.circle(&key)) };
             if is_new {
                 self.start(Entry { key: key.clone(), context: context.clone(), result: result.clone() }).await;
             }
@@ -186,14 +188,6 @@ impl<L: BatchLoader> Inner<L> {
         }
     }
 
-    /// The failure of a load that would wait for itself.
-    fn circle(&self, key: &L::Key) -> Throwable {
-        let what = self.loader.describe(key);
-        let message =
-            format!("{what} cannot be loaded here, because loading it waits for this: they would wait forever");
-        IllegalStateException(message).into()
-    }
-
     /// Forgets results, so that the next load of their keys starts again.
     fn evict(&self, results: &[(L::Key, Arc<LoadResult<L::Value>>)]) {
         let mut cache = lock(&self.cache);
@@ -208,7 +202,7 @@ impl<L: BatchLoader> Inner<L> {
 
     /// Loads the entries with one call of the loader and sets their results.
     async fn load(&self, entries: Vec<Entry<L>>) {
-        let call = self.waits.new_call();
+        let call = CallId::new();
         for entry in &entries {
             let _ = entry.result.call.set(call);
         }

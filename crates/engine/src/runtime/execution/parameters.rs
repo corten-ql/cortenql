@@ -23,7 +23,7 @@ use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::dataloader::waits::CallId;
+use crate::dataloader::loader::CallId;
 use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;

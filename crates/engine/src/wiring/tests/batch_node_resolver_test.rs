@@ -60,9 +60,10 @@ async fn nodes_of_a_list_are_one_batch() {
     assert_eq!(vec![(0, 0)], *scopes.lock().unwrap(), "a batch must not have the scope of one node");
 }
 
-/// Each node reads its successor with a query of its own, and the last one the first.
+/// Each node reads its successor with a query of its own, and the last one the first. Nobody looks for such circles, so
+/// the request ends with its time.
 #[tokio::test]
-async fn nodes_that_wait_for_each_other_fail() {
+async fn nodes_that_wait_for_each_other_end_with_the_request() {
     let sdl = "extend type Query { baz(id: ID!): Baz } type Baz implements Node { id: ID! x: Int }";
     let node = || Resolver::new(|call| async move { Ok(call.node("Baz", &call.args.text("id")?)) });
     for length in [1, 2, 3] {
@@ -74,10 +75,8 @@ async fn nodes_that_wait_for_each_other_fail() {
             child(&data, "baz")?.int("x")?;
             each(selectors, |_| Ok(object(context.full_schema(), "Baz", json!({ "x": 1 })) as _))
         });
-        let runner = module(sdl).field("Query.baz", node()).node("Baz", resolver).engine();
-        let result = tokio::time::timeout(std::time::Duration::from_secs(10), runner.run("{ baz(id: 1) { x } }")).await;
-        let errors = errors(&result.expect("the nodes wait forever"));
-        assert!(errors[0].contains("The Baz with the ID 1 cannot be loaded here"), "{errors:?}");
+        let runner = module(sdl).field("Query.baz", node()).node("Baz", resolver).short_timeout().engine();
+        assert!(is_too_long(&runner.run("{ baz(id: 1) { x } }").await), "{length}");
     }
 }
 
