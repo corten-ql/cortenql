@@ -78,13 +78,12 @@ async fn shared_fragments_are_used_after_an_excluded_spread() {
     let query = format!("query {{ ...Part0 @skip(if: true) ...Part0 }}\n{}", diamonds(""));
     let expected = json!({"alias": "world", "withArgs": "Hello, Alice!"});
     // Written out, these are 16,384 fields.
-    let module = resolver_module().config(|config| config.query_limits.max_fields = usize::MAX);
-    module.engine().assert_data(&query, expected).await;
+    resolver_module().any_query_size().engine().assert_data(&query, expected).await;
 }
 
 #[tokio::test]
 async fn shared_fragments_keep_repeated_variable_guards() {
-    let runner = resolver_module().engine();
+    let runner = resolver_module().any_query_size().engine();
     for directive in ["include", "skip"] {
         let guards = diamonds(&format!("@{directive}(if: $visible)"));
         for visible in [false, true] {
@@ -189,6 +188,7 @@ async fn deeply_nested_objects_and_lists() {
     let runner = module("extend type Query { next: [Item] } type Item { leaf: Int next: [Item] }")
         .field("Query.next", next())
         .field("Item.next", next())
+        .any_query_size()
         .engine();
     let query = format!("{}{{ leaf }}{}", "{ next ".repeat(DEPTH), " }".repeat(DEPTH));
     let result = tokio::spawn(async move { runner.run(&query).await }).await.unwrap();

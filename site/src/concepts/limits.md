@@ -1,6 +1,6 @@
 # Limits
 
-A client decides what a query asks for, and a small query can ask for a lot. The engine refuses such a query with an error before any resolver runs.
+A client decides what a query asks for, and a small query can ask for a lot. The engine measures a query before it does anything else with it, and refuses it if it asks for too much. The client gets one of two errors: `The query is too large.` or `The query is nested too deeply.`
 
 | What is limited | Default | Method of the builder |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ A fragment counts wherever it is used, since that is how often its fields can be
 
 Every field gets a copy of its arguments, so a variable counts wherever it is used. A client that sends little is allowed less than the limit: 1 MiB, and 8 bytes for each byte of the query and its variables. So a text of 1 MB can be used about 9 times. If clients have to send more than 32 MiB, raise the limit.
 
-If your clients are not all your own, set the first two to a bit more than what your largest real query needs.
+The first two are enough for the queries of normal clients. If yours needs more, raise them. Fields and fragments together can be at most 250 levels deep, whatever the limit is. If your clients are not all your own, set both to a bit more than what your largest real query needs.
 
 The memory for remembered queries counts for each schema. A third of it is for parsed queries, and each [scope](scopes.md) that clients use has that third for itself. The rest is shared. With the default and ten scopes, that is up to 640 MiB for parsed queries and 128 MiB for the rest.
 

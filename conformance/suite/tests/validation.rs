@@ -16,7 +16,8 @@ use cortenql_conformance_model::gen::{mutation, schemas, Draw, GenConfig};
 use cortenql_conformance_model::reference::ErrorKind;
 use cortenql_conformance_model::validity;
 use cortenql_engine::api::engine_schema::EngineSchema;
-use cortenql_graphql::validation::{validate_document, MAX_SELECTION_DEPTH};
+use cortenql_graphql::query_size::MAX_LEVELS;
+use cortenql_graphql::validation::{validate_document, ValidationErrorType};
 use serde_json::Value as JsonValue;
 
 /// More than enough for a small document, also without optimization and on a busy machine.
@@ -158,10 +159,10 @@ fn depth_limit() {
             let document =
                 Parser::new().recursion_limit(5_000).parse_ast(shape(depth), "document").expect("it is valid");
             let errors = validate_document(schema.schema(), &document);
-            errors.iter().any(|error| error.message.starts_with("Query depth"))
+            errors.iter().any(|error| error.error_type == ValidationErrorType::TooDeep)
         };
-        assert!(!is_too_deep(MAX_SELECTION_DEPTH), "shape {number} is too deep");
-        assert!(is_too_deep(MAX_SELECTION_DEPTH + 1), "shape {number} is not too deep");
+        assert!(!is_too_deep(MAX_LEVELS), "shape {number} is too deep");
+        assert!(is_too_deep(MAX_LEVELS + 1), "shape {number} is not too deep");
     }
 }
 

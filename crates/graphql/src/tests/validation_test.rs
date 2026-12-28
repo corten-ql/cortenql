@@ -69,7 +69,7 @@ fn documents_that_take_too_much_work_are_refused() {
         assert!(errors(text).is_empty());
     }
     for text in [operations(2_000), combinations(30), types(300_000)] {
-        assert_eq!([ValidationErrorType::MaxValidationStepsExceeded], errors(text)[..]);
+        assert_eq!([ValidationErrorType::TooLarge], errors(text)[..]);
     }
 }
 

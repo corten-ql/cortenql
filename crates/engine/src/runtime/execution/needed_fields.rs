@@ -18,7 +18,8 @@ use apollo_compiler::{Name, Node, Schema};
 use cortenql_errors::throwable::IllegalStateException;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::is_parent_field;
-use cortenql_graphql::validation::MAX_SELECTION_DEPTH;
+use cortenql_graphql::query_size::MAX_LEVELS;
+use cortenql_graphql::validation::{TOO_DEEP, TOO_LARGE};
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::{argument_values, coerce_variable_values};
 
@@ -33,10 +34,6 @@ use crate::runtime::execution::variable_inliner::VariableInliner;
 use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
 use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
-
-/// How many levels below a resolver it can be told about: as many as a query can have. Only required selections can
-/// make it more. Syntax that is nested without a limit could overflow the stack.
-const MAX_LEVELS: usize = MAX_SELECTION_DEPTH;
 
 /// How many fields a resolver is told about. The same field on two types is written twice, with everything below it, so
 /// a query of a kilobyte could stand for billions.
@@ -217,8 +214,7 @@ impl Told {
                 }
                 *written += 1;
                 if *written > MAX_TOLD_FIELDS {
-                    let message = format!("More than {MAX_TOLD_FIELDS} fields are needed below a selective resolver");
-                    return Err(IllegalStateException(message).into());
+                    return Err(IllegalStateException(TOO_LARGE.into()).into());
                 }
                 let mut syntax = syntax.clone();
                 if let Some(alias) = names.alias_for(schema, on, &syntax) {
@@ -227,8 +223,7 @@ impl Told {
                 // Another type can have a field with this name that is an object, while this one has nothing below it.
                 if let Some(below) = needed.object.filter(|_| !syntax.selection_set.is_empty()) {
                     if levels == 0 {
-                        let message = format!("More than {MAX_LEVELS} levels are needed below a selective resolver");
-                        return Err(IllegalStateException(message).into());
+                        return Err(IllegalStateException(TOO_DEEP.into()).into());
                     }
                     let mut selections = match schema.type_field(on, name) {
                         Ok(definition) => {

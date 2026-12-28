@@ -59,6 +59,7 @@ use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationT
 use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::validation::TOO_LARGE;
 use cortenql_graphql::values_resolver::{
     check_variable_values, coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException,
     OneOfException,
@@ -167,13 +168,8 @@ fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<Gra
     let sent = operation.query.len().saturating_add(json_bytes(&operation.variables));
     let of_sent = sent.saturating_mul(ARGUMENT_BYTES_PER_BYTE).saturating_add(FREE_ARGUMENT_BYTES);
     let maximum = operation.request.max_argument_bytes.min(of_sent);
-    (bytes > maximum).then(|| GraphQLError {
-        error_type: ErrorClassification::VALIDATION_ERROR,
-        ..GraphQLError::new(format!(
-            "The arguments of the query take {bytes} bytes, and only {maximum} are allowed. A variable counts wherever \
-             it is used"
-        ))
-    })
+    (bytes > maximum)
+        .then(|| GraphQLError { error_type: ErrorClassification::VALIDATION_ERROR, ..GraphQLError::new(TOO_LARGE) })
 }
 
 /// The variables of the operation, checked and with the default values of input fields filled in.

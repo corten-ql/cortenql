@@ -411,7 +411,7 @@ const LEVELS_PER_STACK: usize = 16;
 
 /// Whether the object that the current field resolved to should be fetched, and completed, in a task of its own.
 ///
-/// Both go down from an object to the ones in it, and a client can nest them up to `MAX_SELECTION_DEPTH`. On one
+/// Both go down from an object to the ones in it, and a client can nest them up to `MAX_LEVELS`. On one
 /// stack that would overflow it, which ends the process.
 pub fn needs_new_stack(parameters: &ExecutionParameters) -> bool {
     parameters.path().level().is_multiple_of(LEVELS_PER_STACK)
