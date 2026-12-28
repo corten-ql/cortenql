@@ -60,7 +60,7 @@ fn read_object<T: CompositeOutput + OutputValue>(
 ) -> Result<T, Throwable> {
     handle_framework_errors("Error in object_from_json", || {
         let ty = type_of::<T>().non_null();
-        let value = Mapper { context }.engine_value(&ty, json, selections)?;
+        let value = Mapper { context }.read_value(&ty, json, selections)?;
         T::read(context, &ty, &value)
     })
 }
@@ -86,7 +86,7 @@ fn write_object<T: CompositeOutput + OutputValue>(
 ) -> Result<Value, Throwable> {
     handle_framework_errors("Error in object_to_json", || {
         let value = object.to_engine(context)?;
-        Mapper { context }.json(&type_of::<T>().non_null(), &value, selections)
+        Mapper { context }.write_value(&type_of::<T>().non_null(), &value, selections)
     })
 }
 
@@ -94,14 +94,14 @@ fn write_object<T: CompositeOutput + OutputValue>(
 pub fn input_from_json<T: InputObject>(context: &Context, json: &Value) -> Result<T, Throwable> {
     handle_framework_errors("Error in input_from_json", || {
         let input_type = T::input_type(context.schema())?;
-        from_data(context, Mapper { context }.input_data(&input_type, json)?)
+        from_data(context, Mapper { context }.read_input(&input_type, json)?)
     })
 }
 /// Writes an input object as JSON with the fields that were given and a `__typename`, also in nested inputs.
 pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Value, Throwable> {
     handle_framework_errors("Error in input_to_json", || {
         let input_type = T::input_type(context.schema())?;
-        Mapper { context }.input_json(&input_type, input.base().data())
+        Mapper { context }.write_input(&input_type, input.base().data())
     })
 }
 
@@ -154,7 +154,7 @@ impl Mapper<'_> {
     }
 
     /// The value of the engine for JSON of type `ty`. Scalars are parsed and enums are checked.
-    fn engine_value(
+    fn read_value(
         &self,
         ty: &Type,
         json: &Value,
@@ -165,7 +165,7 @@ impl Mapper<'_> {
         }
         if ty.is_list() {
             let items = json.as_array().ok_or_else(|| wrong_value(ty, json))?;
-            let items = items.iter().map(|item| self.engine_value(ty.item_type(), item, selections));
+            let items = items.iter().map(|item| self.read_value(ty.item_type(), item, selections));
             return Ok(items.collect::<Result<Vec<_>, _>>()?.into());
         }
         let name = ty.inner_named_type();
@@ -184,7 +184,7 @@ impl Mapper<'_> {
                     // Without its arguments, the field fails where it is executed.
                     let Some(field) = selections.field(key)? else { continue };
                     let Some(arguments) = field.arguments else { continue };
-                    let value = self.engine_value(&field.ty, value, field.below.as_deref())?;
+                    let value = self.read_value(&field.ty, value, field.below.as_deref())?;
                     if field.name == *key && field.fits_all_arguments {
                         builder.put(key.as_str(), value);
                     } else {
@@ -198,7 +198,7 @@ impl Mapper<'_> {
     }
 
     /// The JSON for a value of the engine of type `ty`. Objects must already be resolved.
-    fn json(
+    fn write_value(
         &self,
         ty: &Type,
         value: &EngineValue,
@@ -209,7 +209,7 @@ impl Mapper<'_> {
         }
         if ty.is_list() {
             let EngineValue::List(items) = value else { return Err(wrong_value(ty, value)) };
-            return items.iter().map(|item| self.json(ty.item_type(), item, selections)).collect();
+            return items.iter().map(|item| self.write_value(ty.item_type(), item, selections)).collect();
         }
         let name = ty.inner_named_type();
         match self.type_named(name)? {
@@ -230,11 +230,11 @@ impl Mapper<'_> {
                     usage_error(format!("Only an object that was resolved can become JSON, but got {value:?}"))
                 })?;
                 let object = self.concrete_type(composite, Some(&data.object_type().name))?;
-                self.object_json(data, Keys::new(self.context, object, selections)?).map(Value::Object)
+                self.write_fields(data, Keys::new(self.context, object, selections)?).map(Value::Object)
             }
         }
     }
-    fn object_json(&self, data: &dyn SyncEngineObjectData, selections: Keys) -> Result<JsonMap, Throwable> {
+    fn write_fields(&self, data: &dyn SyncEngineObjectData, selections: Keys) -> Result<JsonMap, Throwable> {
         let mut result = JsonMap::new();
         for key in selections.names().map_or_else(|| data.get_selections(), Ok)? {
             let field = selections.field(&key)?;
@@ -273,13 +273,14 @@ impl Mapper<'_> {
                     Err(error) => return Err(error),
                 }
             };
-            result.insert(key, self.json(&field.ty, &value, field.below.as_deref())?);
+            result.insert(key, self.write_value(&field.ty, &value, field.below.as_deref())?);
         }
         result.insert(TYPENAME.into(), selections.object.name.as_str().into());
         Ok(result)
     }
 
-    fn input_data(&self, ty: &InputObjectType, json: &Value) -> Result<JsonMap, Throwable> {
+    /// Reads the fields of an input object. Unknown keys are ignored.
+    fn read_input(&self, ty: &InputObjectType, json: &Value) -> Result<JsonMap, Throwable> {
         let mut data = JsonMap::new();
         let json = as_object(&ty.name, json)?;
         if let Some(name) = json.get(TYPENAME).filter(|name| *name != ty.name.as_str()) {
@@ -292,7 +293,8 @@ impl Mapper<'_> {
         }
         Ok(data)
     }
-    fn input_json(&self, ty: &InputObjectType, data: &JsonMap) -> Result<Value, Throwable> {
+    /// Writes the fields of an input object, with its `__typename`.
+    fn write_input(&self, ty: &InputObjectType, data: &JsonMap) -> Result<Value, Throwable> {
         let mut json = JsonMap::new();
         for (key, value) in data {
             let field = ty.fields.get(key.as_str());
@@ -316,9 +318,9 @@ impl Mapper<'_> {
             ExtendedType::Scalar(_) if is_writing => Ok(value.clone()),
             ExtendedType::Scalar(_) => scalar_type(name).parse_value(value),
             ExtendedType::Enum(definition) => check_enum(definition, value).map(|()| value.clone()),
-            ExtendedType::InputObject(input) if is_writing => self.input_json(input, as_object(name, value)?),
+            ExtendedType::InputObject(input) if is_writing => self.write_input(input, as_object(name, value)?),
             ExtendedType::InputObject(input) => {
-                let data = self.input_data(input, value)?;
+                let data = self.read_input(input, value)?;
                 validate_fields(input, &data).map_err(|e| {
                     UsageException::new(format!("Got an invalid {name} ({})", e.client_message()), Some(e))
                 })?;
