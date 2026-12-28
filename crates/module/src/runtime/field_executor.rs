@@ -38,7 +38,7 @@ use cortenql_graphql::selections_parser::{
     ENTRY_POINT_FRAGMENT_NAME,
 };
 use futures_util::future::{BoxFuture, FutureExt};
-use futures_util::stream::{self, StreamExt};
+use futures_util::stream::{self, BoxStream, StreamExt};
 
 use crate::runtime::variables_provider_executor::VariablesProviderExecutor;
 
@@ -85,38 +85,40 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         module: ModuleMetadata,
     ) -> Result<Self, Throwable> {
         let name = invoker.resolver_name();
-        let parse = |type_name: &str, fragment: Option<&str>| {
-            let is_query = type_name == <F::Query as GraphQLType>::NAME;
-            fragment.map(|fragment| parse_requirement(type_name, is_query, fragment, &fragments)).transpose()
-        };
-        let object_selections = parse(<F::Parent as GraphQLType>::NAME, object_fragment)?;
-        let query_selections = parse(<F::Query as GraphQLType>::NAME, query_fragment)?;
+        let parent_type = <F::Parent as GraphQLType>::NAME;
+        let query_type = <F::Query as GraphQLType>::NAME;
+        let object_selections = parse_requirement(parent_type, parent_type == query_type, object_fragment, &fragments)?;
+        let query_selections = parse_requirement(query_type, true, query_fragment, &fragments)?;
+
         // Without any selections there is nothing that could use variables.
         let has_selections = object_selections.is_some() || query_selections.is_some();
-        let provider = variables_provider.filter(|_| has_selections).map(VariablesProviderExecutor::new);
-        let provider = provider.transpose()?;
+        let mut provider_resolvers: Vec<Arc<dyn VariablesResolver>> = vec![];
+        if let Some(provider) = variables_provider.filter(|_| has_selections) {
+            provider_resolvers.push(Arc::new(VariablesProviderExecutor::new(provider)?));
+        }
 
         let mut argument_variables = VariableFromArgumentDefinitions::default();
         let mut object_field_variables = VariableFromFieldDefinitions::default();
         let mut query_field_variables = VariableFromFieldDefinitions::default();
         for variable in &variables {
-            let definitions = match variable {
+            let same_source = match variable {
                 SelectionSetVariable::FromArgument { .. } => &mut argument_variables.variables,
                 SelectionSetVariable::FromObjectField { .. } => &mut object_field_variables.variables,
                 SelectionSetVariable::FromQueryField { .. } => &mut query_field_variables.variables,
             };
-            definitions.insert(variable.name().to_owned(), variable.value_from_path().to_owned());
+            same_source.insert(variable.name().to_owned(), variable.value_from_path().to_owned());
         }
+
         let required = build_required_selection_sets(AssemblyInput {
             object_selections,
             query_selections,
             variables,
-            provider_resolvers: provider.into_iter().map(|it| Arc::new(it) as Arc<dyn VariablesResolver>).collect(),
+            provider_resolvers,
             attribution: Some(ExecutionAttribution::from_resolver(name)),
         })?;
         Ok(Self {
             invoker,
-            id: format!("{}.{}", <F::Parent as GraphQLType>::NAME, <F as Field>::NAME),
+            id: format!("{parent_type}.{}", <F as Field>::NAME),
             metadata: ResolverMetadata::new(name, ResolverType::Field, Some(module)),
             fragments,
             required,
@@ -137,46 +139,58 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
     }
 }
 
-/// Parses the required selections on `type_name`. They can use the named fragments of the module.
+/// Parses the required selections on `type_name`, if there are any. They can use the named fragments of the module.
 fn parse_requirement(
     type_name: &str,
     is_query: bool,
-    selections: &str,
+    selections: Option<&str>,
     fragments: &FragmentDefinitions,
-) -> Result<ParsedSelections, Throwable> {
+) -> Result<Option<ParsedSelections>, Throwable> {
+    let Some(selections) = selections else { return Ok(None) };
     let form = classify_requirement(selections, is_query);
     let mut document = normalize_to_fragment_document(selections, form, type_name, |text| {
         let document = parse_document(text)?;
-        refuse_default_values(&document)?;
+        check_no_default_values(&document)?;
         Ok(document)
     })?;
-    // Among several fragments, the one called `Main` counts. The fragments of the module come later, so
-    // the own one gets this name. Upstream does it when it assembles the config of the module.
-    let own = find_entry_point_fragment(document.definitions.iter().filter_map(Definition::as_fragment_definition))?;
-    let own_name = own.name.clone();
+    rename_entry_point_to_main(&mut document)?;
+    let document = inline_reachable_fragments(document, fragments);
+    Ok(Some(ParsedSelections::from_document(type_name, &document)?))
+}
+
+/// Gives the fragment with the selections of the resolver the name `Main`. Fails if it is not clear which one it is.
+///
+/// Among several fragments, the one called `Main` counts. The fragments of the module come later, so the own one gets
+/// this name. Upstream does it when it assembles the config of the module.
+fn rename_entry_point_to_main(document: &mut Document) -> Result<(), Throwable> {
+    let fragments = document.definitions.iter().filter_map(Definition::as_fragment_definition);
+    let entry_point = find_entry_point_fragment(fragments)?.name.clone();
     for definition in &mut document.definitions {
         if let Definition::FragmentDefinition(fragment) = definition {
-            if fragment.name == own_name {
+            if fragment.name == entry_point {
                 fragment.make_mut().name = ENTRY_POINT_FRAGMENT_NAME;
             }
         }
     }
-    ParsedSelections::from_document(type_name, &inline_reachable_fragments(document, fragments))
+    Ok(())
 }
 
 /// Fails if an operation declares a default value for a variable. The variables of required selections get their values
 /// from the resolver, so it would be ignored.
-fn refuse_default_values(document: &Document) -> Result<(), Throwable> {
-    let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
-    match operations.flat_map(|it| &it.variables).find(|variable| variable.default_value.is_some()) {
-        Some(variable) => Err(IllegalArgumentException(format!(
-            "${} of the required selections cannot have a default value. Give one to the argument that the value comes \
-             from, or compute the value",
-            variable.name
-        ))
-        .into()),
-        None => Ok(()),
+fn check_no_default_values(document: &Document) -> Result<(), Throwable> {
+    for operation in document.definitions.iter().filter_map(Definition::as_operation_definition) {
+        for variable in &operation.variables {
+            if variable.default_value.is_some() {
+                let message = format!(
+                    "${} of the required selections cannot have a default value. Give one to the argument that the \
+                     value comes from, or compute the value",
+                    variable.name
+                );
+                return Err(IllegalArgumentException(message).into());
+            }
+        }
     }
+    Ok(())
 }
 
 impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecutor<F, I> {
@@ -240,12 +254,26 @@ where
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<FieldResults, Throwable> {
         let selector = single(selectors)?;
-        let resolve = async {
-            let context = executor.context(context, selector)?;
-            let value = handle_module_errors_async(self.name, async { (self.function)(context.clone()).await });
-            value.await?.to_engine(&context)
-        };
-        Ok(FieldResults::from_iter([(selector.clone(), resolve.await)]))
+        let result = self.resolve_field(executor, selector, context).await;
+        Ok(FieldResults::from_iter([(selector.clone(), result)]))
+    }
+}
+
+impl<R> Unbatched<R> {
+    /// Calls the resolver for one object, and gives the value of the field for the engine.
+    async fn resolve_field<F: UnbatchedField, O>(
+        &self,
+        executor: &FieldExecutor<F, Self>,
+        selector: &FieldSelector,
+        engine: &Arc<dyn EngineExecutionContext>,
+    ) -> Result<EngineValue, Throwable>
+    where
+        R: Fn(FieldContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = FieldResult<F>> + Send,
+    {
+        let context = executor.context(engine, selector)?;
+        let value = handle_module_errors_async(self.name, async { (self.function)(context.clone()).await }).await?;
+        value.to_engine(&context)
     }
 }
 
@@ -278,22 +306,47 @@ where
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<FieldResults, Throwable> {
         let selector = single(selectors)?;
-        let start = async {
-            let context = ResolverContext::new(context.clone(), executor.fragments.clone());
-            let context = SubscriptionContext::<F>::new(context, selector)?;
-            let events =
-                handle_module_errors_async(self.name, async { (self.function)(context.clone()).await }).await?;
-            context.stream_runs();
-            let events = stream::try_unfold((events, context), |(mut events, context)| async {
-                // The stream is code of the module too, and it can panic.
-                let next = async { events.next().await.transpose() };
-                let Some(event) = handle_module_errors_async(self.name, next).await? else { return Ok(None) };
-                Ok(Some((event.to_engine(&context)?, (events, context))))
-            });
-            Ok(EventSource::value(events.boxed()))
-        };
-        Ok(FieldResults::from_iter([(selector.clone(), start.await)]))
+        let result = self.subscribe(executor, selector, context).await;
+        Ok(FieldResults::from_iter([(selector.clone(), result)]))
     }
+}
+
+impl<R> Subscribing<R> {
+    /// Calls the resolver, and gives its stream of events for the engine.
+    async fn subscribe<F: SubscriptionField, O>(
+        &self,
+        executor: &FieldExecutor<F, Self>,
+        selector: &FieldSelector,
+        engine: &Arc<dyn EngineExecutionContext>,
+    ) -> Result<EngineValue, Throwable>
+    where
+        R: Fn(SubscriptionContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = SubscriptionResult<F>> + Send,
+    {
+        let context = ResolverContext::new(engine.clone(), executor.fragments.clone());
+        let context = SubscriptionContext::<F>::new(context, selector)?;
+        let events = handle_module_errors_async(self.name, async { (self.function)(context.clone()).await }).await?;
+        context.stream_runs();
+
+        let name = self.name;
+        let values = stream::try_unfold((events, context), move |(mut events, context)| async move {
+            let value = next_event::<F>(name, &mut events, &context).await?;
+            Ok(value.map(|value| (value, (events, context))))
+        });
+        Ok(EventSource::value(values.boxed()))
+    }
+}
+
+/// Waits for the next event of a subscription, and gives its value for the engine. `None` if the stream has ended.
+async fn next_event<F: SubscriptionField>(
+    resolver_name: &str,
+    events: &mut BoxStream<'static, FieldResult<F>>,
+    context: &SubscriptionContext<F>,
+) -> Result<Option<EngineValue>, Throwable> {
+    // The stream is code of the module too, and it can panic.
+    let next = handle_module_errors_async(resolver_name, async { events.next().await.transpose() }).await?;
+    let Some(event) = next else { return Ok(None) };
+    Ok(Some(event.to_engine(context)?))
 }
 
 impl<R> Clone for Subscribing<R> {
@@ -334,26 +387,21 @@ where
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<FieldResults, Throwable> {
-        let (id, count) = (&executor.id, selectors.len());
-        let contexts: Result<Vec<_>, Throwable> = selectors
-            .iter()
-            .map(|selector| executor.context(&invocation_context_for(context, &**selector)?, selector))
-            .collect();
-        let contexts = contexts?;
-        let results = handle_module_errors_async(self.name, async { (self.function)(contexts.clone()).await });
-        let results = results.await?;
-        if results.len() != count {
-            let message = format!(
-                "The batchResolve function in the field resolver for {id} was given a batch of size {count} but \
-                 returned {} elements",
-                results.len()
-            );
-            return Err(ResolverException::new(UsageException::new(message, None).into(), id).into());
+        let mut contexts = Vec::with_capacity(selectors.len());
+        for selector in selectors {
+            let engine = invocation_context_for(context, &**selector)?;
+            contexts.push(executor.context(&engine, selector)?);
         }
-        let results = results.into_iter().zip(&contexts).map(|(value, context)| -> Result<EngineValue, Throwable> {
-            value.and_then(|value| value.to_engine(context)).map_err(|error| attributed_to_resolver(error, id))
-        });
-        Ok(selectors.iter().cloned().zip(results).collect())
+        let values = handle_module_errors_async(self.name, async { (self.function)(contexts.clone()).await }).await?;
+        check_batch_size(&executor.id, selectors.len(), values.len())?;
+
+        let mut results = FieldResults::default();
+        for ((selector, context), value) in selectors.iter().zip(&contexts).zip(values) {
+            let result = value.and_then(|value| value.to_engine(context));
+            let result = result.map_err(|error| attributed_to_resolver(error, &executor.id));
+            results.insert(selector.clone(), result);
+        }
+        Ok(results)
     }
 }
 
@@ -361,6 +409,18 @@ impl<R> Clone for Batched<R> {
     fn clone(&self) -> Self {
         Self { name: self.name, function: self.function.clone() }
     }
+}
+
+/// Fails if a batch resolver did not return one value for each object that it was given.
+fn check_batch_size(resolver: &str, given: usize, returned: usize) -> Result<(), Throwable> {
+    if given == returned {
+        return Ok(());
+    }
+    let message = format!(
+        "The batchResolve function in the field resolver for {resolver} was given a batch of size {given} but \
+         returned {returned} elements"
+    );
+    Err(ResolverException::new(UsageException::new(message, None).into(), resolver).into())
 }
 
 /// Wraps the failure of one item of a batch as a failure of the resolver, unless it is already classified or

@@ -1,5 +1,6 @@
 //! [`Resolvers`]: the resolvers of one module, and how they become what the engine loads.
 use std::collections::HashSet;
+use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -10,6 +11,8 @@ use crate::api::resolver::{
     UnbatchedNode, Variable, VariableSource,
 };
 use crate::api::resolver_context::{FieldContext, NodeContext, SubscriptionContext};
+use apollo_compiler::ast::Document;
+use apollo_compiler::Name;
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::field_resolver_executor::FieldResolverExecutor;
 use cortenql_engine::api::node_resolver_executor::NodeResolverExecutor;
@@ -189,53 +192,77 @@ impl Resolvers {
     /// executors are only created when the service is built. Fragments and required selections that do not fit the schema
     /// are found then.
     pub fn resolvers(self) -> Result<ModuleResolvers, Throwable> {
-        let (mut fragments, mut names) = (FragmentDefinitions::default(), HashSet::new());
-        for document in &self.named_fragments {
-            let error = |message: String| IllegalArgumentException(format!("Module '{}' has {message}", self.name));
-            let document = parse_document(document)
-                .map_err(|failure| error(format!("a named fragment with a mistake: {failure}")))?;
-            for definition in &document.definitions {
-                let Some(fragment) = definition.as_fragment_definition() else {
-                    return Err(error(format!("something else among its named fragments: {definition}")).into());
-                };
-                if fragment.name == ENTRY_POINT_FRAGMENT_NAME {
-                    let message =
-                        "a fragment named 'Main', which is the name of the selections that use it. Give it another \
-                                   name";
-                    return Err(error(message.to_owned()).into());
-                }
-                // The second one would replace the first without a word.
-                if !names.insert(fragment.name.clone()) {
-                    return Err(error(format!("more than one fragment named '{}'", fragment.name)).into());
-                }
-            }
-            fragments.extend(&FragmentDefinitions::of_document(&document));
-        }
-        let module = Arc::new(ModuleInfo {
-            fragments: Arc::new(fragments),
-            metadata: ModuleMetadata { name: Some(self.name.clone()) },
-        });
-        let duplicate = |what: String| {
-            IllegalArgumentException(format!("Module '{}' has more than one resolver for {what}", self.name))
-        };
-        let mut resolvers = ModuleResolvers::new(&self.name).with_fragments(module.fragments.clone());
-        let mut seen = HashSet::new();
+        let fragments = Arc::new(self.parse_named_fragments()?);
+        self.check_resolved_once()?;
+
+        let metadata = ModuleMetadata { name: Some(self.name.clone()) };
+        let module = Arc::new(ModuleInfo { fragments: fragments.clone(), metadata });
+        let mut resolvers = ModuleResolvers::new(&self.name).with_fragments(fragments);
         for (type_name, field_name, create) in self.fields {
-            if !seen.insert(format!("{type_name}.{field_name}")) {
-                return Err(duplicate(format!("{type_name}.{field_name}")).into());
-            }
             let module = module.clone();
             let create: CreateExecutor<dyn FieldResolverExecutor> = Arc::new(move || create(&module));
             resolvers = resolvers.with_field(type_name, field_name, create);
         }
         for (type_name, create) in self.nodes {
-            if !seen.insert(type_name.clone()) {
-                return Err(duplicate(type_name).into());
-            }
             let module = module.clone();
             resolvers = resolvers.with_node(type_name, Arc::new(move || Ok(create(&module))));
         }
         Ok(resolvers)
+    }
+
+    /// The fragments of all documents that were added. Fails if a document has a mistake.
+    fn parse_named_fragments(&self) -> Result<FragmentDefinitions, Throwable> {
+        let mut fragments = FragmentDefinitions::default();
+        let mut names = HashSet::new();
+        for text in &self.named_fragments {
+            let document = parse_document(text)
+                .map_err(|failure| self.mistake(format!("a named fragment with a mistake: {failure}")))?;
+            self.check_fragments(&document, &mut names)?;
+            fragments.extend(&FragmentDefinitions::of_document(&document));
+        }
+        Ok(fragments)
+    }
+
+    /// Fails if the document has something that is not a fragment, a fragment called `Main`, or a name that is already
+    /// in `names`. Adds the names of the document to `names`.
+    fn check_fragments(&self, document: &Document, names: &mut HashSet<Name>) -> Result<(), Throwable> {
+        for definition in &document.definitions {
+            let Some(fragment) = definition.as_fragment_definition() else {
+                return Err(self.mistake(format!("something else among its named fragments: {definition}")));
+            };
+            if fragment.name == ENTRY_POINT_FRAGMENT_NAME {
+                let message = "a fragment named 'Main', which is the name of the selections that use it. Give it \
+                               another name";
+                return Err(self.mistake(message));
+            }
+            // The second one would replace the first without a word.
+            if !names.insert(fragment.name.clone()) {
+                return Err(self.mistake(format!("more than one fragment named '{}'", fragment.name)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Fails if two resolvers are for the same field or for the same node type.
+    fn check_resolved_once(&self) -> Result<(), Throwable> {
+        let mut fields = HashSet::new();
+        for (type_name, field_name, _) in &self.fields {
+            if !fields.insert((type_name, field_name)) {
+                return Err(self.mistake(format!("more than one resolver for {type_name}.{field_name}")));
+            }
+        }
+        let mut nodes = HashSet::new();
+        for (type_name, _) in &self.nodes {
+            if !nodes.insert(type_name) {
+                return Err(self.mistake(format!("more than one resolver for {type_name}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The error that says what is wrong with this module.
+    fn mistake(&self, what: impl Display) -> Throwable {
+        IllegalArgumentException(format!("Module '{}' has {what}", self.name)).into()
     }
 }
 
