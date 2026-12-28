@@ -348,7 +348,7 @@ fn services_that_cannot_be_made_are_named() {
     assert_eq!(circle, message(unprovided::circle::module()));
     let orphan = "The provider count needs a u8, which is not in the services and which the module does not provide";
     assert_eq!(format!("{orphan}. It provides: {count}"), message(unprovided::orphan::module()));
-    let failing = "The provider count failed: ForeignException: cannot count";
+    let failing = "The provider count failed: TestError: cannot count";
     assert_eq!(failing, message(unprovided::failing::module()));
     assert!(unprovided::from_macro::module().is_ok());
 }

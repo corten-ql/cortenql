@@ -344,7 +344,7 @@ impl<R> Clone for Batched<R> {
 /// Wraps the failure of one item of a batch as a failure of the resolver, unless it is already classified or
 /// carries the errors of a field.
 pub(crate) fn attributed_to_resolver(error: Throwable, resolver: &str) -> Throwable {
-    if error.is_passthrough() || error.is::<ErroneousFieldException>() {
+    if error.is_attributed() || error.is::<ErroneousFieldException>() {
         error
     } else {
         ResolverException::new(error, resolver).into()

@@ -1,12 +1,11 @@
 //! Exceptions of the engine that others can meet, most with a message and an optional cause.
 use std::fmt;
 
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::{Kind, Throwable};
 
 use crate::api::graphql_error::GraphQLError;
 
-/// Defines an exception type with a message and an optional cause, and implements `CortenQLException`
-/// for it.
+/// Defines an exception type with a message and an optional cause, and how it becomes a `Throwable`.
 macro_rules! exception_with_cause {
     ($($(#[$doc:meta])* $name:ident,)*) => {
         $($(#[$doc])*
@@ -28,10 +27,10 @@ macro_rules! exception_with_cause {
                 f.write_str(&self.message)
             }
         }
-        impl std::error::Error for $name {}
-        impl CortenQLException for $name {
-            fn throwable_cause(&self) -> Option<&Throwable> {
-                self.cause.as_ref()
+        impl From<$name> for Throwable {
+            fn from(error: $name) -> Self {
+                let cause = error.cause.clone();
+                Self::of_kind(Kind::Resolver, error, cause)
             }
         })*
     };
@@ -75,4 +74,3 @@ impl fmt::Display for FieldErrorsException {
     }
 }
 impl std::error::Error for FieldErrorsException {}
-impl CortenQLException for FieldErrorsException {}

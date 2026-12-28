@@ -98,7 +98,7 @@ async fn errors_of_items_are_attributed_to_the_resolver() {
     for error in [failure("broken"), UsageException::new("broken", None).into()] {
         let error = error_of_item(error).await;
         assert_eq!(["Film.rating"], error.downcast_ref::<ResolverException>().unwrap().resolvers()[..]);
-        assert_eq!("broken", (**error.throwable_cause().unwrap()).to_string());
+        assert_eq!("broken", (**error.cause().unwrap()).to_string());
     }
 }
 #[tokio::test]

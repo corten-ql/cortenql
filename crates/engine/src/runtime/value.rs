@@ -9,7 +9,7 @@ use std::fmt;
 use std::future::Future;
 
 use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::{CancellationException, Throwable};
+use cortenql_errors::throwable::{CancellationException, Kind, Throwable};
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 
@@ -85,7 +85,7 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
     /// a cancellation: there is nothing to go on for.
     pub fn or_else(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
         self.then(|outcome| match outcome {
-            Err(failure) if !failure.is_cancellation() => block(failure),
+            Err(failure) if failure.kind() != Kind::Cancelled => block(failure),
             outcome => Ok(Value::from_outcome(outcome)),
         })
     }

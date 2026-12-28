@@ -8,7 +8,7 @@ use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::throwable::{Kind, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
@@ -512,7 +512,8 @@ impl ObjectRootFieldReference {
         {
             // Those who read the reference get what the first place has, or the next one if that gave up.
             let mut first = self.result.lock().unwrap_or_else(PoisonError::into_inner);
-            if first.as_ref().is_none_or(|first| first.as_ref().is_err_and(|failure| failure.is_cancellation())) {
+            if first.as_ref().is_none_or(|first| first.as_ref().is_err_and(|failure| failure.kind() == Kind::Cancelled))
+            {
                 *first = Some(result.clone());
             }
         }

@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use apollo_compiler::ast::{Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Kind, Throwable};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::add_type_name;
 
@@ -144,9 +144,9 @@ impl std::fmt::Display for FragmentException {
         f.write_str(&self.message)
     }
 }
-impl std::error::Error for FragmentException {}
-impl CortenQLException for FragmentException {
-    fn throwable_cause(&self) -> Option<&Throwable> {
-        Some(&self.cause)
+impl From<FragmentException> for Throwable {
+    fn from(error: FragmentException) -> Self {
+        let cause = error.cause.clone();
+        Self::of_kind(Kind::Resolver, error, cause)
     }
 }
