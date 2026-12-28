@@ -52,4 +52,4 @@ With `isSelective: true` a resolver can also see what is selected, and leave out
 
 The resolver also sees the fields that nobody selected but that others need, such as those that the resolver or the access check of a field below it requires. So it is enough to return what `ctx.selections()` contains.
 
-An object has one value for each field. If a field with arguments is needed twice with different ones, as in `price(currency: EUR)` for the client and `price(currency: USD)` for a resolver, the second is an error. So is one whose argument is the value of another field, because that is not known when the resolver is called. Give such a field a resolver of its own, which is called once for each argument.
+A field with arguments has a resolver of its own, which is called once for each set of arguments. So if the client asks for `amount(currency: "USD")`, and the resolver of `price` requires `amount(currency: "EUR")`, each gets its own amount, and the selective resolver does not have to set the field. A service without that resolver does not start.

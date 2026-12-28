@@ -156,6 +156,9 @@ impl CortenQLBuilder {
         self
     }
     /// If true, accepts `@resolver` on fields and types that have no resolver. By default `build` fails for them.
+    ///
+    /// Such a field is read from its object, which has one value for it. If the field has arguments, that value is used
+    /// for all of them, so a request can get a wrong one.
     pub fn with_lenient_resolver_validation(mut self, is_lenient: bool) -> Self {
         self.lenient_resolver_validation = is_lenient;
         self
