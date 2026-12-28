@@ -64,14 +64,6 @@ impl ApiPath {
     }
 }
 
-/// Generates the code for all types of a schema, as one string that refers to `cortenql_module` directly.
-///
-/// The schema must already include CortenQL's defaults. For application code, use
-/// [`generate_from_sources`](crate::generate_from_sources) or [`generate_from_files`](crate::generate_from_files).
-pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
-    generate_with(schema, ApiPath::Internal, HashSet::new())
-}
-
 /// Generates the code for all types of a schema, as one string.
 ///
 /// The schema must already have CortenQL's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds

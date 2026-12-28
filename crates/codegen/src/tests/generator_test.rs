@@ -70,7 +70,7 @@ fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
     let (_, reversed) = lines(&fields, &types.iter().rev().copied().collect::<Vec<_>>());
     assert_eq!(sorted, reversed);
     // The types for the arguments of fields of different types can want the same name too.
-    let types = ["type Film { setTitle(a: Int): Int }", "type FilmSet { title(b: Int): Int }"];
+    let types = ["type Film { setTitle(a: Int): Int @resolver }", "type FilmSet { title(b: Int): Int @resolver }"];
     let (arguments, sorted) = lines(&["film: Film"], &types);
     assert_eq!(sorted, lines(&["film: Film"], &[types[1], types[0]]).1);
     assert!(arguments.contains("pub struct FilmSetTitleArguments = \"Film_SetTitle_Arguments\""), "{arguments}");
@@ -127,13 +127,14 @@ fn descriptions_have_no_characters_that_rust_refuses() {
 
 #[test]
 fn mutations_can_neither_be_batched_nor_selective() {
-    let expected = "@resolver(isBatching: true) is not supported on mutation field Mutation.a at schema.graphqls:1:53";
+    let expected =
+        "schema.graphqls:Mutation.a: @resolver(isBatching: true) is not supported on mutation field Mutation.a";
     let batched = "extend type Query { a: Int } extend type Mutation { a: Int @resolver(isBatching: true) }";
     assert_eq!(expected, error(batched));
     let namespace = "extend type Query { a: Int } extend type Mutation { films: Films }
         type Films @namespaceType { a: Film @resolver(isSelective: true) } type Film { a: Int }";
     assert_eq!(
-        "@resolver(isSelective: true) is not supported on mutation field Films.a at schema.graphqls:2:37",
+        "schema.graphqls:Films.a: @resolver(isSelective: true) is not supported on mutation field Films.a",
         error(namespace)
     );
 }
@@ -150,13 +151,13 @@ fn a_field_of_a_namespace_in_the_mutation_type_is_a_mutation() {
 
 #[test]
 fn subscriptions_have_a_kind_of_resolver_of_their_own() {
-    let sdl = "extend type Query { a: Int } extend type Subscription { a: Int @resolver }";
+    let sdl = "extend type Query { a: Int } extend type Subscription { a: Film @resolver } type Film { a: Int }";
     let code = generate(sdl);
     assert!(code.contains("SubscriptionField for subscription::A"), "{code}");
     assert!(!code.contains("UnbatchedField") && !code.contains("HasObjectValue"), "{code}");
     for option in ["isBatching", "isSelective"] {
         let expected = format!(
-            "@resolver({option}: true) is not supported on subscription field Subscription.a at schema.graphqls:1:57"
+            "schema.graphqls:Subscription.a: @resolver({option}: true) is not supported on subscription field Subscription.a"
         );
         assert_eq!(expected, error(&sdl.replace("@resolver", &format!("@resolver({option}: true)"))));
     }
@@ -164,16 +165,19 @@ fn subscriptions_have_a_kind_of_resolver_of_their_own() {
 
 #[test]
 fn id_of_needs_a_node_type() {
-    let expected = "@idOf(type: \"Nothing\") references undefined type `Nothing`";
+    let expected = "schema.graphqls:Query.a: @idOf(type: \"Nothing\") references undefined type `Nothing`";
     assert_eq!(expected, error("extend type Query { a: ID @idOf(type: \"Nothing\") }"));
-    let expected = "@idOf(type: \"Film\") references type `Film` which does not implement Node.";
-    assert_eq!(expected, error("extend type Query { a(id: ID @idOf(type: \"Film\")): Film } type Film { a: Int }"));
+    let expected = "schema.graphqls:Query.a.id: @idOf(type: \"Film\") references non-Node type `Film`";
+    assert_eq!(
+        expected,
+        error("extend type Query { a(id: ID @idOf(type: \"Film\")): Film @resolver } type Film { a: Int }")
+    );
 }
 
 #[test]
 fn backing_data_needs_the_rust_type() {
-    let expected = "Backing data field a must have @backingData directive defined in schema.";
-    assert_eq!(expected, error("extend type Query { a: BackingData }"));
+    let error = error("extend type Query { a: BackingData }");
+    assert!(error.starts_with("schema.graphqls:Query.a: Missing @backingData directive."), "{error}");
 }
 
 #[test]
@@ -192,7 +196,7 @@ fn an_argument_does_not_hide_a_function_for_pages() {
     let names = "validate: Int, paging: Int, checkPageSize: Int, toOffsetLimit: Int, toOffsetLimitWithTotal: Int, \
                  requiresTotalCountForOffsetLimit: Int";
     let code = generate(&format!(
-        "extend type Query {{ films(first: Int, {names}): FilmConnection other({names}): Int }}
+        "extend type Query {{ films(first: Int, {names}): FilmConnection @resolver other({names}): Int @resolver }}
         type FilmConnection @connection {{ edges: [FilmEdge] pageInfo: PageInfo! }}
         type FilmEdge @edge {{ node: Int cursor: String! }}"
     ));
@@ -217,11 +221,12 @@ fn an_argument_does_not_hide_a_function_for_pages() {
 fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
     let connection = "type FilmConnection @connection { edges: [FilmEdge] pageInfo: PageInfo! }
         type FilmEdge @edge { node: Film cursor: String! } type Film { a: Int }";
-    let code =
-        |arguments: &str| generate(&format!("extend type Query {{ films{arguments}: FilmConnection }} {connection}"));
+    let code = |arguments: &str| {
+        generate(&format!("extend type Query {{ films{arguments}: FilmConnection @resolver }} {connection}"))
+    };
     assert!(!code("(a: Int)").contains("ConnectionArguments for"));
-    assert!(code("(first: Int!, a: Int)")
-        .contains("Paging::Forward {\n            first: Some(self.first()?),\n            after: None,\n        })"));
+    assert!(code("(first: Int, a: Int)")
+        .contains("Paging::Forward {\n            first: self.first()?,\n            after: None,\n        })"));
     assert!(code("(before: String)")
         .contains("Paging::Backward {\n            last: None,\n            before: self.before()?,"));
 }

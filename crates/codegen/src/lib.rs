@@ -31,7 +31,6 @@ use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 pub use build_script::build;
 pub use cortenql_graphql::schema_files::schema_files;
-pub use generator::generate;
 use generator::{generate_with, ApiPath};
 pub use sources::{find_sources, source_fingerprint, Source};
 
@@ -133,6 +132,15 @@ pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
          pub const SDL: &str = ::core::concat!(\n{sdl});\n\
          {dependencies}"
     ))
+}
+
+/// Generates the code for all types of a schema, as one string that refers to `cortenql_module` directly.
+///
+/// The schema must already include CortenQL's defaults. Fails if it breaks one of the rules of [`check_schema`]. For
+/// application code, use [`generate_from_sources`] or [`generate_from_files`].
+pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
+    check_schema(schema)?;
+    generate_with(schema, ApiPath::Internal, HashSet::new())
 }
 
 /// The code for one schema text. It refers to `cortenql_module` directly, as the tests of the crates need it.
