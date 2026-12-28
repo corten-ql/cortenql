@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use tokio::sync::Notify;
 
 use super::harness::*;
+use crate::runtime::select::create_selections_from_text;
 
 /// `Query.container` with resolvers for these fields, which run subqueries.
 fn container(sdl: &str) -> Module {
@@ -186,8 +187,8 @@ async fn failing_subqueries_fail_the_field() {
         type User { id: ID name: String }
         type Container { missing: Int failing: String mismatch: Int }";
     let mismatch = Resolver::new(|call| async move {
-        let factory = call.context.engine_selection_set_factory();
-        let selections = factory.from_text("User", "id name", Default::default())?;
+        let selections =
+            create_selections_from_text(call.context.full_schema(), "User", "id name", Default::default())?;
         call.context.resolve_selection_set(&selections, Default::default()).await?;
         Ok(json!(0))
     });

@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
-use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
+use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::execution_input::RequestContext;
 use crate::api::fragment::Fragment;
 use crate::api::global_id_codec::GlobalIDCodec;
@@ -35,9 +35,6 @@ impl EngineExecutionContext for StubContext {
         unimplemented!()
     }
     fn active_schema(&self) -> &EngineSchema {
-        unimplemented!()
-    }
-    fn engine_selection_set_factory(&self) -> &Arc<dyn EngineSelectionSetFactory> {
         unimplemented!()
     }
     fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec> {

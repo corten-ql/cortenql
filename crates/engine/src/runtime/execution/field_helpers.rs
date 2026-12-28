@@ -33,7 +33,7 @@ use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::{as_fetcher_result, DataFetcherResult};
-use crate::runtime::select::is_composite;
+use crate::runtime::select::{create_selections, is_composite};
 use crate::runtime::value::Outcome;
 
 /// The fields to execute on the current object, which is of type `object_type`.
@@ -197,7 +197,7 @@ pub fn engine_selection_set(
         }
     };
     let selections = ParsedSelections { type_name: type_name.to_string(), selections, fragments };
-    let selections = context.engine_selection_set_factory().from_parsed(selections, values)?;
+    let selections = create_selections(context.full_schema(), selections, values)?;
     known.insert(field, &scope.fragments, variables, &selections);
     Ok(Some(selections))
 }
@@ -384,8 +384,8 @@ impl VariableSource {
     /// starts, or if the operation has no plan for them.
     pub async fn selections(&self, required: &RequiredSelectionSet) -> Outcome<Arc<dyn EngineSelectionSet>> {
         let plan = find_required_plan(required.id(), self.context.require_execution()?)?;
-        let factory = self.context.engine_selection_set_factory();
-        let with = |variables: &JsonMap| factory.from_parsed(required.selections().clone(), variables.clone());
+        let schema = self.context.full_schema();
+        let with = |variables: &JsonMap| create_selections(schema, required.selections().clone(), variables.clone());
         if let Some(shared) = self.shared(&plan)? {
             return shared.selections.get_or_init(|| with(&*shared.variables.clone()?)).clone();
         }

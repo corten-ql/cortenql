@@ -22,12 +22,12 @@ use cortenql_graphql::variable_usage_info_visitor::{
 use super::type_compatibility::{are_types_compatible, TypeInfo};
 use super::TypeOrFieldCoordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
+use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::variables_resolver::{FromArgument, FromField, VariablesResolver};
 use crate::api::JsonMap;
-use crate::runtime::select::{relation, EngineSelectionSetFactoryImpl, SelectionDirectives};
+use crate::runtime::select::{create_selections, relation, SelectionDirectives};
 
 /// A variable of required selections is declared in a way that cannot work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,8 +263,7 @@ fn validate_together(
     for (name, usages) in sinks {
         let (variable, source) = sources[name];
         let subject = Subject { coordinate, variable: name };
-        let selections = EngineSelectionSetFactoryImpl::new(schema.clone())
-            .from_parsed(source.selections().clone(), JsonMap::new())?;
+        let selections = create_selections(schema, source.selections().clone(), JsonMap::new())?;
         let mut ty = variable_type(schema, &subject, selections, variable.path())?;
         let ParsedSelections { selections, fragments, .. } = source.selections();
         // A field that `@skip` or `@include` leaves out reads as null.

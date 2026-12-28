@@ -1,7 +1,6 @@
 // Ported from JsonDomainTest.kt, GRTDomainTest.kt and JsonConvTest.kt
-use cortenql_engine::api::engine_selection_set::EngineSelectionSetFactory;
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_engine::runtime::select::EngineSelectionSetFactoryImpl;
+use cortenql_engine::runtime::select::create_selections_from_text;
 
 use super::starwars::*;
 use super::*;
@@ -14,8 +13,8 @@ use crate::api::reflect::GraphQLType;
 use crate::api::selection_set::SelectionSet;
 
 fn select<T: GraphQLType>(selections: &str) -> SelectionSet<T> {
-    let factory = EngineSelectionSetFactoryImpl::new(context().schema().clone());
-    SelectionSet::of(vec![factory.from_text(T::NAME, selections, JsonMap::new()).unwrap()])
+    let schema = context().schema().clone();
+    SelectionSet::of(vec![create_selections_from_text(&schema, T::NAME, selections, JsonMap::new()).unwrap()])
 }
 
 #[test]
@@ -179,8 +178,9 @@ fn the_name_of_the_type_is_not_an_alias() {
 fn a_field_that_was_selected_without_its_arguments_does_not_have_others() {
     let sdl = "extend type Query { film: Film } type Film { price(currency: String): Int }";
     let context = context_for(sdl);
-    let factory = EngineSelectionSetFactoryImpl::new(context.schema().clone());
-    let select = |text| SelectionSet::of(vec![factory.from_text("Film", text, JsonMap::new()).unwrap()]);
+    let schema = context.schema().clone();
+    let select =
+        |text| SelectionSet::of(vec![create_selections_from_text(&schema, "Film", text, JsonMap::new()).unwrap()]);
     let json = json!({ "price": 5, "__typename": "Film" });
     let film: Film = selected_object_from_json(&context, &json, &select("price")).unwrap();
     let write = |text| selected_object_to_json(&context, film.clone(), &select(text)).unwrap();
@@ -194,9 +194,9 @@ fn a_field_that_was_selected_without_its_arguments_does_not_have_others() {
 fn a_field_whose_arguments_are_not_valid_is_left_out() {
     let sdl = "extend type Query { film: Film } type Film { title: String rating(of: Int! = 1): Float }";
     let context = context_for(sdl);
-    let factory = EngineSelectionSetFactoryImpl::new(context.schema().clone());
+    let schema = context.schema().clone();
     let text = "fragment Main on Film { title rating(of: $of) }";
-    let selections = factory.from_text("Film", text, map(json!({ "of": null }))).unwrap();
+    let selections = create_selections_from_text(&schema, "Film", text, map(json!({ "of": null }))).unwrap();
     let json = json!({ "title": "A", "rating": 1.5 });
     let film: Film = selected_object_from_json(&context, &json, &SelectionSet::of(vec![selections])).unwrap();
     assert_eq!(Some("A".to_owned()), film.title().unwrap());
@@ -233,10 +233,10 @@ fn selections_of_an_interface_and_its_type_belong_together() {
     let sdl = "interface Character { friend: Human } extend type Query { hero: Character }
         type Human implements Character { friend: Human name: String homeworld: String }";
     let context = context_for(sdl);
-    let factory = EngineSelectionSetFactoryImpl::new(context.schema().clone());
+    let schema = context.schema().clone();
     let (on_interface, on_type) = ("friend { name }", "... on Human { friend { homeworld } }");
     for text in [format!("{on_interface} {on_type}"), format!("{on_type} {on_interface}")] {
-        let selections = factory.from_text("Character", &text, JsonMap::new()).unwrap();
+        let selections = create_selections_from_text(&schema, "Character", &text, JsonMap::new()).unwrap();
         let selections = SelectionSet::<Character>::of(vec![selections]);
         let friend = json!({ "name": "Luke", "homeworld": "Tatooine", "__typename": "Human" });
         let json = json!({ "friend": friend, "__typename": "Human" });

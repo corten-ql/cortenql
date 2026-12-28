@@ -47,6 +47,7 @@ use futures_util::stream::{self, StreamExt};
 use serde_json::Value as JsonValue;
 
 use crate::observe::Journal;
+use cortenql_engine::runtime::select::create_selections_from_text;
 
 /// Begins the message of every failure that a case asks for, so that it is not mistaken for one of the engine.
 const FAILURE: &str = "requested failure: ";
@@ -292,7 +293,7 @@ impl Resolver {
                 VariableSource::Object(_) => unreachable!("a mutation requires nothing of its object"),
             };
             let variables = variables.iter().filter_map(value).collect();
-            let selections = context.engine_selection_set_factory().from_text(QUERY, selections, variables)?;
+            let selections = create_selections_from_text(context.full_schema(), QUERY, selections, variables)?;
             let data = context.resolve_selection_set(&selections, ResolveSelectionSetOptions::default()).await?;
             read.insert("query".into(), read_all(&*data)?);
         }

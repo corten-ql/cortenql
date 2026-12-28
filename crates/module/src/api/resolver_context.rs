@@ -36,6 +36,7 @@ use crate::api::resolver::{
 };
 use crate::api::selection_set::SelectionSet;
 use crate::api::variables::Variables;
+use cortenql_engine::runtime::select::create_selections;
 
 /// What all resolvers can do: run a query, and refer to nodes and root fields that the engine resolves.
 /// Dereferences to the [`Context`] that builders need.
@@ -146,7 +147,7 @@ impl ResolverContext {
         } else {
             check_undeclared_variables(schema, operation_type, selections, &mut variables)?;
         }
-        self.0.engine.engine_selection_set_factory().from_parsed(parsed.selections, variables)
+        create_selections(self.0.engine.full_schema(), parsed.selections, variables)
     }
 
     /// A reference to the node with this ID, to return from a field resolver or to put into a builder. The engine

@@ -23,7 +23,7 @@ use crate::api::engine_object_data::{
     EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData,
 };
 use crate::api::engine_schema::{EngineSchema, FullSchema};
-use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::error_reporter::ErrorReporter;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -55,8 +55,6 @@ pub struct RequestState {
     pub active_schema: EngineSchema,
     /// The value that the service attached to the request for resolvers, if any.
     pub request_context: Option<RequestContext>,
-    /// Makes the selection sets that resolvers see.
-    pub selection_set_factory: Arc<dyn EngineSelectionSetFactory>,
     /// The resolvers and checkers of fields and nodes.
     pub dispatcher_registry: Arc<DispatcherRegistry>,
     /// The hooks around the request and what it does.
@@ -411,9 +409,6 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
     }
     fn active_schema(&self) -> &EngineSchema {
         &self.request.active_schema
-    }
-    fn engine_selection_set_factory(&self) -> &Arc<dyn EngineSelectionSetFactory> {
-        &self.request.selection_set_factory
     }
     fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec> {
         &self.request.global_id_codec

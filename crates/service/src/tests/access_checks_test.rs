@@ -7,6 +7,7 @@ use cortenql_engine::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use cortenql_engine::api::selections_parser::parse_selections;
 
 use super::*;
+use cortenql_engine::runtime::select::create_selections_from_text;
 
 const SDL: &str = "type Item { mine: Boolean open: Boolean name: String }  extend type Query { item: Item @resolver }";
 
@@ -173,8 +174,12 @@ async fn the_order_of_checks_does_not_decide_what_a_resolver_can_read() {
                     Ok(EngineValue::Object(item.into_object()))
                 })
                 .field("Query.copy", |_, context| async move {
-                    let factory = context.engine_selection_set_factory();
-                    let selections = factory.from_text("Query", "item { name }", Default::default())?;
+                    let selections = create_selections_from_text(
+                        context.full_schema(),
+                        "Query",
+                        "item { name }",
+                        Default::default(),
+                    )?;
                     let query = context.resolve_selection_set(&selections, Default::default()).await?;
                     let EngineValue::Object(item) = query.get("item")? else { panic!("no item") };
                     item.as_sync().unwrap().get("name")
