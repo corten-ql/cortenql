@@ -8,15 +8,13 @@ use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use apollo_compiler::ast::{Field, FieldDefinition};
+use apollo_compiler::ast::FieldDefinition;
 use apollo_compiler::{Name, Node};
 use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
-use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
@@ -74,10 +72,6 @@ pub struct DataFetchingEnvironment {
     definition: Node<FieldDefinition>,
     /// The argument values, with variables and defaults applied.
     arguments: Arc<JsonMap>,
-    /// The AST nodes of all occurrences, built on first use.
-    merged_field: OnceLock<Vec<Node<Field>>>,
-    /// The context of this field, built on first use.
-    context: OnceLock<Arc<dyn EngineExecutionContext>>,
     /// The variables of what the resolver and the checker of the field require.
     resolved_variables: OnceLock<Arc<ResolvedVariables>>,
 }
@@ -97,8 +91,6 @@ impl DataFetchingEnvironment {
             definition: parameters.step_info.field_definition()?.clone(),
             arguments,
             parameters: parameters.clone(),
-            merged_field: OnceLock::new(),
-            context: OnceLock::new(),
             resolved_variables: OnceLock::new(),
         }))
     }
@@ -134,25 +126,20 @@ impl DataFetchingEnvironment {
             ..GraphQLError::new(message)
         }
     }
-}
-impl CortenQLDataFetchingEnvironment for DataFetchingEnvironment {
-    fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext> {
-        self.context.get_or_init(|| Arc::new(self.context_impl()))
-    }
-    fn merged_field(&self) -> &[Node<Field>] {
-        let fields = || self.field.occurrences().iter().map(|occurrence| occurrence.field.field.clone()).collect();
-        self.merged_field.get_or_init(fields)
-    }
-    fn field_definition(&self) -> &Node<FieldDefinition> {
+    /// The definition of the field in the schema.
+    pub fn field_definition(&self) -> &Node<FieldDefinition> {
         &self.definition
     }
-    fn parent_type(&self) -> &GraphQLObjectType {
+    /// The object type that the field is resolved on.
+    pub fn parent_type(&self) -> &GraphQLObjectType {
         self.parameters.current_object_engine_result.object_type()
     }
-    fn arguments(&self) -> &JsonMap {
+    /// The coerced arguments.
+    pub fn arguments(&self) -> &JsonMap {
         &self.arguments
     }
-    fn path(&self) -> &ResultPath {
+    /// Where the value of the field goes in the response.
+    pub fn path(&self) -> &ResultPath {
         self.parameters.path()
     }
 }

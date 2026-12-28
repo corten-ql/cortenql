@@ -16,7 +16,7 @@ use cortenql_graphql::source_location::SourceLocation;
 use cortenql_graphql::validation::{ValidationError, ValidationErrorType, MAX_VALIDATION_ERRORS};
 
 use crate::api::engine_schema::EngineSchema;
-use crate::runtime::select::SelectionDirectives;
+use crate::runtime::select::directives_of;
 
 /// The name of the directive.
 const DEFER: &str = "defer";
@@ -240,7 +240,7 @@ impl<'a> SubscriptionRule<'a, '_> {
             if is_full(self.errors) {
                 return;
             }
-            let directives = selection.directives();
+            let directives = directives_of(selection);
             if can_be_excluded(directives) {
                 continue;
             }
