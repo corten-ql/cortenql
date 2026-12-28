@@ -130,7 +130,7 @@ impl<'a> Labels<'a> {
     }
 }
 
-/// A selection that is still to be checked by `validate_root_fields`.
+/// A selection that is still to be checked by `RootFieldRule`.
 struct RootSelection<'a> {
     /// The selection to check.
     selection: &'a Selection,
@@ -150,64 +150,96 @@ fn validate_root_fields<'a>(
     errors: &mut Vec<ValidationError>,
 ) {
     for operation in operations_of(document, |operation_type| operation_type != OperationType::Query) {
-        let mutation_type = match operation.operation_type {
-            OperationType::Mutation => schema.schema().root_operation(OperationType::Mutation),
-            _ => None,
-        };
-        let mut visited = HashSet::new();
-        let mut pending: Vec<RootSelection<'a>> = Vec::new();
-        let add = |pending: &mut Vec<_>, selections: &'a [Selection], path: &[&'a Name], namespace_type| {
-            let to_pending = |selection| RootSelection { selection, path: path.to_vec(), namespace_type };
-            pending.extend(selections.iter().rev().map(to_pending));
-        };
-        add(&mut pending, &operation.selection_set, &[], None);
-        while let Some(RootSelection { selection, mut path, namespace_type }) = pending.pop() {
-            if is_full(errors) {
+        let (visited, pending) = Default::default();
+        let operation_type = operation.operation_type;
+        RootFieldRule { document, schema, fragments, operation_type, errors, visited, pending }.check(operation);
+    }
+}
+
+/// Checks the selections at the root of one mutation or subscription.
+struct RootFieldRule<'a, 'b> {
+    document: &'a Document,
+    schema: &'a EngineSchema,
+    fragments: &'b Fragments<'a>,
+    operation_type: OperationType,
+    errors: &'b mut Vec<ValidationError>,
+    /// The fragments that were checked, and the namespace type that they were in.
+    visited: HashSet<(&'a Name, Option<&'a Name>)>,
+    /// The selections that are still to be checked. The next one is the last.
+    pending: Vec<RootSelection<'a>>,
+}
+impl<'a> RootFieldRule<'a, '_> {
+    /// Checks the selections of the operation in the order of the document, until there are too many errors.
+    fn check(&mut self, operation: &'a OperationDefinition) {
+        self.add(&operation.selection_set, &[], None);
+        while let Some(next) = self.pending.pop() {
+            if is_full(self.errors) {
                 return;
             }
-            let directives = match selection {
-                Selection::Field(field) => {
-                    let parent = namespace_type.or(mutation_type).and_then(|parent| schema.schema().get_object(parent));
-                    let definition = parent.and_then(|parent| parent.fields.get(&field.name));
-                    let field_type = definition.map(|definition| definition.ty.inner_named_type());
-                    if let Some(field_type) = field_type.filter(|name| schema.is_mutation_namespace_type(name)) {
-                        path.push(&field.name);
-                        add(&mut pending, &field.selection_set, &path, Some(field_type));
-                    }
-                    continue;
-                }
-                Selection::InlineFragment(fragment) => &fragment.directives,
-                Selection::FragmentSpread(spread) => &spread.directives,
-            };
-            if let Some(defer) = directives.get(DEFER) {
-                let message = match namespace_type {
-                    None => format!(
-                        "The @defer directive cannot be used on a root {} selection.",
-                        operation.operation_type.name()
-                    ),
-                    Some(name) => format!(
-                        "The @defer directive cannot be used on a selection of mutation namespace type '{name}'."
-                    ),
-                };
-                let at = [location(document, defer)];
-                errors.push(error(ValidationErrorType::MisplacedDirective, message, at, &path));
+            self.check_has_no_defer(&next);
+            self.add_selections_below(next);
+        }
+    }
+
+    /// Adds selections that are to be checked next.
+    fn add(&mut self, selections: &'a [Selection], path: &[&'a Name], namespace_type: Option<&'a Name>) {
+        for selection in selections.iter().rev() {
+            self.pending.push(RootSelection { selection, path: path.to_vec(), namespace_type });
+        }
+    }
+
+    /// Adds an error if the selection is a fragment with `@defer`.
+    fn check_has_no_defer(&mut self, root: &RootSelection<'a>) {
+        let directives = match root.selection {
+            Selection::Field(_) => return,
+            Selection::InlineFragment(fragment) => &fragment.directives,
+            Selection::FragmentSpread(spread) => &spread.directives,
+        };
+        let Some(defer) = directives.get(DEFER) else { return };
+        let message = match root.namespace_type {
+            None => {
+                format!("The @defer directive cannot be used on a root {} selection.", self.operation_type.name())
             }
-            match selection {
-                Selection::Field(_) => {}
-                Selection::InlineFragment(fragment) => {
-                    add(&mut pending, &fragment.selection_set, &path, namespace_type);
+            Some(name) => {
+                format!("The @defer directive cannot be used on a selection of mutation namespace type '{name}'.")
+            }
+        };
+        let at = [location(self.document, defer)];
+        self.errors.push(error(ValidationErrorType::MisplacedDirective, message, at, &root.path));
+    }
+
+    /// Adds what is in a fragment, or in a field that is a namespace of mutations.
+    fn add_selections_below(&mut self, root: RootSelection<'a>) {
+        let RootSelection { selection, mut path, namespace_type } = root;
+        match selection {
+            Selection::Field(field) => {
+                let Some(field_type) = self.namespace_type_of(&field.name, namespace_type) else { return };
+                path.push(&field.name);
+                self.add(&field.selection_set, &path, Some(field_type));
+            }
+            Selection::InlineFragment(fragment) => self.add(&fragment.selection_set, &path, namespace_type),
+            Selection::FragmentSpread(spread) => {
+                // The directive of every spread is checked, but a fragment only once.
+                if !self.visited.insert((&spread.fragment_name, namespace_type)) {
+                    return;
                 }
-                Selection::FragmentSpread(spread) => {
-                    // The directive of every spread is checked, but a fragment only once.
-                    if !visited.insert((&spread.fragment_name, namespace_type)) {
-                        continue;
-                    }
-                    if let Some(fragment) = fragments.get(&spread.fragment_name) {
-                        add(&mut pending, &fragment.selection_set, &[&fragment.name], namespace_type);
-                    }
-                }
+                let Some(fragment) = self.fragments.get(&spread.fragment_name) else { return };
+                self.add(&fragment.selection_set, &[&fragment.name], namespace_type);
             }
         }
+    }
+
+    /// The type of a field, if it only groups mutations. The field is in `parent`, or at the root without one.
+    fn namespace_type_of(&self, field_name: &Name, parent: Option<&'a Name>) -> Option<&'a Name> {
+        let schema = self.schema.schema();
+        let parent = match (parent, self.operation_type) {
+            (Some(parent), _) => parent,
+            (None, OperationType::Mutation) => schema.root_operation(OperationType::Mutation)?,
+            (None, _) => return None,
+        };
+        let field = schema.get_object(parent)?.fields.get(field_name)?;
+        let field_type = field.ty.inner_named_type();
+        self.schema.is_mutation_namespace_type(field_type).then_some(field_type)
     }
 }
 

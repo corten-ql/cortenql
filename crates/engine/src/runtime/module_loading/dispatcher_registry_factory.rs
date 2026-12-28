@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::schema::{ExtendedType, InterfaceType};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use log::warn;
 
@@ -56,40 +56,30 @@ impl DispatcherRegistryFactory {
         builtin_modules: &[ModuleResolvers],
     ) -> Result<Arc<DispatcherRegistry>, Throwable> {
         let mut resolvers = CollectedResolvers::default();
-        let user_modules = modules;
-        let modules = modules.iter().map(|module| (module, false));
-        for (module, is_builtin) in modules.chain(builtin_modules.iter().map(|module| (module, true))) {
-            self.add_module(&mut resolvers, module, is_builtin, schema)?;
+        for module in modules {
+            self.add_module(&mut resolvers, module, false, schema)?;
         }
+        for module in builtin_modules {
+            self.add_module(&mut resolvers, module, true, schema)?;
+        }
+        self.check_that_checkers_run(schema)?;
         let (field_checkers, type_checkers) = self.checkers(schema)?;
-        let CollectedResolvers { fields, nodes, .. } = resolvers;
+        let registry = Arc::new(new_registry(&resolvers, &field_checkers, &type_checkers)?);
 
-        let mut registry = DispatcherRegistry::default();
-        for (coordinate, executor) in &fields {
-            let dispatcher = Arc::new(FieldResolverDispatcher::new(executor.clone())?);
-            registry.field_resolvers.insert(coordinate.clone(), dispatcher);
-        }
-        for (type_name, executor) in &nodes {
-            let dispatcher = NodeResolverDispatcher::new(executor.clone());
-            registry.node_resolvers.insert(type_name.clone(), Arc::new(dispatcher));
-        }
-        let checker = |executor: &Arc<dyn CheckerExecutor>| Arc::new(CheckerDispatcher::new(executor.clone()));
-        for (coordinate, executor) in &field_checkers {
-            registry.field_checkers.insert(coordinate.clone(), checker(executor));
-        }
-        for (type_name, executor) in &type_checkers {
-            registry.type_checkers.insert(type_name.clone(), checker(executor));
-        }
-
-        let registry = Arc::new(registry);
-        let (field_resolvers, field_checkers, type_checkers) = (&fields, &field_checkers, &type_checkers);
-        let executors = LoadedExecutors { field_resolvers, field_checkers, type_checkers, registry: &*registry };
+        let executors = LoadedExecutors {
+            field_resolvers: &resolvers.fields,
+            field_checkers: &field_checkers,
+            type_checkers: &type_checkers,
+            registry: &*registry,
+        };
         validate_executors(schema, &executors)?;
         if !self.allows_missing_resolvers {
             validate_no_missing_resolvers(schema, &registry)?;
         }
         // Last, because a mistake in a fragment that a resolver requires is reported with the name of the field.
-        user_modules.iter().try_for_each(|module| module.check_fragments(schema))?;
+        for module in modules {
+            module.check_fragments(schema)?;
+        }
         Ok(registry)
     }
 
@@ -132,12 +122,9 @@ impl DispatcherRegistryFactory {
     }
 
     /// The checkers that the factory has for the fields and object types of the schema, without introspection.
-    ///
-    /// Fails if it has one that would never run, since whoever wrote it relies on it.
     fn checkers(&self, schema: &EngineSchema) -> Result<(FieldCheckers, TypeCheckers), Throwable> {
         let factory = &self.checker_executor_factory;
         let (mut fields, mut types) = (IndexMap::default(), IndexMap::default());
-        self.check_that_checkers_run(schema)?;
         let objects = schema.schema().types.values().filter_map(|ty| ty.as_object());
         // Names that start with `__` are reserved for introspection.
         for object in objects.filter(|object| !object.name.starts_with("__")) {
@@ -154,49 +141,100 @@ impl DispatcherRegistryFactory {
     }
 
     /// Fails if the factory has a checker for an interface, a field of one, a union or a root type, or for a type that
-    /// groups mutations.
+    /// groups mutations. It would never run, or too late, but whoever wrote it relies on it.
     ///
     /// Values always have an object type, so the engine never looks for a checker of the others. The object of a root
     /// type is not the value of a field, and only those are checked.
     fn check_that_checkers_run(&self, schema: &EngineSchema) -> Result<(), Throwable> {
-        let factory = &self.checker_executor_factory;
-        let unused = |what: String, instead: &str| {
-            Err(IllegalArgumentException(format!("The access check for {what} would never run. {instead}")).into())
-        };
         let schema_definition = &schema.schema().schema_definition;
         let roots = [&schema_definition.query, &schema_definition.mutation, &schema_definition.subscription];
         for root in roots.into_iter().flatten() {
-            if factory.checker_executor_for_type(schema, &root.name)?.is_some() {
-                return unused(format!("the root type {}", root.name), "Check its fields instead.");
+            if self.has_type_checker(schema, &root.name)? {
+                return Err(never_runs(&format!("the root type {}", root.name), "Check its fields instead."));
             }
         }
         for ty in schema.schema().types.values() {
-            let name = ty.name();
-            if schema.is_mutation_namespace_type(name) && factory.checker_executor_for_type(schema, name)?.is_some() {
-                // The object of a type is only checked once the field has it, and its fields have started by then.
-                return Err(IllegalArgumentException(format!(
-                    "The access check for the type {name} would only run after its mutations. Check the field that leads \
-                     to it, or its fields, instead."
-                ))
-                .into());
-            }
-            let (kind, interface) = match ty {
-                ExtendedType::Interface(interface) => ("interface", Some(interface)),
-                ExtendedType::Union(_) => ("union", None),
-                _ => continue,
-            };
-            if factory.checker_executor_for_type(schema, name)?.is_some() {
-                return unused(format!("the {kind} {name}"), "Check its object types instead.");
-            }
-            for field in interface.into_iter().flat_map(|interface| interface.fields.keys()) {
-                if factory.checker_executor_for_field(schema, name, field)?.is_some() {
-                    let instead = "Check the field of its object types instead.";
-                    return unused(format!("the field {name}.{field} of an interface"), instead);
+            self.check_is_no_checked_namespace(schema, ty.name())?;
+            match ty {
+                ExtendedType::Interface(interface) => {
+                    self.check_is_unchecked(schema, "interface", &interface.name)?;
+                    self.check_fields_are_unchecked(schema, interface)?;
                 }
+                ExtendedType::Union(union) => self.check_is_unchecked(schema, "union", &union.name)?,
+                _ => {}
             }
         }
         Ok(())
     }
+
+    /// Whether the factory has a checker for the type.
+    fn has_type_checker(&self, schema: &EngineSchema, type_name: &str) -> Result<bool, Throwable> {
+        Ok(self.checker_executor_factory.checker_executor_for_type(schema, type_name)?.is_some())
+    }
+
+    /// Fails if the type groups mutations and has a checker.
+    fn check_is_no_checked_namespace(&self, schema: &EngineSchema, type_name: &str) -> Result<(), Throwable> {
+        if !schema.is_mutation_namespace_type(type_name) || !self.has_type_checker(schema, type_name)? {
+            return Ok(());
+        }
+        // The object of a type is only checked once the field has it, and its fields have started by then.
+        Err(IllegalArgumentException(format!(
+            "The access check for the type {type_name} would only run after its mutations. Check the field that \
+             leads to it, or its fields, instead."
+        ))
+        .into())
+    }
+
+    /// Fails if an interface or a union has a checker. `kind` says which of them it is.
+    fn check_is_unchecked(&self, schema: &EngineSchema, kind: &str, type_name: &str) -> Result<(), Throwable> {
+        if self.has_type_checker(schema, type_name)? {
+            return Err(never_runs(&format!("the {kind} {type_name}"), "Check its object types instead."));
+        }
+        Ok(())
+    }
+
+    /// Fails if a field of the interface has a checker.
+    fn check_fields_are_unchecked(&self, schema: &EngineSchema, interface: &InterfaceType) -> Result<(), Throwable> {
+        let name = &interface.name;
+        for field in interface.fields.keys() {
+            if self.checker_executor_factory.checker_executor_for_field(schema, name, field)?.is_some() {
+                let what = format!("the field {name}.{field} of an interface");
+                return Err(never_runs(&what, "Check the field of its object types instead."));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The error for a checker that the engine would never call. `instead` says what to do about it.
+fn never_runs(what: &str, instead: &str) -> Throwable {
+    IllegalArgumentException(format!("The access check for {what} would never run. {instead}")).into()
+}
+
+/// The registry with a dispatcher for each executor.
+fn new_registry(
+    resolvers: &CollectedResolvers,
+    field_checkers: &FieldCheckers,
+    type_checkers: &TypeCheckers,
+) -> Result<DispatcherRegistry, Throwable> {
+    let mut registry = DispatcherRegistry::default();
+    for (coordinate, executor) in &resolvers.fields {
+        let dispatcher = FieldResolverDispatcher::new(executor.clone())?;
+        registry.field_resolvers.insert(coordinate.clone(), Arc::new(dispatcher));
+    }
+    for (type_name, executor) in &resolvers.nodes {
+        let dispatcher = NodeResolverDispatcher::new(executor.clone());
+        registry.node_resolvers.insert(type_name.clone(), Arc::new(dispatcher));
+    }
+    for (coordinate, executor) in field_checkers {
+        let dispatcher = CheckerDispatcher::new(executor.clone());
+        registry.field_checkers.insert(coordinate.clone(), Arc::new(dispatcher));
+    }
+    for (type_name, executor) in type_checkers {
+        let dispatcher = CheckerDispatcher::new(executor.clone());
+        registry.type_checkers.insert(type_name.clone(), Arc::new(dispatcher));
+    }
+    Ok(registry)
 }
 
 /// The executors of all modules so far.
