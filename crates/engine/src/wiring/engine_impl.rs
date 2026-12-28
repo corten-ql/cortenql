@@ -77,6 +77,14 @@ pub(super) struct Operation {
     is_introspective: bool,
 }
 
+impl Operation {
+    /// Whether the request asks for a subscription of the document.
+    fn is_subscription(&self, input: &ExecutionInput) -> bool {
+        find_operation(&self.document, input.operation_name())
+            .is_ok_and(|definition| definition.operation_type == RootType::Subscription)
+    }
+}
+
 impl EngineImpl {
     /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for metrics runs within
     /// the configured one, so it does not measure that.
@@ -121,37 +129,44 @@ impl EngineImpl {
         Ok(shared.for_request(input)?.unwrap_or_else(|| shared.clone()))
     }
 
-    /// Gets the validated document from the provider and executes it. Syntax errors, validation errors
-    /// and introspection that is not allowed give a result without `data`. So does a subscription, unless
-    /// `is_incremental` says that the caller can take several results.
+    /// Executes the operation of a request. An operation that is not valid gives a result without `data`. So does a
+    /// subscription, unless `is_incremental` says that the caller can take several results.
     async fn execute_operation(
         &self,
         input: &ExecutionInput,
         instrumentation: &Arc<dyn Instrumentation>,
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
+        let operation = match self.valid_operation(input) {
+            Ok(operation) => operation,
+            Err(errors) => return Ok(refused(errors)),
+        };
+        let is_subscription = operation.is_subscription(input);
+        if is_subscription && !is_incremental {
+            let message = "This is a subscription, and only one result can be returned here";
+            return Ok(refused(vec![GraphQLError::new(message)]));
+        }
+
+        if is_subscription {
+            return self.start_subscription(input, instrumentation, operation).await;
+        }
+        self.execute_document(input, instrumentation, &operation, is_incremental, None).await
+    }
+
+    /// Gets the document of a request from the provider. The `Err` has all syntax errors and validation errors, and the
+    /// one for introspection that is not allowed.
+    fn valid_operation(&self, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
         let shared = &self.0;
         let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, &shared.config.query_limits, input);
         let prepared = shared.document_provider.document(input, &parse);
         let mut errors = prepared.errors.to_vec();
-        let failed = |errors| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(errors)));
-        let Some(document) = prepared.document else { return failed(errors) };
-        let (is_introspective, error) = check_introspections(&document, input.operation_name());
-        errors.extend(error);
+        let Some(document) = prepared.document else { return Err(errors) };
+        let (is_introspective, introspection_error) = check_introspections(&document, input.operation_name());
+        errors.extend(introspection_error);
         if !errors.is_empty() {
-            return failed(errors);
+            return Err(errors);
         }
-
-        let operation = Operation { document, is_introspective };
-        let definition = find_operation(&operation.document, input.operation_name());
-        if definition.is_ok_and(|definition| definition.operation_type == RootType::Subscription) {
-            if !is_incremental {
-                let message = "This is a subscription, and only one result can be returned here";
-                return failed(vec![GraphQLError::new(message)]);
-            }
-            return self.start_subscription(input, instrumentation, operation).await;
-        }
-        self.execute_document(input, instrumentation, &operation, is_incremental, None).await
+        Ok(Operation { document, is_introspective })
     }
 
     /// Executes an operation of a valid document. `subscription` says what to do if it is a subscription.
@@ -455,6 +470,11 @@ impl EngineImpl {
         }
         Ok(current)
     }
+}
+
+/// The result of a request that was not executed.
+fn refused(errors: Vec<GraphQLError>) -> EngineExecutionResult {
+    EngineExecutionResult::Complete(ExecutionResult::from_errors(errors))
 }
 
 /// Whether the resolver that is at this place is that of a mutation.
