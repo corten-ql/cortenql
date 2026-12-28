@@ -508,22 +508,70 @@ ul#mdbook-searchresults li {
 .chapter a.current-header {
   color: var(--accent) !important;
 }
-.sidebar-resize-handle .sidebar-resize-indicator {
-  opacity: 0;
+/* With room for it, the sidebar is always open. On small screens it would cover the page, so there it has its button. */
+#mdbook-sidebar-resize-handle {
+  display: none;
+}
+@media (min-width: 1080px) {
+  #mdbook-menu-bar #mdbook-sidebar-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 1079px) {
+  .sidebar-visible .cq-tabs {
+    display: none;
+  }
 }
 
 /* From one page to the next */
 
-.nav-chapters {
-  color: var(--muted);
-  font-size: 2rem;
+/* The arrows of mdBook at the sides, as high as the window. The links below the text take their place. */
+.nav-wide-wrapper {
+  display: none !important;
 }
-.nav-chapters:hover {
+.page-wrapper .nav-wrapper {
+  /* mdBook hides and shows it by the width of the window, with a selector that has an ID. */
+  display: flex !important;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: var(--content-max-width);
+  margin: 56px auto 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.content main:has(.cq-hero) + .nav-wrapper {
+  max-width: 1040px;
+}
+.nav-wrapper > div {
+  display: none;
+}
+.content a.mobile-nav-chapters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  float: none;
+  width: auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 1.5rem;
+  line-height: 1.4;
+  text-align: start;
+  text-decoration: none;
+}
+.content a.mobile-nav-chapters:hover {
   background: var(--hover);
   color: var(--fg);
 }
-.nav-chapters .fa-svg svg {
-  width: 18px;
+.content a.mobile-nav-chapters.next {
+  margin-inline-start: auto;
+}
+.mobile-nav-chapters .fa-svg svg {
+  display: block;
+  width: 8px;
+  height: 13px;
 }
 
 /* The first page */
