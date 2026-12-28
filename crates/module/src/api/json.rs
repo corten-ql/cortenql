@@ -7,7 +7,7 @@
 //! default arguments, and a value for others cannot be written.
 use std::sync::Arc;
 
-use apollo_compiler::ast::{FieldDefinition, Type};
+use apollo_compiler::ast::Type;
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::{EnumType, ExtendedType, InputObjectType};
 use apollo_compiler::Name;
@@ -423,51 +423,67 @@ impl<'a> Keys<'a> {
         let mut fields = IndexMap::default();
         for selection in selections.selections() {
             // There can be selections of other types that the object could have had.
-            if selection.field_name == TYPENAME || object.fields.contains_key(selection.field_name.as_str()) {
-                if selection.selection_name == TYPENAME && selection.field_name != TYPENAME {
-                    return Err(usage_error(format!(
-                        "`{TYPENAME}` cannot be an alias of `{}`, because it is the type of the object in JSON",
-                        selection.field_name
-                    )));
-                }
-                fields.entry(selection.selection_name).or_insert((selection.field_name, false));
+            let is_on_object =
+                selection.field_name == TYPENAME || object.fields.contains_key(selection.field_name.as_str());
+            if !is_on_object {
+                continue;
             }
+            if selection.selection_name == TYPENAME && selection.field_name != TYPENAME {
+                return Err(usage_error(format!(
+                    "`{TYPENAME}` cannot be an alias of `{}`, because it is the type of the object in JSON",
+                    selection.field_name
+                )));
+            }
+            fields.entry(selection.selection_name).or_insert((selection.field_name, false));
         }
         for selection in selections.traversable_selections() {
             fields.entry(selection.selection_name).and_modify(|(_, has_selections)| *has_selections = true);
         }
         Ok(Self { context, object, selected: Some(Selected { selections, fields }) })
     }
-    /// `None` if there is no such field or selection.
+    /// The field that the key stands for. `None` if there is no such field or selection.
     fn field(&self, key: &str) -> Result<Option<Field>, Throwable> {
-        let type_of = |name: &str| {
-            if name == TYPENAME {
-                return Some(Type::Named(Name::new_static_unchecked("String")).non_null());
-            }
-            self.object.fields.get(name).map(|field: &_| FieldDefinition::clone(field).ty)
-        };
-        let Some(Selected { selections, fields }) = &self.selected else {
-            let definitions = self.object.fields.get(key).map_or(&[][..], |field| &field.arguments);
-            // Without them, the field cannot be selected without arguments, so nobody said which ones the value is for.
-            let defaults = argument_values(self.context.schema().schema(), definitions, &[], &JsonMap::new()).ok();
-            return Ok(type_of(key).map(|ty| Field {
-                name: key.to_owned(),
-                ty,
-                fits_all_arguments: definitions.is_empty() || defaults.is_none(),
-                arguments: Some(defaults.unwrap_or_default().into()),
-                below: None,
-            }));
-        };
-        let Some((name, has_selections)) = fields.get(key) else { return Ok(None) };
-        let Some(ty) = type_of(name) else { return Ok(None) };
+        match &self.selected {
+            Some(selected) => self.selected_field(selected, key),
+            None => Ok(self.field_with_default_arguments(key)),
+        }
+    }
+
+    /// The field with this name, for a key that is not an alias.
+    fn field_with_default_arguments(&self, name: &str) -> Option<Field> {
+        let ty = self.type_of_field(name)?;
+        let definitions = self.object.fields.get(name).map_or(&[][..], |field| &field.arguments);
+        // Without them, the field cannot be selected without arguments, so nobody said which ones the value is for.
+        let defaults = argument_values(self.context.schema().schema(), definitions, &[], &JsonMap::new()).ok();
+        let fits_all_arguments = definitions.is_empty() || defaults.is_none();
+        let arguments = Some(defaults.unwrap_or_default().into());
+        Some(Field { name: name.to_owned(), ty, arguments, fits_all_arguments, below: None })
+    }
+
+    /// The field that is selected with this alias, with its arguments and what is selected below it.
+    fn selected_field(&self, selected: &Selected, alias: &str) -> Result<Option<Field>, Throwable> {
+        let Some((name, has_selections)) = selected.fields.get(alias) else { return Ok(None) };
+        let Some(ty) = self.type_of_field(name) else { return Ok(None) };
         let type_name = &self.object.name;
+        let selections = &selected.selections;
         let arguments = match name.as_str() {
             TYPENAME => Some(Arc::default()),
-            _ => selections.arguments_of_selection(type_name, key).ok().map(Option::unwrap_or_default),
+            _ => selections.arguments_of_selection(type_name, alias).ok().map(Option::unwrap_or_default),
         };
-        // Everything that is selected below the key counts, also if a part of it is on an interface of the object.
-        let below = has_selections.then(|| selections.selection_set_for_selection(type_name, key)).transpose()?;
+        // Everything that is selected below the alias counts, also if a part of it is on an interface of the object.
+        let below = match has_selections {
+            true => Some(selections.selection_set_for_selection(type_name, alias)?),
+            false => None,
+        };
         let fits_all_arguments = self.object.fields.get(name.as_str()).is_none_or(|field| field.arguments.is_empty());
         Ok(Some(Field { name: name.clone(), ty, arguments, fits_all_arguments, below }))
+    }
+
+    /// The type of a field of the object, also of `__typename`, which is not among its fields.
+    fn type_of_field(&self, name: &str) -> Option<Type> {
+        if name == TYPENAME {
+            return Some(Type::Named(Name::new_static_unchecked("String")).non_null());
+        }
+        self.object.fields.get(name).map(|field| field.ty.clone())
     }
 }
