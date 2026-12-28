@@ -331,7 +331,7 @@ impl Mapper<'_> {
         }
         for (key, value) in json {
             if let Some(field) = ty.fields.get(key.as_str()) {
-                data.insert(key.clone(), self.input_value(&field.ty, value, false)?);
+                data.insert(key.clone(), self.read_input_value(&field.ty, value)?);
             }
         }
         Ok(data)
@@ -342,33 +342,49 @@ impl Mapper<'_> {
         for (key, value) in data {
             let field = ty.fields.get(key.as_str());
             let field = field.ok_or_else(|| usage_error(format!("Field {key} not found on type {}", ty.name)))?;
-            json.insert(key.clone(), self.input_value(&field.ty, value, true)?);
+            json.insert(key.clone(), self.write_input_value(&field.ty, value)?);
         }
         json.insert(TYPENAME.into(), ty.name.as_str().into());
         Ok(json.into())
     }
-    /// The internal form of inputs is also JSON, without the type names.
-    fn input_value(&self, ty: &Type, value: &Value, is_writing: bool) -> Result<Value, Throwable> {
-        if value.is_null() {
+    /// Reads the value of an input field. The internal form of inputs is also JSON, without the type names.
+    fn read_input_value(&self, ty: &Type, json: &Value) -> Result<Value, Throwable> {
+        if json.is_null() {
             return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(Value::Null) };
         }
         if ty.is_list() {
-            let items = value.as_array().ok_or_else(|| wrong_value(ty, value))?;
-            return items.iter().map(|item| self.input_value(ty.item_type(), item, is_writing)).collect();
+            let items = json.as_array().ok_or_else(|| wrong_value(ty, json))?;
+            return items.iter().map(|item| self.read_input_value(ty.item_type(), item)).collect();
         }
         let name = ty.inner_named_type();
         match self.type_named(name)? {
-            ExtendedType::Scalar(_) if is_writing => Ok(value.clone()),
-            ExtendedType::Scalar(_) => scalar_type(name).parse_value(value),
-            ExtendedType::Enum(definition) => check_enum(definition, value).map(|()| value.clone()),
-            ExtendedType::InputObject(input) if is_writing => self.write_input(input, as_object(name, value)?),
+            ExtendedType::Scalar(_) => scalar_type(name).parse_value(json),
+            ExtendedType::Enum(definition) => check_enum(definition, json).map(|()| json.clone()),
             ExtendedType::InputObject(input) => {
-                let data = self.read_input(input, value)?;
+                let data = self.read_input(input, json)?;
                 validate_fields(input, &data).map_err(|e| {
                     UsageException::new(format!("Got an invalid {name} ({})", e.client_message()), Some(e))
                 })?;
                 Ok(Value::Object(data))
             }
+            _ => Err(wrong_value(ty, json)),
+        }
+    }
+
+    /// Writes the value of an input field from its internal form.
+    fn write_input_value(&self, ty: &Type, value: &Value) -> Result<Value, Throwable> {
+        if value.is_null() {
+            return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(Value::Null) };
+        }
+        if ty.is_list() {
+            let items = value.as_array().ok_or_else(|| wrong_value(ty, value))?;
+            return items.iter().map(|item| self.write_input_value(ty.item_type(), item)).collect();
+        }
+        let name = ty.inner_named_type();
+        match self.type_named(name)? {
+            ExtendedType::Scalar(_) => Ok(value.clone()),
+            ExtendedType::Enum(definition) => check_enum(definition, value).map(|()| value.clone()),
+            ExtendedType::InputObject(input) => self.write_input(input, as_object(name, value)?),
             _ => Err(wrong_value(ty, value)),
         }
     }
