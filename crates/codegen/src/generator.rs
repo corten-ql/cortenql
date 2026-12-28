@@ -257,11 +257,18 @@ impl<'a> Generator<'a> {
     /// library, also if a type of the schema has the same name.
     fn backing_class(&self, class: &str) -> String {
         let ends_name = |c: char| matches!(c, '<' | '>' | '(' | ')' | ',') || c.is_whitespace();
-        let full = |name: &str| {
-            let standard = STANDARD_NAMES.iter().find(|(short, _)| *short == name.trim_end_matches(ends_name));
-            standard.map_or_else(|| name.to_owned(), |(short, _)| name.replacen(short, self.standard(short), 1))
-        };
-        class.split_inclusive(ends_name).map(full).collect()
+        let mut result = String::new();
+        // Each part is a name with the character that ends it, as `Vec<` in `Vec<String>`.
+        for part in class.split_inclusive(ends_name) {
+            let name = part.trim_end_matches(ends_name);
+            let end = &part[name.len()..];
+            match STANDARD_NAMES.iter().find(|(short, _)| *short == name) {
+                Some((short, _)) => result += self.standard(short),
+                None => result += name,
+            }
+            result += end;
+        }
+        result
     }
 
     /// The Rust text of a base type, as seen from `place`.
@@ -321,25 +328,28 @@ impl<'a> Generator<'a> {
     }
     /// The base type of an output field: global IDs and backing data have their own.
     fn output_base(&self, parent: &ExtendedType, field: &FieldDefinition) -> Result<Base, Throwable> {
-        let api = self.api;
-        match field.ty.inner_named_type().as_str() {
-            "ID" => {
-                if let Some(target) = global_id_target(self.schema, parent, field)? {
-                    return Ok(Base::GlobalID(self.names[&target].clone()));
-                }
+        let name = field.ty.inner_named_type();
+        if name == "BackingData" {
+            return self.backing_data_base(field);
+        }
+        if name == "ID" {
+            if let Some(target) = global_id_target(self.schema, parent, field)? {
+                return Ok(Base::GlobalID(self.names[&target].clone()));
             }
-            "BackingData" => {
-                let directive = field.directives.get("backingData");
-                let class = directive.and_then(|it| it.specified_argument_by_name("class")?.as_str());
-                let class = class.ok_or_else(|| {
-                    let name = &field.name;
-                    invalid(format!("Backing data field {name} must have @backingData directive defined in schema."))
-                })?;
-                return Ok(Base::Fixed(format!("{api}::scalars::BackingData<{}>", self.backing_class(class))));
-            }
-            _ => {}
         }
         Ok(self.scalar_or_generated(&field.ty))
+    }
+    /// The base type of a field with backing data. Fails if `@backingData` does not name its Rust type.
+    fn backing_data_base(&self, field: &FieldDefinition) -> Result<Base, Throwable> {
+        let directive = field.directives.get("backingData");
+        let Some(class) = directive.and_then(|it| it.specified_argument_by_name("class")?.as_str()) else {
+            let name = &field.name;
+            let message = format!("Backing data field {name} must have @backingData directive defined in schema.");
+            return Err(invalid(message));
+        };
+        let api = self.api;
+        let class = self.backing_class(class);
+        Ok(Base::Fixed(format!("{api}::scalars::BackingData<{class}>")))
     }
     /// The base type of an argument or of a field of an input type.
     fn input_base(&self, field: &InputValueDefinition) -> Result<Base, Throwable> {
@@ -363,17 +373,19 @@ impl<'a> Generator<'a> {
         // After all fields, since one can be called `filmOrThrow`.
         let or_throw = |name: &str| snake_case(name) + "_or_throw";
         let strict_functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), or_throw);
-        let accessor = |((field, function), strict_function): ((&'f FieldDefinition, String), String)| {
-            Ok(Accessor {
+
+        let mut accessors = vec![];
+        for ((field, function), strict_function) in fields.into_iter().zip(functions).zip(strict_functions) {
+            accessors.push(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
                 function,
                 strict_function,
                 ty: &field.ty,
                 base: self.output_base(parent, field)?,
-            })
-        };
-        fields.into_iter().zip(functions).zip(strict_functions).map(accessor).collect()
+            });
+        }
+        Ok(accessors)
     }
     /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types. `scope` has the
     /// names that no getter can have.
@@ -384,8 +396,10 @@ impl<'a> Generator<'a> {
     ) -> Result<Vec<Accessor<'f>>, Throwable> {
         let fields: Vec<_> = fields.into_iter().collect();
         let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
-        let accessor = |(field, function): (&'f InputValueDefinition, String)| {
-            Ok(Accessor {
+
+        let mut accessors = vec![];
+        for (field, function) in fields.into_iter().zip(functions) {
+            accessors.push(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
                 function,
@@ -393,9 +407,9 @@ impl<'a> Generator<'a> {
                 strict_function: String::new(),
                 ty: &field.ty,
                 base: self.input_base(field)?,
-            })
-        };
-        fields.into_iter().zip(functions).map(accessor).collect()
+            });
+        }
+        Ok(accessors)
     }
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
