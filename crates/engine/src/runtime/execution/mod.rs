@@ -129,53 +129,67 @@ const ARGUMENT_BYTES_PER_BYTE: usize = 8;
 /// goes on after the first result. Its state is released when it ends, also if it is cancelled.
 pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResult> {
     let release = Release(operation.request.clone());
-    let failed = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
+    let refused = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
     let definition = match find_operation(&operation.document, operation.operation_name.as_deref()) {
         Ok(definition) => definition.clone(),
-        Err(error) => return failed(error),
+        Err(error) => return refused(error),
     };
-    let fragments = FragmentDefinitions::of_document(&operation.document);
-    let schema = &operation.request.active_schema;
-    // Before they are coerced, because that adds the default values.
-    let bytes = ArgumentSize::new(schema, &fragments, &JsonMap::new())
-        .sent_variables(&definition.variables, &operation.variables);
-    if let Some(error) = excessive_arguments(&operation, bytes) {
-        return failed(error);
-    }
-    let variables = match coerce_variables(&operation, &definition) {
+    let variables = match checked_variables(&operation, &definition)? {
         Ok(variables) => variables,
-        Err(failure) => {
-            return failed(variable_error(&failure, &operation.document, &definition).ok_or(failure)?);
-        }
+        Err(error) => return refused(error),
     };
-    let bytes = schema.schema().root_operation(definition.operation_type).map_or(0, |root| {
-        ArgumentSize::new(schema, &fragments, &variables).selections(root, &definition.selection_set)
-    });
-    if let Some(error) = excessive_arguments(&operation, bytes) {
-        return failed(error);
-    }
+
     let (delivery, delivered) = delivery();
     let timeout = operation.request.timeout;
     let request = async move {
         // The request goes on after the first result if parts are deferred.
         let _release = release;
         let name = definition.name.clone();
-        let work =
-            RequestScope::run(
-                |scope| async move { execute_in(scope, operation, &definition, variables, delivery).await },
-            );
+        let work = RequestScope::run(|scope| async move {
+            execute_in_scope(scope, operation, &definition, variables, delivery).await
+        });
         within(timeout, name.as_deref(), work).await
     };
     match delivered.from_request(request.boxed()).await {
-        // Nothing was delivered yet, so the client gets an ordinary result. Its data is null and not left out, because
-        // that would say that the operation never ran.
-        Err(failure) if failure.is::<RequestTimeoutException>() => {
-            let error_type = ErrorClassification::EXECUTION_ABORTED;
-            let error = GraphQLError { error_type, ..GraphQLError::new(REQUEST_TOO_LONG) };
-            Ok(EngineExecutionResult::Complete(ExecutionResult::new(None, vec![error])))
-        }
+        // Nothing was delivered yet, so the client gets an ordinary result.
+        Err(failure) if failure.is::<RequestTimeoutException>() => Ok(timeout_result()),
         result => result,
     }
+}
+
+/// The variables that the operation is executed with. The inner `Err` is a mistake of the client: the arguments are
+/// too large, or a variable is wrong. The outer one is a mistake in the engine.
+fn checked_variables(
+    operation: &OperationRequest,
+    definition: &OperationDefinition,
+) -> Outcome<Result<JsonMap, GraphQLError>> {
+    let fragments = FragmentDefinitions::of_document(&operation.document);
+    let schema = &operation.request.active_schema;
+    // Before they are coerced, because that adds the default values.
+    let sent_bytes = ArgumentSize::new(schema, &fragments, &JsonMap::new())
+        .sent_variables(&definition.variables, &operation.variables);
+    if let Some(error) = excessive_arguments(operation, sent_bytes) {
+        return Ok(Err(error));
+    }
+    let variables = match coerce_variables(operation, definition) {
+        Ok(variables) => variables,
+        Err(failure) => return variable_error(&failure, &operation.document, definition).map(Err).ok_or(failure),
+    };
+    let argument_bytes = schema.schema().root_operation(definition.operation_type).map_or(0, |root| {
+        ArgumentSize::new(schema, &fragments, &variables).selections(root, &definition.selection_set)
+    });
+    if let Some(error) = excessive_arguments(operation, argument_bytes) {
+        return Ok(Err(error));
+    }
+    Ok(Ok(variables))
+}
+
+/// The result of an operation that took too long. Its data is null and not left out, because that would say that the
+/// operation never ran.
+fn timeout_result() -> EngineExecutionResult {
+    let error_type = ErrorClassification::EXECUTION_ABORTED;
+    let error = GraphQLError { error_type, ..GraphQLError::new(REQUEST_TOO_LONG) };
+    EngineExecutionResult::Complete(ExecutionResult::new(None, vec![error]))
 }
 
 const REQUEST_TOO_LONG: &str = "The request took too long.";
@@ -235,7 +249,7 @@ fn coerce_variables(operation: &OperationRequest, definition: &OperationDefiniti
 /// then `delivery` got the first result and the later ones, and this returns when all are delivered.
 ///
 /// Queries run their root fields together, mutations and subscriptions one after the other.
-async fn execute_in(
+async fn execute_in_scope(
     scope: RequestScope,
     operation: OperationRequest,
     definition: &Node<OperationDefinition>,
@@ -342,72 +356,55 @@ fn root_parameters(
     definition: &OperationDefinition,
     coerced_variables: Arc<JsonMap>,
 ) -> Outcome<Arc<ExecutionParameters>> {
-    let request = operation.request;
-    let schema = request.active_schema.schema();
-    let new_result = |operation_type| {
-        let object_type = schema.root_operation(operation_type).and_then(|root| schema.get_object(root)).cloned();
-        let object_type =
-            object_type.ok_or_else(|| internal_error(format!("Schema does not have a {operation_type} type")))?;
-        Ok::<_, Throwable>(ObjectEngineResult::new(object_type))
-    };
-    let root_result = new_result(definition.operation_type)?;
+    let root_result = new_root_result(&operation.request, definition.operation_type)?;
     let query_result = match definition.operation_type {
         OperationType::Query => root_result.clone(),
-        _ => new_result(OperationType::Query)?,
+        _ => new_root_result(&operation.request, OperationType::Query)?,
     };
+    operation.request.add_result(&root_result);
+    operation.request.add_result(&query_result);
+    let query_plan = plan_of_operation(&operation, definition)?;
 
-    request.add_result(&root_result);
-    request.add_result(&query_result);
-
-    let operation_name = definition.name.as_ref().map(ToString::to_string);
-    let attribution = ExecutionAttribution::from_operation(operation_name.as_deref());
-    let registry = request.dispatcher_registry.clone();
-    let plan_parameters = Parameters {
-        client_schema: request.scoped_schema.clone(),
-        dispatcher_registry: registry.clone(),
-        ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
-    };
-    let key = operation.operation_name.filter(|name| !name.is_empty()).map(|name| DocumentKey::Operation(Some(name)));
-    let query_plan = operation.plan_factory.build(&plan_parameters, &operation.document, key, Some(attribution))?;
-    // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
-    // not slow each other down by counting those pointers.
-    let query_plan = Arc::new(QueryPlan::clone(&query_plan));
-    Ok(Arc::new(ExecutionParameters {
-        constants: Arc::new(Constants {
-            operation: Arc::new(OperationContext {
-                operation_type: definition.operation_type,
-                operation_name,
-                coerced_variables: coerced_variables.clone(),
-                propagates_nulls: !definition.directives.has("experimental_disableErrorPropagation"),
-                root: operation.root.clone(),
-            }),
-            root_engine_result: root_result.clone(),
-            scope,
-            collect_fields: Arc::default(),
-            collect_subfields: Arc::default(),
-            group_ids: Arc::default(),
-            can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
-            resolver_selections: Arc::default(),
-            exception_handler: operation.exception_handler,
+    let request = operation.request;
+    let constants = Constants {
+        operation: Arc::new(OperationContext {
+            operation_type: definition.operation_type,
+            operation_name: definition.name.as_ref().map(ToString::to_string),
+            coerced_variables: coerced_variables.clone(),
+            propagates_nulls: !definition.directives.has("experimental_disableErrorPropagation"),
+            root: operation.root.clone(),
         }),
+        root_engine_result: root_result.clone(),
+        scope,
+        collect_fields: Arc::default(),
+        collect_subfields: Arc::default(),
+        group_ids: Arc::default(),
+        can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
+        resolver_selections: Arc::default(),
+        exception_handler: operation.exception_handler,
+    };
+    let selection_set = query_plan.selection_set.clone();
+    let plan = PlanParameters {
+        query_plan_index: query_plan.index(),
+        is_from_client: true,
+        coerced_variables,
+        query_engine_result: query_result,
+        error_accumulator: Arc::default(),
+        attribution: query_plan.attribution.clone(),
+        caller_override: None,
+        needed_fields: Arc::default(),
+        arguments: Arc::default(),
+        for_call: None,
+        operation_depth: 0,
+        query_plan,
+    };
+    Ok(Arc::new(ExecutionParameters {
+        constants: Arc::new(constants),
         request,
         step_info: ExecutionStepInfo::root(&root_result.object_type().name),
         current_object_engine_result: root_result,
-        selection_set: query_plan.selection_set.clone(),
-        plan: Arc::new(PlanParameters {
-            query_plan_index: query_plan.index(),
-            is_from_client: true,
-            coerced_variables,
-            query_engine_result: query_result,
-            error_accumulator: Arc::default(),
-            attribution: query_plan.attribution.clone(),
-            caller_override: None,
-            needed_fields: Arc::default(),
-            arguments: Arc::default(),
-            for_call: None,
-            operation_depth: 0,
-            query_plan,
-        }),
+        selection_set,
+        plan: Arc::new(plan),
         is_from_resolver: false,
         source: operation.root,
         origin: ExecutionOrigin::Root,
@@ -416,6 +413,33 @@ fn root_parameters(
         defer_map: DeferMap::default(),
         is_child_plan: false,
     }))
+}
+
+/// An empty result for the root type of an operation. Fails if the schema does not have that type.
+fn new_root_result(request: &RequestState, operation_type: OperationType) -> Outcome<ObjectEngineResult> {
+    let schema = request.active_schema.schema();
+    let object_type = schema.root_operation(operation_type).and_then(|root| schema.get_object(root)).cloned();
+    let object_type =
+        object_type.ok_or_else(|| internal_error(format!("Schema does not have a {operation_type} type")))?;
+    Ok(ObjectEngineResult::new(object_type))
+}
+
+/// The plan of the operation, from the factory of the request.
+fn plan_of_operation(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<Arc<QueryPlan>> {
+    let request = &operation.request;
+    let registry = request.dispatcher_registry.clone();
+    let parameters = Parameters {
+        client_schema: request.scoped_schema.clone(),
+        dispatcher_registry: registry.clone(),
+        ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
+    };
+    let requested_name = operation.operation_name.clone().filter(|name| !name.is_empty());
+    let key = requested_name.map(|name| DocumentKey::Operation(Some(name)));
+    let attribution = ExecutionAttribution::from_operation(definition.name.as_deref());
+    let query_plan = operation.plan_factory.build(&parameters, &operation.document, key, Some(attribution))?;
+    // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
+    // not slow each other down by counting those pointers.
+    Ok(Arc::new(QueryPlan::clone(&query_plan)))
 }
 
 /// The operation with this name, or the only one of the document if `name` is `None` or empty.
@@ -431,18 +455,16 @@ pub(crate) fn find_operation<'a>(
         error_type: ErrorClassification::VALIDATION_ERROR,
         ..GraphQLError::new(message)
     };
-    let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+    let operations: Vec<_> = document.definitions.iter().filter_map(Definition::as_operation_definition).collect();
     let name = name.filter(|name| !name.is_empty());
+    if name.is_none() && operations.len() > 1 {
+        return Err(error("Must provide operation name if query contains multiple operations.".into()));
+    }
+
+    let mut operations = operations.into_iter();
     let found = match name {
         Some(name) => operations.find(|operation| operation.name.as_ref().is_some_and(|own| own == name)),
-        None => {
-            let first = operations.next();
-            if operations.next().is_some() {
-                let message = "Must provide operation name if query contains multiple operations.";
-                return Err(error(message.into()));
-            }
-            first
-        }
+        None => operations.next(),
     };
     found.ok_or_else(|| error(format!("Unknown operation named '{}'.", name.unwrap_or("null"))))
 }

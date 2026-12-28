@@ -26,7 +26,7 @@ use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_helpers::collect_fields;
-use crate::runtime::execution::field_resolution_result::EngineResult;
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::{
     fetch_object, is_mutation_or_subscription_field, resolve_shallow_field_result, ExecutionMode,
 };
@@ -42,6 +42,7 @@ use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::{create_selections, create_selections_from_text};
+use crate::runtime::value::Value;
 use crate::wiring::document_provider::{check_introspections, parse_and_validate, PreparsedDocumentProvider};
 use crate::wiring::engine_configuration::EngineConfiguration;
 
@@ -75,6 +76,14 @@ pub(super) struct Operation {
     document: Arc<Document>,
     /// Whether it asks about the schema.
     is_introspective: bool,
+}
+
+impl Operation {
+    /// Whether the request asks for a subscription of the document.
+    fn is_subscription(&self, input: &ExecutionInput) -> bool {
+        find_operation(&self.document, input.operation_name())
+            .is_ok_and(|definition| definition.operation_type == RootType::Subscription)
+    }
 }
 
 impl EngineImpl {
@@ -121,37 +130,44 @@ impl EngineImpl {
         Ok(shared.for_request(input)?.unwrap_or_else(|| shared.clone()))
     }
 
-    /// Gets the validated document from the provider and executes it. Syntax errors, validation errors
-    /// and introspection that is not allowed give a result without `data`. So does a subscription, unless
-    /// `is_incremental` says that the caller can take several results.
+    /// Executes the operation of a request. An operation that is not valid gives a result without `data`. So does a
+    /// subscription, unless `is_incremental` says that the caller can take several results.
     async fn execute_operation(
         &self,
         input: &ExecutionInput,
         instrumentation: &Arc<dyn Instrumentation>,
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
+        let operation = match self.valid_operation(input) {
+            Ok(operation) => operation,
+            Err(errors) => return Ok(refused(errors)),
+        };
+        let is_subscription = operation.is_subscription(input);
+        if is_subscription && !is_incremental {
+            let message = "This is a subscription, and only one result can be returned here";
+            return Ok(refused(vec![GraphQLError::new(message)]));
+        }
+
+        if is_subscription {
+            return self.start_subscription(input, instrumentation, operation).await;
+        }
+        self.execute_document(input, instrumentation, &operation, is_incremental, None).await
+    }
+
+    /// Gets the document of a request from the provider. The `Err` has all syntax errors and validation errors, and the
+    /// one for introspection that is not allowed.
+    fn valid_operation(&self, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
         let shared = &self.0;
         let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, &shared.config.query_limits, input);
         let prepared = shared.document_provider.document(input, &parse);
         let mut errors = prepared.errors.to_vec();
-        let failed = |errors| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(errors)));
-        let Some(document) = prepared.document else { return failed(errors) };
-        let (is_introspective, error) = check_introspections(&document, input.operation_name());
-        errors.extend(error);
+        let Some(document) = prepared.document else { return Err(errors) };
+        let (is_introspective, introspection_error) = check_introspections(&document, input.operation_name());
+        errors.extend(introspection_error);
         if !errors.is_empty() {
-            return failed(errors);
+            return Err(errors);
         }
-
-        let operation = Operation { document, is_introspective };
-        let definition = find_operation(&operation.document, input.operation_name());
-        if definition.is_ok_and(|definition| definition.operation_type == RootType::Subscription) {
-            if !is_incremental {
-                let message = "This is a subscription, and only one result can be returned here";
-                return failed(vec![GraphQLError::new(message)]);
-            }
-            return self.start_subscription(input, instrumentation, operation).await;
-        }
-        self.execute_document(input, instrumentation, &operation, is_incremental, None).await
+        Ok(Operation { document, is_introspective })
     }
 
     /// Executes an operation of a valid document. `subscription` says what to do if it is a subscription.
@@ -246,54 +262,43 @@ impl EngineImpl {
     ) -> Outcome<Arc<dyn SyncEngineObjectData>> {
         let operation_type = options.operation_type;
         let root_type = self.root_type(operation_type)?;
-        let type_name = selection_set.type_name();
-        if root_type.name != type_name {
-            return Err(subquery_failure(format!(
-                "Cannot execute selections with type {type_name} on schema root type {}",
-                root_type.name
-            )));
-        }
+        check_type_of_selections(selection_set, root_type)?;
         let parameters = &parameters.for_operation()?;
-        let new_result = |object_type: &GraphQLObjectType| {
-            let result = ObjectEngineResult::new(object_type.clone());
-            parameters.request.add_result(&result);
-            result
-        };
+
+        // With a target, others may wait for the same fields.
         let is_shared = target.is_some();
         // The resolver of a mutation can read, change something and read again.
         if !is_shared && operation_type == OperationType::Query && is_in_mutation(parameters) {
             parameters.request.forget_loaded();
         }
-        let root_result = target.cloned().unwrap_or_else(|| new_result(root_type));
+        let root_result = target.cloned().unwrap_or_else(|| new_result(parameters, root_type));
         // What the fields of a mutation require of the query type is not shared with the request,
         // nor with other mutations.
-        let (query_result, mode, name) = match operation_type {
-            OperationType::Query => (root_result.clone(), ExecutionMode::Normal, "query"),
-            OperationType::Mutation => {
-                (new_result(self.root_type(OperationType::Query)?), ExecutionMode::Serial, "mutation")
-            }
+        let query_result = match operation_type {
+            OperationType::Query => root_result.clone(),
+            OperationType::Mutation => new_result(parameters, self.root_type(OperationType::Query)?),
+        };
+        let (mode, context_method) = match operation_type {
+            OperationType::Query => (ExecutionMode::Normal, "query"),
+            OperationType::Mutation => (ExecutionMode::Serial, "mutation"),
         };
         let target = ChildQueryPlanTarget::IsolatedRootResults { root_result: root_result.clone(), query_result };
         let child = self.parameters_for(parameters, selection_set, options.attribution, target)?;
-        // Operations can be within each other, and all of them together may need more than one stack.
-        let fetch = |child: Arc<ExecutionParameters>| {
-            let scope = child.scope().clone();
-            scope.start_on_new_stack(async move { fetch_object(&child, mode)?.wait().await })
-        };
+
+        if !is_shared && operation_type == OperationType::Mutation {
+            child.scope().wait_for_cancelled_parts().await;
+        }
         let fetched = if is_shared {
-            // Others may wait for the same fields.
-            fetch(child).wait().await
+            start_fetching(child, mode).wait().await
         } else {
-            if operation_type == OperationType::Mutation {
-                child.scope().wait_for_cancelled_parts().await;
-            }
             let scope = child.scope().clone();
-            scope.run_part(|part| fetch(child.in_scope(part)).wait()).await
+            scope.run_part(|part| start_fetching(child.in_scope(part), mode).wait()).await
         };
         fetched.map_err(SubqueryExecutionException::field_resolution_failed)?;
 
-        let error_message =
-            format!("add it to the selection set provided to Context.{name}() in order to access it from the result");
+        let error_message = format!(
+            "add it to the selection set provided to Context.{context_method}() in order to access it from the result"
+        );
         let reader = Reader { error_message: &error_message, skip_access_check: false };
         Ok(Arc::new(reader.read(&root_result, Some(selection_set)).await?))
     }
@@ -343,52 +348,23 @@ impl EngineImpl {
         let Some((field_name, namespaces)) = path.split_last() else {
             return Err(IllegalArgumentException("rootFieldPath must not be empty".into()).into());
         };
-        let caller_override = options.caller.or_else(|| parent.plan.caller_override.clone());
         let parent = parent.for_operation()?;
-        let parent = parent.with_plan(PlanParameters { caller_override, ..PlanParameters::clone(&parent.plan) });
-        let query_engine_result = parent.request.query_result_of_references(&parent.plan.query_engine_result, path);
-        let parent = parent.with_plan(PlanParameters { query_engine_result, ..PlanParameters::clone(&parent.plan) });
-        let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
+        let parent = parent.with_plan(PlanParameters {
+            caller_override: options.caller.or_else(|| parent.plan.caller_override.clone()),
+            query_engine_result: parent.request.query_result_of_references(&parent.plan.query_engine_result, path),
+            ..PlanParameters::clone(&parent.plan)
+        });
 
-        let arguments = self.coerce_arguments(&owner.object_type().name, field_name, arguments)?;
-        let mut variables = selection_set.variables()?;
-        let mut names: Vec<_> = arguments.keys().collect();
-        names.sort();
-        let name = |name: &str| Name::new(name).map_err(|error| IllegalArgumentException(error.to_string()));
-        let mut syntax = Vec::new();
-        for argument in names {
-            let mut variable = format!("__rfr_{argument}");
-            while variables.contains_key(&variable) {
-                variable.push('_');
-            }
-            let value = Node::new(ast::Value::Variable(name(&variable)?));
-            syntax.push(Node::new(ast::Argument { name: name(argument)?, value }));
-            variables.insert(variable, arguments[argument].clone());
-        }
-        // The resolver may look at the selections, but they are not resolved here. They have values of the client, so
-        // they must not be printed and parsed again.
-        let selections = selection_set.to_executable_selection_set()?;
-        let printed: Vec<_> =
-            selections.iter().map(|selection| selection.serialize().no_indent().to_string()).collect();
-        let field = ast::Field {
-            alias: Some(name(&format!("_rfr_{}", sha256_hash(printed.join(" "))))?),
-            name: name(field_name)?,
-            arguments: syntax,
-            directives: Default::default(),
-            selection_set: selections,
-        };
+        let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
         let owner_type = owner.object_type().clone();
-        let field = ParsedSelections {
-            selections: vec![ast::Selection::Field(Node::new(field))],
-            ..ParsedSelections::empty(owner_type.name.as_str())
-        };
-        let field = create_selections(&self.0.full_schema, field, variables)?;
+        let arguments = self.coerce_arguments(&owner_type.name, field_name, arguments)?;
+        let selected_field = self.select_field(&owner_type, field_name, &arguments, selection_set)?;
 
         let target = ChildQueryPlanTarget::ExplicitObjectResult(owner);
-        let object_parameters = self.parameters_for(&parent, &field, options.attribution, target)?;
+        let object_parameters = self.parameters_for(&parent, &selected_field, options.attribution, target)?;
         let collected = collect_fields(&owner_type, &object_parameters)?;
-        let mut fields = collected.fields.values();
-        let (Some(field), None) = (fields.next(), fields.next()) else {
+        let fields: Vec<_> = collected.fields.values().cloned().collect();
+        let [field] = fields.as_slice() else {
             let message = format!("Expected a single field for the root field reference `{field_name}`");
             return Err(IllegalArgumentException(message).into());
         };
@@ -397,14 +373,36 @@ impl EngineImpl {
         let (scope, field) = (field_parameters.scope().clone(), field.clone());
         let resolved = async move { resolve_shallow_field_result(&field_parameters, &field).await };
         let result = scope.start_on_new_stack(resolved).wait().await?;
-        let source = &result.original_source;
-        if source.is_null() {
-            return result.missing.clone().map_or(Ok(None), Err);
-        }
-        as_object_data(source).map(Some).ok_or_else(|| {
-            let message = format!("Expected object resolver to return EngineObjectData, found {source:?}");
-            IllegalStateException(message).into()
-        })
+        object_of_reference(&result)
+    }
+
+    /// Selects a field of `owner_type`, with its arguments as variables and `selection_set` below it.
+    fn select_field(
+        &self,
+        owner_type: &GraphQLObjectType,
+        field_name: &str,
+        arguments: &JsonMap,
+        selection_set: &Arc<dyn EngineSelectionSet>,
+    ) -> Outcome<Arc<dyn EngineSelectionSet>> {
+        let mut variables = selection_set.variables()?;
+        let arguments = arguments_as_variables(arguments, &mut variables)?;
+        // The resolver may look at the selections, but they are not resolved here. They have values of the client, so
+        // they must not be printed and parsed again.
+        let selections = selection_set.to_executable_selection_set()?;
+        let printed: Vec<_> =
+            selections.iter().map(|selection| selection.serialize().no_indent().to_string()).collect();
+        let field = ast::Field {
+            alias: Some(graphql_name(&format!("_rfr_{}", sha256_hash(printed.join(" "))))?),
+            name: graphql_name(field_name)?,
+            arguments,
+            directives: Default::default(),
+            selection_set: selections,
+        };
+        let field = ParsedSelections {
+            selections: vec![ast::Selection::Field(Node::new(field))],
+            ..ParsedSelections::empty(owner_type.name.as_str())
+        };
+        create_selections(&self.0.full_schema, field, variables)
     }
 
     /// The arguments of a field as if they came from a client: input fields that were left out get their default values.
@@ -413,16 +411,18 @@ impl EngineImpl {
     fn coerce_arguments(&self, type_name: &str, field_name: &str, arguments: &JsonMap) -> Outcome<JsonMap> {
         let schema = self.0.full_schema.schema();
         let Ok(field) = schema.type_field(type_name, field_name) else { return Ok(arguments.clone()) };
-        let has_value = |name: &str| arguments.get(name).is_some_and(|value| !value.is_null());
-        let given = field.arguments.iter().filter(|argument| has_value(&argument.name));
-        let definitions: Vec<_> = given
-            .map(|argument| VariableDefinition {
-                name: argument.name.clone(),
-                ty: argument.ty.clone(),
-                default_value: None,
-                directives: Default::default(),
-            })
-            .collect();
+        let mut definitions = Vec::new();
+        for argument in &field.arguments {
+            let has_value = arguments.get(argument.name.as_str()).is_some_and(|value| !value.is_null());
+            if has_value {
+                definitions.push(VariableDefinition {
+                    name: argument.name.clone(),
+                    ty: argument.ty.clone(),
+                    default_value: None,
+                    directives: Default::default(),
+                });
+            }
+        }
         let mut coerced = arguments.clone();
         coerced.extend(coerce_variable_values(schema, &definitions, arguments)?);
         Ok(coerced)
@@ -439,14 +439,18 @@ impl EngineImpl {
         if path.is_empty() {
             return Ok(current);
         }
-        let selections = path.iter().rev().fold("__typename".to_owned(), |below, name| format!("{name} {{ {below} }}"));
+        // From the inside to the outside: `a { b { __typename } }`.
+        let mut selections = "__typename".to_owned();
+        for name in path.iter().rev() {
+            selections = format!("{name} {{ {selections} }}");
+        }
         let query_type = &self.root_type(OperationType::Query)?.name;
         let selections = create_selections_from_text(&self.0.full_schema, query_type, &selections, JsonMap::new())?;
         let options = ResolveSelectionSetOptions { attribution: attribution.clone(), ..Default::default() };
         self.resolve_selections(parameters, &selections, options, Some(&current)).await?;
         for name in path {
-            let key = Name::new(name).map_err(|e| IllegalArgumentException(e.to_string()))?;
-            let result = current.fetch_for_resolver(&Key::new(key, None, JsonMap::new()), None).await?;
+            let key = Key::new(graphql_name(name)?, None, JsonMap::new());
+            let result = current.fetch_for_resolver(&key, None).await?;
             let EngineResult::Object(namespace) = &result.engine_result else {
                 let message = format!("Root field reference namespace `{name}` did not resolve to an object");
                 return Err(subquery_failure(message));
@@ -455,6 +459,73 @@ impl EngineImpl {
         }
         Ok(current)
     }
+}
+
+/// The result of a request that was not executed.
+fn refused(errors: Vec<GraphQLError>) -> EngineExecutionResult {
+    EngineExecutionResult::Complete(ExecutionResult::from_errors(errors))
+}
+
+/// Refuses selections that are not on this root type.
+fn check_type_of_selections(selection_set: &Arc<dyn EngineSelectionSet>, root_type: &GraphQLObjectType) -> Outcome<()> {
+    let type_name = selection_set.type_name();
+    if root_type.name != type_name {
+        return Err(subquery_failure(format!(
+            "Cannot execute selections with type {type_name} on schema root type {}",
+            root_type.name
+        )));
+    }
+    Ok(())
+}
+
+/// An empty result for an object, which the request knows.
+fn new_result(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -> ObjectEngineResult {
+    let result = ObjectEngineResult::new(object_type.clone());
+    parameters.request.add_result(&result);
+    result
+}
+
+/// Starts to fetch the fields that the parameters select, and everything below them.
+///
+/// Operations can be within each other, and all of them together may need more than one stack.
+fn start_fetching(parameters: Arc<ExecutionParameters>, mode: ExecutionMode) -> Value<()> {
+    let scope = parameters.scope().clone();
+    scope.start_on_new_stack(async move { fetch_object(&parameters, mode)?.wait().await })
+}
+
+/// The arguments of a field in GraphQL syntax, each with a variable as its value. The values go into `variables`, under
+/// names that are not taken yet.
+fn arguments_as_variables(arguments: &JsonMap, variables: &mut JsonMap) -> Outcome<Vec<Node<ast::Argument>>> {
+    let mut names: Vec<_> = arguments.keys().collect();
+    names.sort();
+    let mut syntax = Vec::new();
+    for name in names {
+        let mut variable = format!("__rfr_{name}");
+        while variables.contains_key(&variable) {
+            variable.push('_');
+        }
+        let value = Node::new(ast::Value::Variable(graphql_name(&variable)?));
+        syntax.push(Node::new(ast::Argument { name: graphql_name(name)?, value }));
+        variables.insert(variable, arguments[name].clone());
+    }
+    Ok(syntax)
+}
+
+/// The object that the resolver of a referenced field returned, or `None` for null.
+fn object_of_reference(result: &FieldResolutionResult) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
+    let source = &result.original_source;
+    if source.is_null() {
+        return result.missing.clone().map_or(Ok(None), Err);
+    }
+    as_object_data(source).map(Some).ok_or_else(|| {
+        let message = format!("Expected object resolver to return EngineObjectData, found {source:?}");
+        IllegalStateException(message).into()
+    })
+}
+
+/// A name in GraphQL syntax. Fails if the text is not one.
+fn graphql_name(text: &str) -> Outcome<Name> {
+    Name::new(text).map_err(|error| IllegalArgumentException(error.to_string()).into())
 }
 
 /// Whether the resolver that is at this place is that of a mutation.
