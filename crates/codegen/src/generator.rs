@@ -13,14 +13,12 @@ use apollo_compiler::schema::{
     ComponentName, EnumType, ExtendedType, InputObjectType, InterfaceType, ObjectType, UnionType,
 };
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::graphql_schema::GraphQLSchema;
-use cortenql_graphql::source_location::at;
 
 use crate::names::{enum_value_name, pascal_case, snake_case, Scope};
 use crate::schema_rules::{
-    global_id_target, global_id_target_of_input, implements, invalid, is_connection, is_edge, is_node, mutation_types,
-    path_from_query_root, ResolverConfig,
+    global_id_target, id_of, implements, is_connection, is_edge, is_node, mutation_types, path_from_query_root,
+    ResolverConfig,
 };
 
 /// What the code uses of the standard library. A type of the schema can have the same name.
@@ -64,42 +62,27 @@ impl ApiPath {
     }
 }
 
-/// Generates the code for all types of a schema, as one string that refers to `cortenql_module` directly.
-///
-/// The schema must already include CortenQL's defaults. For application code, use
-/// [`generate_from_sources`](crate::generate_from_sources) or [`generate_from_files`](crate::generate_from_files).
-pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
-    generate_with(schema, ApiPath::Internal, HashSet::new())
-}
-
 /// Generates the code for all types of a schema, as one string.
 ///
 /// The schema must already have CortenQL's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
-/// them. Fails if a directive is used in a way that no code can be generated for, such as `@idOf` with a type
-/// that is not a node.
+/// them, and `check_schema` must have accepted it. So nothing here checks the schema again, and this cannot fail.
 ///
 /// `foreign` are the files of other modules. Their fields with backing data are left out, since only the module
 /// that declares such a field has its Rust type.
-pub(crate) fn generate_with(
-    schema: &GraphQLSchema,
-    api: ApiPath,
-    foreign: HashSet<FileId>,
-) -> Result<String, Throwable> {
-    let Some(query) = &schema.schema_definition.query else {
-        return Err(invalid("The schema has no query type".into()));
-    };
+pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath, foreign: HashSet<FileId>) -> String {
+    let query = schema.schema_definition.query.as_ref().expect("a schema has a query type");
     let mut generator = Generator::new(schema, query, api.text(), foreign);
     for ty in generator.types.clone() {
         match ty {
-            ExtendedType::Object(object) => generator.write_object(ty, object)?,
-            ExtendedType::Interface(interface) => generator.write_interface(ty, interface)?,
+            ExtendedType::Object(object) => generator.write_object(ty, object),
+            ExtendedType::Interface(interface) => generator.write_interface(ty, interface),
             ExtendedType::Union(union) => generator.write_union(ty, union),
             ExtendedType::Enum(definition) => generator.write_enum(definition),
-            ExtendedType::InputObject(input) => generator.write_input_object(input)?,
+            ExtendedType::InputObject(input) => generator.write_input_object(input),
             ExtendedType::Scalar(_) => {}
         }
     }
-    Ok(generator.code)
+    generator.code
 }
 
 /// The state while the code is written: the names that are taken, and the code so far.
@@ -327,38 +310,34 @@ impl<'a> Generator<'a> {
         })
     }
     /// The base type of an output field: global IDs and backing data have their own.
-    fn output_base(&self, parent: &ExtendedType, field: &FieldDefinition) -> Result<Base, Throwable> {
+    fn output_base(&self, parent: &ExtendedType, field: &FieldDefinition) -> Base {
         let name = field.ty.inner_named_type();
         if name == "BackingData" {
             return self.backing_data_base(field);
         }
         if name == "ID" {
-            if let Some(target) = global_id_target(self.schema, parent, field)? {
-                return Ok(Base::GlobalID(self.names[&target].clone()));
+            if let Some(target) = global_id_target(parent, field) {
+                return Base::GlobalID(self.names[target].clone());
             }
         }
-        Ok(self.scalar_or_generated(&field.ty))
+        self.scalar_or_generated(&field.ty)
     }
-    /// The base type of a field with backing data. Fails if `@backingData` does not name its Rust type.
-    fn backing_data_base(&self, field: &FieldDefinition) -> Result<Base, Throwable> {
-        let directive = field.directives.get("backingData");
-        let Some(class) = directive.and_then(|it| it.specified_argument_by_name("class")?.as_str()) else {
-            let name = &field.name;
-            let message = format!("Backing data field {name} must have @backingData directive defined in schema.");
-            return Err(invalid(message));
-        };
+    /// The base type of a field with backing data, whose Rust type `@backingData` names.
+    fn backing_data_base(&self, field: &FieldDefinition) -> Base {
+        let directive = field.directives.get("backingData").expect("backing data has @backingData");
+        let class = directive.specified_argument_by_name("class").and_then(|class| class.as_str());
+        let class = self.backing_class(class.expect("@backingData names a Rust type"));
         let api = self.api;
-        let class = self.backing_class(class);
-        Ok(Base::Fixed(format!("{api}::scalars::BackingData<{class}>")))
+        Base::Fixed(format!("{api}::scalars::BackingData<{class}>"))
     }
     /// The base type of an argument or of a field of an input type.
-    fn input_base(&self, field: &InputValueDefinition) -> Result<Base, Throwable> {
+    fn input_base(&self, field: &InputValueDefinition) -> Base {
         if *field.ty.inner_named_type() == "ID" {
-            if let Some(target) = global_id_target_of_input(self.schema, field)? {
-                return Ok(Base::GlobalID(self.names[&target].clone()));
+            if let Some(target) = id_of(&field.directives) {
+                return Base::GlobalID(self.names[target].clone());
             }
         }
-        Ok(self.scalar_or_generated(&field.ty))
+        self.scalar_or_generated(&field.ty)
     }
 
     /// The fields of an output type with their Rust names, which are unique within the type.
@@ -366,7 +345,7 @@ impl<'a> Generator<'a> {
         &self,
         parent: &ExtendedType,
         fields: impl IntoIterator<Item = &'f FieldDefinition>,
-    ) -> Result<Vec<Accessor<'f>>, Throwable> {
+    ) -> Vec<Accessor<'f>> {
         let fields: Vec<_> = fields.into_iter().collect();
         let mut scope = Scope::default();
         let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
@@ -382,10 +361,10 @@ impl<'a> Generator<'a> {
                 function,
                 strict_function,
                 ty: &field.ty,
-                base: self.output_base(parent, field)?,
+                base: self.output_base(parent, field),
             });
         }
-        Ok(accessors)
+        accessors
     }
     /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types. `scope` has the
     /// names that no getter can have.
@@ -393,7 +372,7 @@ impl<'a> Generator<'a> {
         &self,
         mut scope: Scope,
         fields: impl IntoIterator<Item = &'f InputValueDefinition>,
-    ) -> Result<Vec<Accessor<'f>>, Throwable> {
+    ) -> Vec<Accessor<'f>> {
         let fields: Vec<_> = fields.into_iter().collect();
         let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
 
@@ -406,10 +385,10 @@ impl<'a> Generator<'a> {
                 // The values of an input cannot have failed.
                 strict_function: String::new(),
                 ty: &field.ty,
-                base: self.input_base(field)?,
+                base: self.input_base(field),
             });
         }
-        Ok(accessors)
+        accessors
     }
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
@@ -523,9 +502,9 @@ impl<'a> Generator<'a> {
     }
 
     /// An enum of the object types that implement the interface, with getters for the fields of the interface.
-    fn write_interface(&mut self, ty: &ExtendedType, interface: &InterfaceType) -> Result<(), Throwable> {
+    fn write_interface(&mut self, ty: &ExtendedType, interface: &InterfaceType) {
         let fields: Vec<_> = interface.fields.values().filter(|field| self.is_usable(field)).collect();
-        let accessors = self.output_accessors(ty, fields.into_iter().map(|field| &***field))?;
+        let accessors = self.output_accessors(ty, fields.into_iter().map(|field| &***field));
 
         let mut members = vec![];
         for object in self.schema.types.values().filter_map(ExtendedType::as_object) {
@@ -534,7 +513,6 @@ impl<'a> Generator<'a> {
             }
         }
         self.write_abstract_type(ty, "interface", &members, &accessors);
-        Ok(())
     }
 
     /// An enum of the object types in the union. A union has no fields of its own.
@@ -566,20 +544,10 @@ impl<'a> Generator<'a> {
     }
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
-    fn write_object(&mut self, ty: &ExtendedType, object: &ObjectType) -> Result<(), Throwable> {
-        // First everything that can be wrong with the type. Each of these fails with an error for the author.
+    fn write_object(&mut self, ty: &ExtendedType, object: &ObjectType) {
         let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
-        let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field))?;
-        let node_of_edge = node_of_edge(object, &accessors)?;
-        let edges_of_connection = edges_of_connection(object, &accessors)?;
-        let path = path_from_query_root(self.schema, object)?;
-        let mut arguments_of_fields = vec![];
-        for field in &fields {
-            arguments_of_fields.push(self.argument_accessors(field)?);
-            self.check_resolver(object, field)?;
-        }
+        let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field));
 
-        // Then the code. Nothing below can fail.
         let api = self.api;
         let name = self.names[&object.name].clone();
         let builder = self.scope.add(format!("{name}Builder"));
@@ -592,16 +560,17 @@ impl<'a> Generator<'a> {
             self.write_node_traits(object, &name);
         }
         self.write_root_traits(object, &name);
-        if let Some(node) = node_of_edge {
-            self.write_edge_trait(&name, node);
+        if is_edge(object) {
+            self.write_edge_trait(&name, accessor_of(&accessors, "node"));
         }
-        if let Some(edges) = edges_of_connection {
-            self.write_connection_traits(&name, &builder, edges);
+        if is_connection(object) {
+            self.write_connection_traits(&name, &builder, accessor_of(&accessors, "edges"));
         }
         let (module, markers) = self.write_field_module(&name, &accessors, true);
-        for ((field, arguments), marker) in fields.into_iter().zip(arguments_of_fields).zip(markers) {
+        let path = path_from_query_root(self.schema, object);
+        for (field, marker) in fields.into_iter().zip(markers) {
             let marker = format!("{module}::{marker}");
-            let arguments_type = self.write_arguments(object, field, &arguments);
+            let arguments_type = self.write_arguments(object, field);
             if let Some(path) = &path {
                 self.write_root_object_trait(path, field, &marker, &arguments_type);
             }
@@ -609,34 +578,6 @@ impl<'a> Generator<'a> {
                 self.write_resolver_traits(object, &marker, &arguments_type, resolver);
             }
         }
-        Ok(())
-    }
-
-    /// Refuses `@resolver` with an argument that the kind of the field does not allow.
-    ///
-    /// Running the resolver of a mutation again would repeat its side effects. That of a subscription runs once for
-    /// each client, before there is anything to select from.
-    fn check_resolver(&self, object: &ObjectType, field: &Node<FieldDefinition>) -> Result<(), Throwable> {
-        let Some(resolver) = ResolverConfig::of(&field.directives) else { return Ok(()) };
-        let kind = if self.is_subscription_type(object) {
-            "subscription"
-        } else if self.mutation_types.contains(&object.name) {
-            "mutation"
-        } else {
-            return Ok(());
-        };
-        let unsupported = |argument: &str| {
-            let place = at(field.location(), &self.schema.sources);
-            let coordinate = format!("{}.{}", object.name, field.name);
-            invalid(format!("@resolver({argument}: true) is not supported on {kind} field {coordinate}{place}"))
-        };
-        if resolver.is_selective {
-            return Err(unsupported("isSelective"));
-        }
-        if resolver.is_batching {
-            return Err(unsupported("isBatching"));
-        }
-        Ok(())
     }
 
     /// Whether the fields of this type are subscriptions.
@@ -745,11 +686,10 @@ impl<'a> Generator<'a> {
     }
 
     /// An input object type.
-    fn write_input_object(&mut self, input: &InputObjectType) -> Result<(), Throwable> {
+    fn write_input_object(&mut self, input: &InputObjectType) {
         let name = self.names[&input.name].clone();
-        let accessors = self.input_accessors(Scope::default(), input.fields.values().map(|field| &***field))?;
+        let accessors = self.input_accessors(Scope::default(), input.fields.values().map(|field| &***field));
         self.write_input(&name, &input.name, input.description.as_deref(), &accessors, "");
-        Ok(())
     }
 
     /// The struct, builder, getters, setters and markers of an input type or of the arguments of a field.
@@ -772,7 +712,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The arguments of a field, with the names and types of their getters.
-    fn argument_accessors<'f>(&self, field: &'f FieldDefinition) -> Result<Vec<Accessor<'f>>, Throwable> {
+    fn argument_accessors<'f>(&self, field: &'f FieldDefinition) -> Vec<Accessor<'f>> {
         let mut scope = Scope::default();
         if self.has_page_arguments(field) {
             // Rust would call the getter in place of the function, and `validate()` would check nothing.
@@ -792,17 +732,18 @@ impl<'a> Generator<'a> {
 
     /// Writes the type for the arguments of a field, and gives its name. A field without arguments needs no type of its
     /// own.
-    fn write_arguments(&mut self, object: &ObjectType, field: &FieldDefinition, accessors: &[Accessor]) -> String {
-        if accessors.is_empty() {
+    fn write_arguments(&mut self, object: &ObjectType, field: &FieldDefinition) -> String {
+        if field.arguments.is_empty() {
             return format!("{}::input::NoArguments", self.api);
         }
+        let accessors = self.argument_accessors(field);
         let name = self.arguments[&(object.name.clone(), field.name.clone())].clone();
         let schema_name = format!("{}_{}_Arguments", object.name, capitalized(&field.name));
         let description = format!("The arguments of `{}.{}`.", object.name, field.name);
         let arguments_of = format!(", arguments of \"{}\", \"{}\"", object.name, field.name);
-        self.write_input(&name, &schema_name, Some(&description), accessors, &arguments_of);
+        self.write_input(&name, &schema_name, Some(&description), &accessors, &arguments_of);
         if self.has_page_arguments(field) {
-            self.write_page_arguments(&name, accessors);
+            self.write_page_arguments(&name, &accessors);
         }
         name
     }
@@ -811,7 +752,7 @@ impl<'a> Generator<'a> {
     /// from the start of the list, from its end, or both.
     fn write_page_arguments(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
-        let (some, none, ok) = (self.standard("Some"), self.standard("None"), self.standard("Ok"));
+        let (none, ok) = (self.standard("None"), self.standard("Ok"));
         let find = |argument: &str| accessors.iter().find(|accessor| accessor.name == argument);
         let is_forward = find("first").is_some() || find("after").is_some();
         let is_backward = find("last").is_some() || find("before").is_some();
@@ -825,7 +766,6 @@ impl<'a> Generator<'a> {
         body += &format!("        {ok}({api}::input::Paging::{variant} {{\n");
         for argument in arguments {
             let value = match find(argument) {
-                Some(accessor) if accessor.ty.is_non_null() => format!("{some}(self.{}()?)", accessor.function),
                 Some(accessor) => format!("self.{}()?", accessor.function),
                 None => none.to_owned(),
             };
@@ -878,31 +818,9 @@ fn is_root(root: &Option<ComponentName>, object: &ObjectType) -> bool {
     root.as_ref().is_some_and(|root| root.name == object.name)
 }
 
-/// The field `node` of a type with `@edge`, or `None` for a type without the directive. Fails if an edge has no such field.
-fn node_of_edge<'a>(object: &ObjectType, accessors: &'a [Accessor]) -> Result<Option<&'a Accessor<'a>>, Throwable> {
-    if !is_edge(object) {
-        return Ok(None);
-    }
-    let Some(node) = accessors.iter().find(|accessor| accessor.name == "node") else {
-        return Err(invalid(format!("@edge type {} has no `node` field.", object.name)));
-    };
-    Ok(Some(node))
-}
-
-/// The field `edges` of a type with `@connection`, or `None` for a type without the directive. Fails if a connection has
-/// no such field.
-fn edges_of_connection<'a>(
-    object: &ObjectType,
-    accessors: &'a [Accessor],
-) -> Result<Option<&'a Accessor<'a>>, Throwable> {
-    if !is_connection(object) {
-        return Ok(None);
-    }
-    let Some(edges) = accessors.iter().find(|accessor| accessor.name == "edges") else {
-        let name = &object.name;
-        return Err(invalid(format!("Connection type '{name}' has @connection directive but no edge type")));
-    };
-    Ok(Some(edges))
+/// The field `name`, which the rules for schemas require of this type, such as `edges` of a type with `@connection`.
+fn accessor_of<'a>(accessors: &'a [Accessor<'a>], name: &str) -> &'a Accessor<'a> {
+    accessors.iter().find(|accessor| accessor.name == name).expect("the rules for schemas require the field")
 }
 
 /// The lines of a description in the way that Rust and `rustdoc` need them.
