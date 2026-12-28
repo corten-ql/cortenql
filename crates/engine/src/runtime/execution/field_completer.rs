@@ -409,12 +409,16 @@ fn complete_value(
 /// an error and fails, so that it goes on to the next value that can be null. If the operation turned off
 /// null propagation, a failure becomes null here too, and the null stays where it is.
 ///
+/// That is a choice of the client for its own answer. The operations of a resolver do not follow it: whether the next
+/// mutation in `ctx.mutation` runs must not depend on who called.
+///
 /// The error of a failure was added where it failed.
 fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
     if !parameters.step_info.ty.is_non_null() {
         return completed.or_else(|_| Ok(completed_null()));
     }
-    let completed = match parameters.constants.operation.propagates_nulls {
+    let propagates_nulls = parameters.constants.operation.propagates_nulls || parameters.is_child_plan;
+    let completed = match propagates_nulls {
         true => completed,
         false => completed.or_else(|_| Ok(completed_null()))?,
     };
@@ -425,7 +429,7 @@ fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed
         }
         let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
         parameters.plan.error_accumulator.add(failure.to_graph_ql_error());
-        Ok(match parameters.constants.operation.propagates_nulls {
+        Ok(match propagates_nulls {
             true => Value::Failed(failure.into()),
             false => Value::Ready(value),
         })

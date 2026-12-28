@@ -207,10 +207,14 @@ async fn no_mutation_of_a_resolver_runs_after_such_a_failure() {
             });
             module = module.field(&format!("Mutation.{name}"), resolver);
         }
-        let result = module.engine_for(scoped.clone()).run(&format!("mutation {{ run(all: \"{all}\") }}")).await;
-        let run = data(&result)["run"].as_str().map(str::to_owned).unwrap_or_default();
-        assert!(run.ends_with(last), "{all}: {run} {:?}", errors(&result));
-        assert_eq!(ran, *calls.lock().unwrap(), "{all}");
+        let engine = module.engine_for(scoped.clone());
+        // What the client chooses for its own answer changes nothing.
+        for directive in ["", "@experimental_disableErrorPropagation"] {
+            let result = engine.run(&format!("mutation {directive} {{ run(all: \"{all}\") }}")).await;
+            let run = data(&result)["run"].as_str().map(str::to_owned).unwrap_or_default();
+            assert!(run.ends_with(last), "{all} {directive}: {run} {:?}", errors(&result));
+            assert_eq!(ran, std::mem::take(&mut *calls.lock().unwrap()), "{all} {directive}");
+        }
     }
 }
 

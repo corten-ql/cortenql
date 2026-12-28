@@ -9,5 +9,5 @@ A failure below a nullable field makes everything around it null.
 -        return completed.or_else(|_| Ok(completed_null()));
 +        return Ok(completed);
      }
-     let completed = match parameters.constants.operation.propagates_nulls {
-         true => completed,
+     let propagates_nulls = parameters.constants.operation.propagates_nulls || parameters.is_child_plan;
+     let completed = match propagates_nulls {
