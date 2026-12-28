@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-28
+
+Many fixes for small requests that could stop a server or never end, errors that show clients only what was written for them, and more mistakes found when a service starts. If you use 0.2.0, update: the changes under Security are not in it. The API has a few breaking changes, which are under Changed. Most modules compile as they are.
+
+**What you may have to change:**
+
+| In 0.2.0 | In 0.3.0 |
+| --- | --- |
+| `Throwable::new(MyError)`, if clients read its message | `Throwable::for_clients(MyError)` |
+| `impl CortenQLException for MyError` | delete it, and keep `impl std::error::Error` |
+| `Throwable::from_error(error)` | `?`, or `Throwable::new(error)` |
+| `throwable_cause()`, `is_passthrough()` | `cause()`, `is_attributed()` |
+| `(*error).to_string()` of a `Throwable` | `error.to_string()` |
+| `with_data_fetcher_exception_handler` | `with_resolver_error_builder` and `with_resolver_error_reporter` |
+
+- **Check your own error types first.** The compiler does not find this one: a client now reads `The field could not be loaded.` in place of their message, unless you use `for_clients`.
+- **Clients** no longer get the class of a failure, neither at the start of a message nor as `fullyQualifiedErrorClass`.
+- **Requests** can take 30 seconds, select 2,000 fields and nest 50 of them. The builder can change all three. A Tokio runtime from `Builder` needs `enable_time()` or `enable_all()`.
+- **At the start**, a service finds more mistakes in its schema and its resolvers, so one that started before can refuse to. The error says what to correct.
+
+The rest of this section has every change in detail.
 
 ### Security
 - Clients no longer read the text of an error that nobody wrote for them, such as one of a database driver with the name of a table, or the text of a panic. They get `The field could not be loaded.`, and the log has the error with its causes, the path of the field and the operation. For development, `with_error_details(true)` on the builder puts all of it into the response. **Breaking:** this includes your own error types. Use `Throwable::for_clients(error)` if clients may read the message of one. `Throwable::message(text)` and `FieldError` are for clients, as before, and an error builder still sees the original error.
