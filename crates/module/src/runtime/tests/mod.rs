@@ -12,7 +12,6 @@ mod requirements_test;
 mod subquery_test;
 
 use std::future::Future;
-use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use crate::api::global_id::GlobalID;
@@ -56,55 +55,7 @@ fn failure(message: &'static str) -> Throwable {
     Throwable::for_clients(TestError(message))
 }
 
-/// Resolvers made from functions.
-struct FieldFn<F: ResolverField, R> {
-    requires: Box<dyn Fn() -> Requirements<F::Arguments> + Send + Sync>,
-    resolve: R,
-}
-impl<F: UnbatchedField, R, O> FieldResolver<F> for FieldFn<F, R>
-where
-    R: Fn(FieldContext<F>) -> O + Send + Sync + 'static,
-    O: Future<Output = Result<F::Value>> + Send,
-{
-    fn requires(&self) -> Requirements<F::Arguments> {
-        (self.requires)()
-    }
-    async fn resolve(&self, ctx: FieldContext<F>) -> Result<F::Value> {
-        (self.resolve)(ctx).await
-    }
-}
-impl<F: BatchedField, R, O> BatchFieldResolver<F> for FieldFn<F, R>
-where
-    R: Fn(Vec<FieldContext<F>>) -> O + Send + Sync + 'static,
-    O: Future<Output = Result<Vec<Result<F::Value>>>> + Send,
-{
-    fn requires(&self) -> Requirements<F::Arguments> {
-        (self.requires)()
-    }
-    async fn batch_resolve(&self, contexts: Vec<FieldContext<F>>) -> Result<Vec<Result<F::Value>>> {
-        (self.resolve)(contexts).await
-    }
-}
-struct NodeFn<T, R>(R, PhantomData<fn() -> T>);
-impl<T: UnbatchedNode, R, O> NodeResolver<T> for NodeFn<T, R>
-where
-    R: Fn(NodeContext<T>) -> O + Send + Sync + 'static,
-    O: Future<Output = Result<T>> + Send,
-{
-    async fn resolve(&self, ctx: NodeContext<T>) -> Result<T> {
-        (self.0)(ctx).await
-    }
-}
-impl<T: BatchedNode, R, O> BatchNodeResolver<T> for NodeFn<T, R>
-where
-    R: Fn(Vec<NodeContext<T>>) -> O + Send + Sync + 'static,
-    O: Future<Output = Result<NodeResults<T>>> + Send,
-{
-    async fn batch_resolve(&self, contexts: Vec<NodeContext<T>>) -> Result<NodeResults<T>> {
-        (self.0)(contexts).await
-    }
-}
-
+/// Adds functions as resolvers, as `#[resolver]` does.
 trait ModuleFns: Sized {
     fn field<F: UnbatchedField, O>(self, resolve: impl Fn(FieldContext<F>) -> O + Send + Sync + 'static) -> Self
     where
@@ -114,14 +65,14 @@ trait ModuleFns: Sized {
     }
     fn field_with<F: UnbatchedField, O>(
         self,
-        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        requires: impl Fn() -> Requirements<F::Arguments>,
         resolve: impl Fn(FieldContext<F>) -> O + Send + Sync + 'static,
     ) -> Self
     where
         O: Future<Output = Result<F::Value>> + Send + 'static;
     fn batch_field<F: BatchedField, O>(
         self,
-        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        requires: impl Fn() -> Requirements<F::Arguments>,
         resolve: impl Fn(Vec<FieldContext<F>>) -> O + Send + Sync + 'static,
     ) -> Self
     where
@@ -133,38 +84,40 @@ trait ModuleFns: Sized {
     where
         O: Future<Output = Result<NodeResults<T>>> + Send + 'static;
 }
+/// What errors call these resolvers.
+const NAME: &str = "tests::resolver";
 impl ModuleFns for Resolvers {
     fn field_with<F: UnbatchedField, O>(
         self,
-        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        requires: impl Fn() -> Requirements<F::Arguments>,
         resolve: impl Fn(FieldContext<F>) -> O + Send + Sync + 'static,
     ) -> Self
     where
         O: Future<Output = Result<F::Value>> + Send + 'static,
     {
-        self.with_field::<F, _>(FieldFn { requires: Box::new(requires), resolve })
+        self.__field(NAME, requires(), resolve)
     }
     fn batch_field<F: BatchedField, O>(
         self,
-        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        requires: impl Fn() -> Requirements<F::Arguments>,
         resolve: impl Fn(Vec<FieldContext<F>>) -> O + Send + Sync + 'static,
     ) -> Self
     where
         O: Future<Output = Result<Vec<Result<F::Value>>>> + Send + 'static,
     {
-        self.with_batch_field::<F, _>(FieldFn { requires: Box::new(requires), resolve })
+        self.__batch_field(NAME, requires(), resolve)
     }
     fn node<T: UnbatchedNode, O>(self, resolve: impl Fn(NodeContext<T>) -> O + Send + Sync + 'static) -> Self
     where
         O: Future<Output = Result<T>> + Send + 'static,
     {
-        self.with_node::<T, _>(NodeFn(resolve, PhantomData))
+        self.__node(NAME, resolve)
     }
     fn batch_node<T: BatchedNode, O>(self, resolve: impl Fn(Vec<NodeContext<T>>) -> O + Send + Sync + 'static) -> Self
     where
         O: Future<Output = Result<NodeResults<T>>> + Send + 'static,
     {
-        self.with_batch_node::<T, _>(NodeFn(resolve, PhantomData))
+        self.__batch_node(NAME, resolve)
     }
 }
 

@@ -1,11 +1,12 @@
-//! The expansion of `#[resolver]` on an async function: the function as it is, followed by a hidden struct with its
-//! services, which implements the trait of the resolver by calling the function, and by an entry in the list of
-//! registrations.
+//! The expansion of `#[resolver]` on an async function: the function as it is, followed by an entry in the list of
+//! registrations, which looks up the services and adds a closure that calls the function with them.
 use proc_macro2::{Span, TokenStream as Tokens};
-use quote::{quote, quote_spanned};
+use quote::{format_ident, quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::spanned::Spanned;
-use syn::{Error, FnArg, GenericArgument, Index, Item, ItemFn, PathArguments, PathSegment, Result, ReturnType, Type};
+use syn::{
+    Error, FnArg, GenericArgument, Ident, Item, ItemFn, PathArguments, PathSegment, Result, ReturnType, Signature, Type,
+};
 
 use crate::resolver::{Requires, ResolverArguments};
 use crate::types::{always_there, has_name, only_lifetimes, plain};
@@ -23,11 +24,8 @@ fn generic(ty: &Type) -> Option<(&PathSegment, &Type)> {
 
 /// What a function with this first parameter resolves.
 struct Kind<'a> {
-    /// The trait that the function stands for, without its type argument, and the method of the trait.
-    resolver_trait: Tokens,
-    method: Tokens,
-    /// The method of `Resolvers` that takes the resolver.
-    register: Tokens,
+    /// The method of `Resolvers` that takes the function.
+    register: &'static str,
     /// The type argument: the marker of a field, or the type of a node.
     target: &'a Type,
     requires: Requires,
@@ -36,47 +34,143 @@ impl<'a> Kind<'a> {
     fn of(context: &'a Type) -> Option<Self> {
         const NODE: Requires = Requires::Nothing("a node");
         let (context, target) = generic(context)?;
-        let (resolver_trait, method, register, requires) = match context.ident.to_string().as_str() {
-            "FieldContext" => (quote!(FieldResolver), quote!(resolve), quote!(with_field), Requires::Fields),
-            "BatchFieldContext" => {
-                (quote!(BatchFieldResolver), quote!(batch_resolve), quote!(with_batch_field), Requires::Fields)
-            }
-            "SubscriptionContext" => (
-                quote!(SubscriptionResolver),
-                quote!(subscribe),
-                quote!(with_subscription),
-                Requires::Nothing("a subscription"),
-            ),
-            "NodeContext" => (quote!(NodeResolver), quote!(resolve), quote!(with_node), NODE),
-            "BatchNodeContext" => (quote!(BatchNodeResolver), quote!(batch_resolve), quote!(with_batch_node), NODE),
+        let (register, requires) = match context.ident.to_string().as_str() {
+            "FieldContext" => ("__field", Requires::Fields),
+            "BatchFieldContext" => ("__batch_field", Requires::Fields),
+            "SubscriptionContext" => ("__subscription", Requires::Nothing("a subscription")),
+            "NodeContext" => ("__node", NODE),
+            "BatchNodeContext" => ("__batch_node", NODE),
             _ => return None,
         };
-        Some(Self { resolver_trait, method, register, target, requires })
+        Some(Self { register, target, requires })
     }
 }
 
-/// The type of the field for a parameter that is a service, and how the field `member` is passed to the function.
-fn service(ty: &Type, member: &Index) -> Result<(Tokens, Tokens)> {
-    has_name(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
-    match plain(ty) {
-        Type::Reference(reference) if reference.mutability.is_none() => {
-            if let Some(lifetime) = reference.lifetime.as_ref().filter(|lifetime| lifetime.ident == "static") {
-                let message = "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
-                return Err(Error::new_spanned(lifetime, message));
+/// A parameter after the first one: something that the resolver needs, such as a database.
+struct Service {
+    /// The variable that holds the service in the generated code.
+    variable: Ident,
+    /// The type of the variable, always an `Arc`.
+    ty: Tokens,
+    /// How the variable is passed to the function: as it is for an `Arc<T>`, or borrowed for a `&T`.
+    argument: Tokens,
+}
+impl Service {
+    fn read(position: usize, ty: &Type) -> Result<Self> {
+        has_name(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
+        let variable = format_ident!("__service_{position}");
+        match plain(ty) {
+            Type::Reference(reference) if reference.mutability.is_none() => {
+                if let Some(lifetime) = reference.lifetime.as_ref().filter(|lifetime| lifetime.ident == "static") {
+                    let message =
+                        "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
+                    return Err(Error::new_spanned(lifetime, message));
+                }
+                let service = plain(&reference.elem);
+                if is_arc(service) {
+                    let message =
+                        "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
+                    return Err(Error::new_spanned(ty, message));
+                }
+                let argument = quote!(&*#variable);
+                Ok(Self { variable, ty: quote_spanned!(service.span()=> ::std::sync::Arc<#service>), argument })
             }
-            let service = plain(&reference.elem);
-            if generic(service).is_some_and(|(outer, _)| outer.ident == "Arc") {
-                let message =
-                    "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
-                return Err(Error::new_spanned(ty, message));
-            }
-            Ok((quote_spanned!(service.span()=> ::std::sync::Arc<#service>), quote!(&*self.#member)))
+            ty if is_arc(ty) => Ok(Self { argument: quote!(#variable), ty: quote!(#ty), variable }),
+            ty => Err(Error::new_spanned(ty, "a service is shared by all resolvers, so it is a `&T` or an `Arc<T>`")),
         }
-        ty if generic(ty).is_some_and(|(outer, _)| outer.ident == "Arc") => {
-            Ok((quote!(#ty), quote!(::std::sync::Arc::clone(&self.#member))))
-        }
-        ty => Err(Error::new_spanned(ty, "a service is shared by all resolvers, so it is a `&T` or an `Arc<T>`")),
     }
+}
+fn is_arc(ty: &Type) -> bool {
+    generic(ty).is_some_and(|(outer, _)| outer.ident == "Arc")
+}
+
+/// What `#[resolver]` has to know about its function.
+struct ResolverFunction<'a> {
+    name: &'a Ident,
+    /// What it resolves, which its first parameter says.
+    kind: Kind<'a>,
+    /// Its other parameters.
+    services: Vec<Service>,
+    /// What it returns.
+    output: &'a Type,
+}
+impl<'a> ResolverFunction<'a> {
+    /// Reads the function, and fails if it cannot be a resolver.
+    fn read(function: &'a ItemFn) -> Result<Self> {
+        let signature = &function.sig;
+        if signature.asyncness.is_none() {
+            return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
+        }
+        only_lifetimes(
+            &signature.generics,
+            "a resolver cannot be generic, because it is for one field or type of the schema",
+        )?;
+
+        let first =
+            "the first parameter of a resolver is a `FieldContext<...>` or a `NodeContext<...>`, with `Batch` in front \
+            for a field or a type with `@resolver(isBatching: true)`, or a `SubscriptionContext<...>`";
+        let parameters = parameter_types(signature)?;
+        let Some((context, others)) = parameters.split_first() else {
+            return Err(Error::new_spanned(&signature.ident, first));
+        };
+        let Some(kind) = Kind::of(context) else {
+            return Err(Error::new_spanned(context, first));
+        };
+        let mut services = vec![];
+        for (position, ty) in others.iter().enumerate() {
+            services.push(Service::read(position, ty)?);
+        }
+
+        let ReturnType::Type(_, output) = &signature.output else {
+            return Err(Error::new_spanned(signature, "a resolver returns a result, such as `FieldResult<...>`"));
+        };
+        Ok(Self { name: &signature.ident, kind, services, output })
+    }
+
+    /// The code that adds the function to the resolvers of its module when the service is built.
+    fn registration(&self, requirements: Option<Tokens>) -> Tokens {
+        let Self { name, kind, services, output } = self;
+        let text = name.unraw().to_string();
+        let path = quote!(::core::concat!(::core::module_path!(), "::", #text));
+        let requirements = requirements.map(|requirements| quote!(#requirements,));
+        // At the result of the function, so that the compiler reports a wrong one there.
+        let at_result = Span::call_site().located_at(output.span());
+        let (register, target) = (Ident::new(kind.register, at_result), kind.target);
+        let add = quote_spanned!(at_result=> __module.#register::<#target, _, _>);
+        if services.is_empty() {
+            return quote!(|__module, _| ::core::result::Result::Ok(#add(#path, #requirements #name)));
+        }
+        let variables: Vec<_> = services.iter().map(|service| &service.variable).collect();
+        let types = services.iter().map(|service| &service.ty);
+        let arguments = services.iter().map(|service| &service.argument);
+        // The closure keeps the services. Each call gets its own `Arc` of them, because its future can outlive the closure.
+        quote! {
+            |__module, __services| {
+                #(let #variables: #types = __services.require(#text)?;)*
+                ::core::result::Result::Ok(#add(#path, #requirements move |__context| {
+                    #(let #variables = ::std::sync::Arc::clone(&#variables);)*
+                    async move { #name(__context, #(#arguments),*).await }
+                }))
+            }
+        }
+    }
+}
+
+/// The type of each parameter.
+fn parameter_types(signature: &Signature) -> Result<Vec<&Type>> {
+    let mut types = vec![];
+    for parameter in &signature.inputs {
+        match parameter {
+            FnArg::Typed(parameter) => {
+                always_there(&parameter.attrs)?;
+                types.push(&*parameter.ty);
+            }
+            FnArg::Receiver(_) => {
+                return Err(Error::new_spanned(parameter, "#[resolver] needs a function outside an impl"));
+            }
+        }
+    }
+    Ok(types)
 }
 
 /// The expansion of `#[resolver(arguments)]` on `item`.
@@ -99,59 +193,20 @@ pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
 }
 
 fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
-    let signature = &function.sig;
-    let name = &signature.ident;
-    if signature.asyncness.is_none() {
-        return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
-    }
-    let message = "a generic function cannot be registered by #[resolver], use Resolvers instead";
-    only_lifetimes(&signature.generics, message)?;
-    let mut parameters = signature.inputs.iter().map(|parameter| match parameter {
-        FnArg::Typed(parameter) => always_there(&parameter.attrs).map(|()| &*parameter.ty),
-        FnArg::Receiver(_) => Err(Error::new_spanned(parameter, "#[resolver] needs a function outside an impl")),
-    });
-    let first =
-        "the first parameter of a resolver is a `FieldContext<...>` or a `NodeContext<...>`, with `Batch` in front \
-        for a field or a type with `@resolver(isBatching: true)`, or a `SubscriptionContext<...>`";
-    let context = parameters.next().ok_or_else(|| Error::new_spanned(name, first))??;
-    let kind = Kind::of(context).ok_or_else(|| Error::new_spanned(context, first))?;
-    let (mut members, mut types, mut values) = (vec![], vec![], vec![]);
-    for (position, parameter) in parameters.enumerate() {
-        let member = Index::from(position);
-        let (ty, value) = service(parameter?, &member)?;
-        members.push(member);
-        types.push(ty);
-        values.push(value);
-    }
-    let ReturnType::Type(_, output) = &signature.output else {
-        return Err(Error::new_spanned(signature, "a resolver returns a result, such as `FieldResult<...>`"));
-    };
-    let Kind { resolver_trait, method, register, target, requires } = kind;
-    let requires = syn::parse2::<ResolverArguments>(arguments)?.requires(target, requires)?;
-    let text = name.unraw().to_string();
-    let services = if members.is_empty() { quote!(_) } else { quote!(__services) };
-    // In a block of its own, so that each function can have a struct with the same name. The names with `__` cannot hide
-    // the function, or be hidden by a constant. A deprecated service is reported in the function, and not again here.
+    let resolver = ResolverFunction::read(function)?;
+    let arguments = syn::parse2::<ResolverArguments>(arguments)?;
+    let requirements = arguments.requirements(resolver.kind.target, resolver.kind.requires)?;
+    let registration = resolver.registration(requirements);
+    // The names with `__` cannot hide the function, or be hidden by a constant. A deprecated service is reported in the
+    // function, and not again here.
     Ok(quote! {
         #function
         #[allow(deprecated)]
         const _: () = {
-            struct __Resolver(#(#types),*);
-            impl ::cortenql::module::api::resolver::#resolver_trait<#target> for __Resolver {
-                fn resolver_name() -> &'static str {
-                    ::core::concat!(::core::module_path!(), "::", #text)
-                }
-                #requires
-                async fn #method(&self, __context: #context) -> #output {
-                    #name(__context, #(#values),*).await
-                }
-            }
             ::cortenql::module::runtime::registration::inventory::submit! {
                 ::cortenql::module::runtime::registration::Registration::new(
                     ::cortenql::module::runtime::__cortenql_registration_path!(),
-                    |__module, #services| ::core::result::Result::Ok(__module.#register::<#target, _>(
-                        __Resolver { #(#members: __services.require(#text)?),* }
-                    )),
+                    #registration,
                 )
             }
         };
@@ -167,44 +222,44 @@ mod tests {
         expand_function(quote!(), &function).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
     }
     #[test]
-    fn the_function_stays_and_a_struct_calls_it() {
+    fn the_function_stays_and_a_closure_calls_it() {
         let function: ItemFn = parse_quote! {
             async fn books(_: FieldContext<query::Books>, all: &Books, names: Arc<dyn Names>) -> Result<i32> { Ok(1) }
         };
         let code = expand(quote!(object = "id"), quote!(#function)).to_string();
         let api = quote!(::cortenql::module::api::resolver);
-        let block = quote! {
-            struct __Resolver(::std::sync::Arc<Books>, Arc<dyn Names>);
-            impl #api::FieldResolver<query::Books> for __Resolver {
-                fn resolver_name() -> &'static str {
-                    ::core::concat!(::core::module_path!(), "::", "books")
-                }
-                fn requires(&self) -> #api::Requirements<<query::Books as #api::ResolverField>::Arguments> {
-                    const _: () = #api::can_require_fields::<query::Books>();
-                    #api::Requirements::default().and_object("id")
-                }
-                async fn resolve(&self, __context: FieldContext<query::Books>) -> Result<i32> {
-                    books(__context, &*self.0, ::std::sync::Arc::clone(&self.1)).await
-                }
+        let register = quote! {
+            |__module, __services| {
+                let __service_0: ::std::sync::Arc<Books> = __services.require("books")?;
+                let __service_1: Arc<dyn Names> = __services.require("books")?;
+                ::core::result::Result::Ok(__module.__field::<query::Books, _, _>(
+                    ::core::concat!(::core::module_path!(), "::", "books"),
+                    {
+                        const _: () = #api::can_require_fields::<query::Books>();
+                        #api::Requirements::default().and_object("id")
+                    },
+                    move |__context| {
+                        let __service_0 = ::std::sync::Arc::clone(&__service_0);
+                        let __service_1 = ::std::sync::Arc::clone(&__service_1);
+                        async move { books(__context, &*__service_0, __service_1).await }
+                    }
+                ))
             }
         };
-        assert!(
-            code.starts_with(&format!("{} # [allow (deprecated)] const _ : () = {{ {block}", quote!(#function))),
-            "{code}"
-        );
-        assert!(code.contains(r#"__Resolver { 0 : __services . require ("books") ? , 1 : __services"#), "{code}");
+        assert!(code.starts_with(&quote!(#function #[allow(deprecated)] const _: () =).to_string()), "{code}");
+        assert!(code.contains(&register.to_string()), "{code}");
     }
     #[test]
-    fn the_first_parameter_decides_about_the_trait() {
-        for (context, expected, register) in [
-            (quote!(FieldContext<query::Books>), "FieldResolver < query :: Books > for", "with_field"),
-            (quote!(BatchFieldContext<query::Books>), "BatchFieldResolver < query :: Books > for", "with_batch_field"),
-            (quote!(cortenql::prelude::NodeContext<Book>), "NodeResolver < Book > for", "with_node"),
-            (quote!(BatchNodeContext<Book>), "BatchNodeResolver < Book > for", "with_batch_node"),
+    fn the_first_parameter_decides_how_it_is_registered() {
+        for (context, expected) in [
+            (quote!(FieldContext<query::Books>), "__field :: < query :: Books , _ , _ >"),
+            (quote!(BatchFieldContext<query::Books>), "__batch_field :: < query :: Books , _ , _ >"),
+            (quote!(SubscriptionContext<subscription::Sold>), "__subscription :: < subscription :: Sold , _ , _ >"),
+            (quote!(cortenql::prelude::NodeContext<Book>), "__node :: < Book , _ , _ >"),
+            (quote!(BatchNodeContext<Book>), "__batch_node :: < Book , _ , _ >"),
         ] {
             let code = expanded(parse_quote!(async fn books(context: #context) -> Result<i32> {}));
-            assert!(code.contains(&format!(":: {expected}")), "{code}");
-            assert!(code.contains(&format!("__module . {register} :: <")), "{code}");
+            assert!(code.contains(&format!("__module . {expected}")), "{code}");
         }
     }
     #[test]
@@ -212,7 +267,7 @@ mod tests {
         let code = expanded(parse_quote! {
             async fn books(ctx: FieldContext<query::Books>, #[cfg_attr(a, allow(unused))] all: &Books) -> Result<i32> {}
         });
-        assert!(code.contains("struct __Resolver"), "{code}");
+        assert!(code.contains("__service_0 : :: std :: sync :: Arc < Books > ="), "{code}");
     }
     #[test]
     fn the_item_stays_after_a_mistake() {
@@ -223,7 +278,7 @@ mod tests {
         );
         for (arguments, item, message) in [
             (quote!(first second), function, "compile_error"),
-            (quote!(), quote!(impl FieldResolver<query::Books> for Books {}), "goes on an async function"),
+            (quote!(), quote!(impl Books {}), "goes on an async function"),
         ] {
             let code = expand(arguments, item.clone()).to_string();
             assert!(code.starts_with(&item.to_string()) && code.contains(message), "{code}");
@@ -244,7 +299,7 @@ mod tests {
                 quote!(
                     async fn books<T>(ctx: FieldContext<T>) -> Result<i32> {}
                 ),
-                "a generic function",
+                "a resolver cannot be generic",
             ),
             (
                 quote!(

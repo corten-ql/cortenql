@@ -161,7 +161,7 @@ cortenql = "0.3"
 
 [Getting started](docs/getting-started.md) goes through a first service step by step.
 
-For services that want the generated files on disk, `examples/tutorials` generates its types in a build script with `cortenql_codegen`. `Resolvers::with_field` and its siblings register a resolver by hand, as the tests do.
+For services that want the generated files on disk, `examples/tutorials` generates its types in a build script with `cortenql_codegen`.
 
 ## Layout
 

@@ -110,9 +110,9 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
 /// describes. The build of the service checks it against the schema, and the compiler does not.
 ///
-/// The function is not changed, so Rust code can call it as well. The attribute writes a struct with the services, whose
-/// `impl` of the trait calls the function, and adds an entry to a list that the linker collects, with the path of the
-/// Rust module, so that `resolvers!` can take the resolvers of its module.
+/// The function is not changed, so Rust code can call it as well. The attribute adds an entry to a list
+/// that the linker collects, with the path of the Rust module, so that `resolvers!` can take the resolvers of its module.
+/// The entry looks up the services and keeps a closure that calls the function with them.
 ///
 /// ```no_run
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));
@@ -138,8 +138,8 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// # fn main() {}
 /// ```
 ///
-/// A generic function is a compile error. For a generic resolver, implement one of the traits in
-/// `cortenql::module::api::resolver`, and add it with the methods of `Resolvers`.
+/// A function with a type parameter, such as `count<F>`, is a compile error, because a resolver is for one field or type
+/// of the schema. To share code between resolvers, call another function from each of them.
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
     function::expand(arguments.into(), item.into()).into()

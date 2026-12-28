@@ -6,9 +6,8 @@
 //!
 //! The main entry points:
 //!
-//! - [`resolver`]: the traits to implement, [`FieldResolver`](resolver::FieldResolver),
-//!   [`BatchFieldResolver`](resolver::BatchFieldResolver), [`NodeResolver`](resolver::NodeResolver) and
-//!   [`BatchNodeResolver`](resolver::BatchNodeResolver), and [`Requirements`](resolver::Requirements) for the
+//! - [`resolver`]: what a resolver returns, [`FieldResult`](resolver::FieldResult) and
+//!   [`NodeResult`](resolver::NodeResult), the same for batches, and [`Requirements`](resolver::Requirements) for the
 //!   fields that a resolver needs before it runs.
 //! - [`resolver_context`]: what a resolver gets, [`FieldContext`](resolver_context::FieldContext) and
 //!   [`NodeContext`](resolver_context::NodeContext): arguments, required values, selections, and references to

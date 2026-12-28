@@ -16,8 +16,8 @@
 //!   that a host selects.
 //! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`. `module!` uses it.
 //! - [`build`]: for a build script. It generates the same into a file, which `module!` includes and an IDE can open.
-//! - [`Resolvers`], [`resolvers!`], [`Services`] and [`load_modules`]: the parts of a module, to put together
-//!   by hand, for example several in one crate.
+//! - [`Resolvers`], [`resolvers!`], [`Services`] and [`load_modules`]: the parts of a module, for example
+//!   for several in one crate.
 //! - [`resolver`]: the attribute that makes an async function the resolver of a field or a node. It also names the
 //!   fields that the resolver needs before it runs. The services it needs are its parameters.
 //! - [`provide`]: the attribute on a struct or a function that makes a service of the module.
