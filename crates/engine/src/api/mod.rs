@@ -18,7 +18,6 @@ pub mod caller;
 pub mod checker_executor;
 pub mod checker_result;
 pub mod coordinate;
-pub mod data_fetching_environment;
 pub mod document_parser;
 pub mod engine;
 pub mod engine_data_reader;

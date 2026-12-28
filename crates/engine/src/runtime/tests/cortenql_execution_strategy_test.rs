@@ -9,7 +9,6 @@ use serde_json::{json, Value as JsonValue};
 use super::execution_test_helpers::{data, error, errors, value, Setup, Signal, TestChecker};
 use super::mock_registry::MockRegistry;
 use crate::api::checker_result::CheckerResult;
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::runtime::execution::probe::Step;

@@ -13,7 +13,6 @@ use cortenql_errors::exceptions::{
 use cortenql_errors::throwable::{PanicException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::error_reporter::{ErrorReporter, Metadata};
 use crate::api::exceptions::ModuleException;
 use crate::api::graphql_error::GraphQLError;

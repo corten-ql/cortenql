@@ -13,7 +13,6 @@ use apollo_compiler::schema::{Component, ExtendedType};
 use apollo_compiler::{Name, Node, Schema};
 use serde_json::Value as JsonValue;
 
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
