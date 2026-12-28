@@ -232,5 +232,5 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 #[proc_macro_attribute]
 pub fn provide(arguments: TokenStream, item: TokenStream) -> TokenStream {
-    provide::expand(arguments.into(), item.into()).into()
+    provide::register_service(arguments.into(), item.into()).into()
 }
