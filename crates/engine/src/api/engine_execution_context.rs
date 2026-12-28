@@ -8,7 +8,7 @@ use cortenql_errors::throwable::{MessageException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use futures_util::future::BoxFuture;
 
-use crate::api::batch_execution_context::BatchExecutionContext;
+use crate::api::batch_execution_context::BatchSelector;
 use crate::api::caller::Caller;
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
@@ -72,10 +72,14 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         args: JsonMap,
     ) -> Arc<RootFieldReference>;
 
-    /// This context if it belongs to a batch. See
+    /// The context that this input of a batch came from, or `None` if this is not the context of a batch. Fails for an
+    /// input that is not in the batch. Resolvers use
     /// [`invocation_context_for`](crate::api::batch_execution_context::invocation_context_for).
-    fn as_batch(&self) -> Option<&dyn BatchExecutionContext> {
-        None
+    fn context_of_input(
+        &self,
+        _selector: BatchSelector<'_>,
+    ) -> Result<Option<Arc<dyn EngineExecutionContext>>, Throwable> {
+        Ok(None)
     }
 }
 
