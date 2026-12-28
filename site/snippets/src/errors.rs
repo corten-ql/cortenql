@@ -80,3 +80,11 @@ pub async fn service_with_codes() -> Result<CortenQL> {
     compose([module])?.with_resolver_error_builder(Arc::new(to_client)).build().await
 }
 // ANCHOR_END: builder
+
+// ANCHOR: details
+/// The same service, which shows the whole error while you develop.
+pub async fn service_for_development() -> Result<CortenQL> {
+    let module = Module::new(generated::SDL, resolvers!("books")?);
+    compose([module])?.with_error_details(cfg!(debug_assertions)).build().await
+}
+// ANCHOR_END: details
