@@ -171,23 +171,27 @@ macro_rules! emit {
 
 impl<'a> Generator<'a> {
     fn new(schema: &'a GraphQLSchema, query: &'a Name, api: &'static str, foreign: HashSet<FileId>) -> Self {
-        let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
-        let types: Vec<_> = schema.types.values().filter(is_generated).collect();
+        let mut types = vec![];
+        for ty in schema.types.values() {
+            // Those that start with `__` describe the schema itself, and scalars become types that Rust has already.
+            if !ty.name().starts_with("__") && !ty.is_scalar() {
+                types.push(ty);
+            }
+        }
+
         let mut scope = Scope::default();
         // The constant with the text of the schema, and the crates that code with `use schema::*` needs by name. The
         // module of a type called `Std` would hide `std`.
         for name in ["SDL", "cortenql", "std"] {
             scope.add(name.into());
         }
-        let type_names = types.iter().map(|ty| ty.name());
-        let rust_names = scope.add_all(type_names.clone().map(Name::as_str), pascal_case);
-        let names: HashMap<_, _> = type_names.cloned().zip(rust_names).collect();
-        let mut with_fields: Vec<_> = types.iter().filter(|ty| !ty.is_enum()).map(|ty| &names[ty.name()]).collect();
-        with_fields.sort();
-        let modules = with_fields.into_iter().map(|name| (name.clone(), scope.add(snake_case(name)))).collect();
-        let field_names = types.iter().flat_map(|ty| field_names(ty)).map(|name| pascal_case(name));
-        let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
-        let shadowed = STANDARD_NAMES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
+        let rust_names = scope.add_all(types.iter().map(|ty| ty.name().as_str()), pascal_case);
+        let mut names = HashMap::new();
+        for (ty, rust_name) in types.iter().zip(rust_names) {
+            names.insert(ty.name().clone(), rust_name);
+        }
+        let modules = name_modules(&types, &names, &mut scope);
+        let shadowed = shadowed_standard_names(&types, &names);
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
         let mut generator = Self {
             schema,
@@ -216,15 +220,20 @@ impl<'a> Generator<'a> {
             let Some(name) = self.names.get(&object.name) else { continue };
             let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
             let markers = Scope::default().add_all(fields.iter().map(|field| field.name.as_str()), pascal_case);
-            for (field, marker) in fields.into_iter().zip(markers).filter(|(field, _)| !field.arguments.is_empty()) {
-                wanted.push(((object.name.clone(), field.name.clone()), format!("{name}{marker}Arguments")));
+            for (field, marker) in fields.into_iter().zip(markers) {
+                if field.arguments.is_empty() {
+                    continue;
+                }
+                let coordinate = (object.name.clone(), field.name.clone());
+                wanted.push((coordinate, format!("{name}{marker}Arguments")));
             }
         }
         wanted.sort();
-        for (field, name) in wanted {
-            let name = self.scope.add(name);
-            self.modules.insert(name.clone(), self.scope.add(snake_case(&name)));
-            self.arguments.insert(field, name);
+        for (coordinate, wanted_name) in wanted {
+            let name = self.scope.add(wanted_name);
+            let module = self.scope.add(snake_case(&name));
+            self.modules.insert(name.clone(), module);
+            self.arguments.insert(coordinate, name);
         }
     }
 
@@ -826,6 +835,43 @@ impl<'a> Generator<'a> {
         body += "        })\n    }";
         self.write_impl("input::ConnectionArguments", name, &body);
     }
+}
+
+/// Names the modules with the markers of the types, by the Rust name of the type. Enums have no fields, so they need none.
+///
+/// They go by the alphabet, since two types can want the same module, and who gets it must not depend on the order in the
+/// schema.
+fn name_modules(types: &[&ExtendedType], names: &HashMap<Name, String>, scope: &mut Scope) -> HashMap<String, String> {
+    let mut types_with_fields = vec![];
+    for ty in types {
+        if !ty.is_enum() {
+            types_with_fields.push(&names[ty.name()]);
+        }
+    }
+    types_with_fields.sort();
+
+    let mut modules = HashMap::new();
+    for name in types_with_fields {
+        modules.insert(name.clone(), scope.add(snake_case(name)));
+    }
+    modules
+}
+
+/// The standard names that a type, a field or an argument of the schema has too.
+fn shadowed_standard_names(types: &[&ExtendedType], names: &HashMap<Name, String>) -> HashSet<&'static str> {
+    let mut taken: HashSet<String> = names.values().cloned().collect();
+    for ty in types {
+        for name in field_names(ty) {
+            taken.insert(pascal_case(name));
+        }
+    }
+    let mut shadowed = HashSet::new();
+    for (name, _) in STANDARD_NAMES {
+        if taken.contains(name) {
+            shadowed.insert(name);
+        }
+    }
+    shadowed
 }
 
 /// Whether this is the root type that the schema names, such as its query type.
