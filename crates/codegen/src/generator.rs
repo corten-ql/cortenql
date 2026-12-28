@@ -85,7 +85,10 @@ pub(crate) fn generate_with(
     api: ApiPath,
     foreign: HashSet<FileId>,
 ) -> Result<String, Throwable> {
-    let mut generator = Generator::new(schema, api.text(), foreign);
+    let Some(query) = &schema.schema_definition.query else {
+        return Err(invalid("The schema has no query type".into()));
+    };
+    let mut generator = Generator::new(schema, query, api.text(), foreign);
     for ty in generator.types.clone() {
         match ty {
             ExtendedType::Object(object) => generator.write_object(ty, object)?,
@@ -104,6 +107,8 @@ pub(crate) fn generate_with(
 /// Functions called `write_...` append to the code. All others only look something up.
 struct Generator<'a> {
     schema: &'a GraphQLSchema,
+    /// The name of the query type in the schema.
+    query: &'a Name,
     /// The types to generate code for.
     types: Vec<&'a ExtendedType>,
     /// The Rust name of each of these types.
@@ -165,7 +170,7 @@ macro_rules! emit {
 }
 
 impl<'a> Generator<'a> {
-    fn new(schema: &'a GraphQLSchema, api: &'static str, foreign: HashSet<FileId>) -> Self {
+    fn new(schema: &'a GraphQLSchema, query: &'a Name, api: &'static str, foreign: HashSet<FileId>) -> Self {
         let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
         let types: Vec<_> = schema.types.values().filter(is_generated).collect();
         let mut scope = Scope::default();
@@ -186,6 +191,7 @@ impl<'a> Generator<'a> {
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
         let mut generator = Self {
             schema,
+            query,
             types,
             names,
             arguments: HashMap::new(),
@@ -553,148 +559,168 @@ impl<'a> Generator<'a> {
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
     fn write_object(&mut self, ty: &ExtendedType, object: &ObjectType) -> Result<(), Throwable> {
+        // First everything that can be wrong with the type. Each of these fails with an error for the author.
+        let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
+        let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field))?;
+        let node_of_edge = node_of_edge(object, &accessors)?;
+        let edges_of_connection = edges_of_connection(object, &accessors)?;
+        let path = path_from_query_root(self.schema, object)?;
+        let mut arguments_of_fields = vec![];
+        for field in &fields {
+            arguments_of_fields.push(self.argument_accessors(field)?);
+            self.check_resolver(object, field)?;
+        }
+
+        // Then the code. Nothing below can fail.
         let api = self.api;
         let name = self.names[&object.name].clone();
         let builder = self.scope.add(format!("{name}Builder"));
-        let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
-        let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field))?;
         emit!(self, "\n{api}::graphql_object! {{");
         self.write_docs("    ", object.description.as_deref(), &format!("The type `{}` of the schema.", object.name));
         emit!(self, "    pub struct {name} = \"{}\", {builder};\n}}", object.name);
         self.write_output_getters(&name, "self.0", &accessors);
         self.write_builder_setters(&builder, &accessors);
-        self.write_object_traits(ty, object, &name, &builder, &accessors)?;
+        if is_node(ty) {
+            self.write_node_traits(object, &name);
+        }
+        self.write_root_traits(object, &name);
+        if let Some(node) = node_of_edge {
+            self.write_edge_trait(&name, node);
+        }
+        if let Some(edges) = edges_of_connection {
+            self.write_connection_traits(&name, &builder, edges);
+        }
         let (module, markers) = self.write_field_module(&name, &accessors, true);
-        let path = path_from_query_root(self.schema, object)?;
-        for (field, marker) in fields.into_iter().zip(markers) {
+        for ((field, arguments), marker) in fields.into_iter().zip(arguments_of_fields).zip(markers) {
             let marker = format!("{module}::{marker}");
-            let is_object = self.schema.get_object(field.ty.inner_named_type()).is_some();
-            let root_path = path.as_ref().filter(|_| is_object && !field.ty.is_list());
-            let resolver = ResolverConfig::of(&field.directives);
-            let arguments = if field.arguments.is_empty() {
-                format!("{api}::input::NoArguments")
-            } else {
-                self.write_arguments(object, field)?
-            };
-            if let Some(path) = root_path {
-                let path: Vec<_> = path.iter().chain([&field.name]).map(|name| format!("\"{name}\"")).collect();
-                let body = format!(
-                    "    type Arguments = {arguments};\n    const PATH: &'static [&'static str] = &[{}];",
-                    path.join(", ")
-                );
-                self.write_impl("reflect::RootObjectField", &marker, &body);
+            let arguments_type = self.write_arguments(object, field, &arguments);
+            if let Some(path) = &path {
+                self.write_root_object_trait(path, field, &marker, &arguments_type);
             }
-            if let Some(resolver) = resolver {
-                self.write_resolver_field(object, field, &marker, &arguments, resolver)?;
+            if let Some(resolver) = ResolverConfig::of(&field.directives) {
+                self.write_resolver_traits(object, &marker, &arguments_type, resolver);
             }
         }
         Ok(())
     }
 
-    /// The traits that say what an object is: a node, a root type, an edge or a connection.
-    fn write_object_traits(
-        &mut self,
-        ty: &ExtendedType,
-        object: &ObjectType,
-        name: &str,
-        builder: &str,
-        accessors: &[Accessor],
-    ) -> Result<(), Throwable> {
-        let api = self.api;
-        if is_node(ty) {
-            self.write_impl("reflect::NodeOutput", name, "");
-            self.write_impl("reflect::NodeObject", name, "");
-            if let Some(resolver) = ResolverConfig::of(&object.directives.0) {
-                let body = format!("    const IS_SELECTIVE: bool = {};", resolver.is_selective);
-                self.write_impl("resolver::ResolverNode", name, &body);
-                let kind = if resolver.is_batching { "BatchedNode" } else { "UnbatchedNode" };
-                self.write_impl(&format!("resolver::{kind}"), name, "");
-                if resolver.is_selective {
-                    self.write_impl("resolver::SelectiveNode", name, "");
-                }
-            }
+    /// Refuses `@resolver` with an argument that the kind of the field does not allow.
+    ///
+    /// Running the resolver of a mutation again would repeat its side effects. That of a subscription runs once for
+    /// each client, before there is anything to select from.
+    fn check_resolver(&self, object: &ObjectType, field: &Node<FieldDefinition>) -> Result<(), Throwable> {
+        let Some(resolver) = ResolverConfig::of(&field.directives) else { return Ok(()) };
+        let kind = if self.is_subscription_type(object) {
+            "subscription"
+        } else if self.mutation_types.contains(&object.name) {
+            "mutation"
+        } else {
+            return Ok(());
+        };
+        let unsupported = |argument: &str| {
+            let place = at(field.location(), &self.schema.sources);
+            let coordinate = format!("{}.{}", object.name, field.name);
+            invalid(format!("@resolver({argument}: true) is not supported on {kind} field {coordinate}{place}"))
+        };
+        if resolver.is_selective {
+            return Err(unsupported("isSelective"));
         }
-        let is_root = |root: &Option<ComponentName>| root.as_ref().is_some_and(|root| root.name == object.name);
-        let (is_query, is_mutation) =
-            (is_root(&self.schema.schema_definition.query), is_root(&self.schema.schema_definition.mutation));
-        if is_query {
-            self.write_impl("reflect::Query", name, "");
-        }
-        if is_mutation {
-            self.write_impl("reflect::Mutation", name, "");
-        }
-        let find = |field: &str| accessors.iter().find(|accessor| accessor.name == field);
-        if is_edge(object) {
-            let node =
-                find("node").ok_or_else(|| invalid(format!("@edge type {} has no `node` field.", object.name)))?;
-            let node = self.non_null_text(node.ty, &node.base, Place::TopLevel);
-            self.write_impl("reflect::Edge", name, &format!("    type Node = {node};"));
-        }
-        if is_connection(object) {
-            let edges = find("edges").ok_or_else(|| {
-                invalid(format!("Connection type '{}' has @connection directive but no edge type", object.name))
-            })?;
-            let edge = self.base_text(&edges.base, Place::TopLevel);
-            self.write_impl("reflect::Connection", name, &format!("    type Edge = {edge};"));
-            let object_builder = format!("{api}::object_builder::ObjectBuilder<{name}>");
-            let body = format!(
-                "    type Connection = {name};\n    \
-                 fn object_builder(&mut self) -> &mut {object_builder} {{\n        \
-                 &mut self.0\n    }}"
-            );
-            self.write_impl("connection::ConnectionBuilder", builder, &body);
+        if resolver.is_batching {
+            return Err(unsupported("isBatching"));
         }
         Ok(())
+    }
+
+    /// Whether the fields of this type are subscriptions.
+    fn is_subscription_type(&self, object: &ObjectType) -> bool {
+        is_root(&self.schema.schema_definition.subscription, object)
+    }
+
+    /// The traits of a type that implements `Node`, and of its resolver if it has one.
+    fn write_node_traits(&mut self, object: &ObjectType, name: &str) {
+        self.write_impl("reflect::NodeOutput", name, "");
+        self.write_impl("reflect::NodeObject", name, "");
+        let Some(resolver) = ResolverConfig::of(&object.directives.0) else { return };
+        let body = format!("    const IS_SELECTIVE: bool = {};", resolver.is_selective);
+        self.write_impl("resolver::ResolverNode", name, &body);
+        let kind = if resolver.is_batching { "BatchedNode" } else { "UnbatchedNode" };
+        self.write_impl(&format!("resolver::{kind}"), name, "");
+        if resolver.is_selective {
+            self.write_impl("resolver::SelectiveNode", name, "");
+        }
+    }
+
+    /// The trait of the query type or of the mutation type. All other types get none.
+    fn write_root_traits(&mut self, object: &ObjectType, name: &str) {
+        if is_root(&self.schema.schema_definition.query, object) {
+            self.write_impl("reflect::Query", name, "");
+        }
+        if is_root(&self.schema.schema_definition.mutation, object) {
+            self.write_impl("reflect::Mutation", name, "");
+        }
+    }
+
+    /// The trait of a type with `@edge`, which names the type of its field `node`.
+    fn write_edge_trait(&mut self, name: &str, node: &Accessor) {
+        let node = self.non_null_text(node.ty, &node.base, Place::TopLevel);
+        self.write_impl("reflect::Edge", name, &format!("    type Node = {node};"));
+    }
+
+    /// The traits of a type with `@connection` and of its builder, which name the type of the edges.
+    fn write_connection_traits(&mut self, name: &str, builder: &str, edges: &Accessor) {
+        let api = self.api;
+        let edge = self.base_text(&edges.base, Place::TopLevel);
+        self.write_impl("reflect::Connection", name, &format!("    type Edge = {edge};"));
+        let object_builder = format!("{api}::object_builder::ObjectBuilder<{name}>");
+        let body = format!(
+            "    type Connection = {name};\n    \
+             fn object_builder(&mut self) -> &mut {object_builder} {{\n        \
+             &mut self.0\n    }}"
+        );
+        self.write_impl("connection::ConnectionBuilder", builder, &body);
+    }
+
+    /// The trait of a field that gives one object and can be reached from the query type. `path` are the fields that lead
+    /// from there to the type of the field.
+    fn write_root_object_trait(&mut self, path: &[Name], field: &FieldDefinition, marker: &str, arguments_type: &str) {
+        let is_object = self.schema.get_object(field.ty.inner_named_type()).is_some();
+        if !is_object || field.ty.is_list() {
+            return;
+        }
+        let path: Vec<_> = path.iter().chain([&field.name]).map(|name| format!("\"{name}\"")).collect();
+        let path = path.join(", ");
+        let body =
+            format!("    type Arguments = {arguments_type};\n    const PATH: &'static [&'static str] = &[{path}];");
+        self.write_impl("reflect::RootObjectField", marker, &body);
     }
 
     /// The traits of a field marker with `@resolver`, which decide the kind of resolver that fits it.
-    fn write_resolver_field(
+    fn write_resolver_traits(
         &mut self,
         object: &ObjectType,
-        field: &Node<FieldDefinition>,
         marker: &str,
-        arguments: &str,
+        arguments_type: &str,
         resolver: ResolverConfig,
-    ) -> Result<(), Throwable> {
-        let coordinate = format!("{}.{}", object.name, field.name);
-        let is_root = |root: &Option<ComponentName>| root.as_ref().is_some_and(|root| root.name == object.name);
-        let is_subscription = is_root(&self.schema.schema_definition.subscription);
-        if is_subscription || self.mutation_types.contains(&object.name) {
-            // Running the resolver of a mutation again would repeat its side effects. That of a subscription runs once
-            // for each client, before there is anything to select from.
-            let kind = if is_subscription { "subscription" } else { "mutation" };
-            for (name, is_set) in [("isSelective", resolver.is_selective), ("isBatching", resolver.is_batching)] {
-                if is_set {
-                    let place = at(field.location(), &self.schema.sources);
-                    let message =
-                        format!("@resolver({name}: true) is not supported on {kind} field {coordinate}{place}");
-                    return Err(invalid(message));
-                }
-            }
-        }
-        let query = self.schema.schema_definition.query.as_ref();
-        let query = query.ok_or_else(|| invalid("The schema has no query type".into()))?;
+    ) {
+        let query = &self.names[self.query];
+        let is_selective = resolver.is_selective;
         let body = format!(
-            "    type Query = {};\n    type Arguments = {arguments};\n    const IS_SELECTIVE: bool = {};",
-            self.names[&query.name], resolver.is_selective
+            "    type Query = {query};\n    type Arguments = {arguments_type};\n    \
+             const IS_SELECTIVE: bool = {is_selective};"
         );
         self.write_impl("resolver::ResolverField", marker, &body);
-        if is_subscription {
+        if self.is_subscription_type(object) {
             self.write_impl("resolver::SubscriptionField", marker, "");
-            return Ok(());
+            return;
         }
+        let batching = if resolver.is_batching { "BatchedField" } else { "UnbatchedField" };
+        self.write_impl(&format!("resolver::{batching}"), marker, "");
         let is_mutation = self.mutation_types.contains(&object.name);
-        let mut traits = vec![
-            if resolver.is_batching { "BatchedField" } else { "UnbatchedField" },
-            if is_mutation { "MutationField" } else { "HasObjectValue" },
-        ];
-        if resolver.is_selective {
-            traits.push("SelectiveField");
+        let parent = if is_mutation { "MutationField" } else { "HasObjectValue" };
+        self.write_impl(&format!("resolver::{parent}"), marker, "");
+        if is_selective {
+            self.write_impl("resolver::SelectiveField", marker, "");
         }
-        for name in traits {
-            self.write_impl(&format!("resolver::{name}"), marker, "");
-        }
-        Ok(())
     }
 
     /// A getter for each field of an input.
@@ -714,7 +740,7 @@ impl<'a> Generator<'a> {
     fn write_input_object(&mut self, input: &InputObjectType) -> Result<(), Throwable> {
         let name = self.names[&input.name].clone();
         let accessors = self.input_accessors(Scope::default(), input.fields.values().map(|field| &***field))?;
-        self.write_input(&name, &format!("\"{}\"", input.name), input.description.as_deref(), &accessors, "");
+        self.write_input(&name, &input.name, input.description.as_deref(), &accessors, "");
         Ok(())
     }
 
@@ -730,39 +756,47 @@ impl<'a> Generator<'a> {
         let api = self.api;
         let builder = self.scope.add(format!("{name}Builder"));
         emit!(self, "\n{api}::graphql_input! {{");
-        self.write_docs(
-            "    ",
-            description,
-            &format!("The input type `{}` of the schema.", schema_name.trim_matches('"')),
-        );
-        emit!(self, "    pub struct {name} = {schema_name}, {builder}{arguments_of};\n}}");
+        self.write_docs("    ", description, &format!("The input type `{}` of the schema.", schema_name));
+        emit!(self, "    pub struct {name} = \"{schema_name}\", {builder}{arguments_of};\n}}");
         self.write_input_getters(name, accessors);
         self.write_builder_setters(&builder, accessors);
         self.write_field_module(name, accessors, false);
     }
 
-    /// Generates the type for the arguments of a field, and gives its name.
-    fn write_arguments(&mut self, object: &ObjectType, field: &FieldDefinition) -> Result<String, Throwable> {
-        let name = self.arguments[&(object.name.clone(), field.name.clone())].clone();
+    /// The arguments of a field, with the names and types of their getters.
+    fn argument_accessors<'f>(&self, field: &'f FieldDefinition) -> Result<Vec<Accessor<'f>>, Throwable> {
         let mut scope = Scope::default();
-        let result = self.schema.get_object(field.ty.inner_named_type());
-        let is_for_pages = result.is_some_and(|result| is_connection(result))
-            && field.arguments.iter().any(|argument| PAGE_ARGUMENTS.contains(&argument.name.as_str()));
-        if is_for_pages {
+        if self.has_page_arguments(field) {
             // Rust would call the getter in place of the function, and `validate()` would check nothing.
             for function in PAGE_FUNCTIONS {
                 scope.add(function.into());
             }
         }
-        let accessors = self.input_accessors(scope, field.arguments.iter().map(|argument: &Node<_>| &**argument))?;
-        let description = format!("The arguments of `{}.{}`.", object.name, field.name);
-        let schema_name = format!("\"{}_{}_Arguments\"", object.name, capitalized(&field.name));
-        let arguments_of = format!(", arguments of \"{}\", \"{}\"", object.name, field.name);
-        self.write_input(&name, &schema_name, Some(&description), &accessors, &arguments_of);
-        if is_for_pages {
-            self.write_page_arguments(&name, &accessors);
+        self.input_accessors(scope, field.arguments.iter().map(|argument: &Node<_>| &**argument))
+    }
+
+    /// Whether the field gives a connection and has arguments that choose a page of it.
+    fn has_page_arguments(&self, field: &FieldDefinition) -> bool {
+        let result = self.schema.get_object(field.ty.inner_named_type());
+        result.is_some_and(|result| is_connection(result))
+            && field.arguments.iter().any(|argument| PAGE_ARGUMENTS.contains(&argument.name.as_str()))
+    }
+
+    /// Writes the type for the arguments of a field, and gives its name. A field without arguments needs no type of its
+    /// own.
+    fn write_arguments(&mut self, object: &ObjectType, field: &FieldDefinition, accessors: &[Accessor]) -> String {
+        if accessors.is_empty() {
+            return format!("{}::input::NoArguments", self.api);
         }
-        Ok(name)
+        let name = self.arguments[&(object.name.clone(), field.name.clone())].clone();
+        let schema_name = format!("{}_{}_Arguments", object.name, capitalized(&field.name));
+        let description = format!("The arguments of `{}.{}`.", object.name, field.name);
+        let arguments_of = format!(", arguments of \"{}\", \"{}\"", object.name, field.name);
+        self.write_input(&name, &schema_name, Some(&description), accessors, &arguments_of);
+        if self.has_page_arguments(field) {
+            self.write_page_arguments(&name, accessors);
+        }
+        name
     }
 
     /// Only for a field that has arguments for pages.
@@ -789,6 +823,38 @@ impl<'a> Generator<'a> {
         );
         self.write_impl("input::ConnectionArguments", name, &body);
     }
+}
+
+/// Whether this is the root type that the schema names, such as its query type.
+fn is_root(root: &Option<ComponentName>, object: &ObjectType) -> bool {
+    root.as_ref().is_some_and(|root| root.name == object.name)
+}
+
+/// The field `node` of a type with `@edge`, or `None` for a type without the directive. Fails if an edge has no such field.
+fn node_of_edge<'a>(object: &ObjectType, accessors: &'a [Accessor]) -> Result<Option<&'a Accessor<'a>>, Throwable> {
+    if !is_edge(object) {
+        return Ok(None);
+    }
+    let Some(node) = accessors.iter().find(|accessor| accessor.name == "node") else {
+        return Err(invalid(format!("@edge type {} has no `node` field.", object.name)));
+    };
+    Ok(Some(node))
+}
+
+/// The field `edges` of a type with `@connection`, or `None` for a type without the directive. Fails if a connection has
+/// no such field.
+fn edges_of_connection<'a>(
+    object: &ObjectType,
+    accessors: &'a [Accessor],
+) -> Result<Option<&'a Accessor<'a>>, Throwable> {
+    if !is_connection(object) {
+        return Ok(None);
+    }
+    let Some(edges) = accessors.iter().find(|accessor| accessor.name == "edges") else {
+        let name = &object.name;
+        return Err(invalid(format!("Connection type '{name}' has @connection directive but no edge type")));
+    };
+    Ok(Some(edges))
 }
 
 /// The marks that a block of code starts or ends with, and what follows them. The block can be in a quote or a list.
