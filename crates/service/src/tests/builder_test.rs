@@ -4,12 +4,13 @@ use std::sync::Mutex;
 use cortenql_engine::api::error_builder::ErrorBuilder;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::api::exceptions::GraphQLBuildError;
-use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_graphql::graphql_schema::SchemaProblem;
+use metrics_util::debugging::DebuggingRecorder;
 
 use super::*;
 use crate::engine_registry::INTERNAL_FULL_SCHEMA;
@@ -171,6 +172,29 @@ async fn each_engine_has_its_own_document_provider() {
     assert_eq!([(SchemaId::Base, 1), (INTERNAL_FULL_SCHEMA, 2)], ids.lock().unwrap()[..]);
 }
 
+/// The tests of the engine have the details of each limit. This is about the methods that set them.
+#[tokio::test]
+async fn the_service_sets_the_limits_of_queries() {
+    let sdl = "extend type Query { a: Int  nested: Nested @resolver  echo(text: String!): String @resolver }
+        type Nested { a: Int }";
+    let module = Module::new("test").value("Query.a", json!(1)).value("Query.echo", json!(""));
+    let module = module.value("Query.nested", json!({"a": 1}));
+    let service = || module.builder(sdl);
+    for (limited, allowed, refused) in [
+        (service().with_max_query_fields(2), "{ a b: a }", "{ a b: a c: a }"),
+        (service().with_max_query_depth(1), "{ a }", "{ nested { a } }"),
+        (service().with_max_argument_bytes(100), "{ a }", &format!("{{ echo(text: {:?}) }}", "x".repeat(200))),
+        (service().with_introspection(false), "{ __typename }", "{ __schema { types { name } } }"),
+    ] {
+        let limited = limited.build().await.unwrap();
+        assert!(run(&limited, allowed).await.get("errors").is_none(), "{allowed}");
+        let result = run(&limited, refused).await;
+        assert!(result.get("errors").is_some() && result.get("data").is_none(), "{result}");
+        let by_default = run(&service().build().await.unwrap(), refused).await;
+        assert!(by_default.get("errors").is_none(), "{by_default}");
+    }
+}
+
 #[tokio::test]
 async fn queries_do_not_need_a_cache() {
     let builder = Module::new("test").value("Query.a", json!(1)).builder("extend type Query { a: Int }");
@@ -231,4 +255,50 @@ async fn the_error_builder_decides_how_failures_look() {
     let error = &result["errors"][0];
     assert_eq!((&json!("Sorry"), &json!(["field"])), (&error["message"], &error["path"]));
     assert_eq!(json!(7), error["extensions"]["code"]);
+}
+
+#[tokio::test]
+async fn the_service_decides_what_a_global_id_looks_like() {
+    struct Plain;
+    impl GlobalIDCodec for Plain {
+        fn serialize(&self, type_name: &str, local_id: &str) -> String {
+            format!("{type_name}-{local_id}")
+        }
+        fn deserialize(&self, _: &str) -> Outcome<DecodedGlobalID> {
+            unimplemented!()
+        }
+    }
+    let module = Module::new("test").field("Query.field", |_, context| async move {
+        Ok(json!(context.global_id_codec().serialize("Film", "1")).into())
+    });
+    let cortenql = module.builder(FIELD).with_global_id_codec(Arc::new(Plain)).build().await.unwrap();
+    assert_eq!(data(json!({"field": "Film-1"})), run(&cortenql, QUERY).await);
+}
+
+#[tokio::test]
+async fn the_meter_registry_gets_the_metrics() {
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let module = Module::new("test").value("Query.field", json!("value"));
+    let cortenql = module.builder(FIELD).with_meter_registry(Arc::new(recorder)).build().await.unwrap();
+    run(&cortenql, QUERY).await;
+    let metrics = snapshotter.snapshot().into_vec();
+    let names: Vec<_> = metrics.iter().map(|(key, ..)| key.key().name()).collect();
+    for name in ["cortenql.execution", "cortenql.operation", "cortenql.field"] {
+        assert!(names.contains(&name), "{name} in {names:?}");
+    }
+}
+
+/// A resolver that forgets a field is a mistake in the service. By default the client cannot tell it from null.
+#[tokio::test]
+async fn missing_fields_are_errors_if_the_service_wants_that() {
+    let module = Module::new("test").value("Query.film", json!({"title": "Tides"}));
+    let sdl = "extend type Query { film: Film @resolver }  type Film { title: String  year: Int }";
+    for is_enabled in [false, true] {
+        let cortenql = module.builder(sdl).with_missing_field_errors(is_enabled).build().await.unwrap();
+        let result = run(&cortenql, "{ film { title year } }").await;
+        assert_eq!(json!({"film": {"title": "Tides", "year": null}}), result["data"]);
+        let paths: Vec<_> = result["errors"].as_array().into_iter().flatten().map(|error| &error["path"]).collect();
+        assert_eq!(is_enabled, paths == [&json!(["film", "year"])], "{result}");
+    }
 }

@@ -68,6 +68,9 @@
 - For code that uses `cortenql_engine` directly: `DispatcherRegistryFactory` has `Default` instead of `new`, and `allows_missing_resolvers` instead of the two validators. Services do not change.
 - For code that uses `cortenql_graphql` directly: `ScopedSchemaBuilder::build` returns the view itself, and there is no `SchemaView::Full`. A rule for schemas only has the methods that CortenQL's own rules use, and `validate` runs a list of rules. Services do not change.
 
+### Removed
+- `with_data_fetcher_exception_handler` of the builder. No service could write a handler for it, because its trait needs a type that is private in the engine. Use `with_resolver_error_builder` to decide what the client sees of a failed resolver, and `with_resolver_error_reporter` to hear of it.
+
 ## 0.2.0 - 2026-12-26
 
 Subscriptions, partial results with `@defer`, one word for a module, and many fixes. If you use 0.1.0, update: the changes under Security are not in it. The API has breaking changes, which are under Changed. A service whose modules use `module!` and `#[resolver]` needs few changes.
