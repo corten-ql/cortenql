@@ -356,72 +356,55 @@ fn root_parameters(
     definition: &OperationDefinition,
     coerced_variables: Arc<JsonMap>,
 ) -> Outcome<Arc<ExecutionParameters>> {
-    let request = operation.request;
-    let schema = request.active_schema.schema();
-    let new_result = |operation_type| {
-        let object_type = schema.root_operation(operation_type).and_then(|root| schema.get_object(root)).cloned();
-        let object_type =
-            object_type.ok_or_else(|| internal_error(format!("Schema does not have a {operation_type} type")))?;
-        Ok::<_, Throwable>(ObjectEngineResult::new(object_type))
-    };
-    let root_result = new_result(definition.operation_type)?;
+    let root_result = new_root_result(&operation.request, definition.operation_type)?;
     let query_result = match definition.operation_type {
         OperationType::Query => root_result.clone(),
-        _ => new_result(OperationType::Query)?,
+        _ => new_root_result(&operation.request, OperationType::Query)?,
     };
+    operation.request.add_result(&root_result);
+    operation.request.add_result(&query_result);
+    let query_plan = plan_of_operation(&operation, definition)?;
 
-    request.add_result(&root_result);
-    request.add_result(&query_result);
-
-    let operation_name = definition.name.as_ref().map(ToString::to_string);
-    let attribution = ExecutionAttribution::from_operation(operation_name.as_deref());
-    let registry = request.dispatcher_registry.clone();
-    let plan_parameters = Parameters {
-        client_schema: request.scoped_schema.clone(),
-        dispatcher_registry: registry.clone(),
-        ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
-    };
-    let key = operation.operation_name.filter(|name| !name.is_empty()).map(|name| DocumentKey::Operation(Some(name)));
-    let query_plan = operation.plan_factory.build(&plan_parameters, &operation.document, key, Some(attribution))?;
-    // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
-    // not slow each other down by counting those pointers.
-    let query_plan = Arc::new(QueryPlan::clone(&query_plan));
-    Ok(Arc::new(ExecutionParameters {
-        constants: Arc::new(Constants {
-            operation: Arc::new(OperationContext {
-                operation_type: definition.operation_type,
-                operation_name,
-                coerced_variables: coerced_variables.clone(),
-                propagates_nulls: !definition.directives.has("experimental_disableErrorPropagation"),
-                root: operation.root.clone(),
-            }),
-            root_engine_result: root_result.clone(),
-            scope,
-            collect_fields: Arc::default(),
-            collect_subfields: Arc::default(),
-            group_ids: Arc::default(),
-            can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
-            resolver_selections: Arc::default(),
-            exception_handler: operation.exception_handler,
+    let request = operation.request;
+    let constants = Constants {
+        operation: Arc::new(OperationContext {
+            operation_type: definition.operation_type,
+            operation_name: definition.name.as_ref().map(ToString::to_string),
+            coerced_variables: coerced_variables.clone(),
+            propagates_nulls: !definition.directives.has("experimental_disableErrorPropagation"),
+            root: operation.root.clone(),
         }),
+        root_engine_result: root_result.clone(),
+        scope,
+        collect_fields: Arc::default(),
+        collect_subfields: Arc::default(),
+        group_ids: Arc::default(),
+        can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
+        resolver_selections: Arc::default(),
+        exception_handler: operation.exception_handler,
+    };
+    let selection_set = query_plan.selection_set.clone();
+    let plan = PlanParameters {
+        query_plan_index: query_plan.index(),
+        is_from_client: true,
+        coerced_variables,
+        query_engine_result: query_result,
+        error_accumulator: Arc::default(),
+        attribution: query_plan.attribution.clone(),
+        caller_override: None,
+        needed_fields: Arc::default(),
+        arguments: Arc::default(),
+        for_call: None,
+        operation_depth: 0,
+        query_plan,
+    };
+    Ok(Arc::new(ExecutionParameters {
+        constants: Arc::new(constants),
         request,
         step_info: ExecutionStepInfo::root(&root_result.object_type().name),
         current_object_engine_result: root_result,
-        selection_set: query_plan.selection_set.clone(),
-        plan: Arc::new(PlanParameters {
-            query_plan_index: query_plan.index(),
-            is_from_client: true,
-            coerced_variables,
-            query_engine_result: query_result,
-            error_accumulator: Arc::default(),
-            attribution: query_plan.attribution.clone(),
-            caller_override: None,
-            needed_fields: Arc::default(),
-            arguments: Arc::default(),
-            for_call: None,
-            operation_depth: 0,
-            query_plan,
-        }),
+        selection_set,
+        plan: Arc::new(plan),
         is_from_resolver: false,
         source: operation.root,
         origin: ExecutionOrigin::Root,
@@ -430,6 +413,33 @@ fn root_parameters(
         defer_map: DeferMap::default(),
         is_child_plan: false,
     }))
+}
+
+/// An empty result for the root type of an operation. Fails if the schema does not have that type.
+fn new_root_result(request: &RequestState, operation_type: OperationType) -> Outcome<ObjectEngineResult> {
+    let schema = request.active_schema.schema();
+    let object_type = schema.root_operation(operation_type).and_then(|root| schema.get_object(root)).cloned();
+    let object_type =
+        object_type.ok_or_else(|| internal_error(format!("Schema does not have a {operation_type} type")))?;
+    Ok(ObjectEngineResult::new(object_type))
+}
+
+/// The plan of the operation, from the factory of the request.
+fn plan_of_operation(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<Arc<QueryPlan>> {
+    let request = &operation.request;
+    let registry = request.dispatcher_registry.clone();
+    let parameters = Parameters {
+        client_schema: request.scoped_schema.clone(),
+        dispatcher_registry: registry.clone(),
+        ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
+    };
+    let requested_name = operation.operation_name.clone().filter(|name| !name.is_empty());
+    let key = requested_name.map(|name| DocumentKey::Operation(Some(name)));
+    let attribution = ExecutionAttribution::from_operation(definition.name.as_deref());
+    let query_plan = operation.plan_factory.build(&parameters, &operation.document, key, Some(attribution))?;
+    // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
+    // not slow each other down by counting those pointers.
+    Ok(Arc::new(QueryPlan::clone(&query_plan)))
 }
 
 /// The operation with this name, or the only one of the document if `name` is `None` or empty.
