@@ -29,12 +29,17 @@ pub struct FieldCoordinate {
 /// For a batch this covers several selections, and then each question is whether it is true for any
 /// of them. Without any selections, everything is false.
 ///
-/// ```ignore
-/// let selections = ctx.selections();
-/// let mut film = Film::builder(&ctx).id(ctx.id().clone());
-/// if selections.contains(film::Title)? {
-///     film = film.title(data.title);
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// #[resolver]
+/// async fn film_node(ctx: NodeContext<Film>) -> NodeResult<Film> {
+///     let mut film = Film::builder(&ctx).id(ctx.id().clone());
+///     if ctx.selections().contains(film::Title)? {
+///         film = film.title("A New Hope");
+///     }
+///     film.build()
 /// }
+/// # fn main() {}
 /// ```
 pub struct SelectionSet<T> {
     members: Vec<Arc<dyn EngineSelectionSet>>,

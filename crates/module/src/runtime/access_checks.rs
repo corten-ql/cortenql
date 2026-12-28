@@ -18,13 +18,19 @@ type Check = Arc<dyn Fn(&Context) -> Result<(), Throwable> + Send + Sync>;
 
 /// Who may use which field, decided from the request context. For the builder of a service:
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// struct Viewer;
+///
 /// fn signed_in(ctx: &Context) -> Result<()> {
 ///     ctx.request_context::<Viewer>().map(|_| ()).ok_or_else(|| Throwable::message("Sign in first"))
 /// }
 ///
-/// let checks = AccessChecks::new().field(mutation::CreatePost, signed_in).field(author::Email, signed_in);
-/// CortenQL::builder().with_checker_executor_factory(Arc::new(checks))
+/// fn builder() -> CortenQLBuilder {
+///     let checks = AccessChecks::new().field(mutation::CreatePost, signed_in).field(author::Email, signed_in);
+///     CortenQL::builder().with_checker_executor_factory(Arc::new(checks))
+/// }
+/// # fn main() {}
 /// ```
 ///
 /// A denied field is null and has the error of the check. It is also denied to a resolver that requires it. A denied

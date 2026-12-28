@@ -244,8 +244,13 @@ pub trait ConnectionArguments: Arguments {
     /// Fails with an `IllegalArgumentException` if the client asks for a page with more than `maximum` items. Call it
     /// before the items are loaded: without it, a client can ask for all of them at once.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+    /// # fn example(ctx: FieldContext<query::AllCharactersConnection>) -> Result<()> {
     /// ctx.arguments().check_page_size(100)?;
+    /// # Ok(())
+    /// # }
+    /// # fn main() {}
     /// ```
     fn check_page_size(&self, maximum: i32) -> Result<(), Throwable> {
         let (first, last) = match self.paging()? {

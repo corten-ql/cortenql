@@ -43,14 +43,26 @@ type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Sen
 ///
 /// A service takes its modules through [`load_modules`].
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// # use cortenql_module::api::resolver::FieldResolver;
 /// // With `#[resolver]` on the resolvers:
-/// pub fn module(catalog: Arc<Catalog>) -> Result<Resolvers> {
-///     resolvers!("products", Services::default().with(catalog))
+/// fn users(database: Arc<Database>) -> Result<Resolvers> {
+///     resolvers!("users", Services::default().with(database))
 /// }
 ///
 /// // By hand:
-/// Resolvers::new("starwars").with_node(CharacterResolver { database }).with_field(FilmCount)
+/// struct Greet;
+/// impl FieldResolver<query::Greet> for Greet {
+///     async fn resolve(&self, ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
+///         Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
+///     }
+/// }
+///
+/// fn greetings() -> Resolvers {
+///     Resolvers::new("greetings").with_field(Greet)
+/// }
+/// # fn main() {}
 /// ```
 #[derive(Clone)]
 pub struct Resolvers {
@@ -222,9 +234,13 @@ fn selection_set_variable(variable: Variable) -> SelectionSetVariable {
 /// The resolvers of these modules, for `Builder::with_modules` of the service. Fails with the first error of
 /// [`Resolvers::resolvers`].
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// # async fn example(schema: SchemaConfiguration, resolvers: Resolvers) -> Result<CortenQL> {
 /// let builder = CortenQL::builder().with_schema_configuration(schema);
-/// builder.with_modules(load_modules([resolvers::module()?])?).build().await
+/// builder.with_modules(load_modules([resolvers])?).build().await
+/// # }
+/// # fn main() {}
 /// ```
 pub fn load_modules(modules: impl IntoIterator<Item = Resolvers>) -> Result<Vec<ModuleResolvers>, Throwable> {
     modules.into_iter().map(Resolvers::resolvers).collect()

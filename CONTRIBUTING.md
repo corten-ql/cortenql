@@ -57,6 +57,10 @@ This changes `examples/Cargo.lock`. Do not commit that: `git restore Cargo.lock`
 UPDATE_GENERATED=1 cargo test -p cortenql_codegen
 ```
 
+## Examples in the documentation of the code
+
+`cargo test` compiles the examples in the comments of `cortenql_errors` and `cortenql_module`, so an example that no longer fits the code fails. Those of `cortenql_module` include `testdata/examples.rs` in a hidden line, a line that starts with `# `. That file has the schema and the services that they use. Do not mark an example there as `ignore`. The examples of the other packages are not compiled yet.
+
 ## The documentation site
 
 The concepts are explained in `site/src`, with code from the crate `site/snippets`. The tests of the workspace run that code and compare the responses that the pages show. `bash tools/build-site.sh` builds the site and checks its links, and [docs/site.md](docs/site.md) has the details. If you change a public API or a response, the pages change with it.

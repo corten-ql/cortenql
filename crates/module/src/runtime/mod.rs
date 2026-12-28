@@ -12,13 +12,17 @@
 //! - [`access_checks::AccessChecks`]: who may use which field.
 //! - [`resolvers::load_modules`]: turns modules into what the builder of a service takes.
 //!
-//! ```ignore
+//! ```no_run
+//! # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
 //! pub fn module(database: Arc<Database>) -> Result<Resolvers> {
 //!     resolvers!("users", Services::default().with(database))
 //! }
 //!
-//! let builder = CortenQL::builder().with_schema_configuration(schema);
-//! let cortenql = builder.with_modules(load_modules([module(database)?])?).build().await?;
+//! async fn create(schema: SchemaConfiguration, database: Arc<Database>) -> Result<CortenQL> {
+//!     let builder = CortenQL::builder().with_schema_configuration(schema);
+//!     builder.with_modules(load_modules([module(database)?])?).build().await
+//! }
+//! # fn main() {}
 //! ```
 //!
 //! The private modules hold the adapters between the resolver traits of [`api`](crate::api) and the executors

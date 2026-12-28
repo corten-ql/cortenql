@@ -14,9 +14,14 @@ type Convert = Box<dyn FnOnce(&Context) -> Result<Value, Throwable> + Send>;
 /// The values of the variables of an operation or of required selections. They can be scalars,
 /// enums, global IDs, input objects and lists of those.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// # async fn example(ctx: FieldContext<mutation::RenameCharacter>, mutation: &str) -> Result<()> {
 /// let variables = Variables::new().with("id", ctx.arguments().id()?).with("name", ctx.arguments().name()?);
 /// let result: Mutation = ctx.mutation(mutation, variables).await?;
+/// # Ok(())
+/// # }
+/// # fn main() {}
 /// ```
 #[derive(Default)]
 pub struct Variables(Vec<(String, Convert)>);

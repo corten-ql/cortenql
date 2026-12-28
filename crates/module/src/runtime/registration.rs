@@ -237,16 +237,18 @@ impl CortenQLException for ProviderFailed {
 /// `app::films_extra` is outside `app::films`, and linking two versions of a module keeps their
 /// resolvers separate. What `src/main.rs` or a file in `tests` registers is not part of the library of the package.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
 /// // Without services:
-/// pub fn module() -> Result<Resolvers> {
+/// fn hello() -> Result<Resolvers> {
 ///     resolvers!("hello")
 /// }
 ///
 /// // With services:
-/// pub fn module(database: Arc<Database>) -> Result<Resolvers> {
+/// fn users(database: Arc<Database>) -> Result<Resolvers> {
 ///     resolvers!("users", Services::default().with(database))
 /// }
+/// # fn main() {}
 /// ```
 #[macro_export]
 macro_rules! resolvers {
