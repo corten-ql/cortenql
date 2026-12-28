@@ -30,5 +30,10 @@ pub fn internal(cause: sqlx::Error) -> Throwable {
 
 /// The primary key in a global ID. Clients can send any text.
 pub fn key<T>(id: &GlobalID<T>) -> Result<i64> {
-    id.internal_id().parse().map_err(|_| not_found(id))
+    parse_key(id.internal_id()).ok_or_else(|| not_found(id))
+}
+/// The primary key in this text, if the text is how we write it. `01` and `+1` are not: each object has one ID, by which
+/// clients recognize it.
+pub fn parse_key(text: &str) -> Option<i64> {
+    text.parse().ok().filter(|key: &i64| key.to_string() == text)
 }

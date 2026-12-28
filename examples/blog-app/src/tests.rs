@@ -105,6 +105,40 @@ async fn pages_of_posts() {
     }
     let too_many = app.error(None, "{ posts(first: 101) { edges { cursor } } }", json!({})).await;
     assert_eq!(error("BAD_USER_INPUT", "A page has at most 100 items"), too_many);
+    let empty = app.error(None, "{ posts(first: 0) { edges { cursor } } }", json!({})).await;
+    assert_eq!(error("BAD_USER_INPUT", "A page has at least one item"), empty);
+    let wrong = app.error(None, query, json!({ "after": "03" })).await;
+    assert_eq!(error("BAD_USER_INPUT", "`after` is not a cursor of this list"), wrong);
+}
+
+/// The cursor used to be a position. After a new post, the next page began with the last one of the page before.
+#[tokio::test]
+async fn a_new_post_does_not_move_the_next_page() {
+    let app = App::new().await;
+    let query = "query ($after: String) { posts(first: 2, after: $after) {
+        edges { node { title } } pageInfo { endCursor }
+    } }";
+    let first = app.data(None, query, json!({})).await;
+    let create = "mutation { createPost(input: { title: \"New\", body: \"Text\" }) { id } }";
+    app.data(Some("1"), create, json!({})).await;
+    let next = app.data(None, query, json!({ "after": first["posts"]["pageInfo"]["endCursor"] })).await;
+    let expected = json!([{ "node": { "title": "On go to" } }, { "node": { "title": "A bug in the relay" } }]);
+    assert_eq!(expected, next["posts"]["edges"]);
+}
+
+/// A client that keeps objects by their ID would have the author twice.
+#[tokio::test]
+async fn each_author_has_one_id() {
+    let app = App::new().await;
+    let query = "query ($id: ID!) { node(id: $id) { id ... on Author { name } } }";
+    // `Author:1`, `Author:01` and `Author:%2B1`, which is `+1`.
+    let (id, others) = ("QXV0aG9yOjE=", ["QXV0aG9yOjAx", "QXV0aG9yOiUyQjE="]);
+    let ada = json!({ "node": { "id": id, "name": "Ada" } });
+    assert_eq!(ada, app.data(None, query, json!({ "id": id })).await);
+    for other in others {
+        let (code, message) = app.error(None, query, json!({ "id": other })).await;
+        assert_eq!("NOT_FOUND", code, "{message}");
+    }
 }
 
 #[tokio::test]
@@ -115,17 +149,15 @@ async fn pages_of_comments() {
         all: comments { edges { node { text } } }
     } } } }";
     let mut after = Value::Null;
-    for (comments, has_next_page) in
-        [([Some("May I have one?"), Some("How often?")], true), ([Some("Elegant."), None], false)]
-    {
+    // The cursor is from the first post. The comment of the second one is newer, so it comes after it too.
+    for (comments, has_next_page) in [(["May I have one?", "How often?"], true), (["Elegant.", "How often?"], false)] {
         let before = app.statements();
         let data = app.data(None, query, json!({ "after": after })).await;
         // The posts, this page of their comments, and the page of `all`.
         assert_eq!(3, app.statements() - before);
         let posts = data["posts"]["edges"].as_array().unwrap();
         for (post, comment) in posts.iter().zip(comments) {
-            let edges: Vec<_> = comment.iter().map(|text| json!({ "node": { "text": text } })).collect();
-            assert_eq!(json!(edges), post["node"]["comments"]["edges"]);
+            assert_eq!(json!([{ "node": { "text": comment } }]), post["node"]["comments"]["edges"]);
         }
         assert_eq!(2, posts[0]["node"]["all"]["edges"].as_array().unwrap().len());
         let page = &posts[0]["node"]["comments"]["pageInfo"];

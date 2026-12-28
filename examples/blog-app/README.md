@@ -63,7 +63,7 @@ It runs at most five SQL statements, whether there are two posts or a hundred. W
 { posts(first: 2) { edges { node { title } } pageInfo { hasNextPage endCursor } } }
 ```
 
-The resolver reads only that page from the database. The comments of a post have pages too, and one statement reads the first page for all posts. A page has at most 100 items. `ConnectionBuilder` makes the edges and cursors.
+The resolver reads only that page from the database. The comments of a post have pages too, and one statement reads the first page for all posts. A page has at most 100 items. The cursor of an item is its primary key and not its position, so a new post does not move the pages after it. `Page` in `modules/posts/src/lib.rs` has more about this.
 
 **Global IDs.** Copy the `id` of a post or an author. `node` finds it, whatever its type:
 
