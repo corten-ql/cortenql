@@ -107,6 +107,21 @@ async fn pages_of_posts() {
     assert_eq!(error("BAD_USER_INPUT", "A page has at most 100 items"), too_many);
 }
 
+/// A client that keeps objects by their ID would have the author twice.
+#[tokio::test]
+async fn each_author_has_one_id() {
+    let app = App::new().await;
+    let query = "query ($id: ID!) { node(id: $id) { id ... on Author { name } } }";
+    // `Author:1`, `Author:01` and `Author:%2B1`, which is `+1`.
+    let (id, others) = ("QXV0aG9yOjE=", ["QXV0aG9yOjAx", "QXV0aG9yOiUyQjE="]);
+    let ada = json!({ "node": { "id": id, "name": "Ada" } });
+    assert_eq!(ada, app.data(None, query, json!({ "id": id })).await);
+    for other in others {
+        let (code, message) = app.error(None, query, json!({ "id": other })).await;
+        assert_eq!("NOT_FOUND", code, "{message}");
+    }
+}
+
 #[tokio::test]
 async fn pages_of_comments() {
     let app = App::new().await;
