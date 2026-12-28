@@ -76,7 +76,10 @@ async fn resolvers_share_a_fragment() {
 async fn a_batch_is_one_call() {
     let database = Arc::new(batching::Database::default());
     page("batching", batching::service(database.clone())).await;
-    check("batching-calls", json!(*database.calls.lock().unwrap()));
+    let mut calls = database.calls.lock().unwrap().clone();
+    // The two batches do not need each other, so either can be the first. The page shows the titles first.
+    calls.sort_by_key(|call| !call.starts_with("titles"));
+    check("batching-calls", json!(calls));
 }
 
 #[tokio::test]
