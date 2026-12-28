@@ -1,4 +1,4 @@
-//! Section 6.8 of `docs/test-system-design.md`: global IDs and cursors. Clients keep both. `golden/codecs.jsonl` has
+//! Global IDs and cursors. Clients keep both. `golden/codecs.jsonl` has
 //! what upstream does, and any text can be encoded and decoded again. Cursors have a prefix of their own here, so the
 //! codec is compared with the prefix of upstream, and everything but the prefix must be the same.
 use std::fs;

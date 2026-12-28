@@ -1,4 +1,4 @@
-//! Sections 6.1 and 6.8 of `docs/test-system-design.md`: the coercion of variables as a function. `tests/spec.rs` has it
+//! The coercion of variables as a function. `tests/spec.rs` has it
 //! within a request, but leaves out what a finding excludes, and can only see what a resolver gets.
 use std::collections::BTreeSet;
 

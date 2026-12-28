@@ -1,4 +1,4 @@
-//! Oracle D of `docs/test-system-design.md`: the Kotlin engine. `golden/engine.sh` asked it all stored cases and some
+//! Oracle D, the Kotlin engine. `golden/engine.sh` asked it all stored cases and some
 //! generated ones. Here the whole response is compared, also the order of keys, messages, places and extensions. Upstream
 //! only sorts errors in a later layer, so their order is not compared. Rust has no packages of Java classes.
 use std::collections::BTreeSet;

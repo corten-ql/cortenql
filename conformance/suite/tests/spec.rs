@@ -1,4 +1,4 @@
-//! Section 6.1 of `docs/test-system-design.md`: the engine answers like oracle A, the executor that follows the
+//! The engine answers like oracle A, the executor that follows the
 //! GraphQL specification. The properties differ in what their generators prefer.
 //!
 //! The numbers are percentages of cases that have to exercise a feature. They are about half of what the default

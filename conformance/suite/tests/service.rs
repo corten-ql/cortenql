@@ -1,4 +1,4 @@
-//! Sections 6.5 and 6.7 of `docs/test-system-design.md`: one engine and many requests. Oracle A knows every answer, and
+//! One engine and many requests. Oracle A knows every answer, and
 //! the runtime makes sure that nothing is left of a request.
 use std::sync::Arc;
 use std::time::Duration;
