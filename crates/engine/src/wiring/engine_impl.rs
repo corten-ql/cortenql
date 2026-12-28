@@ -204,6 +204,7 @@ impl EngineImpl {
             instrumentation: instrumentation.clone(),
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,
+            error_details_enabled: config.error_details_enabled,
             incremental_execution_enabled,
             subscription,
             engine: Arc::new(self.clone()),

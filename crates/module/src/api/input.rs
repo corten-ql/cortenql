@@ -37,8 +37,9 @@ pub struct InputBase {
 impl InputBase {
     /// Fails if a required field is missing. `data` has the internal form of the values.
     pub fn new(context: &Context, input_type: Node<InputObjectType>, data: Arc<JsonMap>) -> Result<Self, Throwable> {
-        validate_fields(&input_type, &data)
-            .map_err(|e| FrameworkException::new(format!("Failed to init {} ({e})", input_type.name), Some(e)))?;
+        validate_fields(&input_type, &data).map_err(|e| {
+            FrameworkException::new(format!("Failed to init {} ({})", input_type.name, e.client_message()), Some(e))
+        })?;
         Ok(Self { context: context.clone(), input_type, data })
     }
     /// The values by field name, in their internal form. Fields that were not given are missing.
@@ -176,8 +177,9 @@ impl<T: InputObject> InputBuilder<T> {
     /// required field is missing or a `@oneOf` type does not have exactly one field.
     pub fn build(self) -> Result<T, Throwable> {
         let input_type = self.input_type?;
-        validate_fields(&input_type, &self.data)
-            .map_err(|e| UsageException::new(format!("Failed to build {} ({e})", input_type.name), Some(e)))?;
+        validate_fields(&input_type, &self.data).map_err(|e| {
+            UsageException::new(format!("Failed to build {} ({})", input_type.name, e.client_message()), Some(e))
+        })?;
         InputBase::new(&self.context, input_type, self.data.into()).map(T::from_base)
     }
 }

@@ -331,7 +331,7 @@ async fn clients_cannot_ask_for_nodes_of_hidden_types() {
         let result = runner.run(&query).await;
         assert_eq!(json!({"node": null, "nodes": [null, {"id": id("Baz")}]}), data(&result));
         let message = format!(
-            "IllegalArgumentException: Expected GlobalId \"{wrong}\" with type name '{type_name}' to match a named \
+            "Expected GlobalId \"{wrong}\" with type name '{type_name}' to match a named \
              object type in the schema"
         );
         assert_eq!([format!("/node: {message}"), format!("/nodes[0]: {message}")], errors(&result)[..]);

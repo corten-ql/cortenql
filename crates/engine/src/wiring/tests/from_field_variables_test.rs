@@ -421,9 +421,9 @@ fn invalid_variables_are_refused() {
     };
     let cycle = [object_field("a", "y"), object_field("b", "x")];
     for (error, message) in [
-        (refuse("x(a: $a) { w }", "", &[object_field("a", "x.w")]), "VariableCycleException"),
-        (refuse("x(a: $a)", "", &[object_field("a", "x")]), "VariableCycleException"),
-        (refuse("x(a: $a) y(b: $b)", "", &cycle), "VariableCycleException"),
+        (refuse("x(a: $a) { w }", "", &[object_field("a", "x.w")]), "Detected cycle for variable"),
+        (refuse("x(a: $a)", "", &[object_field("a", "x")]), "Detected cycle for variable"),
+        (refuse("x(a: $a) y(b: $b)", "", &cycle), "Detected cycle for variable"),
         (refuse("", "y(b: $b)", &[query_field("b", "invalidField")]), "No selections found for path"),
         (refuse("w", "w", &[object_field("name", "w"), query_field("name", "w")]), "duplicate bindings"),
         (refuse("", "w", &[argument("name", "a"), query_field("name", "w")]), "duplicate bindings"),

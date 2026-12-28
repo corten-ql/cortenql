@@ -155,7 +155,7 @@ async fn does_not_start_after_a_mistake() {
         ("subscription { bookChanged(id: null) { id } }", "id"),
         ("subscription { count(from: 1) bookChanged(id: 1) { id } }", "one"),
         ("subscription($from: Int!) { count(from: $from) }", "from"),
-        ("subscription { broken }", "/broken: IllegalStateException: no broker"),
+        ("subscription { broken }", "/broken: no broker"),
         ("subscription { plain }", "has to return its events"),
         ("subscription { missing }", "Subscription.missing has no resolver"),
     ] {

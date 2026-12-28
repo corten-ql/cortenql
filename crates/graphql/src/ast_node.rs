@@ -12,6 +12,7 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::validation::DiagnosticList;
 use apollo_compiler::Node;
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::Throwable;
 
 /// A document that is not valid GraphQL syntax.
@@ -24,7 +25,7 @@ impl fmt::Display for InvalidSyntaxException {
         f.write_str(&self.0)
     }
 }
-impl std::error::Error for InvalidSyntaxException {}
+errors_for_clients!(InvalidSyntaxException);
 
 /// Parses `text` as a GraphQL document, without validating it against a schema.
 ///

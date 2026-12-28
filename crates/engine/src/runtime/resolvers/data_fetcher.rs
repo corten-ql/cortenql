@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use apollo_compiler::ast::{Field, FieldDefinition};
 use apollo_compiler::{Name, Node};
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
@@ -260,7 +261,7 @@ impl fmt::Display for ResolverOutputMissingFieldException {
         write!(f, "Resolver output did not contain requested field `{}.{}`", self.object_type, self.field_name)
     }
 }
-impl std::error::Error for ResolverOutputMissingFieldException {}
+errors_for_clients!(ResolverOutputMissingFieldException);
 
 /// The value that was read from an object, or what stands for a missing one.
 fn value_or_missing(

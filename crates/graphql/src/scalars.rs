@@ -11,6 +11,7 @@ use std::fmt;
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
 use apollo_compiler::schema::EnumType;
 use apollo_compiler::{Name, Node};
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::Throwable;
 use serde_json::{Map, Number, Value as JsonValue};
 
@@ -43,7 +44,7 @@ impl fmt::Display for CoercingException {
         f.write_str(&self.message)
     }
 }
-impl std::error::Error for CoercingException {}
+errors_for_clients!(CoercingException);
 
 /// An `Err` holding a [`CoercingException`].
 fn fail<T>(stage: CoercionStage, message: String) -> Result<T, Throwable> {

@@ -261,8 +261,9 @@ fn coerce_variables<'a>(
     variables: impl IntoIterator<Item = &'a VariableDefinition>,
     values: &mut JsonMap,
 ) -> Result<(), Throwable> {
-    *values = coerce_variable_values(schema, variables, values)
-        .map_err(|error| usage_error(format!("A value for ctx.{operation_type} is wrong: {error}")))?;
+    *values = coerce_variable_values(schema, variables, values).map_err(|error| {
+        usage_error(format!("A value for ctx.{operation_type} is wrong: {}", error.client_message()))
+    })?;
     Ok(())
 }
 

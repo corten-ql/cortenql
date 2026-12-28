@@ -6,6 +6,7 @@ use crate::api::connection::ConnectionBuilder;
 use crate::api::input::InputObject;
 use crate::api::object::Object;
 use crate::api::scalars::BackingData;
+use crate::api::variables::Variables;
 
 use super::starwars::*;
 use super::*;
@@ -145,12 +146,38 @@ async fn a_failed_resolver_only_fails_its_field() {
     let query = format!("{{ film(id: \"{id}\") {{ title summary }} statistics {{ filmCount }} }}");
     let Response { data, errors } = run(module.clone(), &query).await;
     assert_eq!(json!({ "title": "Film 1", "summary": null }), data["film"]);
-    assert!(errors.iter().any(|error| error.starts_with("film.summary: ") && error.contains("a bug")), "{errors:?}");
+    assert!(errors.iter().any(|error| error == "film.summary: The field could not be loaded."), "{errors:?}");
 
     let Response { data, errors } = run(module, "{ heroes { name } }").await;
     assert_eq!(json!(null), data);
     assert_eq!(1, errors.len());
     assert!(errors[0].starts_with("heroes: ") && errors[0].contains("no heroes"), "{errors:?}");
+}
+
+/// The text of an error of a library can be a secret, also if it is the cause of another error.
+#[tokio::test]
+async fn clients_do_not_read_errors_that_are_not_for_them() {
+    let module = with_films()
+        .field::<film::Summary, _>(|_| async { Err(std::io::Error::other("secret"))? })
+        .field::<query::Echo, _>(|ctx| async move {
+            let id = global_id("Film", "1");
+            let query: Query = ctx.query(&format!("{{ film(id: \"{id}\") {{ summary }} }}"), Variables::new()).await?;
+            let summary = query.film_or_throw()?.unwrap().summary_or_throw()?;
+            Scalars::builder(&ctx).put("string", summary).build().map(Some)
+        });
+    let id = global_id("Film", "1");
+    let query = format!("{{ film(id: \"{id}\") {{ summary }} echo {{ int }} }}");
+    for show_details in [false, true] {
+        let service = builder([module.clone()]).unwrap().with_error_details(show_details).build().await.unwrap();
+        let result = service.execute(ExecutionInput::new(&query), &SchemaId::Base).await.unwrap().to_specification();
+        let errors = result["errors"].as_array().unwrap();
+        for path in [json!(["film", "summary"]), json!(["echo"])] {
+            let error = errors.iter().find(|error| error["path"] == path).expect("each field has an error");
+            let message = error["message"].as_str().unwrap();
+            assert_eq!(show_details, message.contains("Error: secret"), "{message}");
+            assert_eq!(!show_details, message.contains("could not be loaded"), "{message}");
+        }
+    }
 }
 
 #[tokio::test]

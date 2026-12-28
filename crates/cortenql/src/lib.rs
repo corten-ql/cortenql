@@ -33,7 +33,7 @@
 //! - [`Throwable`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
 //!   the request.
 //! - [`FieldError`] in an [`ErroneousFieldException`]: an error whose message and extensions reach the client as
-//!   they are. For any other error, the message starts with the name of its type.
+//!   they are.
 //! - [`AccessChecks`]: who may use which field.
 //!
 //! [`prelude`] has what most services need. The modules below give access to everything else.

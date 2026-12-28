@@ -298,8 +298,9 @@ impl Mapper<'_> {
             ExtendedType::InputObject(input) if is_writing => self.input_json(input, as_object(name, value)?),
             ExtendedType::InputObject(input) => {
                 let data = self.input_data(input, value)?;
-                validate_fields(input, &data)
-                    .map_err(|e| UsageException::new(format!("Got an invalid {name} ({e})"), Some(e)))?;
+                validate_fields(input, &data).map_err(|e| {
+                    UsageException::new(format!("Got an invalid {name} ({})", e.client_message()), Some(e))
+                })?;
                 Ok(Value::Object(data))
             }
             _ => Err(wrong_value(ty, value)),

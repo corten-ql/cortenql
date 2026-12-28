@@ -59,7 +59,8 @@ pub mod reexports {
 }
 
 pub use crate::api::support::connection_arguments_support::OffsetLimit;
-/// The failure of a resolver. Any error becomes one with `?`, and a message with [`Throwable::message`].
+/// The failure of a resolver. Any error becomes one with `?`. For a message that clients read, use
+/// [`Throwable::message`].
 pub use cortenql_errors::throwable::Throwable;
 
 /// The result of a resolver and of most calls of this API: `Result<T>` fails with a [`Throwable`].

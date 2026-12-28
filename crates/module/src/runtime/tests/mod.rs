@@ -53,7 +53,7 @@ impl std::fmt::Display for TestError {
 }
 impl std::error::Error for TestError {}
 fn failure(message: &'static str) -> Throwable {
-    Throwable::new(TestError(message))
+    Throwable::for_clients(TestError(message))
 }
 
 /// Resolvers made from functions.

@@ -17,6 +17,8 @@ pub struct EngineConfiguration {
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported
     /// either way.
     pub missing_field_errors_enabled: bool,
+    /// Whether the response has the whole failure of a field, also what is not for clients. For development.
+    pub error_details_enabled: bool,
     /// Told about fields that are missing from the output of a resolver.
     pub resolver_error_reporter: Arc<dyn ErrorReporter>,
     /// Turns the failure of a field into the errors of the response. The default reports nothing and
@@ -43,6 +45,7 @@ impl Default for EngineConfiguration {
     fn default() -> Self {
         Self {
             missing_field_errors_enabled: false,
+            error_details_enabled: false,
             resolver_error_reporter: Arc::new(NoopErrorReporter),
             data_fetcher_exception_handler: Arc::new(CortenQLDataFetcherExceptionHandler {
                 error_reporter: Arc::new(NoopErrorReporter),

@@ -86,7 +86,7 @@ async fn queries_are_over_when_the_stream_runs() {
 #[tokio::test]
 async fn a_failure_or_a_panic_ends_the_stream() {
     let app = App::new().await;
-    for (from, message) in [(3, "it fell over"), (2, "it exploded")] {
+    for (from, message) in [(3, "it fell over"), (2, "The field could not be loaded.")] {
         let responses = app.all(&format!("subscription {{ countdown(from: {from}) }}")).await;
         let (last, events) = responses.split_last().unwrap();
         let expected: Vec<_> = (1..=from).rev().map(|count| json!({"data": {"countdown": count}})).collect();

@@ -83,7 +83,7 @@ async fn variables_must_have_values() {
         (fields, None, "There is no value for $n. To leave it out on purpose, declare it with a nullable type"),
         (fields, limit("m", json!(1)), "There is no value for $n."),
         ("heroes { name }", limit("m", json!(1)), "There is a value for $m, but the operation does not use it"),
-        (fields, limit("n", json!("abc")), "A value for ctx.query is wrong: InvalidVariableException: Variable 'n'"),
+        (fields, limit("n", json!("abc")), "A value for ctx.query is wrong: Variable 'n'"),
         ("search(filter: $n) { __typename }", limit("n", json!({ "episode": "PREQUEL" })), "PREQUEL"),
     ] {
         let module = with_summary(move |ctx| {

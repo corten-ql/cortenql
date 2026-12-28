@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::Node;
+use cortenql_errors::exceptions::InternalError;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::{json, Value};
@@ -226,7 +227,7 @@ async fn a_checker_that_reads_its_own_type() {
 
     let result = engine.run("{ me { name boss { name } team { name } } }").await;
     assert_eq!(json!({"me": {"name": "Ada", "boss": null, "team": [null]}}), data(&result));
-    let expected = ["/me/boss: IllegalStateException: not Eve", "/me/team[0]: IllegalStateException: not Eve"];
+    let expected = ["/me/boss: not Eve", "/me/team[0]: not Eve"];
     assert_eq!(expected.map(str::to_owned).to_vec(), errors(&result));
 }
 
@@ -245,13 +246,28 @@ async fn a_denied_mutation_does_not_run() {
 
 #[tokio::test]
 async fn a_checker_that_panics_only_fails_what_it_guards() {
+    // The text of a panic is only for the log.
+    const HIDDEN: &str = "The field could not be loaded.";
     let panicking = || Checker::new(|_, _| panic!("no user"));
     let query = "{ string1 baz { id } }";
     let module = || nodes().value("Query.string1", json!("foo"));
     let field = module().checker("Query.string1", panicking());
-    assert_denied(field, query, json!({"string1": null, "baz": {"id": "1"}}), "/string1", "no user").await;
+    assert_denied(field, query, json!({"string1": null, "baz": {"id": "1"}}), "/string1", HIDDEN).await;
     let ty = module().type_checker("Baz", panicking());
-    assert_denied(ty, query, json!({"string1": "foo", "baz": null}), "/baz", "no user").await;
+    assert_denied(ty, query, json!({"string1": "foo", "baz": null}), "/baz", HIDDEN).await;
+}
+
+/// A service in development can turn on that the response says what went wrong.
+#[tokio::test]
+async fn the_response_can_have_the_whole_failure() {
+    for (failure, expected) in [
+        (Throwable::from(std::io::Error::other("no user")), "Error: no user"),
+        (InternalError::new("no result").into(), "Internal error: no result"),
+    ] {
+        let resolver = Resolver::new(move |_| ready(Err::<Value, _>(failure.clone())));
+        let module = module(SDL).field("Query.string1", resolver).config(|config| config.error_details_enabled = true);
+        assert_denied(module, "{ string1 }", json!({"string1": null}), "/string1", expected).await;
+    }
 }
 
 #[tokio::test]

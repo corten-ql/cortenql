@@ -107,7 +107,7 @@ fn both_kinds_of_getters_fail_for_values_of_a_wrong_type() {
         film.put("characters", json!([null])).put("directorId", json!("nonsense"));
     });
     assert_usage_error("Got null value for non-null type String!", film.title_or_throw());
-    assert_error("Film.type (CoercingException: Expected a String input, but it was a 'Integer')", film.type_());
+    assert_error("Film.type (Expected a String input, but it was a 'Integer')", film.type_());
     assert_error("PREQUEL", film.episode());
     assert_usage_error("Got null value for non-null type Character!", film.characters());
     assert_usage_error("Invalid GlobalID: \"nonsense\"", film.director_id());

@@ -236,7 +236,7 @@ async fn variables_providers_with_wrong_types_are_refused_at_startup() {
         );
         let Err(error) = service([module]).await else { panic!("{types} was accepted") };
         let error = causes(error);
-        assert!(error.contains("GraphQLBuildError") && error.contains(expected), "{types}: {error}");
+        assert!(error.contains(expected), "{types}: {error}");
     }
 }
 
@@ -293,7 +293,7 @@ async fn mistakes_in_named_fragments_are_found_at_startup() {
         ("fragment A on Film { ...A }", "Fragment cycles not allowed"),
         ("fragment A on Film { title } fragment A on Film { type }", "more than one fragment named 'A'"),
         ("fragment Main on Film { title }", "a fragment named 'Main'"),
-        ("fragment A on Film { title", "a named fragment with a mistake: InvalidSyntaxException"),
+        ("fragment A on Film { title", "a named fragment with a mistake: Error: syntax error"),
         ("{ film { title } }", "something else among its named fragments"),
     ] {
         let Err(error) = service([with_search().with_named_fragments(document)]).await else {

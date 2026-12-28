@@ -1,7 +1,7 @@
 {
   "errors": [
     {
-      "message": "MessageException: Only for staff",
+      "message": "Only for staff",
       "locations": [
         {
           "line": 1,
@@ -15,7 +15,6 @@
       "extensions": {
         "fieldName": "purchasePrice",
         "parentType": "Book",
-        "fullyQualifiedErrorClass": "MessageException",
         "classification": "DataFetchingException"
       }
     }

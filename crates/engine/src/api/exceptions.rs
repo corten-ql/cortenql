@@ -1,6 +1,7 @@
 //! Exceptions of the engine that others can meet, most with a message and an optional cause.
 use std::fmt;
 
+use cortenql_errors::errors_for_clients;
 use cortenql_errors::throwable::{Kind, Throwable};
 
 use crate::api::graphql_error::GraphQLError;
@@ -48,11 +49,14 @@ impl SubqueryExecutionException {
     /// The query plan for the selections could not be built. The message has the reason, since a response only shows
     /// the message.
     pub fn query_plan_build_failed(cause: Throwable) -> Self {
-        Self::new(format!("Failed to build QueryPlan for subquery execution: {}", &*cause), Some(cause))
+        Self::new(format!("Failed to build QueryPlan for subquery execution: {}", cause.client_message()), Some(cause))
     }
     /// A field of the selections could not be resolved. The message has the reason as well.
     pub fn field_resolution_failed(cause: Throwable) -> Self {
-        Self::new(format!("Failed to resolve fields during subquery execution: {}", &*cause), Some(cause))
+        Self::new(
+            format!("Failed to resolve fields during subquery execution: {}", cause.client_message()),
+            Some(cause),
+        )
     }
     /// There is no running execution to join: the context has no execution handle, or the handle is not
     /// one of this engine.
@@ -73,4 +77,4 @@ impl fmt::Display for FieldErrorsException {
         f.write_str(&messages.join("; "))
     }
 }
-impl std::error::Error for FieldErrorsException {}
+errors_for_clients!(FieldErrorsException);
