@@ -1,15 +1,15 @@
 //! Kotlin: `BatchNodeResolverContract`, and the batch test of `NodeDataLoaderContract`.
 //!
-//! The engine has one node loader for the whole request, and a selective resolver is not called
-//! again for selections that an earlier call covers. Upstream disables the tests for which that
+//! The engine has one node loader for the whole request, and a selective resolver is called again
+//! for a node if other fields are needed of it. Upstream disables the tests for which that
 //! matters, as "Engine1". Those with a predictable result are here, with that result.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{join, join_all};
-use serde_json::{json, Map, Value};
-use tokio::sync::{Barrier, Notify};
+use serde_json::{json, Value};
+use tokio::sync::Barrier;
 
 use super::harness::*;
 use crate::api::batch_execution_context::invocation_context_for;
@@ -266,62 +266,28 @@ async fn nodes_are_read_again_after_a_mutation() {
     }
 }
 
-/// The node leaves the title to the field resolver if it is asked for notes. A later reference with
-/// fewer selections gets the same data, so its title also comes from the field resolver.
 #[tokio::test]
-async fn fewer_selections_reuse_an_earlier_result() {
-    let sdl = "extend type Query { product(id: ID!, wait: Boolean = false): Product }
-        type Product implements Node { id: ID!, value: Int, notes: String, title: String }";
-    let fallback_reached = Arc::new(Notify::new());
-    let reached = fallback_reached.clone();
-    let product_field = Resolver::new(move |call| {
-        let reached = reached.clone();
-        async move {
-            if call.args.json("wait")? == json!(true) {
-                reached.notified().await;
-            }
-            Ok(call.node("Product", &call.args.text("id")?))
-        }
-    });
-    let title = Resolver::new(move |_| {
-        fallback_reached.notify_one();
-        async { Ok(json!("Uncatalogued")) }
-    });
+async fn a_selective_node_is_loaded_again_for_other_fields() {
     let batches = Batches::default();
     let seen = batches.clone();
-    let nodes = NodeResolver::batch(move |selectors, context| {
+    let resolver = NodeResolver::batch(move |selectors, context| {
         record(&seen, &selectors);
-        async move {
-            each(selectors, |selector| {
-                let fields: BTreeSet<_> =
-                    selector.selections.selections().into_iter().map(|selection| selection.field_name).collect();
-                let mut data = Map::new();
-                for (name, value) in [("value", json!(48)), ("notes", json!("Waterproof")), ("title", json!("Map"))] {
-                    if fields.contains(name) && !(name == "title" && fields.contains("notes")) {
-                        data.insert(name.into(), value);
-                    }
-                }
-                Ok(product(&context, data.into()))
-            })
-        }
+        async move { each(selectors, |_| Ok(product(&context, json!({"value": 48, "notes": "Waterproof"})))) }
     });
-    let runner = module(sdl)
-        .field("Query.product", product_field)
-        .field("Product.title", title)
-        .node("Product", nodes.selective())
-        .engine();
     let query = r#"{
-        wide: product(id: "map") { value notes title }
-        narrow: product(id: "map", wait: true) { value title }
+        wide: product(id: "map", key: 1) { value notes }
+        narrow: product(id: "map", key: 2) { value }
         other: product(id: "compass") { value }
+        same: product(id: "map", key: 3) { value }
     }"#;
     let expected = json!({
-        "wide": {"value": 48, "notes": "Waterproof", "title": "Uncatalogued"},
-        "narrow": {"value": 48, "title": "Uncatalogued"},
+        "same": {"value": 48},
+        "wide": {"value": 48, "notes": "Waterproof"},
+        "narrow": {"value": 48},
         "other": {"value": 48},
     });
-    runner.assert_data(query, expected).await;
-    assert_eq!(vec!["map", "compass"], batches.lock().unwrap()[0]);
+    products(PRODUCTS, resolver.selective()).engine().assert_data(query, expected).await;
+    assert_eq!(vec![vec!["map", "map", "compass"]], *batches.lock().unwrap());
 }
 
 #[tokio::test]

@@ -12,11 +12,8 @@
 //! [`EngineSelectionSetFactoryImpl`] creates the first kind from text, parsed selections or the
 //! field that is being resolved. The others come from narrowing (`selection_set_for_type`).
 //!
-//! Operations on any of them: `covers` tells whether one selection set has all fields of
-//! another, which selective resolvers use to decide whether a result is enough;
 //! [`project_owned_selections`] cuts selections down to the part that one resolver must produce
-//! itself; `extensions` has smaller helpers such as the conversion to a document.
-mod covers;
+//! itself, and `extensions` has smaller helpers such as the conversion to a document.
 mod extensions;
 mod factory;
 mod field_selection_directives;
@@ -24,7 +21,6 @@ mod owned_selections;
 mod projected_engine_selection_set;
 mod selection_set;
 
-pub use covers::covers;
 pub use extensions::*;
 pub use factory::EngineSelectionSetFactoryImpl;
 pub use owned_selections::project_owned_selections;
