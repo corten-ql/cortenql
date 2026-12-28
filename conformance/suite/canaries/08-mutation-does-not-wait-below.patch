@@ -2,7 +2,7 @@ The next field of a mutation starts when the one before it is fetched, but not w
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -241,7 +241,7 @@ fn dispatch_serially(
+@@ -241,7 +241,7 @@
              let mut dispatch = resolve_field(&field_parameters, &field, true)?;
              // What is deferred goes on while the next field runs.
              dispatch.deep = parameters.scope().drive(dispatch.deep);
@@ -10,4 +10,4 @@ The next field of a mutation starts when the one before it is fetched, but not w
 +            let non_deferred = dispatch.shallow.clone().map(|_| Ok(()))?;
              dispatches.push(dispatch);
              non_deferred.wait().await?;
-             // A resolver that runs a mutation reads each field on its own, so there is no object that becomes null.
+             if !fields.is_empty() && makes_object_null(&parameters, &field)?.wait().await? {

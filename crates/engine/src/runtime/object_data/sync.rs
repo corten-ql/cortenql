@@ -196,8 +196,9 @@ impl Reader<'_> {
         let type_name = object_type.name.as_str();
         let projected = selections.selection_set_for_type(type_name)?;
         let (mut states, mut all_slots, mut renamed) = (Vec::new(), Vec::new(), RenamedSelections::default());
-        for selection in projected.selections() {
-            let name = selection.selection_name;
+        // A key can be selected several times. The first one stands for all of them, with everything below them.
+        let names: IndexSet<String> = projected.selections().into_iter().map(|it| it.selection_name).collect();
+        for name in names {
             let resolved = selections.resolve_selection(type_name, &name)?;
             let arguments = selections.arguments_of_selection(type_name, &name)?.unwrap_or_default();
             if name != resolved.field_name || !arguments.is_empty() {

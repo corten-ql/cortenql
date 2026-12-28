@@ -17,8 +17,8 @@ examples = ["jvm: 006-wrong-item"]
 
 [[finding]]
 id = "007-one-of-null"
-title = "The field of a @oneOf literal can be null or a nullable variable, as in graphql-java"
-examples = ["validation: 007-one-of-null.graphql", "validation: 007-one-of-variable.graphql"]
+title = "The field of a @oneOf literal can be a nullable variable, as in graphql-java"
+examples = ["validation: 007-one-of-variable.graphql"]
 excludes = ["null_for_one_of"]
 
 [[finding]]

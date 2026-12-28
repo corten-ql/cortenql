@@ -109,7 +109,7 @@ async fn each_response_key_has_its_own_error() {
 async fn bubbling_can_be_turned_off() {
     let query = "query @experimental_disableErrorPropagation { x }";
     let run = |ty: &str, json: JsonValue| {
-        let setup = Setup::new(&format!("type Query {{ x: {ty} }}")).fetch_value("Query.x", json);
+        let setup = Setup::new(&format!("type Query {{ x: {ty} }} enum E {{ A }}")).fetch_value("Query.x", json);
         async move { setup.run(query).await }
     };
     let result = run("Int!", json!(null)).await;
@@ -122,6 +122,16 @@ async fn bubbling_can_be_turned_off() {
     let result = setup.run(query).await;
     assert_eq!((json!({"x": null}), 1), (data(&result), result.errors.len()));
     assert!(errors(&result)[0].contains("TEST ERROR"));
+
+    // Values that are there, but cannot be written.
+    for (ty, json, expected) in [
+        ("Int!", json!("a"), json!(null)),
+        ("E!", json!("B"), json!(null)),
+        ("[Int!]!", json!([1, "a"]), json!([1, null])),
+    ] {
+        let result = run(ty, json).await;
+        assert_eq!((json!({ "x": expected }), 1), (data(&result), result.errors.len()), "{ty}");
+    }
 }
 
 /// Upstream has a mode in which `@bypassPolicyCheck` turns off the checks of a field.

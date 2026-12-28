@@ -57,6 +57,14 @@
 - A schema file that starts with a comment and whose lines end with a single `\r` is read. Before, it was skipped as if it had only comments.
 - A selective resolver is told everything that is needed of an object that is up to 250 levels deep, which is as deep as a query can be. Before, it was told only 100 levels if something was required that the client did not select, and the fields below were missing. If required selections go deeper than 250 levels, the field fails with an error that says so.
 - A selective resolver is told the right default value of an argument if the client gives it a variable without a value, and the type has another default than the interface that the field is selected on. Before, the selections had the default of the interface if something was required that the client did not select, while the field itself was resolved with that of the type.
+- `ctx.query`, `ctx.mutation` and required selections that select the same field several times read it once. Before, each place read it again with everything below all of them: a query of a resolver with six levels, each with the same field twice, took 172 seconds.
+- With `@experimental_disableErrorPropagation`, a value that cannot be written, such as a text for an `Int!` or an unknown value of an enum, is null at its place. Before, it still made the object around it null, or the whole answer.
+- A selective resolver is told both sets of arguments if a field has some on an interface and others on a type that implements it, such as `picture(size: 10)` for an access check and `... on Human { picture(size: 20) }` of the client. Before, it was only told those on the interface.
+- A copy of an object can use an alias for another field than the object did. Before, `selected_object_to_json` and a resolver that returned the copy gave the new value for the old field.
+- `selected_object_from_json` remembers that a field was selected without its optional arguments. Before, its value was also used for the same field with any arguments.
+- `selected_object_to_json` and `selected_object_from_json` fail for a field with the alias `__typename`. Before, its value was lost, because the JSON has the type of the object there.
+- The mutations in one `ctx.mutation` stop after a failure of one whose type is non-null, as those of a request do. Before, the ones after it ran. Reading one that did not run is an error.
+- A null for the field of a `@oneOf` input in a query, or in the default value of its variable, refuses the query. Before, only the field with it failed, after the mutations before it had run.
 
 ### Changed
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.

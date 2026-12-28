@@ -140,6 +140,20 @@ fn aliases_do_not_hide_which_field_it_is() {
     assert_error("the selection with this name is another field", film.title_or_throw());
 }
 
+/// A copy of an object can use an alias of a client for another field.
+#[test]
+fn an_alias_of_a_copy_can_be_another_field() {
+    let selections = select::<Film>("other: title");
+    let film = selected_object_from_json(&context(), &json!({ "other": "A" }), &selections).unwrap();
+    let copy = |field: &str| {
+        let mut copy = ObjectBuilder::<Film>::from_object(&film);
+        copy.put_alias(field, "other", "B".to_owned());
+        selected_object_to_json(&context(), copy.build().unwrap(), &selections).unwrap()
+    };
+    assert_eq!(json!({ "other": "B", "__typename": "Film" }), copy("title"));
+    assert_eq!(json!({ "other": "A", "__typename": "Film" }), copy("type"));
+}
+
 /// The names in the selections are of a client. Whoever built the object did not know them.
 #[test]
 fn json_has_the_selected_field_under_each_alias() {
@@ -147,6 +161,32 @@ fn json_has_the_selected_field_under_each_alias() {
     let film = Film::builder(&context()).title("A").type_("secret").build().unwrap();
     let json = selected_object_to_json(&context(), film, &selections).unwrap();
     assert_eq!(json!({ "type": "A", "title": "secret", "name": "A", "__typename": "Film" }), json);
+}
+
+/// Reading the JSON again would take the name of the film for its type.
+#[test]
+fn the_name_of_the_type_is_not_an_alias() {
+    let selections = select::<Film>("__typename: title");
+    let film = Film::builder(&context()).title("Human").build().unwrap();
+    let expected = "`__typename` cannot be an alias of `title`";
+    assert_error(expected, selected_object_to_json(&context(), film, &selections));
+    let json = json!({ "__typename": "Film" });
+    assert_error(expected, selected_object_from_json(&context(), &json, &selections));
+}
+
+/// The value was read without a currency, so it is not the price in any of them.
+#[test]
+fn a_field_that_was_selected_without_its_arguments_does_not_have_others() {
+    let sdl = "extend type Query { film: Film } type Film { price(currency: String): Int }";
+    let context = context_for(sdl);
+    let factory = EngineSelectionSetFactoryImpl::new(context.schema().clone());
+    let select = |text| SelectionSet::of(vec![factory.from_text("Film", text, JsonMap::new()).unwrap()]);
+    let json = json!({ "price": 5, "__typename": "Film" });
+    let film: Film = selected_object_from_json(&context, &json, &select("price")).unwrap();
+    let write = |text| selected_object_to_json(&context, film.clone(), &select(text)).unwrap();
+    assert_eq!(json, write("price"));
+    assert_eq!(json!({ "p": 5, "__typename": "Film" }), write("p: price"));
+    assert_eq!(json!({ "__typename": "Film" }), write("price(currency: \"EUR\")"));
 }
 
 /// Only this field fails when the engine executes it.

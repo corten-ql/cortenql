@@ -244,9 +244,7 @@ fn dispatch_serially(
             let non_deferred = dispatch.non_deferred.clone();
             dispatches.push(dispatch);
             non_deferred.wait().await?;
-            // A resolver that runs a mutation reads each field on its own, so there is no object that becomes null.
-            let decides = !fields.is_empty() && !parameters.is_child_plan;
-            if decides && makes_object_null(&parameters, &field)?.wait().await? {
+            if !fields.is_empty() && makes_object_null(&parameters, &field)?.wait().await? {
                 skip_fields(&parameters, &object_type, &mut fields)?;
             }
         }

@@ -26,6 +26,8 @@ A mutation cannot have [required selections](required-selections.md), because it
 
 `ctx.mutation` and `ctx.query` run within the same request, with the same context. `ctx.query` is there in all resolvers, `ctx.mutation` only in those of mutations.
 
+The mutations in one `ctx.mutation` also stop after a failure of one whose type is non-null. The call itself gives a result, and reading the mutation that failed, or one that did not run, is an error.
+
 ```graphql
 {{#include ../../snippets/requests/mutations.graphql}}
 ```
