@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
-use apollo_compiler::ast::{Directive, FieldDefinition, Selection, Value};
+use apollo_compiler::ast::{Directive, FieldDefinition, InputValueDefinition, Selection, Type, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
@@ -118,26 +118,41 @@ fn source_type(
     current.nullable_traversal_path = !argument.ty.is_non_null();
     for (index, segment) in rest.iter().enumerate() {
         let before = path[..=index].join(".");
-        if current.ty.is_list() {
-            return Err(subject.invalid(format!(
-                "Cannot traverse through list type at path segment '{before}'. \
-                 Path traversal through lists is not supported by InputValueReader."
-            )));
-        }
-        let type_name = current.ty.inner_named_type();
-        let input = schema.schema().get_input_object(type_name).ok_or_else(|| {
-            subject.invalid(format!(
-                "Cannot traverse to field '{segment}' from non-object type '{type_name}' at path '{before}'"
-            ))
-        })?;
-        let next = input.fields.get(segment.as_str()).ok_or_else(|| {
-            subject
-                .invalid(format!("Field '{segment}' does not exist in input type '{type_name}' at path '{before}'. "))
-        })?;
+        let next = input_field_in(schema, subject, &current.ty, segment, &before)?;
         current.nullable_traversal_path |= !next.ty.is_non_null();
         current.ty = (*next.ty).clone();
     }
     Ok(current)
+}
+
+/// The input field `segment` of a value of the type `ty`. `before` is the path that leads to the value, for the
+/// message of the error.
+///
+/// Fails if the value is a list or not an input object, or if the input object does not have the field.
+fn input_field_in<'a>(
+    schema: &'a EngineSchema,
+    subject: &Subject,
+    ty: &Type,
+    segment: &str,
+    before: &str,
+) -> Result<&'a InputValueDefinition, Throwable> {
+    if ty.is_list() {
+        return Err(subject.invalid(format!(
+            "Cannot traverse through list type at path segment '{before}'. \
+             Path traversal through lists is not supported by InputValueReader."
+        )));
+    }
+    let type_name = ty.inner_named_type();
+    let Some(input) = schema.schema().get_input_object(type_name) else {
+        return Err(subject.invalid(format!(
+            "Cannot traverse to field '{segment}' from non-object type '{type_name}' at path '{before}'"
+        )));
+    };
+    let Some(field) = input.fields.get(segment) else {
+        return Err(subject
+            .invalid(format!("Field '{segment}' does not exist in input type '{type_name}' at path '{before}'. ")));
+    };
+    Ok(field)
 }
 
 /// Validates that variables from fields have a path to a scalar or an enum, and that its type fits
