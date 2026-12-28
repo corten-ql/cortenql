@@ -180,48 +180,92 @@ fn variable_type(
     mut selections: Arc<dyn EngineSelectionSet>,
     path: &[String],
 ) -> Result<TypeInfo, Throwable> {
-    let whole = format!("[{}]", path.join(", "));
     let (last, parents) = path.split_last().expect("FromField has no empty path");
-    let find = |selections: &dyn EngineSelectionSet, segment: &String| {
-        let selection = selections.selections().into_iter().find(|selection| selection.selection_name == *segment);
-        let selection =
-            selection.ok_or_else(|| subject.invalid(format!("No selection found for {segment} in path {whole}")))?;
-        let (type_condition, field_name) = (&selection.type_condition, &selection.field_name);
-        let field = schema.schema().type_field(type_condition, field_name).map_err(|_| {
-            Throwable::from(IllegalArgumentException(format!("Unknown field: {type_condition}.{field_name}")))
-        })?;
-        Ok::<_, Throwable>((field.ty.clone(), selection))
-    };
-    // The value would be missing if the object had another type at runtime.
-    let check_condition = |selections: &dyn EngineSelectionSet, selection: &EngineSelection| {
-        let relation = relation(selections, schema, selection)?;
-        if matches!(relation, GraphQLTypeRelation::Coparent | GraphQLTypeRelation::WiderThan) {
-            let (from, to) = (selections.type_name(), &selection.type_condition);
-            return Err(subject.invalid(format!("Cannot traverse a lossy type condition: `{from}` to `{to}`")));
-        }
-        Ok(())
-    };
     // The object that the path starts from always exists.
     let mut nullable = false;
     for segment in parents {
-        let (ty, selection) = find(&*selections, segment)?;
-        if ty.is_list() {
-            let coordinate = format!("{}.{}", selection.type_condition, selection.field_name);
-            let message = format!("Cannot traverse list type at coordinate {coordinate} for variable path {whole}");
-            return Err(subject.invalid(message));
-        }
-        check_condition(&*selections, &selection)?;
+        let selection = selection_of_segment(subject, &*selections, segment, path)?;
+        let ty = type_of_selection(schema, &selection)?;
+        check_is_no_list(subject, &selection, &ty, path)?;
+        check_type_condition_holds(schema, subject, &*selections, &selection)?;
         nullable |= !ty.is_non_null();
         selections = selections.selection_set_for_selection(&selection.type_condition, segment)?;
     }
-    let (ty, selection) = find(&*selections, last)?;
-    if !schema.schema().types.get(ty.inner_named_type()).is_some_and(|ty| ty.is_scalar() || ty.is_enum()) {
-        return Err(subject.invalid(format!("Path {whole} must terminate on a scalar or enum type")));
-    }
-    check_condition(&*selections, &selection)?;
+    let selection = selection_of_segment(subject, &*selections, last, path)?;
+    let ty = type_of_selection(schema, &selection)?;
+    check_is_scalar_or_enum(schema, subject, &ty, path)?;
+    check_type_condition_holds(schema, subject, &*selections, &selection)?;
     nullable |= !ty.is_non_null();
     Ok(TypeInfo { nullable_traversal_path: nullable, ..TypeInfo::new(ty) })
 }
+
+/// The selection that one segment of `path` stands for. Fails if there is none.
+fn selection_of_segment(
+    subject: &Subject,
+    selections: &dyn EngineSelectionSet,
+    segment: &str,
+    path: &[String],
+) -> Result<EngineSelection, Throwable> {
+    let selection = selections.selections().into_iter().find(|selection| selection.selection_name == segment);
+    selection.ok_or_else(|| subject.invalid(format!("No selection found for {segment} in path [{}]", path.join(", "))))
+}
+
+/// The type of the field that is selected. Fails if the schema does not have the field.
+fn type_of_selection(schema: &EngineSchema, selection: &EngineSelection) -> Result<Type, Throwable> {
+    let (type_condition, field_name) = (&selection.type_condition, &selection.field_name);
+    match schema.schema().type_field(type_condition, field_name) {
+        Ok(field) => Ok(field.ty.clone()),
+        Err(_) => Err(IllegalArgumentException(format!("Unknown field: {type_condition}.{field_name}")).into()),
+    }
+}
+
+/// Fails if the path would go through a list.
+fn check_is_no_list(
+    subject: &Subject,
+    selection: &EngineSelection,
+    ty: &Type,
+    path: &[String],
+) -> Result<(), Throwable> {
+    if !ty.is_list() {
+        return Ok(());
+    }
+    let coordinate = format!("{}.{}", selection.type_condition, selection.field_name);
+    let path = path.join(", ");
+    Err(subject.invalid(format!("Cannot traverse list type at coordinate {coordinate} for variable path [{path}]")))
+}
+
+/// Fails if the path would end at something else than a scalar or an enum.
+fn check_is_scalar_or_enum(
+    schema: &EngineSchema,
+    subject: &Subject,
+    ty: &Type,
+    path: &[String],
+) -> Result<(), Throwable> {
+    let definition = schema.schema().types.get(ty.inner_named_type());
+    if definition.is_some_and(|definition| definition.is_scalar() || definition.is_enum()) {
+        return Ok(());
+    }
+    Err(subject.invalid(format!("Path [{}] must terminate on a scalar or enum type", path.join(", "))))
+}
+
+/// Fails if the object can have a type at runtime for which the selection does not apply. The value would be missing
+/// then.
+fn check_type_condition_holds(
+    schema: &EngineSchema,
+    subject: &Subject,
+    selections: &dyn EngineSelectionSet,
+    selection: &EngineSelection,
+) -> Result<(), Throwable> {
+    let relation = relation(selections, schema, selection)?;
+    if !matches!(relation, GraphQLTypeRelation::Coparent | GraphQLTypeRelation::WiderThan) {
+        return Ok(());
+    }
+    let (from, to) = (selections.type_name(), &selection.type_condition);
+    Err(subject.invalid(format!("Cannot traverse a lossy type condition: `{from}` to `{to}`")))
+}
+
+/// A variable from a field, and the selection set that selects its value.
+type Source<'a> = (&'a FromField, &'a RequiredSelectionSet);
 
 /// Validates selection sets that share their variables: one can use a variable whose value another one selects.
 fn validate_together(
@@ -229,61 +273,87 @@ fn validate_together(
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
 ) -> Result<(), Throwable> {
-    let mut sources: IndexMap<&str, (&FromField, &RequiredSelectionSet)> = IndexMap::default();
+    let mut sources: IndexMap<&str, Source> = IndexMap::default();
     for variable in all.iter().flat_map(|required| variables_of::<FromField>(required)) {
         let subject = Subject { coordinate, variable: variable.name() };
-        // The object and the query can have the same path. The variable says which one it is from.
-        let type_name = &variable.source().type_name;
-        let mut selecting = Vec::new();
-        for required in all.iter().filter(|required| required.selections().type_name == *type_name) {
-            if required.selections().filter_to_path(variable.path())?.is_some() {
-                selecting.push(&**required);
-            }
-        }
-        let path = variable.path().join(", ");
-        match selecting[..] {
-            [source] => sources.insert(variable.name(), (variable, source)),
-            [] => return Err(subject.invalid(format!("No source found for variable path [{path}]"))),
-            _ => {
-                return Err(subject.invalid(format!(
-                    "Ambiguous source: multiple selection sets provide value for variable path [{path}]"
-                )))
-            }
-        };
+        sources.insert(variable.name(), (variable, selection_set_with_value(&subject, variable, all)?));
     }
-    let mut sinks: IndexMap<&str, Vec<VariableUsageInfo>> = IndexMap::default();
+    for (name, usages) in usages_of_variables(schema, &sources, all)? {
+        let subject = Subject { coordinate, variable: name };
+        check_type_fits_usages(schema, &subject, sources[name], &usages)?;
+    }
+    Ok(())
+}
+
+/// The selection set that selects the value of the variable. Fails if there is none, or more than one.
+fn selection_set_with_value<'a>(
+    subject: &Subject,
+    variable: &FromField,
+    all: &'a [Arc<RequiredSelectionSet>],
+) -> Result<&'a RequiredSelectionSet, Throwable> {
+    // The object and the query can have the same path. The variable says which one it is from.
+    let type_name = &variable.source().type_name;
+    let mut selecting = Vec::new();
+    for required in all.iter().filter(|required| required.selections().type_name == *type_name) {
+        if required.selections().filter_to_path(variable.path())?.is_some() {
+            selecting.push(&**required);
+        }
+    }
+    let path = variable.path().join(", ");
+    match selecting[..] {
+        [] => Err(subject.invalid(format!("No source found for variable path [{path}]"))),
+        [source] => Ok(source),
+        _ => Err(subject
+            .invalid(format!("Ambiguous source: multiple selection sets provide value for variable path [{path}]"))),
+    }
+}
+
+/// Where the variables in `sources` are used in all selection sets. A variable that is not used is left out.
+fn usages_of_variables<'a>(
+    schema: &EngineSchema,
+    sources: &IndexMap<&'a str, Source>,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<IndexMap<&'a str, Vec<VariableUsageInfo>>, Throwable> {
+    let mut usages_by_name: IndexMap<&str, Vec<VariableUsageInfo>> = IndexMap::default();
     for required in all {
         for (name, usages) in variable_usages(schema, required)? {
             if let Some((name, _)) = sources.get_key_value(name.as_str()) {
-                sinks.entry(name).or_default().extend(usages);
+                usages_by_name.entry(name).or_default().extend(usages);
             }
         }
     }
-    for (name, usages) in sinks {
-        let (variable, source) = sources[name];
-        let subject = Subject { coordinate, variable: name };
-        let selections = create_selections(schema, source.selections().clone(), JsonMap::new())?;
-        let mut ty = variable_type(schema, &subject, selections, variable.path())?;
-        let ParsedSelections { selections, fragments, .. } = source.selections();
-        // A field that `@skip` or `@include` leaves out reads as null.
-        let is_conditional = !is_always_selected(&[selections], fragments, variable.path());
-        ty.nullable_traversal_path |= is_conditional;
-        for usage in &usages {
-            // A field always has a value, so a null of it never becomes the default.
-            let location = TypeInfo { has_default: false, ..usage.into() };
-            if !are_types_compatible(location.clone(), ty.clone()) {
-                let context = &usage.context_string;
-                let path = variable.path().join(", ");
-                let hint = match is_conditional {
-                    true => ". @skip or @include can leave the value out, so select it without a condition",
-                    false => "",
-                };
-                return Err(subject.invalid(format!(
-                    "Types not compatible resolvedType {ty} cannot be applied to location {location} of {context} \
-                     at location [{path}]{hint}"
-                )));
-            }
+    Ok(usages_by_name)
+}
+
+/// Fails if the value that `source` selects does not fit one of the places where the variable is used.
+fn check_type_fits_usages(
+    schema: &EngineSchema,
+    subject: &Subject,
+    (variable, source): Source,
+    usages: &[VariableUsageInfo],
+) -> Result<(), Throwable> {
+    let selections = create_selections(schema, source.selections().clone(), JsonMap::new())?;
+    let mut ty = variable_type(schema, subject, selections, variable.path())?;
+    let ParsedSelections { selections, fragments, .. } = source.selections();
+    // A field that `@skip` or `@include` leaves out reads as null.
+    let is_conditional = !is_always_selected(&[selections], fragments, variable.path());
+    ty.nullable_traversal_path |= is_conditional;
+    for usage in usages {
+        // A field always has a value, so a null of it never becomes the default.
+        let location = TypeInfo { has_default: false, ..usage.into() };
+        if are_types_compatible(location.clone(), ty.clone()) {
+            continue;
         }
+        let context = &usage.context_string;
+        let path = variable.path().join(", ");
+        let hint = match is_conditional {
+            true => ". @skip or @include can leave the value out, so select it without a condition",
+            false => "",
+        };
+        return Err(subject.invalid(format!(
+            "Types not compatible resolvedType {ty} cannot be applied to location {location} of {context} \
+             at location [{path}]{hint}"
+        )));
     }
     Ok(())
 }
