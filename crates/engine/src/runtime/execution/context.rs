@@ -10,6 +10,7 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::time::Duration;
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
@@ -75,6 +76,8 @@ pub struct RequestState {
     pub engine: Arc<dyn RuntimeEngine>,
     /// How many bytes the arguments of the operation can take together, where a variable counts for each use.
     pub max_argument_bytes: usize,
+    /// How long the operation can take, including its deferred parts.
+    pub timeout: Option<Duration>,
     /// Encodes and decodes global IDs.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
     /// The data loaders and results of this request.

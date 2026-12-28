@@ -53,11 +53,14 @@ pub(crate) mod step_info;
 pub(crate) mod subscription;
 pub(crate) mod variable_inliner;
 
+use std::fmt;
+use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType};
 use apollo_compiler::Node;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::validation::TOO_LARGE;
 use cortenql_graphql::values_resolver::{
@@ -121,6 +124,7 @@ const ARGUMENT_BYTES_PER_BYTE: usize = 8;
 ///
 /// A missing or ambiguous operation, wrong variables and a subscription without a field give a complete result with
 /// one validation error and no data. Errors of fields are in the result too. An `Err` is a mistake in the engine.
+/// An operation that takes too long gives a complete result with that error, or a stream of updates that ends with it.
 ///
 /// The work runs in its own `RequestScope` and must be called on a Tokio runtime. With `@defer`, the request
 /// goes on after the first result. Its state is released when it ends, also if it is cancelled.
@@ -152,13 +156,56 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
         return failed(error);
     }
     let (delivery, delivered) = delivery();
+    let timeout = operation.request.timeout;
     let request = async move {
         // The request goes on after the first result if parts are deferred.
         let _release = release;
-        RequestScope::run(|scope| async move { execute_in(scope, operation, &definition, variables, delivery).await })
-            .await
+        let name = definition.name.clone();
+        let work =
+            RequestScope::run(
+                |scope| async move { execute_in(scope, operation, &definition, variables, delivery).await },
+            );
+        within(timeout, name.as_deref(), work).await
     };
-    delivered.from_request(request.boxed()).await
+    match delivered.from_request(request.boxed()).await {
+        // Nothing was delivered yet, so the client gets an ordinary result. Its data is null and not left out, because
+        // that would say that the operation never ran.
+        Err(failure) if failure.is::<RequestTimeoutException>() => {
+            let error_type = ErrorClassification::EXECUTION_ABORTED;
+            let error = GraphQLError { error_type, ..GraphQLError::new(REQUEST_TOO_LONG) };
+            Ok(EngineExecutionResult::Complete(ExecutionResult::new(None, vec![error])))
+        }
+        result => result,
+    }
+}
+
+const REQUEST_TOO_LONG: &str = "The request took too long.";
+
+/// The request took longer than it may.
+#[derive(Debug, Clone, Copy)]
+struct RequestTimeoutException;
+impl fmt::Display for RequestTimeoutException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(REQUEST_TOO_LONG)
+    }
+}
+impl std::error::Error for RequestTimeoutException {}
+impl CortenQLException for RequestTimeoutException {}
+
+/// Stops the work of an operation when the time is over. Dropping the work cancels all of it.
+///
+/// This is also how a request ends whose resolvers wait for each other.
+async fn within<T>(
+    timeout: Option<Duration>,
+    operation_name: Option<&str>,
+    work: impl Future<Output = Outcome<T>>,
+) -> Outcome<T> {
+    let Some(timeout) = timeout else { return work.await };
+    tokio::time::timeout(timeout, work).await.unwrap_or_else(|_| {
+        let name = operation_name.unwrap_or("without a name");
+        log::error!("The operation {name} was stopped, because it took longer than {timeout:?}");
+        Err(RequestTimeoutException.into())
+    })
 }
 
 /// The error for an operation whose arguments take too much memory: all of them, or first of all its variables.
