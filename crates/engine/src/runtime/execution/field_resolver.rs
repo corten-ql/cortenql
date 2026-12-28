@@ -15,8 +15,10 @@ use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalStateException, Kind, Throwable};
 use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
 
@@ -303,11 +305,7 @@ fn resolve_field(
     waiters: &Waiters,
 ) -> Outcome<()> {
     if let Err(failure) = parameters.step_info.arguments() {
-        parameters.request.note_failure();
-        let key = result_or_failure_key(parameters, field);
-        let failed = || Ok([Value::Failed(failure), Value::Ready(SlotValue::Null)]);
-        parameters.current_object_engine_result.compute_if_absent(&key, failed)?;
-        return Ok(());
+        return store_failure(parameters, field, failure);
     }
     let environment = DataFetchingEnvironment::new(parameters)?;
     let key = result_key(parameters, field)?;
@@ -326,12 +324,14 @@ fn resolve_field(
     let is_for_check = parameters.plan.query_plan.is_for_checker;
     let cell = parameters.current_object_engine_result.cell_optimistically(&key);
     let mut fetch = None;
+    // Only the first one that wants the field gets to do this.
     let is_new = cell.claim(|| {
         launch_field_child_plans(parameters, field, &environment, |plan| !(is_for_check && plan.is_for_checker))?;
-        fetch = match is_parent {
-            true => fetch_parent_field(parameters, field, &environment, &cell).map(|()| None)?,
-            false => fetch_field(parameters, &after, field, &environment, &cell),
-        };
+        if is_parent {
+            fetch_parent_field(parameters, field, &environment, &cell)?;
+        } else {
+            fetch = fetch_field(parameters, &after, field, &environment, &cell);
+        }
         Ok(())
     })?;
     // Otherwise the checks run already, if there are any.
@@ -343,23 +343,25 @@ fn resolve_field(
     let below =
         Below { parameters: after, field: field.clone(), resolve_nested, start_checks, waiters: waiters.clone() };
     let fetched = fetched.cloned();
-    match (fetch, cell.get_value(RAW_VALUE_SLOT)) {
-        (Some(fetch), _) => {
-            let cancelled = FailIfCancelled { cell, scope: parameters.scope().clone() };
-            parameters.scope().spawn_task(async move {
-                let result = below.result(fetch.await);
-                cancelled.cell.set(RAW_VALUE_SLOT, result.clone());
-                drop(fetched);
-                below.waiters.check(below.fetch(result));
-            });
+    match fetch {
+        Some(fetch) => {
+            below.fetch_after_data_fetcher(fetch, cell, fetched);
+            Ok(())
         }
-        (None, raw @ Value::Pending(_)) => parameters.scope().begin(async move {
-            let raw = Value::from_outcome(raw.wait().await);
-            drop(fetched);
-            below.waiters.check(below.fetch(raw));
-        }),
-        (None, raw) => below.fetch(raw)?,
+        None => below.fetch_after_value(cell.get_value(RAW_VALUE_SLOT), fetched),
     }
+}
+
+/// Gives the field a failure as its result, unless it has one already.
+fn store_failure(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    failure: Throwable,
+) -> Outcome<()> {
+    parameters.request.note_failure();
+    let key = result_or_failure_key(parameters, field);
+    let failed = || Ok([Value::Failed(failure), Value::Ready(SlotValue::Null)]);
+    parameters.current_object_engine_result.compute_if_absent(&key, failed)?;
     Ok(())
 }
 
@@ -386,19 +388,39 @@ struct Below {
     waiters: Waiters,
 }
 impl Below {
-    /// Makes the result of what the data fetcher gave.
-    fn result(&self, fetched: Outcome<EngineValue>) -> Value<SlotValue> {
-        fetched_result(&self.parameters, &self.field, fetched)
+    /// Waits for the data fetcher in the background, puts the result into the cell and goes on below it.
+    fn fetch_after_data_fetcher(self, fetch: Fetch, cell: FieldCell, fetched: Option<Arc<FieldsFetched>>) {
+        let scope = self.parameters.scope().clone();
+        let cancelled = FailIfCancelled { cell, scope: scope.clone() };
+        scope.spawn_task(async move {
+            let result = fetched_result(&self.parameters, &self.field, fetch.await);
+            cancelled.cell.set(RAW_VALUE_SLOT, result.clone());
+            drop(fetched);
+            self.waiters.check(self.fetch(result));
+        });
+    }
+    /// Goes on below a value that somebody else may still be fetching. If it is there already, this happens at once.
+    fn fetch_after_value(self, raw: Value<SlotValue>, fetched: Option<Arc<FieldsFetched>>) -> Outcome<()> {
+        if !matches!(raw, Value::Pending(_)) {
+            return self.fetch(raw);
+        }
+        let scope = self.parameters.scope().clone();
+        scope.begin(async move {
+            let raw = Value::from_outcome(raw.wait().await);
+            drop(fetched);
+            self.waiters.check(self.fetch(raw));
+        });
+        Ok(())
     }
     /// Fetches the objects below the field.
     fn fetch(&self, raw: Value<SlotValue>) -> Outcome<()> {
-        match raw.into_completed().and_then(raw_result) {
-            Ok(result) if self.resolve_nested => {
-                let ty = &self.parameters.step_info.ty;
-                fetch_nested_object(&result, ty, &self.field, &self.parameters, self.start_checks, &self.waiters)
-            }
-            _ => Ok(()),
+        if !self.resolve_nested {
+            return Ok(());
         }
+        // The failure of the field is in its cell, and there is nothing below it.
+        let Ok(result) = raw.into_completed().and_then(raw_result) else { return Ok(()) };
+        let ty = &self.parameters.step_info.ty;
+        fetch_nested_object(&result, ty, &self.field, &self.parameters, self.start_checks, &self.waiters)
     }
 }
 
@@ -471,7 +493,7 @@ pub async fn resolve_shallow_field_result(
     in_background(|waiters| resolve_field(parameters, field, false, None, waiters))?;
     let object = &parameters.current_object_engine_result;
     let type_name = object.object_type().name.as_str();
-    let selections = cortenql_graphql::parsed_selections::ParsedSelections {
+    let selections = ParsedSelections {
         type_name: type_name.to_owned(),
         selections: parameters.selection_set.to_ast(parameters.schema().schema()),
         fragments: (*parameters.plan.query_plan.fragments.source).clone(),
@@ -511,14 +533,16 @@ fn launch_field_child_plans(
         if !is_wanted(&plan) {
             continue;
         }
-        if Some(id) == object_selections {
-            if let Some(object) = required_in_memory(parameters, &plan)? {
-                environment.set_known_object(object);
-                seen.push(id);
-                continue;
-            }
+        let is_for_object = Some(id) == object_selections;
+        let known_object = if is_for_object { required_in_memory(parameters, &plan)? } else { None };
+        if let Some(object) = known_object {
+            // The resolver reads what it requires from there, so nothing has to be fetched.
+            environment.set_known_object(object);
+            seen.push(id);
+            continue;
         }
-        let target = if Some(id) == object_selections {
+
+        let target = if is_for_object {
             ChildQueryPlanTarget::CurrentObjectResult
         } else if Some(id) == query_selections {
             ChildQueryPlanTarget::CurrentQueryResult
@@ -557,26 +581,30 @@ pub fn launch_query_plan(
         seen_here.push(child_id);
     }
 
-    let (parameters, plan, resolved) = (parameters.clone(), plan.clone(), resolved.clone());
-    parameters.scope().clone().launch(async move {
-        let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target);
-        let source = VariableSource {
-            context: parameters.engine_execution_context(),
-            arguments: match &target {
-                // The check of a type does not know the field that gave the object.
-                ChildQueryPlanTarget::ResolvedFieldObjectResult { .. } => Arc::default(),
-                _ => parameters.step_info.arguments()?,
-            },
-            current_result,
-            query_result,
-            resolved,
-        };
-        let variables = source.resolve(&plan).await?;
-        let child = parameters.for_child_plan(&plan, variables, target)?;
-        let mode = mode_for(&child, child.current_object_engine_result.object_type());
-        fetch_object(&child, mode)?.wait().await
-    });
+    let scope = parameters.scope();
+    scope.launch(run_query_plan(parameters.clone(), plan.clone(), target, resolved.clone()));
     Ok(())
+}
+
+/// Resolves the variables of a plan and then fetches its fields, with everything below them.
+async fn run_query_plan(
+    parameters: Arc<ExecutionParameters>,
+    plan: Arc<QueryPlan>,
+    target: ChildQueryPlanTarget,
+    resolved: Arc<ResolvedVariables>,
+) -> Outcome<()> {
+    let arguments = match &target {
+        // The check of a type does not know the field that gave the object.
+        ChildQueryPlanTarget::ResolvedFieldObjectResult { .. } => Arc::default(),
+        _ => parameters.step_info.arguments()?,
+    };
+    let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target);
+    let context = parameters.engine_execution_context();
+    let source = VariableSource { context, arguments, current_result, query_result, resolved };
+    let variables = source.resolve(&plan).await?;
+    let child = parameters.for_child_plan(&plan, variables, target)?;
+    let mode = mode_for(&child, child.current_object_engine_result.object_type());
+    fetch_object(&child, mode)?.wait().await
 }
 
 /// Gives the cell the access check, and the result if it is there at once. Otherwise returns the future for the value.
@@ -641,22 +669,21 @@ fn try_fetch_field(
     let gate = is_gated.then(|| field_check.clone());
     let fetched = fetch_value(parameters, field, environment, gate)?;
     let field_type = parameters.step_info.unwrapped_non_null_type();
-    let fetch = match fetched {
-        Value::Pending(future) => match parameters.scope().poll_now(future.boxed()) {
-            Ok(outcome) => {
-                cell.set(RAW_VALUE_SLOT, fetched_result(after, field, outcome));
-                None
-            }
-            Err(fetch) => Some(fetch),
-        },
-        fetched => {
-            cell.set(RAW_VALUE_SLOT, fetched_result(after, field, fetched.into_completed()));
+    // An asynchronous data fetcher may be done already, so this polls it once.
+    let started = match fetched {
+        Value::Pending(future) => parameters.scope().poll_now(future.boxed()),
+        fetched => Ok(fetched.into_completed()),
+    };
+    let still_fetching = match started {
+        Ok(outcome) => {
+            cell.set(RAW_VALUE_SLOT, fetched_result(after, field, outcome));
             None
         }
+        Err(fetch) => Some(fetch),
     };
     let result = || cell.get_value(RAW_VALUE_SLOT).map(raw_result);
     cell.set(ACCESS_CHECK_SLOT, combine_with_type_check(after, environment, field_check, &field_type, result)?);
-    Ok(fetch)
+    Ok(still_fetching)
 }
 
 /// Whether the current field belongs to the mutation or subscription type, or to an object that only
@@ -817,49 +844,65 @@ impl ResultBuilder {
         }
         let name = match ty {
             Type::Named(name) | Type::NonNullNamed(name) => name,
-            Type::List(item_type) | Type::NonNullList(item_type) => {
-                let EngineValue::List(items) = value else {
-                    return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
-                };
-                return Ok(match PlainValue::new(&self.parameters, self.parameters.field()?).is_some() {
-                    true => EngineResult::PlainList(Arc::new(PlainList {
-                        builder: self.clone(),
-                        item_type: (**item_type).clone(),
-                        items: items.clone(),
-                        cells: OnceLock::new(),
-                    })),
-                    false => EngineResult::List(self.cells(item_type, items)?),
-                });
+            Type::List(item_type) | Type::NonNullList(item_type) => return self.list_result(item_type, value),
+        };
+        match self.parameters.schema().schema().types.get(name) {
+            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => Ok(EngineResult::Leaf(value.clone())),
+            Some(ExtendedType::Object(object_type)) => {
+                Ok(EngineResult::Object(self.object(object_type.clone(), fetched)))
             }
+            Some(abstract_type @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
+                let object_type = self.object_type_of_value(name, abstract_type, value)?;
+                Ok(EngineResult::Object(self.object(object_type, fetched)))
+            }
+            _ => Err(internal_error("ObjectEngineResult must wrap a GraphQLObjectType.")),
+        }
+    }
+
+    /// The result for the value of a list type. Its cells are only made now if somebody has to have them.
+    fn list_result(&self, item_type: &Type, value: &EngineValue) -> Outcome<EngineResult> {
+        let EngineValue::List(items) = value else {
+            return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
+        };
+        let is_plain = PlainValue::new(&self.parameters, self.parameters.field()?).is_some();
+        if !is_plain {
+            return Ok(EngineResult::List(self.cells(item_type, items)?));
+        }
+        Ok(EngineResult::PlainList(Arc::new(PlainList {
+            builder: self.clone(),
+            item_type: item_type.clone(),
+            items: items.clone(),
+            cells: OnceLock::new(),
+        })))
+    }
+
+    /// The object type of a value whose field has the interface or union `name` as its type.
+    fn object_type_of_value(
+        &self,
+        name: &Name,
+        abstract_type: &ExtendedType,
+        value: &EngineValue,
+    ) -> Outcome<GraphQLObjectType> {
+        let Some(data) = as_object_data(value) else {
+            return Err(illegal_state(match abstract_type.is_union() {
+                true => {
+                    format!("Invariant: expected engine result to be an `EngineObjectData` for union  named `{name}`. ")
+                }
+                false => format!(
+                    "Invariant: expected engine result to be an `EngineObjectData` for interface named `{name}`."
+                ),
+            }));
         };
         let schema = self.parameters.schema().schema();
-        let object_type = match schema.types.get(name) {
-            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(EngineResult::Leaf(value.clone())),
-            Some(ExtendedType::Object(object_type)) => object_type.clone(),
-            Some(definition @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
-                let data = as_object_data(value).ok_or_else(|| {
-                    illegal_state(match definition.is_union() {
-                        true => format!(
-                            "Invariant: expected engine result to be an `EngineObjectData` for union  named `{name}`. "
-                        ),
-                        false => format!(
-                            "Invariant: expected engine result to be an `EngineObjectData` for interface named \
-                             `{name}`."
-                        ),
-                    })
-                })?;
-                let object_name = &data.object_type().name;
-                let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
-                object_type.cloned().ok_or_else(|| {
-                    let is_visible = self.parameters.request.scoped_schema.schema().get_object(object_name).is_some();
-                    // A client must not learn the name of a type that its scope hides.
-                    let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
-                    IllegalStateException(format!("Runtime Object type{found} is not a possible type for '{name}'."))
-                })?
-            }
-            _ => return Err(internal_error("ObjectEngineResult must wrap a GraphQLObjectType.")),
-        };
-        Ok(EngineResult::Object(self.object(object_type, fetched)))
+        let object_name = &data.object_type().name;
+        let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
+        object_type.cloned().ok_or_else(|| {
+            let is_visible = self.parameters.request.scoped_schema.schema().get_object(object_name).is_some();
+            // A client must not learn the name of a type that its scope hides.
+            let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
+            let message = format!("Runtime Object type{found} is not a possible type for '{name}'.");
+            IllegalStateException(message).into()
+        })
     }
 
     /// The cells of the items of a list, in their order.
@@ -883,41 +926,56 @@ impl ResultBuilder {
     /// the type, the cell has the failure.
     /// The access check only starts when the item is known.
     fn item(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<FieldCell> {
-        let fetched = to_fetched_value(item.clone());
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = match FailedItem::of(item) {
-            Some(failure) => Err(failure),
-            // The items of a list in a list are below the place of that list.
-            None if item_type.is_list() => {
-                Self { parameters: self.parameters.for_list_item(index)? }.build(item_type, fetched, true)
-            }
-            None => self.build(item_type, fetched, true),
-        };
-        let result = result.unwrap_or_else(|failure| {
+        let result = self.item_result(item_type, item, index)?.unwrap_or_else(|failure| {
             self.parameters.request.note_failure();
             Value::Failed(failure)
         });
         let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
+
         let parameters = self.parameters.clone();
-        let is_for_check = parameters.plan.query_plan.is_for_checker;
-        let check = if is_for_check { result.when_asked() } else { result };
-        let check = check.then(move |result| {
-            let Ok(result) = result else { return Ok(Value::Ready(SlotValue::Null)) };
-            let EngineResult::Object(object) = &result.engine_result else {
-                return Ok(Value::Ready(SlotValue::Null));
-            };
-            let registry = &parameters.request.dispatcher_registry;
-            if registry.type_checker(&object.object_type().name).is_none() {
-                return Ok(Value::Ready(SlotValue::Null));
-            }
-            let parameters = parameters.for_list_item(index)?;
-            let environment = DataFetchingEnvironment::new(&parameters)?;
-            type_check(&parameters, &environment, object, &result)
-        })?;
+        let check_item = move |result: Outcome<Arc<FieldResolutionResult>>| match result {
+            Ok(result) => check_list_item(&parameters, &result, index),
+            Err(_) => Ok(Value::Ready(SlotValue::Null)),
+        };
         // One that is for another check starts when somebody asks for it, see `start_field_check`.
-        let check = if is_for_check { check } else { self.parameters.scope().drive(check) };
+        let is_for_check = self.parameters.plan.query_plan.is_for_checker;
+        let check = match is_for_check {
+            true => result.when_asked().then(check_item)?,
+            false => self.parameters.scope().drive(result.then(check_item)?),
+        };
         Ok(FieldCell::from([raw, check]))
     }
+
+    /// The result of a list item. The inner `Err` is what is wrong with the item, the outer one a mistake in the engine.
+    fn item_result(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<Outcome<FieldResult>> {
+        if let Some(failure) = FailedItem::of(item) {
+            return Ok(Err(failure));
+        }
+        let fetched = to_fetched_value(item.clone());
+        if !item_type.is_list() {
+            return Ok(self.build(item_type, fetched, true));
+        }
+        // The items of a list in a list are below the place of that list.
+        let builder = Self { parameters: self.parameters.for_list_item(index)? };
+        Ok(builder.build(item_type, fetched, true))
+    }
+}
+
+/// Starts the access check for the type of a list item, if the item is an object whose type has one.
+fn check_list_item(
+    parameters: &Arc<ExecutionParameters>,
+    result: &Arc<FieldResolutionResult>,
+    index: usize,
+) -> Outcome<CheckValue> {
+    let EngineResult::Object(object) = &result.engine_result else { return Ok(Value::Ready(SlotValue::Null)) };
+    let checker = parameters.request.dispatcher_registry.type_checker(&object.object_type().name);
+    if checker.is_none() {
+        return Ok(Value::Ready(SlotValue::Null));
+    }
+    let parameters = parameters.for_list_item(index)?;
+    let environment = DataFetchingEnvironment::new(&parameters)?;
+    type_check(&parameters, &environment, object, result)
 }
 
 /// An item of a list that could not be made. The other items stay.
@@ -1031,6 +1089,23 @@ pub(crate) fn fetch_plain_list(
     in_background(|waiters| fetch_list_items(&cells, &list.item_type, field, parameters, true, waiters))
 }
 
+/// The parameters to execute the fields of an object that a field resolved to. A `@parent` field goes back to the
+/// place of the object that contains the current one.
+fn parameters_of_object(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    object: &ObjectEngineResult,
+    source: &EngineValue,
+) -> Outcome<Arc<ExecutionParameters>> {
+    if !is_parent_field(parameters.step_info.field_definition()?) {
+        return parameters.for_object_traversal(field, object, source);
+    }
+    let Some(parent) = ParentFieldValue::of(source) else {
+        return Err(internal_error(format!("Expected ParentFieldValue but got {}", kind_of(source))));
+    };
+    parameters.for_parent_field_traversal(field, &parent.parameters)
+}
+
 /// Fetches the fields of the object, or of the objects in the list, that a field resolved to.
 ///
 /// Leaves, nulls and lists that are in memory have nothing below them that has to be fetched.
@@ -1055,13 +1130,7 @@ fn fetch_nested_object(
         }
         (EngineResult::Object(object), _) => {
             let source = &result.original_source;
-            let object_parameters = if is_parent_field(parameters.step_info.field_definition()?) {
-                let parent = ParentFieldValue::of(source)
-                    .ok_or_else(|| internal_error(format!("Expected ParentFieldValue but got {}", kind_of(source))))?;
-                parameters.for_parent_field_traversal(field, &parent.parameters)?
-            } else {
-                parameters.for_object_traversal(field, object, source)?
-            };
+            let object_parameters = parameters_of_object(parameters, field, object, source)?;
             let mode = mode_for(parameters, object.object_type());
             if !needs_new_stack(parameters) {
                 return dispatch_object(&object_parameters, mode, waiters);
