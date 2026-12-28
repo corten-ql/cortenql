@@ -68,6 +68,26 @@
   const coal = document.getElementById("mdbook-theme-coal");
   if (coal) coal.textContent = "Dark";
 
+  // With room for it, the sidebar is always open, also if the reader closed it when that was possible. `site.css`
+  // hides the button at the same width. In a smaller window it is closed until the reader opens it.
+  const toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+  const wide = window.matchMedia("(min-width: 1080px)");
+  function openIfWide() {
+    if (toggle && toggle.checked !== wide.matches) document.getElementById("mdbook-sidebar-toggle").click();
+  }
+  openIfWide();
+  wide.addEventListener("change", openIfWide);
+
+  // The links to the pages before and after have only an arrow. The sidebar knows the titles.
+  for (const link of document.querySelectorAll(".mobile-nav-chapters")) {
+    const chapter = sidebar && [...sidebar.querySelectorAll(".chapter a[href]")].find((it) => it.href === link.href);
+    if (!chapter) continue;
+    const title = element("span", "", "");
+    title.textContent = chapter.textContent.trim();
+    if (link.classList.contains("next")) link.prepend(title);
+    else link.append(title);
+  }
+
   // The label above the title: the heading of the sidebar that the open page is under.
   const heading = document.querySelector(".content main > h1:first-child");
   const active = sidebar && sidebar.querySelector("a.active");
