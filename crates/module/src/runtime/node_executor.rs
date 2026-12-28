@@ -85,11 +85,16 @@ impl<T: ResolverNode, I: NodeInvoker<T>> NodeResolverExecutor for NodeExecutor<T
     ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
         async move {
             let results = self.invoker.invoke(self, selectors, context).await?;
-            let check = |(selector, result): (&NodeSelector, NodeResult)| {
-                let codec = context.global_id_codec();
-                (selector.clone(), result.and_then(|node| with_requested_id(node, &selector.id, T::NAME, &**codec)))
-            };
-            Ok(selectors.iter().zip(results).map(check).collect())
+            let codec = context.global_id_codec();
+            let mut checked = NodeResults::default();
+            for (selector, result) in selectors.iter().zip(results) {
+                let result = result.and_then(|node| {
+                    check_requested_id(&node, &selector.id, T::NAME, &**codec)?;
+                    Ok(node)
+                });
+                checked.insert(selector.clone(), result);
+            }
+            Ok(checked)
         }
         .boxed()
     }
@@ -97,27 +102,37 @@ impl<T: ResolverNode, I: NodeInvoker<T>> NodeResolverExecutor for NodeExecutor<T
 
 /// Fails if the resolver set an ID that is not the requested one. The client always gets the requested ID, so without
 /// this it would get the data of another object with it.
-fn with_requested_id(
-    node: Arc<dyn EngineObjectData>,
+fn check_requested_id(
+    node: &Arc<dyn EngineObjectData>,
     requested: &str,
     type_name: &str,
     codec: &dyn GlobalIDCodec,
-) -> NodeResult {
+) -> Result<(), Throwable> {
     // Without an ID, there is nothing to compare.
-    let id =
-        node.as_sync().and_then(|data| data.get_field("id", &JsonMap::new(), "id").ok()?).and_then(|id| id.to_json());
-    let Some(id) = id.as_ref().and_then(|id| id.as_str()).filter(|id| *id != requested) else { return Ok(node) };
-    // One ID can be written in several ways.
-    let is_same = match (codec.deserialize(id), codec.deserialize(requested)) {
-        (Ok(id), Ok(requested)) => id.type_name == requested.type_name && id.local_id == requested.local_id,
-        _ => false,
-    };
-    if is_same {
-        return Ok(node);
+    let Some(id) = id_of(node) else { return Ok(()) };
+    if is_same_id(&id, requested, codec) {
+        return Ok(());
     }
     let message =
         format!("The node resolver for {type_name} was asked for the ID {requested} and gave the object {id}");
     Err(ResolverException::new(UsageException::new(message, None).into(), type_name).into())
+}
+
+/// The ID that the resolver set, if it set one.
+fn id_of(node: &Arc<dyn EngineObjectData>) -> Option<String> {
+    let id = node.as_sync()?.get_field("id", &JsonMap::new(), "id").ok()??;
+    Some(id.to_json()?.as_str()?.to_owned())
+}
+
+/// Whether both are the ID of the same object. One ID can be written in several ways.
+fn is_same_id(id: &str, requested: &str, codec: &dyn GlobalIDCodec) -> bool {
+    if id == requested {
+        return true;
+    }
+    match (codec.deserialize(id), codec.deserialize(requested)) {
+        (Ok(id), Ok(requested)) => id.type_name == requested.type_name && id.local_id == requested.local_id,
+        _ => false,
+    }
 }
 
 /// Only an object that was built can be the result of a node resolver.
@@ -152,18 +167,28 @@ where
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<Vec<NodeResult>, Throwable> {
         let selector = single(selectors)?;
-        let resolve = async {
-            let context = executor.context(context, selector)?;
-            let node = handle_module_errors_async(T::NAME, async { (self.function)(context).await }).await?;
-            data_of_built_node(node).map_err(|error| {
-                if is_module_error(&error) {
-                    ResolverException::new(error, T::NAME).into()
-                } else {
-                    error
-                }
-            })
-        };
-        Ok(vec![resolve.await])
+        Ok(vec![self.resolve_node(executor, selector, context).await])
+    }
+}
+
+impl<R> Unbatched<R> {
+    /// Calls the resolver for one node, and gives the data of the node for the engine.
+    async fn resolve_node<T: UnbatchedNode, O>(
+        &self,
+        executor: &NodeExecutor<T, Self>,
+        selector: &NodeSelector,
+        engine: &Arc<dyn EngineExecutionContext>,
+    ) -> NodeResult
+    where
+        R: Fn(NodeContext<T>) -> O + Send + Sync + 'static,
+        O: Future<Output = Result<T, Throwable>> + Send,
+    {
+        let context = executor.context(engine, selector)?;
+        let node = handle_module_errors_async(T::NAME, async { (self.function)(context).await }).await?;
+        match data_of_built_node(node) {
+            Err(error) if is_module_error(&error) => Err(ResolverException::new(error, T::NAME).into()),
+            result => result,
+        }
     }
 }
 
@@ -183,17 +208,16 @@ where
         selectors: &[NodeSelector],
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<Vec<NodeResult>, Throwable> {
-        let inputs: Result<Vec<_>, Throwable> = selectors
-            .iter()
-            .map(|selector| {
-                let context = executor.context(&invocation_context_for(context, selector)?, selector)?;
-                Ok(NodeBatchContext { internal_id: context.id().internal_id().to_owned(), context })
-            })
-            .collect();
+        let mut inputs = Vec::with_capacity(selectors.len());
+        for selector in selectors {
+            let engine = invocation_context_for(context, selector)?;
+            let context = executor.context(&engine, selector)?;
+            inputs.push(NodeBatchContext { internal_id: context.id().internal_id().to_owned(), context });
+        }
         let invoke = |contexts: Vec<NodeContext<T>>| (self.function)(contexts);
         let to_engine = |node: Result<T, Throwable>| {
             node.and_then(data_of_built_node).map_err(|error| attributed_to_resolver(error, T::NAME))
         };
-        Ok(execute_node_batch(inputs?, T::NAME, invoke, to_engine).await)
+        Ok(execute_node_batch(inputs, T::NAME, invoke, to_engine).await)
     }
 }
