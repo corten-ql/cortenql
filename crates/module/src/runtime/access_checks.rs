@@ -71,12 +71,19 @@ impl CheckerExecutorFactory for AccessChecks {
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
         // Values always have an object type, so that is where the checks of its interfaces go.
         let Some(object) = schema.schema().get_object(type_name) else { return Ok(None) };
-        let is_guarded_by = |parent: &str| {
-            parent == type_name || object.implements_interfaces.iter().any(|interface| interface.name == parent)
+        let is_type_or_its_interface = |name: &str| {
+            name == type_name || object.implements_interfaces.iter().any(|interface| interface.name == name)
         };
-        let checks = self.fields.iter().filter(|(parent, field, _)| *field == field_name && is_guarded_by(parent));
-        let checks: Vec<_> = checks.map(|(_, _, check)| check.clone()).collect();
-        Ok((!checks.is_empty()).then(|| Arc::new(FieldChecks(checks)) as _))
+        let mut checks = Vec::new();
+        for (guarded_type, guarded_field, check) in &self.fields {
+            if *guarded_field == field_name && is_type_or_its_interface(guarded_type) {
+                checks.push(check.clone());
+            }
+        }
+        if checks.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(FieldChecks(checks))))
     }
     fn checker_executor_for_type(
         &self,

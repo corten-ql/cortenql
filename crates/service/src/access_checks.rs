@@ -22,32 +22,37 @@ impl CheckerExecutorFactory for CombinedCheckers {
         type_name: &str,
         field_name: &str,
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
-        let checkers = self.0.iter().map(|factory| factory.checker_executor_for_field(schema, type_name, field_name));
-        combine(checkers)
+        let mut checkers = Vec::new();
+        for factory in &self.0 {
+            checkers.extend(factory.checker_executor_for_field(schema, type_name, field_name)?);
+        }
+        Ok(combine(checkers))
     }
     fn checker_executor_for_type(
         &self,
         schema: &EngineSchema,
         type_name: &str,
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
-        combine(self.0.iter().map(|factory| factory.checker_executor_for_type(schema, type_name)))
+        let mut checkers = Vec::new();
+        for factory in &self.0 {
+            checkers.extend(factory.checker_executor_for_type(schema, type_name)?);
+        }
+        Ok(combine(checkers))
     }
 }
 
-/// One checker for those that there are. Fails with the first error of a factory.
-fn combine(
-    checkers: impl Iterator<Item = Result<Option<Arc<dyn CheckerExecutor>>, Throwable>>,
-) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
-    let mut checkers: Vec<_> = checkers.filter_map(Result::transpose).collect::<Result<_, _>>()?;
+/// One checker for all of these. `None` if there are none, which means that nothing is checked.
+fn combine(mut checkers: Vec<Arc<dyn CheckerExecutor>>) -> Option<Arc<dyn CheckerExecutor>> {
     if checkers.len() < 2 {
-        return Ok(checkers.pop());
+        return checkers.pop();
     }
-    let required = checkers.iter().enumerate().flat_map(|(position, checker)| {
-        let required = checker.required_selection_sets().iter();
-        required.map(move |(key, selections)| (unique_key(position, key), selections.clone()))
-    });
-    let required = required.collect();
-    Ok(Some(Arc::new(CombinedChecker { checkers, required })))
+    let mut required = CheckerSelectionSets::default();
+    for (position, checker) in checkers.iter().enumerate() {
+        for (key, selections) in checker.required_selection_sets() {
+            required.insert(unique_key(position, key), selections.clone());
+        }
+    }
+    Some(Arc::new(CombinedChecker { checkers, required }))
 }
 
 /// Two checkers can use the same key for different selections.
@@ -75,18 +80,21 @@ impl CheckerExecutor for CombinedChecker {
         async move {
             let mut denials = Vec::new();
             for (position, checker) in self.checkers.iter().enumerate() {
-                let keys = checker.required_selection_sets().keys();
-                let own = keys.map(|key| (key.clone(), object_data[&unique_key(position, key)].clone())).collect();
-                match checker.execute(arguments, &own, context, checker_type).await {
+                // The checker knows its data by its own keys.
+                let mut own_data = IndexMap::default();
+                for key in checker.required_selection_sets().keys() {
+                    own_data.insert(key.clone(), object_data[&unique_key(position, key)].clone());
+                }
+                match checker.execute(arguments, &own_data, context, checker_type).await {
                     Ok(CheckerResult::Success) => {}
                     Ok(CheckerResult::Error(denial)) => denials.push(denial),
                     Err(failure) => denials.push(Arc::new(FailedCheck(failure))),
                 }
             }
-            Ok(match denials.is_empty() {
-                true => CheckerResult::Success,
-                false => CheckerResult::Error(Arc::new(Denials(denials))),
-            })
+            if denials.is_empty() {
+                return Ok(CheckerResult::Success);
+            }
+            Ok(CheckerResult::Error(Arc::new(Denials(denials))))
         }
         .boxed()
     }

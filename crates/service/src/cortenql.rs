@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 
-use cortenql_engine::api::engine::Engine;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::execution_input::ExecutionInput;
 use cortenql_engine::api::execution_result::{
@@ -67,17 +66,6 @@ impl CortenQL {
         self.engine_registry.schemas().schema(id)
     }
 
-    /// The engine, or the result for a request that asks for a schema that does not exist.
-    fn engine(&self, id: &SchemaId) -> Result<Result<Arc<dyn Engine>, StandardResult>, Throwable> {
-        match self.engine_registry.engine(id) {
-            Err(error) if error.is::<SchemaNotFoundException>() => {
-                let error = GraphQLError::new(format!("Schema not found for schemaId={id}"));
-                Ok(Err(standard_result(EngineResult::from_errors(vec![error]))))
-            }
-            engine => engine.map(Ok),
-        }
-    }
-
     /// Executes an operation against the schema `schema_id`.
     ///
     /// The result is complete, and `@defer` has no effect. If the input allows a
@@ -118,21 +106,24 @@ impl CortenQL {
         execution_input: ExecutionInput,
         schema_id: &SchemaId,
     ) -> Result<OperationResult, Throwable> {
-        let engine = match self.engine(schema_id)? {
+        let engine = match self.engine_registry.engine(schema_id) {
             Ok(engine) => engine,
-            Err(not_found) => return Ok(OperationResult::complete(not_found)),
+            Err(error) if error.is::<SchemaNotFoundException>() => {
+                return Ok(OperationResult::complete(schema_not_found(schema_id)));
+            }
+            Err(error) => return Err(error),
         };
         let may_be_partial = execution_input.partial_response();
-        match engine.execute(execution_input, may_be_partial).await? {
-            EngineExecutionResult::Complete(result) => Ok(OperationResult::complete(standard_result(result))),
-            EngineExecutionResult::Incremental(result) if may_be_partial => Ok(partial_result(result)),
-            EngineExecutionResult::Subscription(results) if may_be_partial => {
-                Ok(OperationResult::subscription(each_event(results)))
-            }
-            EngineExecutionResult::Incremental(_) | EngineExecutionResult::Subscription(_) => {
-                Err(InternalError::new("Expected a standard execution result").into())
-            }
+        let result = engine.execute(execution_input, may_be_partial).await?;
+        let is_complete = matches!(result, EngineExecutionResult::Complete(_));
+        if !is_complete && !may_be_partial {
+            return Err(InternalError::new("Expected a standard execution result").into());
         }
+        Ok(match result {
+            EngineExecutionResult::Complete(result) => OperationResult::complete(standard_result(result)),
+            EngineExecutionResult::Incremental(result) => partial_result(result),
+            EngineExecutionResult::Subscription(results) => OperationResult::subscription(each_event(results)),
+        })
     }
 
     /// Yields either one standard result, or an initial result followed by its updates in
@@ -170,9 +161,12 @@ impl CortenQL {
         id: &SchemaId,
     ) -> Result<BoxStream<'static, Result<ExecutionResult, Throwable>>, Throwable> {
         let only = |result| stream::once(ready(Ok(result))).boxed();
-        let engine = match self.engine(id)? {
+        let engine = match self.engine_registry.engine(id) {
             Ok(engine) => engine,
-            Err(not_found) => return Ok(only(ExecutionResult::Standard(not_found))),
+            Err(error) if error.is::<SchemaNotFoundException>() => {
+                return Ok(only(ExecutionResult::Standard(schema_not_found(id))));
+            }
+            Err(error) => return Err(error),
         };
         let result = engine.execute(input, true).await?;
         Ok(match result {
@@ -181,6 +175,12 @@ impl CortenQL {
             EngineExecutionResult::Subscription(results) => each_event(results),
         })
     }
+}
+
+/// The result for a request that asks for a schema that does not exist.
+fn schema_not_found(id: &SchemaId) -> StandardResult {
+    let error = GraphQLError::new(format!("Schema not found for schemaId={id}"));
+    standard_result(EngineResult::from_errors(vec![error]))
 }
 
 /// The result of each event.
