@@ -48,13 +48,17 @@ impl Context {
     /// What the service attached to the request with `ExecutionInput`, if there is something and it has the type
     /// `T`. `None` otherwise.
     ///
-    /// ```ignore
-    /// pub fn require_admin(ctx: &Context) -> Result<()> {
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+    /// struct Role(String);
+    ///
+    /// fn require_admin(ctx: &Context) -> Result<()> {
     ///     match ctx.request_context() {
-    ///         Some(SecurityAccess(Some(access))) if access == "admin" => Ok(()),
-    ///         _ => Err(Throwable::new(SecurityException)),
+    ///         Some(Role(role)) if role == "admin" => Ok(()),
+    ///         _ => Err(Throwable::message("Only for admins")),
     ///     }
     /// }
+    /// # fn main() {}
     /// ```
     pub fn request_context<T: Any>(&self) -> Option<&T> {
         self.0.request_context.as_deref()?.downcast_ref()

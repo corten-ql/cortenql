@@ -285,12 +285,21 @@ impl<T: NodeOutput> OutputValue for GlobalID<T> {
 /// The value of a field of type `BackingData`, which clients can not see and which can have any Rust type.
 /// A resolver uses it to give data to other resolvers that require the field. Dereferences to the value.
 ///
-/// ```ignore
-/// async fn resolve(&self, ctx: FieldContext<film::CastData>) -> Result<Option<BackingData<FilmCastData>>> {
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// # struct Cast;
+/// # impl Cast {
+/// #     fn characters_of(&self, film: &str) -> Vec<String> {
+/// #         vec![]
+/// #     }
+/// # }
+/// #[resolver(object = "id")]
+/// async fn cast_data(ctx: FieldContext<film::CastData>, cast: &Cast) -> FieldResult<film::CastData> {
 ///     let id = ctx.object_value().await?.id_or_throw()?;
-///     let character_ids = self.cast.characters_of(id.internal_id());
+///     let character_ids = cast.characters_of(id.internal_id());
 ///     Ok(Some(BackingData::new(FilmCastData { character_ids })))
 /// }
+/// # fn main() {}
 /// ```
 pub struct BackingData<T>(Arc<T>);
 impl<T> BackingData<T> {

@@ -76,13 +76,18 @@ impl ResolverContext {
     ///
     /// The operation can also be only fields, such as `film(id: $id) { title }`. All of their variables need a value.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+    /// # async fn example(ctx: FieldContext<query::CharacterSummary>) -> Result<()> {
     /// let query = "query ($name: String!) {
-    ///     searchCharacter(search: { byName: $name }) { ...CharacterIdentityFields }
+    ///     searchCharacter(search: { byName: $name }) { name }
     /// }";
     /// let variables = Variables::new().with("name", ctx.arguments().name()?);
     /// let result: Query = ctx.query(query, variables).await?;
-    /// result.search_character_or_throw()?.map(|character| summary(&character)).transpose()
+    /// let character = result.search_character_or_throw()?;
+    /// # Ok(())
+    /// # }
+    /// # fn main() {}
     /// ```
     pub async fn query<Q: Query>(&self, operation: &str, variables: Variables) -> Result<Q, Throwable> {
         self.execute(OperationType::Query, operation, variables, ResolveSelectionSetOptions::default()).await
@@ -149,10 +154,13 @@ impl ResolverContext {
     ///
     /// Fails if the schema has no object type with the name of the ID.
     ///
-    /// ```ignore
-    /// async fn resolve(&self, ctx: FieldContext<query::User>) -> Result<User> {
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+    /// #[resolver]
+    /// async fn user(ctx: FieldContext<query::User>) -> FieldResult<query::User> {
     ///     ctx.node_ref(&GlobalID::new(ctx.arguments().id()?))
     /// }
+    /// # fn main() {}
     /// ```
     pub fn node_ref<T: NodeObject>(&self, id: &GlobalID<T>) -> Result<T, Throwable> {
         handle_framework_errors(&format!("nodeRef({})", id.type_name()), || {
@@ -268,8 +276,10 @@ fn coerce_variables<'a>(
 /// [`mutation`](Self::mutation) is only there for them, and [`selections`](Self::selections) is for fields
 /// with `@resolver(isSelective: true)`.
 ///
-/// ```ignore
-/// async fn resolve(&self, ctx: FieldContext<user::Reviews>) -> Result<Vec<String>> {
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// #[resolver(object = "anonymousReviews verifiedReviews")]
+/// async fn reviews(ctx: FieldContext<user::Reviews>) -> FieldResult<user::Reviews> {
 ///     let user = ctx.object_value().await?;
 ///     let mut reviews = vec![];
 ///     if ctx.arguments().anonymous()? {
@@ -278,6 +288,7 @@ fn coerce_variables<'a>(
 ///     reviews.extend(user.verified_reviews_or_throw()?);
 ///     Ok(reviews)
 /// }
+/// # fn main() {}
 /// ```
 pub struct FieldContext<F: ResolverField>(Arc<FieldInner<F>>);
 
@@ -347,12 +358,17 @@ impl<F: MutationField> FieldContext<F> {
     /// Runs a mutation within the same request and returns its result as the mutation type. `operation` is a
     /// document with one mutation. Only resolvers of mutation fields can do this.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+    /// # async fn example(ctx: FieldContext<mutation::RenameCharacter>) -> Result<()> {
     /// let mutation = "mutation ($id: ID!, $name: String!) {
-    ///     updateCharacterName(id: $id, name: $name) { ...CharacterIdentityFields }
+    ///     updateCharacterName(id: $id, name: $name) { name }
     /// }";
     /// let variables = Variables::new().with("id", ctx.arguments().id()?).with("name", ctx.arguments().name()?);
     /// let result: Mutation = ctx.mutation(mutation, variables).await?;
+    /// # Ok(())
+    /// # }
+    /// # fn main() {}
     /// ```
     pub async fn mutation<M: Mutation>(&self, operation: &str, variables: Variables) -> Result<M, Throwable> {
         self.execute(OperationType::Mutation, operation, variables, ResolveSelectionSetOptions::mutation()).await
@@ -432,10 +448,13 @@ fn owned<T>(
 /// builder of the node. It is equal only to its own clones, so that it can be the key for the results of a
 /// batch.
 ///
-/// ```ignore
-/// async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
-///     User::builder(&ctx).id(ctx.id().clone()).build()
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// #[resolver]
+/// async fn book_node(ctx: NodeContext<Book>) -> NodeResult<Book> {
+///     Book::builder(&ctx).id(ctx.id().clone()).build()
 /// }
+/// # fn main() {}
 /// ```
 pub struct NodeContext<T>(Arc<NodeInner<T>>);
 

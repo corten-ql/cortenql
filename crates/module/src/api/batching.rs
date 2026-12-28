@@ -27,12 +27,18 @@ pub struct Group<T, K> {
 /// What any of the contexts selects, for a batch resolver that fetches the same fields for all of its nodes.
 /// Fails with an `IllegalArgumentException` if there are no contexts.
 ///
-/// ```ignore
-/// async fn batch_resolve(&self, contexts: Vec<NodeContext<Product>>) -> Result<NodeResults<Product>> {
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// #[resolver]
+/// async fn product_node(contexts: BatchNodeContext<Product>) -> BatchNodeResult<Product> {
 ///     // The type has `isSelective: true`, so the resolver can leave out what nobody selects.
-///     let needs_prices = selections(&contexts)?.contains(product::Price)?;
-///     ...
+///     let needs_prices = cortenql::batching::selections(&contexts)?.contains(product::Price)?;
+///     contexts.resolve_each(|ctx| {
+///         let product = Product::builder(ctx).id(ctx.id().clone());
+///         if needs_prices { product.price(100).build() } else { product.build() }
+///     })
 /// }
+/// # fn main() {}
 /// ```
 pub fn selections<T: SelectiveNode>(contexts: &[NodeContext<T>]) -> Result<SelectionSet<T>, Throwable> {
     if contexts.is_empty() {
