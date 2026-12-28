@@ -53,7 +53,7 @@ Builders of generated types collect the first error and report it from `build()`
 - An operation name `""` counts as no name when introspection is checked.
 - A query that takes too much work to validate is refused. graphql-java can limit the size of queries, but upstream turns that off.
 - An operation can select at most 2,000 fields, 50 of them nested in each other, and at most 500 about the schema, with fragments written out. The lists of `__Type`, such as `fields`, cannot be selected below themselves, and at most two of `types` and these lists can be within each other. graphql-java has such rules as well, except for the last one, but upstream turns them off.
-- A request can take at most 30 seconds, and each event of a subscription too. Upstream has no limit.
+- A request can take at most 30 seconds, and each event of a subscription too. Upstream has no limit, so resolvers that wait for each other wait forever.
 - The arguments of an operation can take at most 32 MiB together, where a variable counts wherever it is used. Upstream needs no limit, since on the JVM all uses share one value.
 - A client without access to a field only gets the error of the access check, also if the field failed or is an object that is not there. Upstream shows why the field failed, or null without an error. The same holds for a resolver that requires the field.
 - A null in a `@oneOf` input is also an error if the input is written as a single value for a list, or for a list of lists. graphql-java lets it past.
@@ -63,7 +63,6 @@ Builders of generated types collect the first error and report it from `build()`
 - A `BigInteger` with an exponent above 500, such as `1e10000`, is an error, because writing it out takes much more memory than the request. Upstream accepts it.
 - No mutation runs after one that makes the data null, such as a failed field that is `Int!`, as the specification says. The same holds within the objects that group mutations. Upstream runs the others and then answers null.
 - After each mutation field, nodes and required fields of the query type are loaded again, and `ctx.query` in the resolver of a mutation reads nodes again each time. Upstream loads them once for the whole request, so the second mutation of a request answers with the data from before it.
-- A resolver that waits for a node that waits for this resolver gets an error. Upstream waits forever.
 - A variable of required selections that comes from an argument has no value if the client leaves the argument out, so the default value of the required field applies. Upstream passes null.
 - A variable that takes its value from a field and can be null does not fit an argument like `Int! = 5`, and a single value that can be null does not fit `[Int]!`. Upstream accepts both, and a request fails if the value is null.
 - The declared type of a computed variable has to exist and to fit where the variable is used. Upstream only checks its form.
