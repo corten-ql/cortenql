@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 540" role="img" aria-labelledby="title about">
+  <title id="title">How CortenQL answers a query</title>
+  <desc id="about">A client sends a query to the engine. The engine checks it, plans it, runs the resolvers of the modules and builds the answer. A resolver reads its data from a database or a service, and can ask the engine for more.</desc>
+  <!-- how-it-works-light.svg and how-it-works-dark.svg only differ in the colours of this style. -->
+  <style>
+    text { font-family: Inter, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #2a2420; }
+    .card { fill: #fdfaf3; stroke: #e4dccd; }
+    .panel { fill: #efe8da; }
+    .box { fill: #ffffff; stroke: #e4dccd; }
+    .dot, .head { fill: #b4532a; }
+    .title { font-size: 20px; font-weight: 700; }
+    .name { font-size: 17px; font-weight: 600; }
+    .note { font-size: 14px; fill: #6b5f55; }
+    .number { font-size: 15px; font-weight: 700; fill: #fdfaf3; text-anchor: middle; }
+    .label { font-size: 14.5px; font-weight: 500; text-anchor: middle; }
+    .middle { text-anchor: middle; }
+    .line { stroke: #b4532a; stroke-width: 2.5; fill: none; marker-end: url(#head); }
+    .both { marker-start: url(#head); }
+    .again { stroke-dasharray: 7 5; }
+  </style>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path class="head" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="card" x="1" y="1" width="1038" height="538" rx="16"/>
+
+  <rect class="panel" x="24" y="96" width="132" height="348" rx="12"/>
+  <text class="title middle" x="90" y="252">Client</text>
+  <text class="note middle" x="90" y="280">a website,</text>
+  <text class="note middle" x="90" y="300">an app</text>
+
+  <rect class="panel" x="270" y="24" width="340" height="440" rx="12"/>
+  <text class="title" x="290" y="58">Engine</text>
+  <text class="note" x="290" y="80">the same for every service</text>
+  <rect class="box" x="290" y="100" width="300" height="66" rx="8"/>
+  <circle class="dot" cx="318" cy="133" r="14"/>
+  <text class="number" x="318" y="138">1</text>
+  <text class="name" x="344" y="128">Check</text>
+  <text class="note" x="344" y="150">Is it valid for this client?</text>
+  <rect class="box" x="290" y="190" width="300" height="66" rx="8"/>
+  <circle class="dot" cx="318" cy="223" r="14"/>
+  <text class="number" x="318" y="228">2</text>
+  <text class="name" x="344" y="218">Plan</text>
+  <text class="note" x="344" y="240">Which resolvers, in which order?</text>
+  <rect class="box" x="290" y="280" width="300" height="66" rx="8"/>
+  <circle class="dot" cx="318" cy="313" r="14"/>
+  <text class="number" x="318" y="318">3</text>
+  <text class="name" x="344" y="308">Run</text>
+  <text class="note" x="344" y="330">What a resolver needs comes first</text>
+  <rect class="box" x="290" y="370" width="300" height="66" rx="8"/>
+  <circle class="dot" cx="318" cy="403" r="14"/>
+  <text class="number" x="318" y="408">4</text>
+  <text class="name" x="344" y="398">Answer</text>
+  <text class="note" x="344" y="420">Check the values, build the result</text>
+  <path class="line" d="M440 166V188"/>
+  <path class="line" d="M440 256V278"/>
+  <path class="line" d="M440 346V368"/>
+
+  <rect class="panel" x="748" y="24" width="268" height="340" rx="12"/>
+  <text class="title" x="768" y="58">Modules</text>
+  <text class="note" x="768" y="80">what the teams write</text>
+  <rect class="box" x="768" y="100" width="228" height="66" rx="8"/>
+  <text class="name" x="786" y="128">accounts</text>
+  <text class="note" x="786" y="150">its schema and resolvers</text>
+  <rect class="box" x="768" y="190" width="228" height="66" rx="8"/>
+  <text class="name" x="786" y="218">posts</text>
+  <text class="note" x="786" y="240">its schema and resolvers</text>
+  <rect class="box" x="768" y="280" width="228" height="66" rx="8"/>
+  <text class="name" x="786" y="308">your module</text>
+  <text class="note" x="786" y="330">its schema and resolvers</text>
+
+  <rect class="panel" x="748" y="410" width="268" height="54" rx="12"/>
+  <text class="name middle" x="882" y="443">Databases and services</text>
+
+  <text class="label" x="213" y="121">query</text>
+  <path class="line" d="M158 133H288"/>
+  <text class="label" x="213" y="391">answer</text>
+  <path class="line" d="M288 403H158"/>
+
+  <text class="label" x="679" y="99">asks for more,</text>
+  <text class="label" x="679" y="118">if it has to</text>
+  <path class="line again" d="M746 133H592"/>
+  <text class="label" x="679" y="266">calls resolvers,</text>
+  <text class="label" x="679" y="285">in batches</text>
+  <path class="line" d="M592 299H746"/>
+  <path class="line" d="M746 327H592"/>
+  <text class="label" x="679" y="349">their values</text>
+  <path class="line both" d="M882 366V408"/>
+
+  <text class="note middle" x="520" y="504">The engine and the modules are one Rust program. Calling a resolver is a function call, not a network request.</text>
+</svg>

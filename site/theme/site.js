@@ -13,7 +13,7 @@
     '<rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>';
   const tabs = [
     ["Getting started", "getting-started.html", ["getting-started.html"]],
-    ["Documentation", "concepts/index.html", ["concepts/", "when-to-use.html"]],
+    ["Documentation", "concepts/index.html", ["concepts/", "how-it-works.html", "when-to-use.html"]],
     ["Examples", "examples/index.html", ["examples/"]],
     ["API reference", "api-reference.html", ["api-reference.html"]],
     ["Project", "project/viaduct.html", ["project/", "internals/"]],
