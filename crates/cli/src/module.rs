@@ -2,7 +2,7 @@
 use std::error::Error;
 use std::fs;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use syn::visit::{self, Visit};
@@ -14,39 +14,26 @@ use crate::{name, schema, Result};
 
 /// Adds a module to the app that `folder` is in, and says what to do next.
 pub fn add(folder: &Path, name: &str) -> Result<String> {
-    name::check(name)?;
-    let crate_name = name::in_code(name);
-    // `module!` generates a function with this name in the crate.
-    if crate_name == "module" {
-        return Err("a module cannot have the name `module`".into());
-    }
+    check_name(name)?;
     let Some(app) = find_app(folder) else {
         return Err("there is no service here. Go to its folder, or create one with `cortenql new my-app`".into());
     };
-
     // Before the manifest is locked, because Windows does not let Cargo read it then.
     let packages = packages(app);
-    // Everything that can be refused is checked before the first file is written.
     let manifest_path = app.join("Cargo.toml");
     // The file stays open, so that a second `cortenql add module` starts when this one is done.
     let (manifest_file, old_manifest) = open(&manifest_path)?;
-    let manifest = add_dependency(&old_manifest, name)?;
-    check_workspace(app, &old_manifest)?;
-    check_packages(&packages, name)?;
-    check_source_files(app, &crate_name)?;
+    validate_module(app, name, &old_manifest, &packages)?;
+
+    // Nothing is wrong with the module. From here on, only reading and writing files can fail.
+    let crate_name = name::in_code(name);
     let field = name::field(name);
-    check_query_field(app, name, &field)?;
+    let manifest = add_dependency(&old_manifest, name)?;
     let main_path = app.join("src/main.rs");
     let old_main = read(&main_path)?;
     let main = add_to_compose(&old_main, &crate_name);
-    if main.is_some() && declares(&old_main, &crate_name) {
-        return Err(
-            format!("src/main.rs already has something with the name `{crate_name}`, which hides the crate").into()
-        );
-    }
 
-    let module = app.join("modules").join(name);
-    check_is_new(&module)?;
+    let module = module_folder(app, name);
     write_new(&module, &module_files(name))?;
     let written = write_app(&manifest_file, &manifest_path, &manifest, &main_path, main.as_deref());
     if let Err(error) = written {
@@ -72,6 +59,35 @@ Run `cargo run` and try {{ {field} }}."
     ))
 }
 
+/// Refuses a name that a module cannot have in any service.
+fn check_name(name: &str) -> Result<()> {
+    name::check(name)?;
+    // `module!` generates a function with this name in the crate.
+    if name::in_code(name) == "module" {
+        return Err("a module cannot have the name `module`".into());
+    }
+    Ok(())
+}
+
+/// Checks everything that can be wrong with a new module in this app, and changes nothing. The first mistake is the
+/// error.
+///
+/// The manifest of the app is given as text, because Windows does not let anybody read a locked file again.
+fn validate_module(app: &Path, name: &str, manifest: &str, packages: &[(String, String)]) -> Result<()> {
+    check_dependencies(&parse_manifest(manifest)?, name)?;
+    check_workspace(app, manifest)?;
+    check_packages(packages, name)?;
+    check_source_files(app, name)?;
+    check_query_field(app, name)?;
+    check_main(app, name)?;
+    check_is_new(&module_folder(app, name))
+}
+
+/// The folder of a module.
+fn module_folder(app: &Path, name: &str) -> PathBuf {
+    app.join("modules").join(name)
+}
+
 /// Refuses a name that another package of the workspace has.
 fn check_packages(packages: &[(String, String)], name: &str) -> Result<()> {
     for (package, manifest) in packages {
@@ -83,19 +99,33 @@ fn check_packages(packages: &[(String, String)], name: &str) -> Result<()> {
 }
 
 /// Refuses a crate that a file or a folder in the source of the app would hide.
-fn check_source_files(app: &Path, crate_name: &str) -> Result<()> {
+fn check_source_files(app: &Path, name: &str) -> Result<()> {
+    let crate_name = name::in_code(name);
     let source = app.join("src");
-    if source.join(format!("{crate_name}.rs")).exists() || source.join(crate_name).exists() {
+    if source.join(format!("{crate_name}.rs")).exists() || source.join(&crate_name).exists() {
         return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
     }
     Ok(())
 }
 
 /// Refuses a module whose first field is already in the schema of the service.
-fn check_query_field(app: &Path, name: &str, field: &str) -> Result<()> {
-    if let Some(owner) = schema::owner_of_query_field(app, field)? {
+fn check_query_field(app: &Path, name: &str) -> Result<()> {
+    let field = name::field(name);
+    if let Some(owner) = schema::owner_of_query_field(app, &field)? {
         let message = format!("{owner} already has the field `{field}` of Query, which a module {name} starts with");
         return Err(message.into());
+    }
+    Ok(())
+}
+
+/// Refuses a crate whose name means something else in `src/main.rs`, if the module is added there.
+fn check_main(app: &Path, name: &str) -> Result<()> {
+    let crate_name = name::in_code(name);
+    let main = read(&app.join("src/main.rs"))?;
+    if start_of_compose_list(&main).is_some() && declares(&main, &crate_name) {
+        return Err(
+            format!("src/main.rs already has something with the name `{crate_name}`, which hides the crate").into()
+        );
     }
     Ok(())
 }
@@ -145,8 +175,6 @@ fn find_app(folder: &Path) -> Option<&Path> {
 
 /// Checks that a module can take the framework from the workspace, so that all crates of the service use the same
 /// one. As for Cargo, the workspace is in the folder of the app or in one above it.
-///
-/// The manifest of the app is given as text, because Windows does not let anybody read a locked file again.
 fn check_workspace(app: &Path, manifest: &str) -> Result<()> {
     for folder in app.ancestors() {
         let path = folder.join("Cargo.toml");
@@ -184,12 +212,16 @@ fn missing_framework(manifest: &Path) -> Box<dyn Error> {
         .into()
 }
 
+/// The manifest of the app, from its text.
+fn parse_manifest(source: &str) -> Result<DocumentMut> {
+    source.parse().map_err(|error| format!("Cargo.toml: {error}").into())
+}
+
 /// The manifest of the app with a dependency on the module.
 fn add_dependency(source: &str, name: &str) -> Result<String> {
-    let mut manifest: DocumentMut = source.parse().map_err(|error| format!("Cargo.toml: {error}"))?;
-    check_dependencies(&manifest, name)?;
+    let mut manifest = parse_manifest(source)?;
     let dependencies = manifest.entry("dependencies").or_insert(toml_edit::table());
-    let dependencies = dependencies.as_table_like_mut().ok_or("Cargo.toml: `dependencies` is not a table")?;
+    let dependencies = dependencies.as_table_like_mut().expect("`dependencies` is a table");
     let path = InlineTable::from_iter([("path", format!("modules/{name}"))]);
     dependencies.insert(name, Item::Value(Value::InlineTable(path)));
     let manifest = manifest.to_string();
@@ -197,7 +229,7 @@ fn add_dependency(source: &str, name: &str) -> Result<String> {
     Ok(if source.contains("\r\n") { manifest.replace("\r\n", "\n").replace('\n', "\r\n") } else { manifest })
 }
 
-/// Refuses a name that the app or one of its dependencies has already.
+/// Refuses a name that the app or one of its dependencies has already, and a manifest that no dependency can be added to.
 fn check_dependencies(manifest: &DocumentMut, name: &str) -> Result<()> {
     let is_taken_by = |other: &str| name::in_code(other) == name::in_code(name);
     let app = manifest.get("package").and_then(|package| package.get("name")?.as_str());
@@ -208,6 +240,9 @@ fn check_dependencies(manifest: &DocumentMut, name: &str) -> Result<()> {
         if is_taken_by(name_in_code) || package.is_some_and(is_taken_by) {
             return Err(format!("the app already depends on a crate with the name {name}").into());
         }
+    }
+    if manifest.get("dependencies").is_some_and(|dependencies| !dependencies.is_table_like()) {
+        return Err("Cargo.toml: `dependencies` is not a table".into());
     }
     Ok(())
 }
