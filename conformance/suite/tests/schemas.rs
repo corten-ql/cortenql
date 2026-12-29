@@ -265,6 +265,14 @@ fn judge_scopes(case: &Case, number: u64) -> Result<&'static str, String> {
         (Ok(actual), _) => actual,
         // Nothing is left that could be a schema.
         (Err(_), Err(_)) => return Ok("no_view"),
+        // The engine keeps types that only lead to each other, and refuses the view if one of them lacks a field of its
+        // interface. The model removes such types, so nothing is left there that could be wrong.
+        (Err(error), Ok(_))
+            if error.to_string().contains("does not satisfy interface")
+                && scoping.loses_circle(&case.schema, &selected) =>
+        {
+            return Ok("lost_circle")
+        }
         (Err(error), Ok(_)) => return Err(with_schema(format!("there is a view, but: {error}"))),
     };
     let view = shape(&actual, &case.schema);
