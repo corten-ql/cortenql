@@ -117,7 +117,7 @@ extend type Planet @scope(to: ["default"]) {
   """
   The residents of this planet.
   """
-  residents(limit: Int): [Character!] @resolver
+  residents(limit: Int): [Character!]! @resolver
 }
 
 extend type Query @scope(to: ["default"]) {
@@ -141,7 +141,7 @@ extend type Query @scope(to: ["default"]) {
   """
   All characters
   """
-  allCharacters(limit: Int): [Character] @resolver
+  allCharacters(limit: Int): [Character!]! @resolver
   """
   All characters as a paginated connection (Relay-style cursor pagination).
   Use `first` to set the page size and `after` to page forward from a cursor.
@@ -160,7 +160,7 @@ Follows the Relay Connection specification.
 """
 type CharactersConnection @connection @scope(to: ["default"]) {
   "List of character edges"
-  edges: [CharacterEdge]
+  edges: [CharacterEdge!]!
   "Pagination information"
   pageInfo: PageInfo!
 }
@@ -170,7 +170,7 @@ An edge in a CharactersConnection.
 """
 type CharacterEdge @edge @scope(to: ["default"]) {
   "The character at the end of the edge"
-  node: Character
+  node: Character!
   "A cursor for pagination"
   cursor: String!
 }

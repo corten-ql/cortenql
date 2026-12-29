@@ -40,3 +40,4 @@ curl http://localhost:8080/graphql -H 'Content-Type: application/json' -H 'secur
 - The residents of a planet are the characters with this homeworld, also new ones. Upstream has a fixed list, which breaks when one of them is deleted.
 - `isAdult` is null if the birth year is missing or not a number with an era. Upstream says `false` for the one and fails for the other.
 - Fields without a value are `null` in responses. Upstream leaves them out.
+- Lists and their items are never null: a list without items is empty. Upstream allows null for both.

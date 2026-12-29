@@ -59,17 +59,17 @@ type Planet implements Node @scope(to: ["default"]) @resolver(isBatching: true) 
   """
   The residents of this planet.
   """
-  terrains: [String]
+  terrains: [String!]!
 
   """
   The films that this planet has appeared in.
   """
-  climates: [String]
+  climates: [String!]!
 
   """
   The films that this planet has appeared in.
   """
-  films(limit: Int): [Film!] @resolver
+  films(limit: Int): [Film!]! @resolver
 
   """
   Identifies which backing data source produced this Planet (demonstrates per-module
@@ -82,7 +82,7 @@ extend type Query @scope(to: ["default"]) {
   """
   All planets
   """
-  allPlanets(limit: Int): [Planet] @resolver
+  allPlanets(limit: Int): [Planet!]! @resolver
 
   """
   All planets as a paginated connection using backward pagination (Relay-style).
@@ -103,7 +103,7 @@ Demonstrates the @connection directive with BackwardConnectionArguments.
 """
 type PlanetsConnection @connection @scope(to: ["default"]) {
   "List of planet edges."
-  edges: [PlanetEdge]
+  edges: [PlanetEdge!]!
   "Pagination information."
   pageInfo: PageInfo!
 }
@@ -113,7 +113,7 @@ An edge in a PlanetsConnection.
 """
 type PlanetEdge @edge @scope(to: ["default"]) {
   "The planet at the end of the edge."
-  node: Planet
+  node: Planet!
   "A cursor for pagination."
   cursor: String!
 }

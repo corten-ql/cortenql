@@ -43,7 +43,7 @@ async fn film_node(ctx: NodeContext<Film>, films: &FilmsById) -> NodeResult<Film
 #[resolver]
 async fn all_films(ctx: FieldContext<query::AllFilms>, films: &FilmsById) -> FieldResult<query::AllFilms> {
     let films = films.iter().take(page_size(ctx.arguments().limit()?)?);
-    films.map(|(id, _)| ctx.node_ref(&ctx.global_id_for(*id)).map(Some)).collect::<Result<_>>().map(Some)
+    films.map(|(id, _)| ctx.node_ref(&ctx.global_id_for(*id))).collect()
 }
 
 #[resolver]
@@ -127,9 +127,9 @@ async fn character_count_summary(
 }
 
 /// The characters with these IDs. Leaves out those that another request has deleted since the cast was read.
-fn characters_with_ids(ctx: &Context, all: &Characters, ids: &[String]) -> Result<Option<Vec<Option<Character>>>> {
-    let character = |id: &String| Some(all.get(id)?.to_character(ctx, id).map(Some));
-    ids.iter().filter_map(character).collect::<Result<_>>().map(Some)
+fn characters_with_ids(ctx: &Context, all: &Characters, ids: &[String]) -> Result<Vec<Character>> {
+    let character = |id: &String| Some(all.get(id)?.to_character(ctx, id));
+    ids.iter().filter_map(character).collect()
 }
 
 #[resolver(object = "castData")]
@@ -164,7 +164,7 @@ async fn planets_of_film(
     let cast = cast.characters_of(film.internal_id());
     let ids: BTreeSet<_> = cast.iter().filter_map(|id| characters.get(id)?.homeworld_id).collect();
     let ids = ids.into_iter().take(page_size(ctx.arguments().limit()?)?);
-    ids.map(|id| ctx.node_ref(&ctx.global_id_for(id)).map(Some)).collect::<Result<_>>().map(Some)
+    ids.map(|id| ctx.node_ref(&ctx.global_id_for(id))).collect()
 }
 
 #[resolver(object = "id")]
@@ -177,5 +177,5 @@ async fn species_of_film(
     let cast = cast.characters_of(film.internal_id());
     let ids: BTreeSet<_> = cast.iter().filter_map(|id| characters.get(id)?.species_id).collect();
     let ids = ids.into_iter().take(page_size(ctx.arguments().limit()?)?);
-    ids.map(|id| ctx.node_ref(&ctx.global_id_for(id)).map(Some)).collect::<Result<_>>().map(Some)
+    ids.map(|id| ctx.node_ref(&ctx.global_id_for(id))).collect()
 }

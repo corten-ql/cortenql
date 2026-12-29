@@ -30,7 +30,7 @@ type Film implements Node @scope(to: ["default"]) @resolver(isSelective: true) {
   """
   The names of the producers of this film.
   """
-  producers: [String]
+  producers: [String!]!
 
   """
   The ISO 8601 date format of film release at original creator country.
@@ -40,17 +40,17 @@ type Film implements Node @scope(to: ["default"]) @resolver(isSelective: true) {
   """
   The characters that appear in this film.
   """
-  characters(limit: Int): [Character] @resolver
+  characters(limit: Int): [Character!]! @resolver
 
   """
   The planets that appear in this film.
   """
-  planets(limit: Int): [Planet] @resolver
+  planets(limit: Int): [Planet!]! @resolver
 
   """
   The species that appear in this film.
   """
-  species(limit: Int): [Species] @resolver
+  species(limit: Int): [Species!]! @resolver
 
   """
   The ISO 8601 date format of the time that this resource was created.
@@ -90,7 +90,7 @@ type Film implements Node @scope(to: ["default"]) @resolver(isSelective: true) {
   """
   Main characters in this film (batch resolver example)
   """
-  mainCharacters: [Character] @resolver(isBatching: true)
+  mainCharacters: [Character!]! @resolver(isBatching: true)
 
   """
   Character IDs fetched once from the film-character relationship store.
@@ -108,7 +108,7 @@ Production information for a film.
 type FilmProductionDetails @scope(to: ["default"]) {
   title: String
   director: String
-  producers: [String]
+  producers: [String!]!
   releaseDate: String
 }
 
@@ -116,7 +116,7 @@ extend type Query @scope(to: ["default"]) {
   """
   All films
   """
-  allFilms(limit: Int): [Film] @resolver
+  allFilms(limit: Int): [Film!]! @resolver
   """
   All films as a paginated connection (Relay-style cursor pagination).
   Use `first` to set the page size and `after` to page forward from a cursor.
@@ -136,7 +136,7 @@ Demonstrates usage of @connection directive.
 """
 type FilmsConnection @connection @scope(to: ["default"]) {
   "A list of edges."
-  edges: [FilmEdge]
+  edges: [FilmEdge!]!
   "Information to aid in pagination."
   pageInfo: PageInfo!
   "Total number of films (optional extension field)."
@@ -149,7 +149,7 @@ Demonstrates usage of @edge directive.
 """
 type FilmEdge @edge @scope(to: ["default"]) {
   "The item at the end of the edge."
-  node: Film
+  node: Film!
   "A cursor for use in pagination."
   cursor: String!
 }

@@ -22,7 +22,7 @@ async fn all_characters(
     characters: &Characters,
 ) -> FieldResult<query::AllCharacters> {
     let characters = characters.all().into_iter().take(page_size(ctx.arguments().limit()?)?);
-    characters.map(|(id, character)| character.to_character(&ctx, &id).map(Some)).collect::<Result<_>>().map(Some)
+    characters.map(|(id, character)| character.to_character(&ctx, &id)).collect()
 }
 
 /// Adds a field to a type of the other module, since this one knows who lives where.
@@ -32,7 +32,7 @@ async fn residents(ctx: FieldContext<planet::Residents>, characters: &Characters
     let mut residents = characters.all();
     residents.retain(|(_, character)| character.homeworld_id.as_deref() == Some(planet.internal_id()));
     residents.truncate(page_size(ctx.arguments().limit()?)?);
-    residents.into_iter().map(|(id, _)| ctx.node_ref(&ctx.global_id_for(id))).collect::<Result<_>>().map(Some)
+    residents.into_iter().map(|(id, _)| ctx.node_ref(&ctx.global_id_for(id))).collect()
 }
 
 #[resolver]

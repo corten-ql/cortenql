@@ -160,7 +160,7 @@ async fn planet_node(contexts: BatchNodeContext<Planet>, planets: &PlanetsById) 
 #[resolver]
 async fn all_planets(ctx: FieldContext<query::AllPlanets>, planets: &PlanetsById) -> FieldResult<query::AllPlanets> {
     let planets = planets.iter().take(page_size(ctx.arguments().limit()?)?);
-    planets.map(|(id, data)| planet_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    planets.map(|(id, data)| planet_from(&ctx, id, data)).collect()
 }
 
 /// Pages backwards.
@@ -182,7 +182,7 @@ async fn films(ctx: FieldContext<planet::Films>, planets: &PlanetsById) -> Field
     let id = ctx.object_value().await?.id_or_throw()?;
     let films = planets.get(id.internal_id()).map_or(&[][..], |planet| planet.films);
     let films = films.iter().take(page_size(ctx.arguments().limit()?)?);
-    films.map(|id| ctx.node_ref(&ctx.global_id_for(*id))).collect::<Result<_>>().map(Some)
+    films.map(|id| ctx.node_ref(&ctx.global_id_for(*id))).collect()
 }
 
 #[resolver(object = "id")]
