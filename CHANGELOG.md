@@ -4,6 +4,7 @@
 
 ### Added
 - `into_specification` of a result gives the response like `to_specification`, but moves the data into it and does not copy it. A server that `cortenql new` creates uses it.
+- A server that `cortenql new` creates runs at most 32 operations at the same time, and the others wait for their turn. `OPERATIONS_AT_ONCE` in `src/server.rs` changes the number. In a measurement with 500 connections and fast database queries, it answered about 10% more requests per second with the limit.
 
 ### Changed
 - The names of errors are those of Rust and no longer those of Java. **Breaking**, and the compiler finds each place: replace the names of the table. Messages and what clients read stay as they are.

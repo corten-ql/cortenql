@@ -12,6 +12,14 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use tokio::sync::Semaphore;
+
+/// How many operations run at the same time. The others wait for their turn, in the order in which they came.
+///
+/// With hundreds at once, each of them costs more processor time and finishes late. If your resolvers mostly wait for a
+/// slow service, raise it, because the processors have nothing to do meanwhile.
+const OPERATIONS_AT_ONCE: usize = 32;
+static TURNS: Semaphore = Semaphore::const_new(OPERATIONS_AT_ONCE);
 
 /// The body of a GraphQL request over HTTP.
 #[derive(Deserialize)]
@@ -66,6 +74,8 @@ async fn graphql(
     if let Some(name) = request.operation_name {
         input = input.operation_name(name);
     }
+    // Only now, so that a client that sends its request slowly does not take a turn. It ends with this function.
+    let _turn = TURNS.acquire().await;
     let result = match input.build() {
         Ok(input) => cortenql.execute(input, &SchemaId::Base).await,
         Err(error) => Err(error),
