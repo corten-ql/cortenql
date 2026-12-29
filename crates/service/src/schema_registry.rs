@@ -10,8 +10,8 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::wiring::schema_factory;
+use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::schema::validation::default_schema_validator::check_schema;
 use cortenql_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 use log::info;
@@ -40,7 +40,7 @@ impl<T> Default for Lazy<T> {
 }
 impl<T: Clone> Lazy<T> {
     /// The value, created by `create` at the first call. Callers at the same time wait, so it is created once.
-    pub(crate) fn get_or_create(&self, create: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+    pub(crate) fn get_or_create(&self, create: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         // After a panic there is no value, so it is tried again too.
         let mut value = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(value) = &*value {
@@ -63,7 +63,7 @@ impl SchemaRegistry {
     ///
     /// Fails if the SDL can not be read, is invalid or breaks a rule of [`check_schema`], or if a schema for clients
     /// can not be built.
-    pub fn new(configuration: &SchemaConfiguration) -> Result<Self, Throwable> {
+    pub fn new(configuration: &SchemaConfiguration) -> Result<Self, Error> {
         let start = Instant::now();
         let full_schema = match &configuration.source {
             SchemaSource::Sdl(sdl) => schema_factory::from_sdl(sdl)?,
@@ -92,7 +92,7 @@ impl SchemaRegistry {
 
     /// Builds every schema for clients on a few threads. Returns the first error; a panic of a worker continues
     /// on the caller.
-    fn build_all(&self) -> Result<(), Throwable> {
+    fn build_all(&self) -> Result<(), Error> {
         let next = AtomicUsize::new(0);
         let build = || {
             while let Some((id, _)) = self.schemas.get_index(next.fetch_add(1, Ordering::Relaxed)) {
@@ -118,7 +118,7 @@ impl SchemaRegistry {
     /// The schema with this ID, built at the first call if it is lazy.
     ///
     /// Fails with a [`SchemaNotFoundException`] if there is no such schema, and with the error of building it.
-    pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Throwable> {
+    pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
         let (scope, schema) = self.schemas.get(id).ok_or_else(|| SchemaNotFoundException(id.clone()))?;
         schema.get_or_create(|| {
             let start = Instant::now();
@@ -129,7 +129,7 @@ impl SchemaRegistry {
     }
 
     /// Derives the schema of a scope from the full schema. If nothing is left out, it is the full schema itself.
-    fn build(&self, scope: &ScopeConfig) -> Result<EngineSchema, Throwable> {
+    fn build(&self, scope: &ScopeConfig) -> Result<EngineSchema, Error> {
         let full_schema = self.full_schema.schema();
         let mode = scoping_mode(&self.full_schema)?;
         let builder = ScopedSchemaBuilder::new(full_schema.clone(), mode);

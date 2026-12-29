@@ -10,7 +10,7 @@ use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 
 /// Has the checks of all these factories. Where several have one, all of them must allow access.
@@ -21,7 +21,7 @@ impl CheckerExecutorFactory for CombinedCheckers {
         schema: &EngineSchema,
         type_name: &str,
         field_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         let mut checkers = Vec::new();
         for factory in &self.0 {
             checkers.extend(factory.checker_executor_for_field(schema, type_name, field_name)?);
@@ -32,7 +32,7 @@ impl CheckerExecutorFactory for CombinedCheckers {
         &self,
         schema: &EngineSchema,
         type_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         let mut checkers = Vec::new();
         for factory in &self.0 {
             checkers.extend(factory.checker_executor_for_type(schema, type_name)?);
@@ -76,7 +76,7 @@ impl CheckerExecutor for CombinedChecker {
         object_data: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
         context: &'a Arc<dyn EngineExecutionContext>,
         checker_type: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
+    ) -> BoxFuture<'a, Result<CheckerResult, Error>> {
         async move {
             let mut denials = Vec::new();
             for (position, checker) in self.checkers.iter().enumerate() {
@@ -104,7 +104,7 @@ impl CheckerExecutor for CombinedChecker {
 struct Denials(Vec<Arc<dyn CheckerError>>);
 impl CheckerError for Denials {
     /// The first one, for the client.
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0[0].error()
     }
     /// A resolver needs the permission of all checkers.
@@ -117,9 +117,9 @@ impl CheckerError for Denials {
 }
 
 /// A check that could not be performed. Nobody has access then.
-struct FailedCheck(Throwable);
+struct FailedCheck(Error);
 impl CheckerError for FailedCheck {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0.clone()
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {

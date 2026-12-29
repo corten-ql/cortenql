@@ -10,8 +10,8 @@ use cortenql_engine::api::execution_result::{
 };
 use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::schema_id::SchemaId;
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::InternalError;
 use futures_util::future::FutureExt;
 use futures_util::stream::{self, BoxStream, StreamExt};
 
@@ -62,7 +62,7 @@ impl CortenQL {
     /// The schema that requests with this ID run against, as clients see it.
     ///
     /// Fails with a [`SchemaNotFoundException`] if there is no such schema.
-    pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Throwable> {
+    pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
         self.engine_registry.schemas().schema(id)
     }
 
@@ -105,7 +105,7 @@ impl CortenQL {
         &self,
         execution_input: ExecutionInput,
         schema_id: &SchemaId,
-    ) -> Result<OperationResult, Throwable> {
+    ) -> Result<OperationResult, Error> {
         let engine = match self.engine_registry.engine(schema_id) {
             Ok(engine) => engine,
             Err(error) if error.is::<SchemaNotFoundException>() => {
@@ -140,7 +140,7 @@ impl CortenQL {
         &self,
         execution_input: ExecutionInput,
         schema_id: &SchemaId,
-    ) -> BoxStream<'static, Result<ExecutionResult, Throwable>> {
+    ) -> BoxStream<'static, Result<ExecutionResult, Error>> {
         let (service, schema_id) = (self.clone(), schema_id.clone());
         let results = async move { service.execute_incrementally(execution_input, &schema_id).await };
         let results = results.map(|results| results.unwrap_or_else(|error| stream::once(ready(Err(error))).boxed()));
@@ -149,7 +149,7 @@ impl CortenQL {
 
     /// The scopes that occur in `@scope` directives of the schema `schema_id`, without `*`. Fails if the service
     /// has no such schema.
-    pub fn get_applied_scopes(&self, schema_id: &SchemaId) -> Result<BTreeSet<String>, Throwable> {
+    pub fn get_applied_scopes(&self, schema_id: &SchemaId) -> Result<BTreeSet<String>, Error> {
         Ok(scopes_of(&self.schema(schema_id)?))
     }
 
@@ -159,7 +159,7 @@ impl CortenQL {
         &self,
         input: ExecutionInput,
         id: &SchemaId,
-    ) -> Result<BoxStream<'static, Result<ExecutionResult, Throwable>>, Throwable> {
+    ) -> Result<BoxStream<'static, Result<ExecutionResult, Error>>, Error> {
         let only = |result| stream::once(ready(Ok(result))).boxed();
         let engine = match self.engine_registry.engine(id) {
             Ok(engine) => engine,
@@ -184,6 +184,6 @@ fn schema_not_found(id: &SchemaId) -> StandardResult {
 }
 
 /// The result of each event.
-fn each_event(results: SubscriptionResults) -> BoxStream<'static, Result<ExecutionResult, Throwable>> {
+fn each_event(results: SubscriptionResults) -> BoxStream<'static, Result<ExecutionResult, Error>> {
     results.map(|result| Ok(ExecutionResult::Standard(standard_result(result?)))).boxed()
 }

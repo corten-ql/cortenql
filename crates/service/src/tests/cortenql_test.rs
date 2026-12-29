@@ -8,7 +8,7 @@ use cortenql_engine::api::execution_result::{
 };
 use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::result_path::ResultPath;
-use cortenql_errors::exceptions::InternalError;
+use cortenql_errors::types::InternalError;
 use futures_util::stream::{self, StreamExt};
 use tokio::sync::Semaphore;
 

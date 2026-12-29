@@ -5,7 +5,7 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_engine::api::engine::Engine;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::schema_id::SchemaId;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use log::info;
 
 use crate::schema_registry::{Lazy, SchemaNotFoundException, SchemaRegistry};
@@ -45,7 +45,7 @@ impl EngineRegistry {
     ///
     /// Fails with a [`SchemaNotFoundException`] if there is no such schema, and with the error of the schema if it
     /// can not be built. After a failure the next call tries again.
-    pub fn engine(&self, id: &SchemaId) -> Result<Arc<dyn Engine>, Throwable> {
+    pub fn engine(&self, id: &SchemaId) -> Result<Arc<dyn Engine>, Error> {
         let engine = self.engines.get(id).ok_or_else(|| SchemaNotFoundException(id.clone()))?;
         engine.get_or_create(|| {
             info!("Initializing engine for schema ID {id}");
@@ -56,7 +56,7 @@ impl EngineRegistry {
     /// The engine of the full schema, created at the first call.
     ///
     /// For requests of the service itself, which can use inaccessible fields.
-    pub fn full_schema_engine(&self) -> Result<Arc<dyn Engine>, Throwable> {
+    pub fn full_schema_engine(&self) -> Result<Arc<dyn Engine>, Error> {
         self.full_schema_engine.get_or_create(|| {
             info!("Initializing full-schema engine");
             Ok((self.create_engine)(&INTERNAL_FULL_SCHEMA, (**self.schemas.full_schema()).clone()))
