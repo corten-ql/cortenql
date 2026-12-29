@@ -2,7 +2,7 @@ A selective resolver is not told about the fields that access checks require.
 
 --- a/crates/engine/src/runtime/execution/needed_fields.rs
 +++ b/crates/engine/src/runtime/execution/needed_fields.rs
-@@ -564,7 +564,7 @@
+@@ -614,7 +614,7 @@
          for child in field.child_plans.iter() {
              let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
              // What a checker reads is not checked.
@@ -10,4 +10,4 @@ A selective resolver is not told about the fields that access checks require.
 +            if plan.is_for_checker {
                  continue;
              }
-             let of_type = arguments_by_type.iter().find(|(object_type, _)| **object_type == *child.origin_coordinate.0);
+             let of_type = arguments_by_type.iter().find(|it| *it.object_type == *child.origin_coordinate.0);
