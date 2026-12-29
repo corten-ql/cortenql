@@ -59,7 +59,7 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 2. **Document.** The engine parses and validates the operation against the client's schema. Valid documents are cached by their text, up to an estimated number of bytes.
 3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached in the same way.
 4. **Execution.** `runtime::execution` walks the plan. Before the first selective resolver is called, `needed_fields` goes through the plan and all plans that it leads to, to tell the resolver everything that is needed of its object. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.
-5. **Resolvers.** `runtime::resolvers` calls the executors of modules. Calls to the same resolver that start in the same tick are collected into one batch (`dataloader`). All of this runs in one Tokio task per request. Node references are resolved by the node resolver of their type, again in batches.
+5. **Resolvers.** `runtime::resolvers` calls the executors of modules. All of this runs in one Tokio task per request. Calls to the same resolver are collected until every part of the request waits, and then become one batch (`dataloader`). Node references are resolved by the node resolver of their type, again in batches.
 6. **Completion.** Values are checked against the schema, errors get their path and location, and nulls move up to the nearest nullable field.
 7. **Result.** Without `@defer` there is one result. With it, `runtime::incremental` delivers an initial result and then updates as deferred groups finish.
 
@@ -79,7 +79,7 @@ A subscription goes through this once to start: its resolver returns a stream of
 | `runtime::instrumentation` | hooks around requests, operations and resolvers |
 | `runtime::module_loading` | checks at startup: missing resolvers, invalid required selections, variables |
 | `wiring` | creates an engine from a schema and modules; the built-in `node` and `nodes` fields |
-| `dataloader` | batching by tick |
+| `dataloader` | runs the tasks of a request, and loads in batches when all of them wait |
 
 ## Resolvers of a module
 

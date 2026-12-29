@@ -1,7 +1,7 @@
 //! Keeps the work of one request together.
 //!
 //! Every task that the engine starts for a request goes through its `RequestScope`: field fetches that
-//! have to wait, child plans. The dispatcher of the scope runs all of them in the one future of the request, and
+//! have to wait, child plans. `RequestTasks` runs all of them in the one future of the request, and
 //! the batches of data loaders when all of them wait. They end when that future is done or dropped. Parts of a
 //! request (`run_part`) have a scope of their own below that of the request, which can be cancelled alone.
 use std::fmt;
@@ -15,7 +15,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::dataloader::next_tick_dispatcher::{unless_cancelled, NextTickDispatcher};
+use crate::dataloader::request_tasks::{unless_cancelled, RequestTasks};
 use crate::runtime::value::{cancellation, Outcome, Value};
 
 /// Starts the asynchronous work of a request. Cheap to clone.
@@ -36,7 +36,7 @@ struct Inner {
     /// The panic that cancelled the request, if one did. Only used in the scope of the whole request.
     failure: OnceLock<Error>,
     /// Runs the tasks, and batches of data loaders when all of them wait.
-    dispatcher: NextTickDispatcher,
+    runner: RequestTasks,
     /// The tasks of this scope and of its parts that have not stopped. It is always closed, so that
     /// waiting for it ends when there are none.
     tasks: TaskTracker,
@@ -50,21 +50,16 @@ impl RequestScope {
     /// The scope of a new request.
     fn request() -> Self {
         let (token, tasks) = (CancellationToken::new(), closed_tracker());
-        Self::new(token, tasks, NextTickDispatcher::default(), None)
+        Self::new(token, tasks, RequestTasks::default(), None)
     }
     /// The scope of a part of this one.
     fn part(&self) -> Self {
-        let (token, dispatcher) = (self.0.token.child_token(), self.0.dispatcher.clone());
-        Self::new(token, closed_tracker(), dispatcher, Some(self.clone()))
+        let (token, runner) = (self.0.token.child_token(), self.0.runner.clone());
+        Self::new(token, closed_tracker(), runner, Some(self.clone()))
     }
-    fn new(
-        token: CancellationToken,
-        tasks: TaskTracker,
-        dispatcher: NextTickDispatcher,
-        parent: Option<RequestScope>,
-    ) -> Self {
+    fn new(token: CancellationToken, tasks: TaskTracker, runner: RequestTasks, parent: Option<RequestScope>) -> Self {
         let (failure, cancelled_parts) = (OnceLock::new(), Mutex::default());
-        Self(Arc::new(Inner { token, failure, dispatcher, tasks, parent, cancelled_parts }))
+        Self(Arc::new(Inner { token, failure, runner, tasks, parent, cancelled_parts }))
     }
 
     /// Runs `block` as a part of this request. Dropping the future cancels the work that the part
@@ -114,7 +109,7 @@ impl RequestScope {
     {
         let scope = Self::request();
         let result = scope.spawn(block(scope.clone()));
-        scope.0.dispatcher.run(result).await
+        scope.0.runner.run(result).await
     }
 
     /// Whether the work of this scope was cancelled.
@@ -142,8 +137,8 @@ impl RequestScope {
         future: impl Future<Output = Outcome<T>> + Send + 'static,
     ) -> Value<T> {
         let mut future = Box::pin(future);
-        // Only a task of this request can wait for the next tick.
-        if self.0.dispatcher.is_running_on_current_thread() {
+        // Only a task of this request can wait for a batch.
+        if self.0.runner.is_running_on_current_thread() {
             if let Some(outcome) = future.as_mut().now_or_never() {
                 return Value::from_outcome(outcome);
             }
@@ -153,8 +148,8 @@ impl RequestScope {
 
     /// Polls the future once. Gives its result, or the future back if it has to wait.
     pub fn poll_now<T>(&self, mut future: BoxFuture<'static, T>) -> Result<T, BoxFuture<'static, T>> {
-        // Only a task of this request can wait for the next tick.
-        match self.0.dispatcher.is_running_on_current_thread() {
+        // Only a task of this request can wait for a batch.
+        match self.0.runner.is_running_on_current_thread() {
             true => (&mut future).now_or_never().ok_or(future),
             false => Err(future),
         }
@@ -217,14 +212,14 @@ impl RequestScope {
         self.root().0.failure.get().cloned().unwrap_or_else(|| cancellation("The request was cancelled"))
     }
 
-    /// Spawns the future on the dispatcher, as a task of this scope and of the scopes around it.
+    /// Spawns the future as a task of this scope and of the scopes around it.
     /// A panic cancels the whole request.
     pub fn spawn_task(&self, future: impl Future<Output = ()> + Send + 'static) {
         let request = self.root().clone();
         // The request waits for the tasks of its parts, too.
         let running: Vec<_> = self.lineage().map(|scope| scope.0.tasks.token()).collect();
         let token = self.0.token.clone();
-        self.0.dispatcher.spawn(async move {
+        self.0.runner.spawn(async move {
             let _running = running;
             let guarded = AssertUnwindSafe(future).catch_unwind();
             if let Some(Err(payload)) = unless_cancelled(token, guarded).await {

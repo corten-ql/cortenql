@@ -2,9 +2,9 @@
 //!
 //! There is one [`FieldDataLoader`] per field resolver and one [`NodeDataLoader`] per node resolver in a request.
 //! [`FieldResolverDispatcher`] and [`NodeResolverDispatcher`] find the loader in the execution context and
-//! load one key from it. The loader collects the keys of a tick, calls the executor once for all of them, and
-//! caches results by key. Each load carries its execution context along, so that a batch knows the context of
-//! every key.
+//! load one key from it. The loader collects the keys until all tasks of the request wait, calls the executor once
+//! for all of them, and caches results by key. Each load carries its execution context along, so that a batch knows
+//! the context of every key.
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::pin::pin;
@@ -132,7 +132,7 @@ impl FieldDataLoader {
         let resolver_id = resolver.resolver_id().to_owned();
         Self { resolver_id, loader: DataLoader::new(FieldBatchLoader(resolver)) }
     }
-    /// Resolves the field for one selector, in a batch with the other loads of the same tick.
+    /// Resolves the field for one selector, in a batch with the other loads that are made before all tasks wait.
     ///
     /// `Err` is the failure of the resolver, or of the batch that the selector was in. Also fails
     /// if the resolver returned no result for the selector.
@@ -186,7 +186,7 @@ impl NodeDataLoader {
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
         Self(DataLoader::new(NodeBatchLoader { resolver }))
     }
-    /// Resolves one node, in a batch with the other loads of the same tick.
+    /// Resolves one node, in a batch with the other loads that are made before all tasks wait.
     ///
     /// `Err` is the failure of the resolver, or of the batch that the node was in. Also fails if the
     /// resolver returned no result for the selector.

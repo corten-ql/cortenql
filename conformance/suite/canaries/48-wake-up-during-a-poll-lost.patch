@@ -1,7 +1,7 @@
 A task that is woken is not polled again.
 
---- a/crates/engine/src/dataloader/next_tick_dispatcher.rs
-+++ b/crates/engine/src/dataloader/next_tick_dispatcher.rs
+--- a/crates/engine/src/dataloader/request_tasks.rs
++++ b/crates/engine/src/dataloader/request_tasks.rs
 @@ -85,7 +85,6 @@
      }
      fn wake_by_ref(self: &Arc<Self>) {
