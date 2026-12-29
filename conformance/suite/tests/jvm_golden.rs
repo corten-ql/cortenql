@@ -116,6 +116,11 @@ fn normal(mut answer: JsonValue) -> JsonValue {
             // `java.lang.IllegalStateException: text`
             let is_class = |word: &&str| word.ends_with(':') && PACKAGES.iter().any(|it| word.starts_with(it));
             *text = text.split(' ').filter(|word| !is_class(word)).collect::<Vec<_>>().join(" ");
+            // Kotlin writes values with classes, as in `with value 'IntValue{value=1}' is not a valid 'String' - …`.
+            // `validation_test.rs` of the graphql package compares the rest of these messages.
+            for start in [" with value '", " Bad default value '"] {
+                text.truncate(text.find(start).map_or(text.len(), |at| at + start.len()));
+            }
         }
         errors.sort_by_key(canonical);
     }

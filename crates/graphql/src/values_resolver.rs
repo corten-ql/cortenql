@@ -9,7 +9,7 @@ use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
 use serde_json::{Map, Value as JsonValue};
 
-use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercionError, CoercionStage};
+use crate::scalars::{kind_of, parse_enum_literal, parse_enum_value, scalar_type, CoercionError, CoercionStage};
 
 /// A JSON object: argument or variable names to their values.
 type JsonMap = Map<String, JsonValue>;
@@ -326,10 +326,7 @@ fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defau
         Some(ExtendedType::Enum(definition)) => parse_enum_value(definition, value),
         Some(ExtendedType::InputObject(definition)) => {
             let JsonValue::Object(fields) = value else {
-                let message = format!(
-                    "Expected type 'Map' but was '{}'. Variables for input objects must be an instance of type 'Map'.",
-                    type_name(value)
-                );
+                let message = format!("Expected an object for type '{name}', but it was {}", kind_of(value));
                 return Err(CoercionError { stage: CoercionStage::ParseValue, message }.into());
             };
             let value = external_input_object(schema, definition, fields, defaults)?.into();

@@ -27,22 +27,17 @@ pub fn is_scalar(name: &str) -> bool {
 /// also take numbers that are written as text. A `DateTime` keeps its microseconds, as the Kotlin engine showed.
 pub fn from_variable(scalar: &str, value: &JsonValue) -> Option<JsonValue> {
     match (scalar, value) {
-        ("ID", _) => Some(java_text(value).into()),
+        ("ID", _) => Some(text_of(value).into()),
         ("String", JsonValue::String(_)) | ("Boolean", JsonValue::Bool(_)) => Some(value.clone()),
         ("Int" | "Float", JsonValue::Number(_)) => to_response(scalar, value),
         ("Int" | "Float" | "String" | "Boolean", _) => None,
         _ => convert(scalar, value),
     }
 }
-/// How Java prints the value, if it has no large numbers.
-fn java_text(value: &JsonValue) -> String {
+/// A string as it is, and any other value as JSON. This is not the text of graphql-java.
+fn text_of(value: &JsonValue) -> String {
     match value {
         JsonValue::String(text) => text.clone(),
-        JsonValue::Array(items) => format!("[{}]", items.iter().map(java_text).collect::<Vec<_>>().join(", ")),
-        JsonValue::Object(fields) => {
-            let fields = fields.iter().map(|(name, value)| format!("{name}={}", java_text(value)));
-            format!("{{{}}}", fields.collect::<Vec<_>>().join(", "))
-        }
         other => other.to_string(),
     }
 }
@@ -66,7 +61,7 @@ pub fn from_literal(scalar: &str, literal: &InputValue, variables: &Map<String, 
         "Int" | "Short" | "Byte" if !is_integer => None,
         "Int" => integer_within(&as_json, i32::MIN.into(), i32::MAX.into()),
         "Long" if !is_integer => as_json.as_str()?.parse::<i64>().ok().map(Into::into),
-        "ID" if is_integer => Some(Decimal::parse(&java_text(&as_json))?.integer()?.into()),
+        "ID" if is_integer => Some(Decimal::parse(&text_of(&as_json))?.integer()?.into()),
         "ID" => as_json.as_str().map(Into::into),
         "Float" => as_json.as_number().and_then(|number| float(&number.to_string())),
         "String" => as_json.as_str().map(Into::into),
@@ -97,7 +92,7 @@ pub fn to_response(scalar: &str, value: &JsonValue) -> Option<JsonValue> {
     match (scalar, value) {
         ("Int", _) => integer_within(value, i32::MIN.into(), i32::MAX.into()),
         ("Float", _) => float(&number_text(value)?),
-        ("String" | "ID", _) => Some(java_text(value).into()),
+        ("String" | "ID", _) => Some(text_of(value).into()),
         ("Boolean", JsonValue::Bool(_)) => Some(value.clone()),
         ("Boolean", JsonValue::Number(number)) => {
             Some((!Decimal::parse(&number.to_string())?.digits.is_empty()).into())

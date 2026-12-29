@@ -30,7 +30,7 @@ The seed is fixed unless it is set, so that a run of CI only fails because of a 
 | `spec.rs` | whole requests, on curated and random schemas, and subscriptions with the response to each event | A: the executor of `cortenql_conformance_model` |
 | `cortenql.rs` | required selections, nodes, batches, checkers, subqueries, references and selective resolvers; mistakes that must stop the start | A, which knows these rules too |
 | `service.rs` | one engine for many requests: at once, on several threads, given up halfway, with `@defer`, and what is left afterwards | A, and the answer of a second engine |
-| `jvm_golden.rs` | 400 requests, 147 of them invalid: the whole response, with messages, places and order | D: the Kotlin engine, see `golden/` |
+| `jvm_golden.rs` | 400 requests, 147 of them invalid: the whole response, with messages (except for how they write a value), places and order | D: the Kotlin engine, see `golden/` |
 | `hostile.rs` | deep and large requests, each in a process of its own with a stack of 2 MiB | that there is an answer |
 | `coercion.rs` | variables as a function, also what no resolver gets to see | A |
 | `validation.rs` | documents with one mutation each, and the limits of depth and errors | `apollo-compiler`, with rules for `@oneOf` and CortenQL's scalars |

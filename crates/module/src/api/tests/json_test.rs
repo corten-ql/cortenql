@@ -93,7 +93,7 @@ fn unknown_keys_are_ignored_and_wrong_values_fail() {
     let input = input_from_json::<ScalarsInput>(&context(), &json!({ "__typename": "Scalars" }));
     assert_error("Got an input of type \"Scalars\" for type ScalarsInput", input);
     assert_error("Got null value for non-null type String!", read(json!({ "title": null })));
-    assert_error("Expected a String input", read(json!({ "title": 5 })));
+    assert_error("Expected a string", read(json!({ "title": 5 })));
     assert_error("for type Episode", read(json!({ "episode": "PREQUEL" })));
     assert_error("for type [Character!]", read(json!({ "characters": 5 })));
     assert_error("for type Human", read(json!({ "director": [] })));

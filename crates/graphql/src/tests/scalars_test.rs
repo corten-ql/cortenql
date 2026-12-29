@@ -122,8 +122,8 @@ fn long_values() {
         assert_eq!(to_literal(&LONG, input), expected.to_string());
     }
     for input in invalid_longs() {
-        assert_fails(LONG.serialize(&input), CoercionStage::Serialize, "Expected type 'Long'");
-        assert_fails(LONG.parse_value(&input), CoercionStage::ParseValue, "Expected type 'Long'");
+        assert_fails(LONG.serialize(&input), CoercionStage::Serialize, "converted to type 'Long'");
+        assert_fails(LONG.parse_value(&input), CoercionStage::ParseValue, "converted to type 'Long'");
         assert!(LONG.value_to_literal(&input).is_err());
     }
 }
@@ -143,8 +143,8 @@ fn long_literals() {
         ("9223372036854775808", "Expected value to be in the Long range"),
         ("-9223372036854775809", "Expected value to be in the Long range"),
         (r#""not-a-number""#, "Expected value to be a Long"),
-        ("42.3", "Expected AST type 'IntValue' or 'StringValue' but was 'FloatValue'"),
-        ("true", "Expected AST type 'IntValue' or 'StringValue' but was 'BooleanValue'"),
+        ("42.3", "Expected an integer or a string, but it was a decimal number"),
+        ("true", "Expected an integer or a string, but it was a boolean"),
     ] {
         assert_fails(parse_literal(&LONG, text), CoercionStage::ParseLiteral, message);
     }
@@ -187,8 +187,8 @@ fn date_times() {
         let message = format!("'{input}' is not a valid date and time with an offset, such as '2024-02-29T10:15:30Z'");
         assert_fails(DATE_TIME.serialize(&json!(input)), CoercionStage::Serialize, &message);
     }
-    assert_fails(DATE_TIME.parse_value(&json!(1)), CoercionStage::ParseValue, "Expected a 'String' but was 'Integer'");
-    assert_fails(parse_literal(&DATE_TIME, "1"), CoercionStage::ParseLiteral, "'StringValue' but was 'IntValue'");
+    assert_fails(DATE_TIME.parse_value(&json!(1)), CoercionStage::ParseValue, "Expected a string, but it was a number");
+    assert_fails(parse_literal(&DATE_TIME, "1"), CoercionStage::ParseLiteral, "a string, but it was an integer");
     assert_eq!(to_literal(&DATE_TIME, json!("2023-06-15T10:30:00Z")), r#""2023-06-15T10:30:00Z""#);
 }
 
@@ -215,7 +215,7 @@ fn dates() {
         let message = format!("'{input}' is not a valid date, such as '2024-02-29'");
         assert_fails(DATE.parse_value(&json!(input)), CoercionStage::ParseValue, &message);
     }
-    assert_fails(DATE.parse_value(&json!(1)), CoercionStage::ParseValue, "Expected a 'String' but was 'Integer'");
+    assert_fails(DATE.parse_value(&json!(1)), CoercionStage::ParseValue, "Expected a string, but it was a number");
 }
 
 #[test]
@@ -240,31 +240,39 @@ fn times() {
 #[test]
 fn small_and_big_numbers() {
     assert_eq!(BYTE.parse_value(&json!("127")).unwrap(), 127);
-    assert_fails(BYTE.parse_value(&json!(128)), CoercionStage::ParseValue, "Expected type 'Byte' but was 'Integer'");
+    assert_fails(
+        BYTE.parse_value(&json!(128)),
+        CoercionStage::ParseValue,
+        "converted to type 'Byte', but it was a number",
+    );
     assert_fails(parse_literal(&SHORT, "32768"), CoercionStage::ParseLiteral, "in the Short range");
-    assert_fails(parse_literal(&SHORT, r#""1""#), CoercionStage::ParseLiteral, "'IntValue' but was 'StringValue'");
+    assert_fails(parse_literal(&SHORT, r#""1""#), CoercionStage::ParseLiteral, "an integer, but it was a string");
 
     let big = "123456789012345678901234567890";
     assert_eq!(BIG_INTEGER.serialize(&json!(big)).unwrap(), number(big));
     assert_eq!(parse_literal(&BIG_INTEGER, big).unwrap(), number(big));
     assert_eq!(parse_literal(&BIG_INTEGER, "120.0").unwrap(), json!(120));
     assert_eq!(to_literal(&BIG_INTEGER, number(big)), big);
-    assert_fails(parse_literal(&BIG_INTEGER, "1.5"), CoercionStage::ParseLiteral, "Unable to turn AST input");
+    assert_fails(parse_literal(&BIG_INTEGER, "1.5"), CoercionStage::ParseLiteral, "cannot be converted");
     let zeros = |count| number(&format!("1{}", "0".repeat(count)));
     assert_eq!(BIG_INTEGER.parse_value(&number("1e500")).unwrap(), zeros(500));
     assert_eq!(BIG_INTEGER.parse_value(&zeros(600)).unwrap(), zeros(600));
-    assert_fails(BIG_INTEGER.parse_value(&number("1e501")), CoercionStage::ParseValue, "Expected type 'BigInteger'");
-    assert_fails(parse_literal(&BIG_INTEGER, "1e501"), CoercionStage::ParseLiteral, "Unable to turn AST input");
+    assert_fails(
+        BIG_INTEGER.parse_value(&number("1e501")),
+        CoercionStage::ParseValue,
+        "converted to type 'BigInteger'",
+    );
+    assert_fails(parse_literal(&BIG_INTEGER, "1e501"), CoercionStage::ParseLiteral, "cannot be converted");
 
     // The smallest exponent that fits in 64 bits.
     let smallest = "1e-9223372036854775808";
-    assert_fails(parse_literal(&BIG_INTEGER, smallest), CoercionStage::ParseLiteral, "value=1E-9223372036854775808");
+    assert_fails(parse_literal(&BIG_INTEGER, smallest), CoercionStage::ParseLiteral, "cannot be converted");
 
     let precise = "0.1234567890123456789012345678901234567890";
     assert_eq!(BIG_DECIMAL.parse_value(&json!(precise)).unwrap().to_string(), precise);
     assert_eq!(to_literal(&BIG_DECIMAL, number(precise)), precise);
     assert_eq!(BIG_DECIMAL.serialize(&json!("-.5")).unwrap().to_string(), "-0.5");
-    assert_fails(BIG_DECIMAL.serialize(&json!("1.2.3")), CoercionStage::Serialize, "Expected type 'BigDecimal'");
+    assert_fails(BIG_DECIMAL.serialize(&json!("1.2.3")), CoercionStage::Serialize, "converted to type 'BigDecimal'");
 }
 
 // ---- Built-in scalars (graphql-java's own) ----
@@ -274,21 +282,21 @@ fn int() {
     for input in [json!(42), json!(42.0), json!("42")] {
         assert_eq!(INT.serialize(&input).unwrap(), 42);
     }
-    assert_fails(INT.serialize(&json!(2147483648i64)), CoercionStage::Serialize, "type 'Int' but it was a 'Long'");
+    assert_fails(INT.serialize(&json!(2147483648i64)), CoercionStage::Serialize, "type 'Int', but it was a number");
     assert_eq!(INT.parse_value(&json!(42.0)).unwrap(), 42);
-    assert_fails(INT.parse_value(&json!("42")), CoercionStage::ParseValue, "type 'Int' but it was a 'String'");
-    assert_fails(INT.parse_value(&json!(42.5)), CoercionStage::ParseValue, "type 'Int' but it was a 'Double'");
+    assert_fails(INT.parse_value(&json!("42")), CoercionStage::ParseValue, "type 'Int', but it was a string");
+    assert_fails(INT.parse_value(&json!(42.5)), CoercionStage::ParseValue, "type 'Int', but it was a number");
     assert_fails(INT.parse_value(&json!(2147483648i64)), CoercionStage::ParseValue, "integer range");
     assert_eq!(parse_literal(&INT, "-2147483648").unwrap(), i32::MIN);
     assert_fails(parse_literal(&INT, "2147483648"), CoercionStage::ParseLiteral, "integer range");
-    assert_fails(parse_literal(&INT, "1.0"), CoercionStage::ParseLiteral, "'IntValue' but it was a 'FloatValue'");
+    assert_fails(parse_literal(&INT, "1.0"), CoercionStage::ParseLiteral, "an integer, but it was a decimal number");
 }
 
 #[test]
 fn float() {
     assert_eq!(FLOAT.serialize(&json!("1.5")).unwrap(), json!(1.5));
     assert_eq!(FLOAT.parse_value(&json!(2)).unwrap(), json!(2.0));
-    assert_fails(FLOAT.parse_value(&json!("1.5")), CoercionStage::ParseValue, "Number input, but it was a 'String'");
+    assert_fails(FLOAT.parse_value(&json!("1.5")), CoercionStage::ParseValue, "a number, but it was a string");
     assert_fails(FLOAT.serialize(&json!("NaN")), CoercionStage::Serialize, "type 'Float'");
     assert_fails(FLOAT.serialize(&json!("1e999")), CoercionStage::Serialize, "type 'Float'");
     assert_eq!(parse_literal(&FLOAT, "3").unwrap(), json!(3.0));
@@ -301,25 +309,25 @@ fn string_boolean_and_id() {
         (json!("x"), "x"),
         (json!(1), "1"),
         (json!(1.0), "1.0"),
-        (json!(1e7), "1.0E7"),
-        (json!(0.00012), "1.2E-4"),
+        (json!(1e7), "10000000.0"),
+        (json!(0.00012), "0.00012"),
         (json!(true), "true"),
-        (json!(["a", 1]), "[a, 1]"),
-        (json!({"a": 1, "b": null}), "{a=1, b=null}"),
+        (json!(["a", 1]), r#"["a",1]"#),
+        (json!({"a": 1, "b": null}), r#"{"a":1,"b":null}"#),
     ] {
         assert_eq!(STRING.serialize(&input).unwrap(), expected);
     }
-    assert_fails(STRING.parse_value(&json!(1)), CoercionStage::ParseValue, "String input, but it was a 'Integer'");
+    assert_fails(STRING.parse_value(&json!(1)), CoercionStage::ParseValue, "a string, but it was a number");
 
     for (input, expected) in [(json!("TRUE"), true), (json!(0), false), (json!(0.5), true)] {
         assert_eq!(BOOLEAN.serialize(&input).unwrap(), expected);
     }
     assert_fails(BOOLEAN.serialize(&json!("yes")), CoercionStage::Serialize, "type 'Boolean'");
-    assert_fails(BOOLEAN.parse_value(&json!("true")), CoercionStage::ParseValue, "Boolean input");
+    assert_fails(BOOLEAN.parse_value(&json!("true")), CoercionStage::ParseValue, "Expected a boolean");
 
     assert_eq!(ID.parse_value(&json!(7)).unwrap(), "7");
     assert_eq!(parse_literal(&ID, "7").unwrap(), "7");
-    assert_fails(parse_literal(&ID, "true"), CoercionStage::ParseLiteral, "'IntValue' or 'StringValue'");
+    assert_fails(parse_literal(&ID, "true"), CoercionStage::ParseLiteral, "an integer or a string");
 }
 
 #[test]

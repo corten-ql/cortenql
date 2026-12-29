@@ -1,5 +1,6 @@
 //! `fixtures/validation/expected.txt` has queries with the errors that graphql-java 26.2 gives for
-//! them: type, query path, locations and message. A `¶` stands for a line break.
+//! them: type, query path, locations and message. A `¶` stands for a line break. Only values are written differently:
+//! as in the query, where graphql-java has the names of its classes, such as `IntValue{value=1}`.
 
 use crate::ast_node::parse_document;
 use crate::graphql_schema::GraphQLSchema;
