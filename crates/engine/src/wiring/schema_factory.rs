@@ -3,7 +3,7 @@ use std::fmt;
 use std::path::Path;
 
 use apollo_compiler::ast::Definition;
-use cortenql_errors::throwable::{Kind, Throwable};
+use cortenql_errors::error::{Error, Kind};
 use cortenql_graphql::default_schema_factory::{add_defaults, is_default_scalar, AddDefaults};
 use cortenql_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
 use cortenql_graphql::schema::schema_definition_reconciler;
@@ -17,26 +17,26 @@ pub struct CortenQLSchemaLoadException {
     /// What went wrong, with the names of the files where that helps.
     pub message: String,
     /// The failure of the parser, if there was one.
-    pub cause: Option<Throwable>,
+    pub cause: Option<Error>,
 }
 impl fmt::Display for CortenQLSchemaLoadException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl From<CortenQLSchemaLoadException> for Throwable {
+impl From<CortenQLSchemaLoadException> for Error {
     fn from(error: CortenQLSchemaLoadException) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)
     }
 }
-/// A [`CortenQLSchemaLoadException`] as a `Throwable`.
-fn load_error(message: String, cause: Option<Throwable>) -> Throwable {
+/// A [`CortenQLSchemaLoadException`] as an `Error`.
+fn load_error(message: String, cause: Option<Error>) -> Error {
     CortenQLSchemaLoadException { message, cause }.into()
 }
 
 /// Adds CortenQL's own definitions, such as the root types, which the SDL only extends.
-pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
+pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Error> {
     if sdl.trim().is_empty() {
         let message = "GraphQL schema SDL is empty or contains only whitespace. Please provide a valid GraphQL \
                        schema definition.";
@@ -51,14 +51,12 @@ pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
 
 /// For a registry that already contains CortenQL's own definitions.
 #[cfg(test)]
-pub(crate) fn from_prebuilt_type_definition_registry(
-    registry: TypeDefinitionRegistry,
-) -> Result<EngineSchema, Throwable> {
+pub(crate) fn from_prebuilt_type_definition_registry(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Error> {
     assemble(registry)
 }
 
 /// Reads the schema from files, and adds CortenQL's own definitions like [`from_sdl`].
-pub fn from_files<P: AsRef<Path>>(files: &[P]) -> Result<EngineSchema, Throwable> {
+pub fn from_files<P: AsRef<Path>>(files: &[P]) -> Result<EngineSchema, Error> {
     let read = |file: &P| {
         let path = file.as_ref();
         let content = std::fs::read_to_string(path).map_err(|error| {
@@ -66,11 +64,11 @@ pub fn from_files<P: AsRef<Path>>(files: &[P]) -> Result<EngineSchema, Throwable
         })?;
         Ok((path.display().to_string(), content))
     };
-    from_sources(files.iter().map(read).collect::<Result<Vec<_>, Throwable>>()?)
+    from_sources(files.iter().map(read).collect::<Result<Vec<_>, Error>>()?)
 }
 
 /// Like [`from_files`], with the name and the content of each file.
-pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Throwable> {
+pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Error> {
     if sources.is_empty() {
         return Err(load_error("No GraphQL schema files were given.".into(), None));
     }
@@ -98,14 +96,14 @@ pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Thro
 }
 
 /// Adds CortenQL's own definitions and builds the schema.
-fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
+fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<EngineSchema, Error> {
     add_defaults(&mut registry, AddDefaults::default())
         .map_err(|error| load_error("Failed to add default schema components.".into(), Some(error)))?;
     assemble(registry)
 }
 
 /// Scalars have to be known to CortenQL.
-fn assemble(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
+fn assemble(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Error> {
     for definition in registry.type_definitions() {
         let Definition::ScalarTypeDefinition(scalar) = definition else { continue };
         if !is_default_scalar(&scalar.name) {

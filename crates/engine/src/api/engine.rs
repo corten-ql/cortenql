@@ -2,7 +2,7 @@
 //!
 //! `wiring::engine_impl` has the implementation. A resolver reaches its engine through the
 //! `EngineExecutionContext`.
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::BoxFuture;
 
 use crate::api::engine_schema::EngineSchema;
@@ -23,7 +23,7 @@ pub trait Engine: Send + Sync {
         &self,
         execution_input: ExecutionInput,
         incremental_execution: bool,
-    ) -> BoxFuture<'_, Result<EngineExecutionResult, Throwable>>;
+    ) -> BoxFuture<'_, Result<EngineExecutionResult, Error>>;
 }
 
 /// The root type that a resolver executes selections on.

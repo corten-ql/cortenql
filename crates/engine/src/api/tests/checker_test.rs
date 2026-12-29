@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::json;
 
@@ -21,7 +21,7 @@ impl CheckerExecutor for TestExecutor {
         _: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
         _: &'a Arc<dyn EngineExecutionContext>,
         _: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
+    ) -> BoxFuture<'a, Result<CheckerResult, Error>> {
         ready(Ok(CheckerResult::Success)).boxed()
     }
 }
@@ -39,7 +39,7 @@ fn no_op_factory_has_no_checkers() {
 
 struct TestDirectives;
 impl FieldDirectives for TestDirectives {
-    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Throwable> {
+    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Error> {
         Ok(name == "testDirective" && args.is_none_or(|args| args(&map(json!({ "enabled": true })))))
     }
 }
@@ -54,9 +54,9 @@ fn context_has_the_directives() {
     assert!(!directives.has_directive("unknownDirective", None).unwrap());
 }
 
-struct TestError(Throwable);
+struct TestError(Error);
 impl CheckerError for TestError {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0.clone()
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
@@ -69,7 +69,7 @@ impl CheckerError for TestError {
 #[test]
 fn results() {
     let new = |message: &str| {
-        let error = Throwable::message(message);
+        let error = Error::message(message);
         (CheckerResult::Error(Arc::new(TestError(error.clone()))), error)
     };
     let error_of = |result: CheckerResult| result.as_error().map(|error| error.error());

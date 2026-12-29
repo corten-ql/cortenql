@@ -1,5 +1,5 @@
 use base64::prelude::{Engine, BASE64_STANDARD};
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 
 use crate::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
@@ -10,7 +10,7 @@ fn serialize(type_name: &str, local_id: &str) -> String {
 
 fn error(global_id: &str) -> String {
     let error = GlobalIDCodecDefault.deserialize(global_id).unwrap_err();
-    error.downcast_ref::<IllegalArgumentException>().unwrap().0.clone()
+    error.downcast_ref::<InvalidArgumentError>().unwrap().0.clone()
 }
 
 #[test]

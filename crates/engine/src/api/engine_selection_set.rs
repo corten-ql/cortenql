@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::fragment::Fragment;
@@ -39,7 +39,7 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     /// The schema that the selections are for.
     fn schema(&self) -> &EngineSchema;
     /// The values of the variables that the selections use.
-    fn variables(&self) -> Result<JsonMap, Throwable> {
+    fn variables(&self) -> Result<JsonMap, Error> {
         Ok(self.to_fragment()?.variables().clone())
     }
     /// All selected fields. This includes fields that the current type does not have but that a
@@ -56,51 +56,51 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     /// known. Fragment spreads become inline fragments. Variable references are kept.
     ///
     /// A field is missing if everything below it is left out.
-    fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable>;
+    fn to_selection_set(&self) -> Result<Vec<Selection>, Error>;
     /// Like [`to_selection_set`](Self::to_selection_set), for selections that will be executed. If everything below
     /// a field is left out, the field stays and has `__typename`, so that it is still resolved: whoever reads the
     /// result waits for it. For the same reason it is never empty.
-    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable>;
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Error>;
     /// Fails if a variable is already defined.
-    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Error>;
     /// These selections as a fragment on [`type_name`](Self::type_name), with their variables.
-    fn to_fragment(&self) -> Result<Fragment, Throwable>;
+    fn to_fragment(&self) -> Result<Fragment, Error>;
     /// These selections as one inline fragment, such as `... on Foo { id @skip(if:$var) }`, for use
     /// in the text of a larger selection set. That one must provide the variables.
-    fn print_as_field_set(&self) -> Result<String, Throwable>;
+    fn print_as_field_set(&self) -> Result<String, Error>;
     /// Whether the field is selected, under any alias.
-    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable>;
+    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Error>;
     /// Whether there is a selection with this alias, or with this field name and no alias.
-    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Throwable>;
+    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Error>;
     /// Fails if there is no such selection.
-    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Throwable>;
+    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Error>;
     /// Whether a field is selected on this type or a narrower one, or there is a fragment on one,
     /// even an empty fragment. Tells whether a client supports a member of a union or interface.
-    fn requests_type(&self, type_name: &str) -> Result<bool, Throwable>;
+    fn requests_type(&self, type_name: &str) -> Result<bool, Error>;
     /// The selections below a field, merged over all its aliases. Fails if the field does not exist
     /// or cannot have selections.
-    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Error>;
     /// Like [`selection_set_for_field`](Self::selection_set_for_field) for one selection name.
     fn selection_set_for_selection(
         &self,
         type_name: &str,
         selection_name: &str,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    ) -> Result<Arc<dyn EngineSelectionSet>, Error>;
     /// These selections as seen from `type_name`, which keeps what applies to that type.
-    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Error>;
     /// Whether no field is selected for any possible type, so executing this resolves nothing.
     /// Fields whose own selections are empty do count.
     fn is_empty(&self) -> bool;
     /// Whether executing this certainly returns no data, though it may resolve fields.
-    fn is_transitively_empty(&self) -> Result<bool, Throwable>;
+    fn is_transitively_empty(&self) -> Result<bool, Error>;
     /// The coerced arguments of a selection, or `None` if it does not exist.
-    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Throwable>;
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Error>;
     /// The directives on a selection, or `None` if it does not exist.
     fn field_directives_of_selection(
         &self,
         _type_name: &str,
         _selection_name: &str,
-    ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
+    ) -> Result<Option<Arc<dyn FieldDirectives>>, Error> {
         Ok(None)
     }
     /// Kotlin: `equals`. Data loaders use it to find requests for the same thing.
@@ -124,5 +124,5 @@ impl Hash for dyn EngineSelectionSet {
 /// The directives on a selected field.
 pub trait FieldDirectives: Send + Sync {
     /// Whether the field has this directive. With `args`, it must also accept the coerced arguments.
-    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Throwable>;
+    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Error>;
 }

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
@@ -47,12 +47,12 @@ use crate::wiring::builtin_resolvers::builtin_modules;
 use crate::wiring::engine_configuration::EngineConfiguration;
 use crate::wiring::engine_factory::EngineFactory;
 
-pub type Outcome<T> = Result<T, Throwable>;
+pub type Outcome<T> = Result<T, Error>;
 pub type SyncData = Arc<dyn SyncEngineObjectData>;
 pub type Context = Arc<dyn EngineExecutionContext>;
 
-pub fn failure(message: impl Into<String>) -> Throwable {
-    Throwable::message(message)
+pub fn failure(message: impl Into<String>) -> Error {
+    Error::message(message)
 }
 
 /// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.
@@ -191,13 +191,13 @@ impl EngineObject for SharedSync {
     }
 }
 impl EngineObjectData for SharedSync {
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         self.0.fetch(selection)
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         self.0.fetch_or_null(selection)
     }
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         self.0.fetch_selections()
     }
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
@@ -205,19 +205,19 @@ impl EngineObjectData for SharedSync {
     }
 }
 impl SyncEngineObjectData for SharedSync {
-    fn get(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.sync().get(selection)
     }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
         self.sync().get_or_null(selection)
     }
     fn is_present(&self, selection: &str) -> bool {
         self.sync().is_present(selection)
     }
-    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
+    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Error> {
         self.sync().get_field(field_name, arguments, key)
     }
-    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+    fn get_selections(&self) -> Result<Vec<String>, Error> {
         self.sync().get_selections()
     }
 }
@@ -635,9 +635,9 @@ impl Checker {
         self
     }
 }
-struct Denied(Throwable, Option<&'static str>);
+struct Denied(Error, Option<&'static str>);
 impl CheckerError for Denied {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0.clone()
     }
     fn is_error_for_resolver(&self, context: &CheckerResultContext) -> bool {
@@ -755,7 +755,7 @@ impl Module {
         self.try_engine_for(schema).unwrap()
     }
     /// The error if the module is invalid.
-    pub fn invalid(self) -> Throwable {
+    pub fn invalid(self) -> Error {
         let schema = self.schema.clone();
         self.try_engine_for(schema).err().expect("the module is valid")
     }

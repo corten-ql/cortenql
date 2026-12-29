@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::MessageException;
+use cortenql_errors::error::MessageError;
 use serde_json::json;
 
 use super::map;
@@ -16,7 +16,7 @@ fn new_has_only_the_text() {
 
 #[test]
 fn builder_requires_operation_text() {
-    assert!(ExecutionInput::builder().build().unwrap_err().is::<MessageException>());
+    assert!(ExecutionInput::builder().build().unwrap_err().is::<MessageError>());
 }
 
 #[test]

@@ -1,12 +1,12 @@
 //! Exceptions of the engine that others can meet, most with a message and an optional cause.
 use std::fmt;
 
+use cortenql_errors::error::{Error, Kind};
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::{Kind, Throwable};
 
 use crate::api::graphql_error::GraphQLError;
 
-/// Defines an exception type with a message and an optional cause, and how it becomes a `Throwable`.
+/// Defines an exception type with a message and an optional cause, and how it becomes an `Error`.
 macro_rules! exception_with_cause {
     ($($(#[$doc:meta])* $name:ident,)*) => {
         $($(#[$doc])*
@@ -15,11 +15,11 @@ macro_rules! exception_with_cause {
             /// What went wrong.
             pub message: String,
             /// The failure that led to this one, if any.
-            pub cause: Option<Throwable>,
+            pub cause: Option<Error>,
         }
         impl $name {
             /// An exception with this message and cause.
-            pub fn new(message: impl Into<String>, cause: Option<Throwable>) -> Self {
+            pub fn new(message: impl Into<String>, cause: Option<Error>) -> Self {
                 Self { message: message.into(), cause }
             }
         }
@@ -28,7 +28,7 @@ macro_rules! exception_with_cause {
                 f.write_str(&self.message)
             }
         }
-        impl From<$name> for Throwable {
+        impl From<$name> for Error {
             fn from(error: $name) -> Self {
                 let cause = error.cause.clone();
                 Self::of_kind(Kind::Resolver, error, cause)
@@ -55,11 +55,11 @@ impl GraphQLBuildError {
 impl SubqueryExecutionException {
     /// The query plan for the selections could not be built. The message has the reason, since a response only shows
     /// the message.
-    pub fn query_plan_build_failed(cause: Throwable) -> Self {
+    pub fn query_plan_build_failed(cause: Error) -> Self {
         Self::new(format!("Failed to build QueryPlan for subquery execution: {}", cause.client_message()), Some(cause))
     }
     /// A field of the selections could not be resolved. The message has the reason as well.
-    pub fn field_resolution_failed(cause: Throwable) -> Self {
+    pub fn field_resolution_failed(cause: Error) -> Self {
         Self::new(
             format!("Failed to resolve fields during subquery execution: {}", cause.client_message()),
             Some(cause),

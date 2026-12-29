@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::{PanicException, Throwable};
+use cortenql_errors::error::{Error, PanicError};
+use cortenql_errors::types::InternalError;
 use futures_util::future::{select, BoxFuture, Either, FutureExt};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use futures_util::task::AtomicWaker;
@@ -170,12 +170,12 @@ pub async fn unless_cancelled<T>(token: CancellationToken, future: impl Future<O
 }
 
 /// Starts `callback` as a task of its own once all tasks of the running dispatcher wait. A panic in it is logged.
-pub fn next_tick(callback: impl Future<Output = ()> + Send + 'static) -> Result<(), Throwable> {
+pub fn next_tick(callback: impl Future<Output = ()> + Send + 'static) -> Result<(), Error> {
     let dispatcher = RUNNING.with_borrow(Clone::clone);
     let dispatcher = dispatcher.ok_or_else(|| InternalError::new("Called next_tick outside of a request"))?;
     let callback = async move {
         if let Err(payload) = AssertUnwindSafe(callback).catch_unwind().await {
-            log::error!("next tick failed: {}", PanicException::from_payload(payload));
+            log::error!("next tick failed: {}", PanicError::from_payload(payload));
         }
     };
     dispatcher.0.queues().next_tick.push(callback.boxed());

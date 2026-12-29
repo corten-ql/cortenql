@@ -1,7 +1,7 @@
 //! The codec for global IDs: the strings that identify a node by its type and its local ID.
 //!
 //! `global_id_codec_default` has the standard format.
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 /// The parts of a serialized global ID.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -23,6 +23,6 @@ impl DecodedGlobalID {
 pub trait GlobalIDCodec: Send + Sync {
     /// The global ID of the node with this local ID in this type.
     fn serialize(&self, type_name: &str, local_id: &str) -> String;
-    /// Fails with an `IllegalArgumentException` if the ID is malformed.
-    fn deserialize(&self, global_id: &str) -> Result<DecodedGlobalID, Throwable>;
+    /// Fails with an `InvalidArgumentError` if the ID is malformed.
+    fn deserialize(&self, global_id: &str) -> Result<DecodedGlobalID, Error>;
 }

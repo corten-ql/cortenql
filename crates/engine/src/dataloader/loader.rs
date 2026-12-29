@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::result_of_module_call_async;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::result_of_module_call_async;
 use futures_util::future::{join_all, BoxFuture};
 use tokio::sync::SetOnce;
 
@@ -32,7 +32,7 @@ impl CallId {
 }
 
 /// The values of a batch by key, or the failure of all of it.
-pub type Loaded<K, V> = Result<IndexMap<K, V>, Throwable>;
+pub type Loaded<K, V> = Result<IndexMap<K, V>, Error>;
 
 /// Loads the values for a batch of keys.
 pub trait BatchLoader: Send + Sync + 'static {
@@ -71,7 +71,7 @@ pub trait BatchLoader: Send + Sync + 'static {
 /// The result of a load.
 struct LoadResult<V> {
     /// Set once it is there: the value, if there is one, or `None` if the load was dropped.
-    value: SetOnce<Option<Result<Option<V>, Throwable>>>,
+    value: SetOnce<Option<Result<Option<V>, Error>>>,
     /// The call that loads it, once that has started.
     call: OnceLock<CallId>,
 }
@@ -123,7 +123,7 @@ impl<L: BatchLoader> DataLoader<L> {
     ///
     /// A call can also need a key of its own batch, while loading that one does not need the call. So the key is loaded
     /// again on its own then. If it does need the call, both wait until the time of the request is over.
-    pub async fn load(&self, key: L::Key, context: L::Context) -> Result<Option<L::Value>, Throwable> {
+    pub async fn load(&self, key: L::Key, context: L::Context) -> Result<Option<L::Value>, Error> {
         loop {
             let (mut result, mut is_new) = self.0.find_or_create(&key);
             let caller = self.0.loader.caller(&context);
@@ -230,11 +230,11 @@ struct Loading<'a, L: BatchLoader> {
 }
 impl<L: BatchLoader> Loading<'_, L> {
     /// Fails all results.
-    fn fail(mut self, failure: &Throwable) {
+    fn fail(mut self, failure: &Error) {
         self.finish(|| Some(Err(failure.clone())));
     }
     /// Sets all results. They leave the cache first, so that a caller that continues can retry.
-    fn finish(&mut self, outcome: impl Fn() -> Option<Result<Option<L::Value>, Throwable>>) {
+    fn finish(&mut self, outcome: impl Fn() -> Option<Result<Option<L::Value>, Error>>) {
         let results = std::mem::take(&mut self.results);
         self.inner.evict(&results);
         for (_, result) in results {

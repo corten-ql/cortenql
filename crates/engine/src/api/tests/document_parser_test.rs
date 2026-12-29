@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 
 use super::failure;
 use crate::api::document_parser::{add_to_cache, parse_document, parse_document_cached, MAX_DEPTH};
@@ -29,8 +29,8 @@ fn parses_deeply_nested_documents() {
 /// Without a limit this would overflow the stack and end the process.
 #[test]
 fn rejects_documents_that_are_too_deep() {
-    failure::<IllegalArgumentException>(parse_document(&nested(100_000)));
-    failure::<IllegalArgumentException>(parse_document(&nested(MAX_DEPTH + 1)));
+    failure::<InvalidArgumentError>(parse_document(&nested(100_000)));
+    failure::<InvalidArgumentError>(parse_document(&nested(MAX_DEPTH + 1)));
 }
 #[test]
 fn documents_of_the_maximum_depth_can_be_used() {
@@ -51,6 +51,6 @@ fn caches_documents_but_not_failures() {
     add_to_cache("{ added }", first);
     assert!(Arc::ptr_eq(&parsed, &parse_document_cached("{ added }").unwrap()));
 
-    failure::<IllegalArgumentException>(parse_document_cached("{ broken"));
-    failure::<IllegalArgumentException>(parse_document_cached("{ broken"));
+    failure::<InvalidArgumentError>(parse_document_cached("{ broken"));
+    failure::<InvalidArgumentError>(parse_document_cached("{ broken"));
 }

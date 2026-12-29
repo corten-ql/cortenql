@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{self, Document, OperationType as RootType, VariableDefinition};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -47,7 +47,7 @@ use crate::wiring::document_provider::{check_introspections, parse_and_validate,
 use crate::wiring::engine_configuration::EngineConfiguration;
 
 /// The result of an engine operation.
-type Outcome<T> = Result<T, Throwable>;
+type Outcome<T> = Result<T, Error>;
 
 /// Cheap to clone. Create it with an [`EngineFactory`](crate::wiring::engine_factory::EngineFactory).
 #[derive(Clone)]
@@ -346,7 +346,7 @@ impl EngineImpl {
         options: ResolveRootFieldReferenceOptions,
     ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
         let Some((field_name, namespaces)) = path.split_last() else {
-            return Err(IllegalArgumentException("rootFieldPath must not be empty".into()).into());
+            return Err(InvalidArgumentError("rootFieldPath must not be empty".into()).into());
         };
         let parent = parent.for_operation()?;
         let parent = parent.with_plan(PlanParameters {
@@ -366,7 +366,7 @@ impl EngineImpl {
         let fields: Vec<_> = collected.fields.values().cloned().collect();
         let [field] = fields.as_slice() else {
             let message = format!("Expected a single field for the root field reference `{field_name}`");
-            return Err(IllegalArgumentException(message).into());
+            return Err(InvalidArgumentError(message).into());
         };
         let field_parameters = object_parameters.for_field(&owner_type, field)?;
         // The value can be another reference, so this needs a new stack as well.
@@ -519,13 +519,13 @@ fn object_of_reference(result: &FieldResolutionResult) -> Outcome<Option<Arc<dyn
     }
     as_object_data(source).map(Some).ok_or_else(|| {
         let message = format!("Expected object resolver to return EngineObjectData, found {source:?}");
-        Throwable::message(message)
+        Error::message(message)
     })
 }
 
 /// A name in GraphQL syntax. Fails if the text is not one.
 fn graphql_name(text: &str) -> Outcome<Name> {
-    Name::new(text).map_err(|error| IllegalArgumentException(error.to_string()).into())
+    Name::new(text).map_err(|error| InvalidArgumentError(error.to_string()).into())
 }
 
 /// Whether the resolver that is at this place is that of a mutation.
@@ -534,7 +534,7 @@ fn is_in_mutation(parameters: &ExecutionParameters) -> bool {
 }
 
 /// A `SubqueryExecutionException` without a cause.
-fn subquery_failure(message: impl Into<String>) -> Throwable {
+fn subquery_failure(message: impl Into<String>) -> Error {
     SubqueryExecutionException::new(message, None).into()
 }
 

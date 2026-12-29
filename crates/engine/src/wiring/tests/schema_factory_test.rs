@@ -1,4 +1,4 @@
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::graphql_schema::SchemaProblem;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
@@ -10,11 +10,11 @@ use crate::wiring::schema_factory::{
 const FILMS: &str = "modules/films/schema/types.graphqls";
 const ACTORS: &str = "modules/actors/schema/types.graphqls";
 
-fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Throwable> {
+fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Error> {
     from_sources(files.iter().map(|(name, content)| (name.to_string(), content.to_string())).collect())
 }
 /// The message of a load error and, if there is one, of its cause.
-fn load_error(result: Result<EngineSchema, Throwable>) -> (String, String) {
+fn load_error(result: Result<EngineSchema, Error>) -> (String, String) {
     let error = result.expect_err("the schema is invalid");
     let error = error.downcast_ref::<CortenQLSchemaLoadException>().unwrap_or_else(|| panic!("{error}"));
     let cause = error.cause.as_ref().map(|cause| cause.to_string());

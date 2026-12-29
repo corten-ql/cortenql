@@ -1,16 +1,16 @@
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, MessageError};
 use serde_json::{json, Value};
 
 use super::{failure, map};
 use crate::api::input_value_reader::InputValueReader;
 
-fn read(path: &str, value: Value) -> Result<Option<Value>, Throwable> {
+fn read(path: &str, value: Value) -> Result<Option<Value>, Error> {
     InputValueReader::new(path.split('.').map(str::to_owned).collect()).unwrap().read(&map(value))
 }
 
 #[test]
 fn empty_path() {
-    failure::<IllegalArgumentException>(InputValueReader::new(Vec::new()));
+    failure::<InvalidArgumentError>(InputValueReader::new(Vec::new()));
 }
 #[test]
 fn paths_end_at_any_value() {
@@ -24,7 +24,7 @@ fn paths_end_at_any_value() {
 #[test]
 fn paths_go_only_through_objects() {
     assert_eq!(Ok(Some(Value::Null)), read("x.y", json!({ "x": null })));
-    let error = failure::<MessageException>(read("x.y", json!({ "x": 1 })));
+    let error = failure::<MessageError>(read("x.y", json!({ "x": 1 })));
     assert_eq!("Expected Map value but found: 1", error.to_string());
-    failure::<MessageException>(read("x.y", json!({ "x": [1] })));
+    failure::<MessageError>(read("x.y", json!({ "x": [1] })));
 }

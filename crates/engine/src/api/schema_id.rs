@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 /// Identifies which variant of the schema an operation runs against.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
@@ -40,11 +40,11 @@ impl SchemaId {
     pub fn scoped(
         id: impl Into<String>,
         scope_ids: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Result<Self, Throwable> {
+    ) -> Result<Self, Error> {
         let scope_ids: BTreeSet<String> = scope_ids.into_iter().map(Into::into).collect();
         if scope_ids.is_empty() {
             let message = "Scoped schema IDs must contain at least one scope ID.";
-            return Err(IllegalArgumentException::new(message).into());
+            return Err(InvalidArgumentError::new(message).into());
         }
         Ok(Self::Scoped(ScopedSchemaId { id: id.into(), scope_ids }))
     }

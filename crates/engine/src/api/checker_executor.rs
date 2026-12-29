@@ -5,7 +5,7 @@
 use std::sync::{Arc, LazyLock};
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::BoxFuture;
 
 use crate::api::checker_result::CheckerResult;
@@ -47,7 +47,7 @@ pub trait CheckerExecutor: Send + Sync {
         object_data: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
         context: &'a Arc<dyn EngineExecutionContext>,
         checker_type: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>>;
+    ) -> BoxFuture<'a, Result<CheckerResult, Error>>;
 }
 
 /// Provides the access checks of a schema. `None` means that no check is needed.
@@ -62,14 +62,14 @@ pub trait CheckerExecutorFactory: Send + Sync {
         schema: &EngineSchema,
         type_name: &str,
         field_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable>;
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error>;
     /// The check for an object type, or `None` if the type needs none.
     /// An `Err` fails the creation of the engine.
     fn checker_executor_for_type(
         &self,
         schema: &EngineSchema,
         type_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable>;
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error>;
 }
 
 /// The default, which checks nothing. A deployment that needs access control must replace it.
@@ -81,14 +81,14 @@ impl CheckerExecutorFactory for NoOpCheckerExecutorFactory {
         _schema: &EngineSchema,
         _type_name: &str,
         _field_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         Ok(None)
     }
     fn checker_executor_for_type(
         &self,
         _schema: &EngineSchema,
         _type_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         Ok(None)
     }
 }

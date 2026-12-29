@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, MessageError};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use serde_json::{json, Value};
 
@@ -17,7 +17,7 @@ use crate::api::variables_resolver::{
 };
 use crate::api::JsonMap;
 
-type Resolvers = Result<Vec<Arc<dyn VariablesResolver>>, Throwable>;
+type Resolvers = Result<Vec<Arc<dyn VariablesResolver>>, Error>;
 
 fn build(object: &str, query: Option<&str>, variables: &[SelectionSetVariable]) -> Resolvers {
     let parse = |text: &str| match text {
@@ -27,7 +27,7 @@ fn build(object: &str, query: Option<&str>, variables: &[SelectionSetVariable]) 
     from_selection_set_variables(Some(&parse(object)), query.map(parse).as_ref(), variables, false, None)
 }
 /// Resolves with `{ a: 1, b: 2 }` as the object.
-async fn resolve(resolvers: &[Arc<dyn VariablesResolver>], arguments: Value) -> Result<JsonMap, Throwable> {
+async fn resolve(resolvers: &[Arc<dyn VariablesResolver>], arguments: Value) -> Result<JsonMap, Error> {
     let object_data = object_data(&query_type("a: Int b: Int"), json!({ "a": 1, "b": 2 }));
     let resolve_context = ResolveContext { object_data, arguments: Arc::new(map(arguments)) };
     resolve_all(resolvers, &resolve_context, &context()).await
@@ -60,18 +60,17 @@ async fn from_fields() {
 fn invalid_paths() {
     for path in ["", "a"] {
         let object = [SelectionSetVariable::from_object_field("a", path)];
-        failure::<IllegalArgumentException>(build("", Some(""), &object));
+        failure::<InvalidArgumentError>(build("", Some(""), &object));
         let query = [SelectionSetVariable::from_query_field("a", path)];
-        failure::<IllegalArgumentException>(build("", Some(""), &query));
+        failure::<InvalidArgumentError>(build("", Some(""), &query));
     }
-    failure::<MessageException>(build("", None, &[SelectionSetVariable::from_query_field("a", "a")]));
+    failure::<MessageError>(build("", None, &[SelectionSetVariable::from_query_field("a", "a")]));
 }
 #[test]
 fn duplicate_and_unknown_variables() {
     let variable = SelectionSetVariable::from_argument("a", "x");
-    failure::<MessageException>(build("", None, &[variable.clone(), variable]));
-    let error =
-        failure::<MessageException>(build("a(x: $b)", None, &[SelectionSetVariable::from_object_field("a", "a")]));
+    failure::<MessageError>(build("", None, &[variable.clone(), variable]));
+    let error = failure::<MessageError>(build("a(x: $b)", None, &[SelectionSetVariable::from_object_field("a", "a")]));
     assert!(error.to_string().ends_with("Unknown variable b"));
 }
 #[test]
@@ -114,7 +113,7 @@ async fn objects_are_not_variable_values() {
     outer.put("a", object_data(&query, json!({})));
     let resolvers = build("a { __typename }", None, &[SelectionSetVariable::from_object_field("v", "a")]).unwrap();
     let resolve_context = ResolveContext { object_data: outer.build(), arguments: Arc::default() };
-    failure::<MessageException>(resolve_all(&resolvers, &resolve_context, &context()).await);
+    failure::<MessageError>(resolve_all(&resolvers, &resolve_context, &context()).await);
 }
 
 #[tokio::test]
@@ -126,5 +125,5 @@ async fn lists_of_resolvers() {
     assert_eq!(Ok(map(json!({ "a": 1, "b": 2 }))), resolve(&[a.clone(), b.clone()], json!({})).await);
     check_disjoint(&[]).unwrap();
     check_disjoint(&[a.clone(), b]).unwrap();
-    failure::<MessageException>(check_disjoint(&[a.clone(), a]));
+    failure::<MessageError>(check_disjoint(&[a.clone(), a]));
 }

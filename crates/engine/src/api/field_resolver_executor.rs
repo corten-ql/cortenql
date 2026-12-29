@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::BoxFuture;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -20,7 +20,7 @@ use crate::api::JsonMap;
 
 /// Gives an object once all its fields are resolved.
 pub type SyncValueGetter =
-    Arc<dyn Fn() -> BoxFuture<'static, Result<Arc<dyn SyncEngineObjectData>, Throwable>> + Send + Sync>;
+    Arc<dyn Fn() -> BoxFuture<'static, Result<Arc<dyn SyncEngineObjectData>, Error>> + Send + Sync>;
 
 /// One input of a field resolver. Kotlin: `FieldResolverExecutor.Selector`.
 pub struct FieldSelector {
@@ -56,7 +56,7 @@ impl Hash for FieldSelector {
 }
 
 /// The result of a batch: one entry for every selector.
-pub type FieldResults = IndexMap<Arc<FieldSelector>, Result<EngineValue, Throwable>>;
+pub type FieldResults = IndexMap<Arc<FieldSelector>, Result<EngineValue, Error>>;
 
 /// Runs a resolver function written by a module.
 pub trait FieldResolverExecutor: Send + Sync {
@@ -102,5 +102,5 @@ pub trait FieldResolverExecutor: Send + Sync {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<FieldResults, Throwable>>;
+    ) -> BoxFuture<'a, Result<FieldResults, Error>>;
 }

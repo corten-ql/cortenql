@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::LazyLock;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::stream::BoxStream;
 use serde_json::Value;
 
@@ -60,7 +60,7 @@ pub enum EngineExecutionResult {
 ///
 /// An event whose execution fails has errors in its result, like any operation. An `Err` means that the engine itself
 /// failed, and is the last one.
-pub type SubscriptionResults = BoxStream<'static, Result<ExecutionResult, Throwable>>;
+pub type SubscriptionResults = BoxStream<'static, Result<ExecutionResult, Error>>;
 
 impl EngineExecutionResult {
     /// The complete result, or the first part of an incremental one. A subscription that started has no data yet.
@@ -110,7 +110,7 @@ pub struct IncrementalExecutionResult {
 }
 
 /// The later payloads. An error means that the execution failed or was cancelled.
-pub type UpdateStream = BoxStream<'static, Result<IncrementalUpdate, Throwable>>;
+pub type UpdateStream = BoxStream<'static, Result<IncrementalUpdate, Error>>;
 
 impl IncrementalExecutionResult {
     /// `updates` must end the execution when it is dropped.
