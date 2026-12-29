@@ -13,12 +13,13 @@ use log::warn;
 use super::executor_validator::{validate_executors, LoadedExecutors};
 use super::missing_resolver_validator::validate_no_missing_resolvers;
 use super::module_resolvers::ModuleResolvers;
-use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, NoOpCheckerExecutorFactory};
+use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
+use crate::runtime::module_loading::combined_checker::combine;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 
@@ -33,14 +34,15 @@ type NodeResolvers = IndexMap<String, Arc<dyn NodeResolverExecutor>>;
 
 /// Creates a `DispatcherRegistry`. The fields say how. By default there are no checkers, and resolvers may be missing.
 pub struct DispatcherRegistryFactory {
-    /// Asked for the checker of every field and every object type of the schema.
-    pub checker_executor_factory: Arc<dyn CheckerExecutorFactory>,
+    /// Each is asked for a checker of every field and every object type of the schema. If several have one, all of them
+    /// must allow access. Without any, nothing is checked.
+    pub checker_factories: Vec<Arc<dyn CheckerExecutorFactory>>,
     /// Whether a field or a node type with `@resolver` may have no resolver.
     pub allows_missing_resolvers: bool,
 }
 impl Default for DispatcherRegistryFactory {
     fn default() -> Self {
-        Self { checker_executor_factory: Arc::new(NoOpCheckerExecutorFactory), allows_missing_resolvers: true }
+        Self { checker_factories: Vec::new(), allows_missing_resolvers: true }
     }
 }
 impl DispatcherRegistryFactory {
@@ -121,26 +123,25 @@ impl DispatcherRegistryFactory {
         Ok(())
     }
 
-    /// The checkers that the factory has for the fields and object types of the schema, without introspection.
+    /// The checkers for the fields and object types of the schema, without introspection.
     fn checkers(&self, schema: &EngineSchema) -> Result<(FieldCheckers, TypeCheckers), Error> {
-        let factory = &self.checker_executor_factory;
         let (mut fields, mut types) = (IndexMap::default(), IndexMap::default());
         let objects = schema.schema().types.values().filter_map(|ty| ty.as_object());
         // Names that start with `__` are reserved for introspection.
         for object in objects.filter(|object| !object.name.starts_with("__")) {
             for field in object.fields.keys().filter(|field| !field.starts_with("__")) {
-                if let Some(checker) = factory.checker_executor_for_field(schema, &object.name, field)? {
+                if let Some(checker) = self.field_checker(schema, &object.name, field)? {
                     fields.insert((object.name.to_string(), field.to_string()), checker);
                 }
             }
-            if let Some(checker) = factory.checker_executor_for_type(schema, &object.name)? {
+            if let Some(checker) = self.type_checker(schema, &object.name)? {
                 types.insert(object.name.to_string(), checker);
             }
         }
         Ok((fields, types))
     }
 
-    /// Fails if the factory has a checker for an interface, a field of one, a union or a root type, or for a type that
+    /// Fails if there is a checker for an interface, a field of one, a union or a root type, or for a type that
     /// groups mutations. It would never run, or too late, but whoever wrote it relies on it.
     ///
     /// Values always have an object type, so the engine never looks for a checker of the others. The object of a root
@@ -149,7 +150,7 @@ impl DispatcherRegistryFactory {
         let schema_definition = &schema.schema().schema_definition;
         let roots = [&schema_definition.query, &schema_definition.mutation, &schema_definition.subscription];
         for root in roots.into_iter().flatten() {
-            if self.has_type_checker(schema, &root.name)? {
+            if self.type_checker(schema, &root.name)?.is_some() {
                 return Err(never_runs(&format!("the root type {}", root.name), "Check its fields instead."));
             }
         }
@@ -167,14 +168,32 @@ impl DispatcherRegistryFactory {
         Ok(())
     }
 
-    /// Whether the factory has a checker for the type.
-    fn has_type_checker(&self, schema: &EngineSchema, type_name: &str) -> Result<bool, Error> {
-        Ok(self.checker_executor_factory.checker_executor_for_type(schema, type_name)?.is_some())
+    /// The checker for a field, which has the checks of all factories.
+    fn field_checker(
+        &self,
+        schema: &EngineSchema,
+        type_name: &str,
+        field_name: &str,
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
+        let mut checkers = Vec::new();
+        for factory in &self.checker_factories {
+            checkers.extend(factory.checker_executor_for_field(schema, type_name, field_name)?);
+        }
+        Ok(combine(checkers))
+    }
+
+    /// The checker for a type, which has the checks of all factories.
+    fn type_checker(&self, schema: &EngineSchema, type_name: &str) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
+        let mut checkers = Vec::new();
+        for factory in &self.checker_factories {
+            checkers.extend(factory.checker_executor_for_type(schema, type_name)?);
+        }
+        Ok(combine(checkers))
     }
 
     /// Fails if the type groups mutations and has a checker.
     fn check_is_no_checked_namespace(&self, schema: &EngineSchema, type_name: &str) -> Result<(), Error> {
-        if !schema.is_mutation_namespace_type(type_name) || !self.has_type_checker(schema, type_name)? {
+        if !schema.is_mutation_namespace_type(type_name) || self.type_checker(schema, type_name)?.is_none() {
             return Ok(());
         }
         // The object of a type is only checked once the field has it, and its fields have started by then.
@@ -187,7 +206,7 @@ impl DispatcherRegistryFactory {
 
     /// Fails if an interface or a union has a checker. `kind` says which of them it is.
     fn check_is_unchecked(&self, schema: &EngineSchema, kind: &str, type_name: &str) -> Result<(), Error> {
-        if self.has_type_checker(schema, type_name)? {
+        if self.type_checker(schema, type_name)?.is_some() {
             return Err(never_runs(&format!("the {kind} {type_name}"), "Check its object types instead."));
         }
         Ok(())
@@ -197,7 +216,7 @@ impl DispatcherRegistryFactory {
     fn check_fields_are_unchecked(&self, schema: &EngineSchema, interface: &InterfaceType) -> Result<(), Error> {
         let name = &interface.name;
         for field in interface.fields.keys() {
-            if self.checker_executor_factory.checker_executor_for_field(schema, name, field)?.is_some() {
+            if self.field_checker(schema, name, field)?.is_some() {
                 let what = format!("the field {name}.{field} of an interface");
                 return Err(never_runs(&what, "Check the field of its object types instead."));
             }

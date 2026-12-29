@@ -757,7 +757,7 @@ impl Module {
         let builtin = if self.has_builtin_resolvers { builtin_modules(&self.schema) } else { vec![] };
         let module = ModuleResolvers::of_executors("test/module", self.fields, self.nodes);
         let factory = DispatcherRegistryFactory {
-            checker_executor_factory: Arc::new(self.checkers),
+            checker_factories: vec![Arc::new(self.checkers)],
             ..DispatcherRegistryFactory::default()
         };
         let registry = factory.create(&self.schema, &[module], &builtin)?;

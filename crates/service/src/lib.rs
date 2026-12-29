@@ -34,7 +34,6 @@
 //! ```
 //!
 //! [`CortenQL::builder`]: cortenql::CortenQL::builder
-mod access_checks;
 pub mod api;
 pub mod builder;
 pub mod cortenql;

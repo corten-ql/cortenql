@@ -5,8 +5,8 @@ use cortenql_errors::error::Error;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::json;
 
-use super::{map, schema};
-use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerType, NoOpCheckerExecutorFactory};
+use super::map;
+use crate::api::checker_executor::{CheckerExecutor, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
@@ -28,13 +28,6 @@ impl CheckerExecutor for TestExecutor {
 #[test]
 fn executors_require_no_selections_by_default() {
     assert!(TestExecutor.required_selection_sets().is_empty());
-}
-#[test]
-fn no_op_factory_has_no_checkers() {
-    let schema = schema("extend type Query { x: Int }");
-    let factory = NoOpCheckerExecutorFactory;
-    assert!(factory.checker_executor_for_field(&schema, "Query", "x").unwrap().is_none());
-    assert!(factory.checker_executor_for_type(&schema, "Query").unwrap().is_none());
 }
 
 struct TestDirectives;

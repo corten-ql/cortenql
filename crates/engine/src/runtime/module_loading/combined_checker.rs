@@ -1,48 +1,18 @@
-//! [`CombinedCheckers`]: the access checks of several factories in one service.
+//! [`combine`]: several access checks for the same field or type become one.
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_engine::api::checker_executor::{
-    CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType,
-};
-use cortenql_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
-use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
-use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
-use cortenql_engine::api::engine_schema::EngineSchema;
-use cortenql_engine::api::JsonMap;
 use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 
-/// Has the checks of all these factories. Where several have one, all of them must allow access.
-pub(crate) struct CombinedCheckers(pub(crate) Vec<Arc<dyn CheckerExecutorFactory>>);
-impl CheckerExecutorFactory for CombinedCheckers {
-    fn checker_executor_for_field(
-        &self,
-        schema: &EngineSchema,
-        type_name: &str,
-        field_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
-        let mut checkers = Vec::new();
-        for factory in &self.0 {
-            checkers.extend(factory.checker_executor_for_field(schema, type_name, field_name)?);
-        }
-        Ok(combine(checkers))
-    }
-    fn checker_executor_for_type(
-        &self,
-        schema: &EngineSchema,
-        type_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
-        let mut checkers = Vec::new();
-        for factory in &self.0 {
-            checkers.extend(factory.checker_executor_for_type(schema, type_name)?);
-        }
-        Ok(combine(checkers))
-    }
-}
+use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
+use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use crate::api::engine_execution_context::EngineExecutionContext;
+use crate::api::engine_object_data::SyncEngineObjectData;
+use crate::api::JsonMap;
 
-/// One checker for all of these. `None` if there are none, which means that nothing is checked.
-fn combine(mut checkers: Vec<Arc<dyn CheckerExecutor>>) -> Option<Arc<dyn CheckerExecutor>> {
+/// One checker for all of these, which must all allow access. `None` if there are none: then nothing is checked.
+pub(super) fn combine(mut checkers: Vec<Arc<dyn CheckerExecutor>>) -> Option<Arc<dyn CheckerExecutor>> {
     if checkers.len() < 2 {
         return checkers.pop();
     }
