@@ -450,10 +450,6 @@ fn complete_plain_list(
         // Nothing was started for the items if they looked right.
         fetch_plain_list(parameters, field, list)?;
     }
-    if list.is_answered_for_another(field) {
-        // Then maybe nobody has fetched the items for this one.
-        fetch_plain_list(parameters, field, list)?;
-    }
     if let Some(answer) = list.answer_of(field) {
         let (field, parameters, list) = (field.clone(), parameters.clone(), list.clone());
         return answer.is_known().and_then(move |()| {

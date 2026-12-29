@@ -833,10 +833,6 @@ impl PlainList {
     pub fn answer_of(&self, field: &Arc<CollectedField>) -> Option<Arc<Answer>> {
         self.answer.get().filter(|answer| Arc::ptr_eq(&answer.field, field)).cloned()
     }
-    /// Whether the list is answered in one step, but for other selections than those of this field.
-    pub fn is_answered_for_another(&self, field: &Arc<CollectedField>) -> bool {
-        self.answer.get().is_some() && self.answer_of(field).is_none()
-    }
     /// The number of items.
     pub fn len(&self) -> usize {
         self.items.len()
