@@ -1,11 +1,11 @@
 //! The scalars CortenQL supports and how their values are converted.
 //!
-//! Kotlin coerces to Java objects. Here coerced values stay [`serde_json::Value`]s: `Date`, `DateTime` and
+//! Coerced values stay [`serde_json::Value`]s: `Date`, `DateTime` and
 //! `Time` are checked strings, and numbers keep all their digits.
 //!
 //! Each scalar is a [`ScalarType`] static, found by name with [`scalar_type`]. `values_resolver` calls the
 //! conversions when it coerces arguments and variables, and `temporal` parses the date and time formats.
-//! Failures are [`CoercionError`]s whose messages follow graphql-java.
+//! Failures are [`CoercionError`]s, whose messages name values as GraphQL and JSON do.
 use std::fmt;
 
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
@@ -34,7 +34,7 @@ pub enum CoercionStage {
 pub struct CoercionError {
     /// Which conversion failed.
     pub stage: CoercionStage,
-    /// The message, worded as graphql-java words it.
+    /// What is wrong, for the client.
     pub message: String,
 }
 impl fmt::Display for CoercionError {
@@ -142,28 +142,22 @@ pub fn scalar_type(name: &str) -> &'static ScalarType {
 pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonValue, Error> {
     let stage = CoercionStage::ParseLiteral;
     let Value::Enum(value) = input else {
-        let actual = ast_type_name(input);
-        return fail(stage, format!("Expected an AST type of 'EnumValue' but it was a '{actual}'"));
+        return fail(stage, format!("Expected an enum value, but it was {}", kind_of_literal(input)));
     };
     if !definition.values.contains_key(value) {
-        let name = &definition.name;
-        return fail(
-            stage,
-            format!("Literal value not in allowable values for enum '{name}' - '{}'", literal_text(input)),
-        );
+        return fail(stage, format!("'{value}' is not a value of the enum '{}'", definition.name));
     }
     Ok(value.as_str().into())
 }
 
 /// The internal value of an enum value from outside, such as that of a variable. Not for null.
 ///
-/// The input is taken as text, so a number or boolean is looked up by how it prints. Fails with a
-/// [`CoercionError`] at the `ParseValue` stage when the enum has no value of that name.
+/// Fails with a [`CoercionError`] at the `ParseValue` stage when the enum has no value of that name.
 /// graphql-java: `GraphQLEnumType.parseValue`.
 pub fn parse_enum_value(definition: &EnumType, input: &JsonValue) -> Result<JsonValue, Error> {
-    let value = java_string(input);
+    let value = value_text(input);
     if !definition.values.contains_key(value.as_str()) {
-        let message = format!("Invalid input for enum '{}'. No value found for name '{value}'", definition.name);
+        let message = format!("'{value}' is not a value of the enum '{}'", definition.name);
         return fail(CoercionStage::ParseValue, message);
     }
     Ok(value.into())
@@ -179,7 +173,7 @@ impl ScalarType {
     pub fn serialize(&self, input: &JsonValue) -> Result<JsonValue, Error> {
         let stage = CoercionStage::Serialize;
         match self.kind {
-            Kind::String | Kind::Id => Ok(java_string(input).into()),
+            Kind::String | Kind::Id => Ok(value_text(input).into()),
             Kind::Date => date(input, stage).map(|date| date.to_string().into()),
             Kind::DateTime => date_time(input, stage).map(|date_time| format_date_time(&date_time).into()),
             Kind::Time => time(input, stage).map(|(time, offset)| format_time(&time, &offset).into()),
@@ -196,8 +190,7 @@ impl ScalarType {
     /// the `ParseValue` stage when the value does not fit, and always for `BackingData`.
     pub fn parse_value(&self, input: &JsonValue) -> Result<JsonValue, Error> {
         let stage = CoercionStage::ParseValue;
-        let expected =
-            |what: &str| fail(stage, format!("Expected a {what} input, but it was a '{}'", type_name(input)));
+        let expected = |what: &str| fail(stage, format!("Expected {what}, but it was {}", kind_of(input)));
         match self.kind {
             Kind::Int if !input.is_number() => self.mismatch(input, stage),
             Kind::Int => {
@@ -208,11 +201,11 @@ impl ScalarType {
                     Err(_) => fail(stage, out_of_int_range(&integer)),
                 }
             }
-            Kind::Float if !input.is_number() => expected("Number"),
-            Kind::String if !input.is_string() => expected("String"),
-            Kind::Boolean if !input.is_boolean() => expected("Boolean"),
+            Kind::Float if !input.is_number() => expected("a number"),
+            Kind::String if !input.is_string() => expected("a string"),
+            Kind::Boolean if !input.is_boolean() => expected("a boolean"),
             Kind::String => Ok(input.clone()),
-            Kind::Id => Ok(java_string(input).into()),
+            Kind::Id => Ok(value_text(input).into()),
             Kind::Date => date(input, stage).map(|date| date.to_string().into()),
             Kind::DateTime => date_time(input, stage).map(|_| input.clone()),
             Kind::Time => time(input, stage).map(|_| input.clone()),
@@ -228,9 +221,7 @@ impl ScalarType {
     /// of range, and always for `BackingData`.
     pub fn parse_literal(&self, input: &Value, variables: &Map<String, JsonValue>) -> Result<JsonValue, Error> {
         let stage = CoercionStage::ParseLiteral;
-        let actual = ast_type_name(input);
-        let expected = |what: &str| fail(stage, format!("Expected AST type {what} but was '{actual}'."));
-        let built_in = |what: &str| fail(stage, format!("Expected an AST type of {what} but it was a '{actual}'"));
+        let expected = |what: &str| fail(stage, format!("Expected {what}, but it was {}", kind_of_literal(input)));
         match (self.kind, input) {
             (Kind::Json, _) => Ok(json_literal(input, variables)),
             (Kind::BackingData, _) => self.unsupported("parseLiteral", stage),
@@ -239,20 +230,20 @@ impl ScalarType {
                 Ok(value) => Ok(value.into()),
                 Err(_) => fail(stage, out_of_int_range(int.as_str())),
             },
-            (Kind::Int, _) => built_in("'IntValue'"),
+            (Kind::Int, _) => expected("an integer"),
             (Kind::Float, Value::Int(_) | Value::Float(_)) => match input.to_f64().and_then(Number::from_f64) {
                 Some(number) => Ok(number.into()),
                 None => fail(stage, "Expected value to be in the Float range".to_owned()),
             },
-            (Kind::Float, _) => built_in("'IntValue' or 'FloatValue'"),
+            (Kind::Float, _) => expected("an integer or a decimal number"),
             (Kind::String | Kind::Id, Value::String(text)) => Ok(text.as_str().into()),
-            (Kind::String, _) => built_in("'StringValue'"),
+            (Kind::String, _) => expected("a string"),
             (Kind::Boolean, Value::Boolean(value)) => Ok((*value).into()),
-            (Kind::Boolean, _) => built_in("'BooleanValue'"),
-            // graphql-java keeps the integer as a `BigInteger`, which has no negative zero. `-0` is the only other
+            (Kind::Boolean, _) => expected("a boolean"),
+            // An ID that is a number has no negative zero. `-0` is the only other
             // way to write an integer that the syntax allows.
             (Kind::Id, Value::Int(int)) => Ok(if int.as_str() == "-0" { "0" } else { int.as_str() }.into()),
-            (Kind::Id, _) => built_in("'IntValue' or 'StringValue'"),
+            (Kind::Id, _) => expected("an integer or a string"),
 
             (Kind::Date | Kind::DateTime | Kind::Time, Value::String(text)) => {
                 let text = JsonValue::from(text.as_str());
@@ -262,7 +253,7 @@ impl ScalarType {
                     _ => time(&text, stage).map(|_| text),
                 }
             }
-            (Kind::Date | Kind::DateTime | Kind::Time, _) => expected("'StringValue'"),
+            (Kind::Date | Kind::DateTime | Kind::Time, _) => expected("a string"),
 
             (Kind::Long, Value::String(text)) => match text.parse::<i64>() {
                 Ok(value) => Ok(value.into()),
@@ -278,8 +269,8 @@ impl ScalarType {
                     }
                 }
             }
-            (Kind::Long, _) => expected("'IntValue' or 'StringValue'"),
-            (Kind::Short | Kind::Byte, _) => expected("'IntValue'"),
+            (Kind::Long, _) => expected("an integer or a string"),
+            (Kind::Short | Kind::Byte, _) => expected("an integer"),
 
             (Kind::BigInteger | Kind::BigDecimal, Value::String(_) | Value::Int(_) | Value::Float(_)) => {
                 let text = match input {
@@ -291,13 +282,10 @@ impl ScalarType {
                 let number = if self.kind == Kind::BigInteger { exact_integer(text) } else { decimal(text) };
                 match number.and_then(|text| text.parse::<Number>().ok()) {
                     Some(number) => Ok(number.into()),
-                    None => fail(
-                        stage,
-                        format!("Unable to turn AST input into a '{}' : '{}'", self.name, literal_text(input)),
-                    ),
+                    None => fail(stage, format!("'{text}' cannot be converted to type '{}'", self.name)),
                 }
             }
-            (Kind::BigInteger | Kind::BigDecimal, _) => expected("'IntValue', 'StringValue' or 'FloatValue'"),
+            (Kind::BigInteger | Kind::BigDecimal, _) => expected("an integer, a decimal number or a string"),
         }
     }
 
@@ -309,8 +297,8 @@ impl ScalarType {
         let stage = CoercionStage::Serialize;
         Ok(Node::new(match self.kind {
             // Upstream does not check the text of a DateTime here.
-            Kind::String | Kind::Id | Kind::DateTime => Value::String(java_string(input)),
-            Kind::Date | Kind::Time => Value::String(java_string(&self.serialize(input)?)),
+            Kind::String | Kind::Id | Kind::DateTime => Value::String(value_text(input)),
+            Kind::Date | Kind::Time => Value::String(value_text(&self.serialize(input)?)),
             Kind::Json => return Ok(json_to_literal(input)),
             Kind::BackingData => return self.unsupported("valueToLiteral", stage),
             _ => match self.convert(input, stage)? {
@@ -368,17 +356,10 @@ impl ScalarType {
         }
     }
 
-    /// The error for an input of the wrong type, worded differently for built-in and CortenQL scalars.
+    /// The error for an input that cannot be converted to this scalar.
     fn mismatch<T>(&self, input: &JsonValue, stage: CoercionStage) -> Result<T, Error> {
-        let (name, actual) = (self.name, type_name(input));
-        fail(
-            stage,
-            if BUILT_IN_SCALARS.contains(&self) {
-                format!("Expected a value that can be converted to type '{name}' but it was a '{actual}'")
-            } else {
-                format!("Expected type '{name}' but was '{actual}'.")
-            },
-        )
+        let (name, actual) = (self.name, kind_of(input));
+        fail(stage, format!("Expected a value that can be converted to type '{name}', but it was {actual}"))
     }
 
     /// The error for a conversion that `BackingData` does not have.
@@ -459,7 +440,7 @@ fn float_literal(text: &str) -> Value {
     Value::Float(FloatValue::new_parsed(&format!("{text}{suffix}")))
 }
 
-/// What Java would pass to `BigDecimal(input.toString())`.
+/// The text of a number, or of a string that may have one. `None` for other values.
 fn number_text(input: &JsonValue) -> Option<String> {
     match input {
         JsonValue::Number(number) => Some(number.to_string()),
@@ -477,7 +458,7 @@ struct Decimal<'a> {
 }
 
 impl<'a> Decimal<'a> {
-    /// Accepts what `java.math.BigDecimal(String)` does.
+    /// Reads `text`, such as `-1.50e3`. Digits can be missing on one side of the point.
     fn parse(text: &'a str) -> Option<Self> {
         let is_digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
         let (negative, unsigned) = match text.as_bytes().first()? {
@@ -555,7 +536,7 @@ fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<DateTime<FixedOf
 fn text_of(input: &JsonValue, stage: CoercionStage) -> Result<&str, Error> {
     match input {
         JsonValue::String(text) => Ok(text),
-        _ => fail(stage, format!("Expected a 'String' but was '{}'.", type_name(input))),
+        _ => fail(stage, format!("Expected a string, but it was {}", kind_of(input))),
     }
 }
 
@@ -564,136 +545,44 @@ fn wrong_form<T>(stage: CoercionStage, text: &str, what: &str, example: &str) ->
     fail(stage, format!("'{text}' is not a valid {what}, such as '{example}'"))
 }
 
-// ---- Java names and strings ----
+// ---- Names and texts of values ----
 
-/// The simple name of the Java class this value would have.
-pub(crate) fn type_name(input: &JsonValue) -> &'static str {
+/// What kind of JSON value this is, for messages.
+pub(crate) fn kind_of(input: &JsonValue) -> &'static str {
     match input {
         JsonValue::Null => "null",
-        JsonValue::Bool(_) => "Boolean",
-        JsonValue::String(_) => "String",
-        JsonValue::Array(_) => "ArrayList",
-        JsonValue::Object(_) => "LinkedHashMap",
-        JsonValue::Number(number) => {
-            let text = number.to_string();
-            if text.contains(['.', 'e', 'E']) {
-                "Double"
-            } else if text.parse::<i32>().is_ok() {
-                "Integer"
-            } else if text.parse::<i64>().is_ok() {
-                "Long"
-            } else {
-                "BigInteger"
-            }
-        }
+        JsonValue::Bool(_) => "a boolean",
+        JsonValue::String(_) => "a string",
+        JsonValue::Number(_) => "a number",
+        JsonValue::Array(_) => "a list",
+        JsonValue::Object(_) => "an object",
     }
 }
 
-/// The name graphql-java has for this kind of literal, for messages.
-fn ast_type_name(input: &Value) -> &'static str {
+/// What kind of literal this is, for messages.
+fn kind_of_literal(input: &Value) -> &'static str {
     match input {
-        Value::Null => "NullValue",
-        Value::Enum(_) => "EnumValue",
-        Value::Variable(_) => "VariableReference",
-        Value::String(_) => "StringValue",
-        Value::Float(_) => "FloatValue",
-        Value::Int(_) => "IntValue",
-        Value::Boolean(_) => "BooleanValue",
-        Value::List(_) => "ArrayValue",
-        Value::Object(_) => "ObjectValue",
+        Value::Null => "null",
+        Value::Enum(_) => "an enum value",
+        Value::Variable(_) => "a variable",
+        Value::String(_) => "a string",
+        Value::Float(_) => "a decimal number",
+        Value::Int(_) => "an integer",
+        Value::Boolean(_) => "a boolean",
+        Value::List(_) => "a list",
+        Value::Object(_) => "an object",
     }
 }
 
-/// The text of a value as error messages and the `String` and `ID` scalars show it.
-///
-/// Strings are not quoted, lists print as `[a, b]`, objects as `{key=value}`, and very small or large
-/// doubles in the form `1.0E7`. This is what Java's `toString()` gives for the same value.
-pub fn java_string(input: &JsonValue) -> String {
-    let join = |parts: Vec<String>| parts.join(", ");
+/// The text of a value as the `String` and `ID` scalars give it: a string as it is, and anything else as JSON.
+pub fn value_text(input: &JsonValue) -> String {
     match input {
         JsonValue::String(text) => text.clone(),
-        JsonValue::Number(number) => java_number(&number.to_string()),
-        JsonValue::Array(values) => format!("[{}]", join(values.iter().map(java_string).collect())),
-        JsonValue::Object(fields) => {
-            format!("{{{}}}", join(fields.iter().map(|(k, v)| format!("{k}={}", java_string(v))).collect()))
-        }
         _ => input.to_string(),
     }
 }
 
-/// Doubles below 0.001 and from ten million up are written as `1.0E7`. Other numbers are unchanged.
-fn java_number(text: &str) -> String {
-    let Some(double) = text.parse::<f64>().ok().filter(|_| text.contains(['.', 'e', 'E'])) else {
-        return text.to_owned();
-    };
-    let is_double = Number::from_f64(double).is_some_and(|number| number.to_string() == text);
-    if !is_double || double == 0.0 || (1e-3..1e7).contains(&double.abs()) {
-        return text.to_owned();
-    }
-    let scientific = format!("{double:e}");
-    let (digits, exponent) = scientific.split_once('e').expect("formatted with an exponent");
-    let point = if digits.contains('.') { "" } else { ".0" };
-    format!("{digits}{point}E{exponent}")
-}
-
-/// The text of a float literal as Java's `BigDecimal.toString` prints it, which graphql-java's `FloatValue` holds:
-/// `1e-2` becomes `0.01`, and `1e-400` becomes `1E-400`.
-fn java_big_decimal(text: &str) -> String {
-    let (negative, text) = text.strip_prefix('-').map_or((false, text), |rest| (true, rest));
-    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
-    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let Ok(exponent) = exponent.parse::<i64>() else { return text.to_owned() };
-    let digits = format!("{integer}{fraction}");
-    let digits = match digits.trim_start_matches('0') {
-        "" => "0",
-        digits => digits,
-    };
-    // The exponent can be the smallest `i64`, so the difference needs more room.
-    let scale = fraction.len() as i128 - i128::from(exponent);
-    let adjusted = digits.len() as i128 - 1 - scale;
-    let body = if scale >= 0 && adjusted >= -6 {
-        let scale = scale as usize;
-        if scale == 0 {
-            digits.to_owned()
-        } else if digits.len() > scale {
-            format!("{}.{}", &digits[..digits.len() - scale], &digits[digits.len() - scale..])
-        } else {
-            format!("0.{}{digits}", "0".repeat(scale - digits.len()))
-        }
-    } else {
-        let (first, rest) = digits.split_at(1);
-        let point = if rest.is_empty() { String::new() } else { format!(".{rest}") };
-        let sign = if adjusted > 0 { "+" } else { "" };
-        let exponent = if adjusted == 0 { String::new() } else { format!("E{sign}{adjusted}") };
-        format!("{first}{point}{exponent}")
-    };
-    if negative && digits != "0" {
-        format!("-{body}")
-    } else {
-        body
-    }
-}
-
-/// A literal as it appears in the messages of graphql-java.
+/// A literal as it is written in a document, on one line.
 pub(crate) fn literal_text(value: &Value) -> String {
-    match value {
-        Value::Null => "NullValue{}".into(),
-        Value::Enum(name) => format!("EnumValue{{name='{name}'}}"),
-        Value::Variable(name) => format!("VariableReference{{name='{name}'}}"),
-        Value::String(text) => format!("StringValue{{value='{text}'}}"),
-        Value::Int(int) => format!("IntValue{{value={int}}}"),
-        Value::Float(float) => format!("FloatValue{{value={}}}", java_big_decimal(float.as_str())),
-        Value::Boolean(value) => format!("BooleanValue{{value={value}}}"),
-        Value::List(items) => {
-            let items: Vec<String> = items.iter().map(|item| literal_text(item)).collect();
-            format!("ArrayValue{{values=[{}]}}", items.join(", "))
-        }
-        Value::Object(fields) => {
-            let field = |(name, value): &(Name, Node<Value>)| {
-                format!("ObjectField{{name='{name}', value={}}}", literal_text(value))
-            };
-            let fields: Vec<String> = fields.iter().map(field).collect();
-            format!("ObjectValue{{objectFields=[{}]}}", fields.join(", "))
-        }
-    }
+    value.serialize().no_indent().to_string()
 }

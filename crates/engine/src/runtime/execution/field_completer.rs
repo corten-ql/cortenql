@@ -15,7 +15,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{OperationType, Type};
 use apollo_compiler::schema::{EnumType, ExtendedType};
 use cortenql_errors::error::{Error, InvalidArgumentError};
-use cortenql_graphql::scalars::{java_string, scalar_type, CoercionError, CoercionStage};
+use cortenql_graphql::scalars::{scalar_type, value_text, CoercionError, CoercionStage};
 use serde_json::Value as JsonValue;
 
 use crate::api::engine_value::EngineValue;
@@ -548,7 +548,7 @@ fn complete_enum(definition: &EnumType, value: JsonValue) -> Outcome<JsonValue> 
             Err(InvalidArgumentError(message).into())
         }
         other => {
-            let (name, value) = (&definition.name, java_string(other));
+            let (name, value) = (&definition.name, value_text(other));
             let message = format!("Invalid input for enum '{name}'. Unknown value '{value}'");
             Err(CoercionError { stage: CoercionStage::Serialize, message }.into())
         }

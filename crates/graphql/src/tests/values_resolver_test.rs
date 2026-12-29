@@ -75,8 +75,8 @@ fn missing_values() {
 #[test]
 fn enums() {
     let message = |color: &str| coerce(&format!("required: 1, color: {color}"), json!({})).unwrap_err().to_string();
-    assert_eq!("Expected an AST type of 'EnumValue' but it was a 'StringValue'", message(r#""RED""#));
-    assert!(message("BLUE").starts_with("Literal value not in allowable values for enum 'Color' - "));
+    assert_eq!("Expected an enum value, but it was a string", message(r#""RED""#));
+    assert_eq!("'BLUE' is not a value of the enum 'Color'", message("BLUE"));
 }
 
 #[test]
@@ -148,15 +148,11 @@ fn invalid_variables() {
         ("$v: [Int!]", json!({ "v": [null] }), "Coerced Null value for NonNull type 'Int!'"),
         ("$v: Point", json!({ "v": {} }), "Field 'x' has coerced Null value for NonNull type 'Int!'"),
         ("$v: Point", json!({ "v": { "x": null } }), "Field 'x' has coerced Null value for NonNull type 'Int!'"),
-        (
-            "$v: Point",
-            json!({ "v": "x" }),
-            "Expected type 'Map' but was 'String'. Variables for input objects must be an instance of type 'Map'.",
-        ),
-        ("$v: Color", json!({ "v": "BLUE" }), "Invalid input for enum 'Color'. No value found for name 'BLUE'"),
-        ("$v: String", json!({ "v": 1 }), "Expected a String input, but it was a 'Integer'"),
-        ("$v: Boolean", json!({ "v": "true" }), "Expected a Boolean input, but it was a 'String'"),
-        ("$v: Float", json!({ "v": "1.2" }), "Expected a Number input, but it was a 'String'"),
+        ("$v: Point", json!({ "v": "x" }), "Expected an object for type 'Point', but it was a string"),
+        ("$v: Color", json!({ "v": "BLUE" }), "'BLUE' is not a value of the enum 'Color'"),
+        ("$v: String", json!({ "v": 1 }), "Expected a string, but it was a number"),
+        ("$v: Boolean", json!({ "v": "true" }), "Expected a boolean, but it was a string"),
+        ("$v: Float", json!({ "v": "1.2" }), "Expected a number, but it was a string"),
     ] {
         let error = coerce_variables(definitions, raw).unwrap_err();
         assert!(error.is::<InvalidVariableError>(), "{definitions}");

@@ -73,7 +73,7 @@ UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 # mutation Q0($v0: ID) {¶  a }
 UnusedVariable||1:13|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q0 { b(x: [], y: "x") }
-WrongType|b|1:14|Validation error (WrongType@[b]) : argument 'x' with value 'ArrayValue{values=[]}' is not a valid 'Int' - Expected an AST type of 'IntValue' but it was a 'ArrayValue'
+WrongType|b|1:14|Validation error (WrongType@[b]) : argument 'x' with value '[]' is not a valid 'Int' - Expected an integer, but it was a list
 # {¶  one(o: {b: null, a: 1}) }
 WrongType|one|2:7|Validation error (WrongType@[one]) : Exactly one key must be specified for OneOf type 'One'.
 # query($v0: Int! = 0) { nope }
@@ -83,7 +83,7 @@ UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 FieldUndefined|nope|1:25|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q { k: one(o: "") @rep }
-WrongType|one|1:18|Validation error (WrongType@[one]) : argument 'o' with value 'StringValue{value=''}' must be an object type
+WrongType|one|1:18|Validation error (WrongType@[one]) : argument 'o' with value '""' must be an object type
 # query($v0: Boolean) {¶  nope }
 FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -110,12 +110,12 @@ MissingFieldArgument|dog|2:3|Validation error (MissingFieldArgument@[dog]) : Mis
 # query Q { name: nope¶b(x: null) }
 FieldUndefined|nope|1:11|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 NullValueForNonNullArgument|b|2:1|Validation error (NullValueForNonNullArgument@[b]) : Null value for non-null field argument 'x'
-WrongType|b|2:3|Validation error (WrongType@[b]) : argument 'x' with value 'NullValue{}' must not be null
+WrongType|b|2:3|Validation error (WrongType@[b]) : argument 'x' with value 'null' must not be null
 # query Q0($v0: In) {¶  list nope }
 FieldUndefined|nope|2:8|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query { req(i: {r: [null [1]]}) }
-WrongType|req|1:13|Validation error (WrongType@[req]) : argument 'i.r' with value 'ArrayValue{values=[NullValue{}, ArrayValue{values=[IntValue{value=1}]}]}' is not a valid 'Int' - Expected an AST type of 'IntValue' but it was a 'ArrayValue'
+WrongType|req|1:13|Validation error (WrongType@[req]) : argument 'i.r' with value '[null, [1]]' is not a valid 'Int' - Expected an integer, but it was a list
 # mutation { a(nope: 99999999999) }
 UnknownArgument|a|1:14|Validation error (UnknownArgument@[a]) : Unknown field argument 'nope'
 # {¶  ... on Color { __typename } }
@@ -137,7 +137,7 @@ LoneAnonymousOperationViolation||2:1|Validation error (LoneAnonymousOperationVio
 SubselectionNotAllowed|one|2:3|Validation error (SubselectionNotAllowed@[one]) : Subselection not allowed on leaf type 'Int' of field 'one'
 # query Q { flt(b: null), b(x: -5) }
 NullValueForNonNullArgument|flt|1:11|Validation error (NullValueForNonNullArgument@[flt]) : Null value for non-null field argument 'b'
-WrongType|flt|1:15|Validation error (WrongType@[flt]) : argument 'b' with value 'NullValue{}' must not be null
+WrongType|flt|1:15|Validation error (WrongType@[flt]) : argument 'b' with value 'null' must not be null
 # subscription { b(x: 99999999999) }
 UnknownArgument|b|1:18|Validation error (UnknownArgument@[b]) : Unknown field argument 'x'
 # query { list¶__typename(nope: 0) }
@@ -153,7 +153,7 @@ NonInputTypeOnVariable||1:7|Validation error (NonInputTypeOnVariable) : Input va
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q($v0: Int!) {¶  req(i: null) }
 NullValueForNonNullArgument|req|2:3|Validation error (NullValueForNonNullArgument@[req]) : Null value for non-null field argument 'i'
-WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i' with value 'NullValue{}' must not be null
+WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i' with value 'null' must not be null
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q0 {¶  one(nope: 99999999999) }
 UnknownArgument|one|2:7|Validation error (UnknownArgument@[one]) : Unknown field argument 'nope'
@@ -214,7 +214,7 @@ SubselectionRequired|cd/friend|3:3|Validation error (SubselectionRequired@[cd/fr
 SubscriptionIntrospectionRootField||1:31|Validation error (SubscriptionIntrospectionRootField) : Subscription operation 'Q' root field '__typename' cannot be an introspection field
 UnusedVariable||1:16|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q0($v0: [Pet] = false) {¶  l: nope }
-BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'BooleanValue{value=false}' for type '[Pet]'
+BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'false' for type '[Pet]'
 NonInputTypeOnVariable||1:10|Validation error (NonInputTypeOnVariable) : Input variable 'v0' type 'Pet' is not an input type
 FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -230,7 +230,7 @@ UnusedVariable||1:25|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q0($v0: Color) {¶  req(i: {r: $v0}) }
 VariableTypeMismatch|req|2:14|Validation error (VariableTypeMismatch@[req]) : Variable 'v0' of type 'Color' used in position expecting type 'Int!'
 # query($v0: One = {}, $v1: String) {¶  one }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[]}' for type 'One'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '{}' for type 'One'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q0($v0: In) {¶  flt(f: $v0, b: $v0) }
@@ -265,7 +265,7 @@ UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # query($v0: [Int!]) {¶  node(id: $v0) { id } }
 VariableTypeMismatch|node|2:12|Validation error (VariableTypeMismatch@[node]) : Variable 'v0' of type '[Int!]' used in position expecting type 'ID!'
 # query Q($v0: Boolean!, $v1: [Pet] = -5) { a }
-BadValueForDefaultArg||1:24|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=-5}' for type '[Pet]'
+BadValueForDefaultArg||1:24|Validation error (BadValueForDefaultArg) : Bad default value '-5' for type '[Pet]'
 NonInputTypeOnVariable||1:24|Validation error (NonInputTypeOnVariable) : Input variable 'v1' type 'Pet' is not an input type
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:24|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -281,7 +281,7 @@ UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 MisplacedDirective||1:19|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
 VariableTypeMismatch||1:29|Validation error (VariableTypeMismatch) : Variable 'v0' of type 'In!' used in position expecting type 'Boolean!'
 # mutation Q0($v0: One = {}) @everywhere {¶  a }
-BadValueForDefaultArg||1:13|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[]}' for type 'One'
+BadValueForDefaultArg||1:13|Validation error (BadValueForDefaultArg) : Bad default value '{}' for type 'One'
 UnusedVariable||1:13|Validation error (UnusedVariable) : Unused variable 'v0'
 # mutation {¶  l: dog {¶  x } }¶query Q { list }
 MissingFieldArgument|dog|2:3|Validation error (MissingFieldArgument@[dog]) : Missing field argument 'name'
@@ -317,10 +317,10 @@ VariableTypeMismatch|flt|1:28|Validation error (VariableTypeMismatch@[flt]) : Va
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Dog'
 # query($v0: ID!) { flt(f: -0.25, b: null) @rep }
 NullValueForNonNullArgument|flt|1:19|Validation error (NullValueForNonNullArgument@[flt]) : Null value for non-null field argument 'b'
-WrongType|flt|1:33|Validation error (WrongType@[flt]) : argument 'b' with value 'NullValue{}' must not be null
+WrongType|flt|1:33|Validation error (WrongType@[flt]) : argument 'b' with value 'null' must not be null
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # mutation Q($v0: [In!], $v1: Boolean! = 0) { a }
-BadValueForDefaultArg||1:24|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=0}' for type 'Boolean!'
+BadValueForDefaultArg||1:24|Validation error (BadValueForDefaultArg) : Bad default value '0' for type 'Boolean!'
 UnusedVariable||1:12|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:24|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q($v1: Nope) {¶  ... on Query { k: one } }
@@ -340,7 +340,7 @@ InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment canno
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query {¶  nope¶one(o: {b: "", a: 99999999999}) }
 FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
-WrongType|one|3:5|Validation error (WrongType@[one]) : argument 'o.a' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|one|3:5|Validation error (WrongType@[one]) : argument 'o.a' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 # query Q0 {¶  ... on Person { ... { name, id } } }
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Person'
 # query Q($v0: Dog, $v1: Boolean!) {¶  __typename }
@@ -372,10 +372,10 @@ NonInputTypeOnVariable||1:14|Validation error (NonInputTypeOnVariable) : Input v
 UnusedVariable||1:14|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:24|Validation error (UnusedVariable) : Unused variable 'v1'
 # query($v0: Int) {¶  b(x: 99999999999, nope: $v0) }
-WrongType|b|2:5|Validation error (WrongType@[b]) : argument 'x' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|b|2:5|Validation error (WrongType@[b]) : argument 'x' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnknownArgument|b|2:21|Validation error (UnknownArgument@[b]) : Unknown field argument 'nope'
 # query($v1: [Int] = [99999999999 1]) { __typename }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[IntValue{value=99999999999}, IntValue{value=1}]}' for type '[Int]'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '[99999999999, 1]' for type '[Int]'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q0 {¶  ...F0 }¶fragment F0 on Dog {¶  name }
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Dog'
@@ -384,7 +384,7 @@ NonInputTypeOnVariable||1:24|Validation error (NonInputTypeOnVariable) : Input v
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:24|Validation error (UnusedVariable) : Unused variable 'v1'
 # query($v0: One = {}, $v1: Int! = 1) @defer { nope }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[]}' for type 'One'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '{}' for type 'One'
 MisplacedDirective||1:37|Validation error (MisplacedDirective) : Directive 'defer' not allowed here
 FieldUndefined|nope|1:46|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -393,7 +393,7 @@ UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
 DuplicateArgumentNames|b|2:3|Validation error (DuplicateArgumentNames@[b]) : There can be only one argument named 'x'
 SubselectionNotAllowed|a|3:1|Validation error (SubselectionNotAllowed@[a]) : Subselection not allowed on leaf type 'Int' of field 'a'
 # query Q0($v0: String = "a b") { b(x: 99999999999) }
-WrongType|b|1:35|Validation error (WrongType@[b]) : argument 'x' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|b|1:35|Validation error (WrongType@[b]) : argument 'x' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query($v0: Nope) @onField(req: "it's {0}") { list }
 UnknownType||1:12|Validation error (UnknownType) : Unknown type 'Nope'
@@ -401,11 +401,11 @@ MisplacedDirective||1:18|Validation error (MisplacedDirective) : Directive 'onFi
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # mutation Q($v0: Boolean!) @rep(n: 99999999999) { a }
 MisplacedDirective||1:27|Validation error (MisplacedDirective) : Directive 'rep' not allowed here
-WrongType||1:32|Validation error (WrongType) : argument 'n' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType||1:32|Validation error (WrongType) : argument 'n' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnusedVariable||1:12|Validation error (UnusedVariable) : Unused variable 'v0'
 # query($v0: Float, $v1: [[Int!]!]) {¶  req(i: null) }
 NullValueForNonNullArgument|req|2:3|Validation error (NullValueForNonNullArgument@[req]) : Null value for non-null field argument 'i'
-WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i' with value 'NullValue{}' must not be null
+WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i' with value 'null' must not be null
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:19|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q0($v0: Int = -5) @defer(if: true) { b(x: 1) }
@@ -473,7 +473,7 @@ UnusedVariable||1:33|Validation error (UnusedVariable) : Unused variable 'v1'
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Cat'
 FragmentCycle|F0|4:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 # query($v0: Int! = 99999999999, $v1: Boolean) {¶  one }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=99999999999}' for type 'Int!'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '99999999999' for type 'Int!'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:32|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q($v0: One) { one one @onField(a: $v0, a: $v0) }
@@ -502,7 +502,7 @@ SubselectionRequired|dog|1:24|Validation error (SubselectionRequired@[dog]) : Su
 MissingFieldArgument|dog|1:24|Validation error (MissingFieldArgument@[dog]) : Missing field argument 'name'
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q($v0: [Pet] = -5, $v1: One, $v2: String!) { dog }
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=-5}' for type '[Pet]'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value '-5' for type '[Pet]'
 NonInputTypeOnVariable||1:9|Validation error (NonInputTypeOnVariable) : Input variable 'v0' type 'Pet' is not an input type
 SubselectionRequired|dog|1:52|Validation error (SubselectionRequired@[dog]) : Subselection required for type 'Dog' of field 'dog'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -514,7 +514,7 @@ UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:35|Validation error (UnusedVariable) : Unused variable 'v2'
 # mutation($v0: Boolean! = null) @onField(req: "a b") { a }
-BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'NullValue{}' for type 'Boolean!'
+BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'null' for type 'Boolean!'
 MisplacedDirective||1:32|Validation error (MisplacedDirective) : Directive 'onField' not allowed here
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # subscription Q($v0: String! = "") { b(x: $v0, x: $v0) a }
@@ -550,7 +550,7 @@ FragmentCycle|F0|2:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not
 FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnknownDirective|nope|2:29|Validation error (UnknownDirective@[nope]) : Unknown directive argument 'nope'
 # query($v0: In!, $v1: String, $v2: Boolean! = null) {¶  a }
-BadValueForDefaultArg||1:30|Validation error (BadValueForDefaultArg) : Bad default value 'NullValue{}' for type 'Boolean!'
+BadValueForDefaultArg||1:30|Validation error (BadValueForDefaultArg) : Bad default value 'null' for type 'Boolean!'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:17|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:30|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -653,7 +653,7 @@ UndefinedFragment|F0|2:22|Validation error (UndefinedFragment@[F0]) : Undefined 
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query($v0: [In!] = [], $v1: Boolean) {¶  b(x: null, y: $v0) }
 NullValueForNonNullArgument|b|2:3|Validation error (NullValueForNonNullArgument@[b]) : Null value for non-null field argument 'x'
-WrongType|b|2:5|Validation error (WrongType@[b]) : argument 'x' with value 'NullValue{}' must not be null
+WrongType|b|2:5|Validation error (WrongType@[b]) : argument 'x' with value 'null' must not be null
 VariableTypeMismatch|b|2:17|Validation error (VariableTypeMismatch@[b]) : Variable 'v0' of type '[In!]!' used in position expecting type 'String'
 UnusedVariable||1:24|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q($v1: [Int!] = 1) { list }¶query Q($v0: Color) { list }
@@ -678,12 +678,12 @@ InvalidFragmentType|node|3:3|Validation error (InvalidFragmentType@[node]) : Fra
 FragmentCycle|F0|3:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: ID) { req(i: {one: $v0, nest: {i: $zz, r: $v0}}) }
-WrongType|req|1:25|Validation error (WrongType@[req]) : argument 'i' with value 'ObjectValue{objectFields=[ObjectField{name='one', value=VariableReference{name='v0'}}, ObjectField{name='nest', value=ObjectValue{objectFields=[ObjectField{name='i', value=VariableReference{name='zz'}}, ObjectField{name='r', value=VariableReference{name='v0'}}]}}]}' is missing required fields '[r]'
+WrongType|req|1:25|Validation error (WrongType@[req]) : argument 'i' with value '{one: $v0, nest: {i: $zz, r: $v0}}' is missing required fields '[r]'
 VariableTypeMismatch|req|1:34|Validation error (VariableTypeMismatch@[req]) : Variable 'v0' of type 'ID' used in position expecting type 'One'
 UndefinedVariable|req|1:49|Validation error (UndefinedVariable@[req]) : Undefined variable 'zz'
 VariableTypeMismatch|req|1:57|Validation error (VariableTypeMismatch@[req]) : Variable 'v0' of type 'ID' used in position expecting type 'Int!'
 # query Q0($v0: [In!] = "x") { node(id: "i")¶flt(f: 1.5, b: $v0) }
-BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'StringValue{value='x'}' for type '[In!]'
+BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value '"x"' for type '[In!]'
 SubselectionRequired|node|1:30|Validation error (SubselectionRequired@[node]) : Subselection required for type 'Node' of field 'node'
 VariableTypeMismatch|flt|2:16|Validation error (VariableTypeMismatch@[flt]) : Variable 'v0' of type '[In!]!' used in position expecting type 'Boolean!'
 # subscription Q0($v0: Nope = 0, $v1: Dog) { a {¶  barks }, b, a }
@@ -694,7 +694,7 @@ SubselectionNotAllowed|a|1:44|Validation error (SubselectionNotAllowed@[a]) : Su
 UnusedVariable||1:17|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:32|Validation error (UnusedVariable) : Unused variable 'v1'
 # query($v0: Float = "i", $v1: Int = 1, $v2: Int!, $v3: ID!) { a }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'StringValue{value='i'}' for type 'Float'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '"i"' for type 'Float'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:25|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:39|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -731,7 +731,7 @@ SubscriptionIntrospectionRootField||1:19|Validation error (SubscriptionIntrospec
 FragmentCycle|F0|2:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: Int = 99999999999, $v1: [Int]) {¶  one(o: {a: 0}) }
-BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=99999999999}' for type 'Int'
+BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value '99999999999' for type 'Int'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:34|Validation error (UnusedVariable) : Unused variable 'v1'
 # mutation Q0 { a }¶fragment F0 on Node {¶  ...F0 @skip(if: true) }
@@ -749,7 +749,7 @@ MissingDirectiveArgument|F0/x|3:31|Validation error (MissingDirectiveArgument@[F
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q1 {¶  flt(f: 1.5, b: null) }¶query Q { node(id: 7) { id } }
 NullValueForNonNullArgument|flt|2:3|Validation error (NullValueForNonNullArgument@[flt]) : Null value for non-null field argument 'b'
-WrongType|flt|2:15|Validation error (WrongType@[flt]) : argument 'b' with value 'NullValue{}' must not be null
+WrongType|flt|2:15|Validation error (WrongType@[flt]) : argument 'b' with value 'null' must not be null
 # subscription($v0: Int) { b¶b(x: 99999999999, y: "x", y: "x")¶dog }
 FieldsConflict||1:26 2:1|Validation error (FieldsConflict) : 'b' : fields have different arguments
 SubscriptionMultipleRootFields||1:1|Validation error (SubscriptionMultipleRootFields) : Subscription operation '' must have exactly one root field
@@ -785,7 +785,7 @@ FragmentCycle|F0|1:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not
 InvalidFragmentType||2:23|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Person'
 UnusedVariable||2:9|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q0 @everywhere(x: 99999999999, i: {r: -5, c: GREEN}) { list }
-WrongType||1:22|Validation error (WrongType) : argument 'x' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType||1:22|Validation error (WrongType) : argument 'x' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 # query Q($v0: In!) @include(if: false, nope: $v0) { a name: list a }
 MisplacedDirective||1:19|Validation error (MisplacedDirective) : Directive 'include' not allowed here
 UnknownDirective||1:39|Validation error (UnknownDirective) : Unknown directive argument 'nope'
@@ -808,9 +808,9 @@ FragmentTypeConditionInvalid|F0|3:1|Validation error (FragmentTypeConditionInval
 MisplacedDirective|F0/nope|3:27|Validation error (MisplacedDirective@[F0/nope]) : Directive 'defer' not allowed here
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # subscription Q0($v0: One = {a: 0, b: "a b"}) @include(if: 1) {¶  a }
-BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=0}}, ObjectField{name='b', value=StringValue{value='a b'}}]}' for type 'One'
+BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value '{a: 0, b: "a b"}' for type 'One'
 MisplacedDirective||1:46|Validation error (MisplacedDirective) : Directive 'include' not allowed here
-WrongType||1:55|Validation error (WrongType) : argument 'if' with value 'IntValue{value=1}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'IntValue'
+WrongType||1:55|Validation error (WrongType) : argument 'if' with value '1' is not a valid 'Boolean' - Expected a boolean, but it was an integer
 UnusedVariable||1:17|Validation error (UnusedVariable) : Unused variable 'v0'
 # query($v0: ID, $v1: Int!) { ...Nope }¶fragment F0 on Query {¶  flt }
 UndefinedFragment||1:29|Validation error (UndefinedFragment) : Undefined fragment 'Nope'
@@ -835,7 +835,7 @@ MisplacedDirective||1:30|Validation error (MisplacedDirective) : Directive 'incl
 DuplicateArgumentNames||1:30|Validation error (DuplicateArgumentNames) : There can be only one argument named 'if'
 VariableTypeMismatch||1:53|Validation error (VariableTypeMismatch) : Variable 'v0' of type '[Int]!' used in position expecting type 'Boolean!'
 # query Q0($v0: Int = 99999999999, $v1: Int) { name: b @skip(if: $zz) }
-BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=99999999999}' for type 'Int'
+BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value '99999999999' for type 'Int'
 MissingFieldArgument|b|1:46|Validation error (MissingFieldArgument@[b]) : Missing field argument 'x'
 UndefinedVariable|b|1:64|Validation error (UndefinedVariable@[b]) : Undefined variable 'zz'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -863,7 +863,7 @@ UnusedVariable||1:32|Validation error (UnusedVariable) : Unused variable 'v3'
 # query($v0: In!) @defer(if: $v0, label: "x") {¶  flt(f: -0.25, b: -5) }
 MisplacedDirective||1:17|Validation error (MisplacedDirective) : Directive 'defer' not allowed here
 VariableTypeMismatch||1:28|Validation error (VariableTypeMismatch) : Variable 'v0' of type 'In!' used in position expecting type 'Boolean!'
-WrongType|flt|2:17|Validation error (WrongType@[flt]) : argument 'b' with value 'IntValue{value=-5}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'IntValue'
+WrongType|flt|2:17|Validation error (WrongType@[flt]) : argument 'b' with value '-5' is not a valid 'Boolean' - Expected a boolean, but it was an integer
 # query Q0 {¶  ...F0 }¶fragment F0 on Node {¶  name: id id id(nope: 1) }
 FieldsConflict||4:12 4:15|Validation error (FieldsConflict) : 'id' : fields have different arguments
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Node'
@@ -926,7 +926,7 @@ UnusedVariable||1:23|Validation error (UnusedVariable) : Unused variable 'v2'
 UndefinedVariable|F0/req|4:10|Validation error (UndefinedVariable@[F0/req]) : Undefined variable 'zz'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q { k: __typename b(x: 0, y: "") @include(if: "it's {0}") @onField }
-WrongType|b|1:49|Validation error (WrongType@[b]) : argument 'if' with value 'StringValue{value='it's {0}'}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'StringValue'
+WrongType|b|1:49|Validation error (WrongType@[b]) : argument 'if' with value '"it's {0}"' is not a valid 'Boolean' - Expected a boolean, but it was a string
 MissingDirectiveArgument|b|1:65|Validation error (MissingDirectiveArgument@[b]) : Missing directive argument 'req'
 # query($v0: Int, $v1: [Int!], $v3: [[Int!]!], $v0: Float) { l: __typename }
 DuplicateVariableName||1:46|Validation error (DuplicateVariableName) : There can be only one variable named 'v0'
@@ -971,7 +971,7 @@ UnknownArgument|b|1:52|Validation error (UnknownArgument@[b]) : Unknown field ar
 UnknownArgument|b|1:59|Validation error (UnknownArgument@[b]) : Unknown field argument 'y'
 UnknownArgument|b|1:67|Validation error (UnknownArgument@[b]) : Unknown field argument 'x'
 # query Q0 {¶  __typename¶req(i: {one: $v0, s: $v0, c: RED, nest: $v0})¶dog }
-WrongType|req|3:5|Validation error (WrongType@[req]) : argument 'i' with value 'ObjectValue{objectFields=[ObjectField{name='one', value=VariableReference{name='v0'}}, ObjectField{name='s', value=VariableReference{name='v0'}}, ObjectField{name='c', value=EnumValue{name='RED'}}, ObjectField{name='nest', value=VariableReference{name='v0'}}]}' is missing required fields '[r]'
+WrongType|req|3:5|Validation error (WrongType@[req]) : argument 'i' with value '{one: $v0, s: $v0, c: RED, nest: $v0}' is missing required fields '[r]'
 UndefinedVariable|req|3:14|Validation error (UndefinedVariable@[req]) : Undefined variable 'v0'
 UndefinedVariable|req|3:22|Validation error (UndefinedVariable@[req]) : Undefined variable 'v0'
 UndefinedVariable|req|3:41|Validation error (UndefinedVariable@[req]) : Undefined variable 'v0'
@@ -988,7 +988,7 @@ UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 UnknownType|pets|4:21|Validation error (UnknownType@[pets]) : Unknown type 'Nope'
 # query Q @include(if: GREEN) { k: list }¶fragment F0 on Person { ...F0 name }
 MisplacedDirective||1:9|Validation error (MisplacedDirective) : Directive 'include' not allowed here
-WrongType||1:18|Validation error (WrongType) : argument 'if' with value 'EnumValue{name='GREEN'}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'EnumValue'
+WrongType||1:18|Validation error (WrongType) : argument 'if' with value 'GREEN' is not a valid 'Boolean' - Expected a boolean, but it was an enum value
 FragmentCycle|F0|2:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query($v0: In, $v0: Int) {¶  __typename @defer dogs(ins: {one: $v0, r: 0}) }
@@ -998,7 +998,7 @@ SubselectionRequired|dogs|2:21|Validation error (SubselectionRequired@[dogs]) : 
 VariableTypeMismatch|dogs|2:37|Validation error (VariableTypeMismatch@[dogs]) : Variable 'v0' of type 'Int' used in position expecting type 'One'
 # mutation Q0($v0: [Int!] = []) @onField(a: [$v0], req: "it's {0}") {¶  nope }
 MisplacedDirective||1:31|Validation error (MisplacedDirective) : Directive 'onField' not allowed here
-WrongType||1:40|Validation error (WrongType) : argument 'a' with value 'ArrayValue{values=[VariableReference{name='v0'}]}' is not a valid 'Int' - Expected an AST type of 'IntValue' but it was a 'ArrayValue'
+WrongType||1:40|Validation error (WrongType) : argument 'a' with value '[$v0]' is not a valid 'Int' - Expected an integer, but it was a list
 FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Mutation' is undefined
 # mutation Q0($v0: Int!, $v1: In = {r: 1}) @include(if: $zz, nope: $v0) {¶  a }
 MisplacedDirective||1:42|Validation error (MisplacedDirective) : Directive 'include' not allowed here
@@ -1007,8 +1007,8 @@ UnknownDirective||1:60|Validation error (UnknownDirective) : Unknown directive a
 UnusedVariable||1:24|Validation error (UnusedVariable) : Unused variable 'v1'
 # query($v1: ID! = 1.5, $v2: String = "x", $v1: [[Int!]!]) {¶  req(i: "")¶list }
 DuplicateVariableName||1:42|Validation error (DuplicateVariableName) : There can be only one variable named 'v1'
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'FloatValue{value=1.5}' for type 'ID!'
-WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i' with value 'StringValue{value=''}' must be an object type
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '1.5' for type 'ID!'
+WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i' with value '""' must be an object type
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:23|Validation error (UnusedVariable) : Unused variable 'v2'
 UnusedVariable||1:42|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -1022,7 +1022,7 @@ MisplacedDirective||1:17|Validation error (MisplacedDirective) : Directive 'skip
 DuplicateArgumentNames||1:17|Validation error (DuplicateArgumentNames) : There can be only one argument named 'if'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # subscription Q {¶  dog { k: name¶name: x @onField(a: 1, req: null, nope: 0) } }
-WrongType|dog/x|3:24|Validation error (WrongType@[dog/x]) : argument 'req' with value 'NullValue{}' must not be null
+WrongType|dog/x|3:24|Validation error (WrongType@[dog/x]) : argument 'req' with value 'null' must not be null
 UnknownDirective|dog/x|3:35|Validation error (UnknownDirective@[dog/x]) : Unknown directive argument 'nope'
 # fragment F0 on Cat { name(nope: 99999999999) }¶subscription Q { k: __typename }
 UnknownArgument|F0/name|1:27|Validation error (UnknownArgument@[F0/name]) : Unknown field argument 'nope'
@@ -1081,9 +1081,9 @@ UnknownArgument|__type/kind|2:8|Validation error (UnknownArgument@[__type/kind])
 FieldUndefined|__type/nope|2:18|Validation error (FieldUndefined@[__type/nope]) : Field 'nope' in type '__Type' is undefined
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query($v0: [Int!] = "i") {¶  flt(b: false), k: node(id: null) { id l: nope id } }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'StringValue{value='i'}' for type '[Int!]'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '"i"' for type '[Int!]'
 NullValueForNonNullArgument|node|2:18|Validation error (NullValueForNonNullArgument@[node]) : Null value for non-null field argument 'id'
-WrongType|node|2:26|Validation error (WrongType@[node]) : argument 'id' with value 'NullValue{}' must not be null
+WrongType|node|2:26|Validation error (WrongType@[node]) : argument 'id' with value 'null' must not be null
 FieldUndefined|node/nope|2:41|Validation error (FieldUndefined@[node/nope]) : Field 'nope' in type 'Node' is undefined
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # query($v0: ID!) { k: b(x: $v0) ... on Person { x(nope: -5) @defer x } b(x: $v0) }
@@ -1101,7 +1101,7 @@ MisplacedDirective|one|4:8|Validation error (MisplacedDirective@[one]) : Directi
 FieldsConflict||2:22 1:31|Validation error (FieldsConflict) : 'name' : fields have different nullability shapes
 InvalidFragmentType||1:11|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Cat'
 NullValueForNonNullArgument|b|1:17|Validation error (NullValueForNonNullArgument@[b]) : Null value for non-null field argument 'x'
-WrongType|b|1:22|Validation error (WrongType@[b]) : argument 'x' with value 'NullValue{}' must not be null
+WrongType|b|1:22|Validation error (WrongType@[b]) : argument 'x' with value 'null' must not be null
 # query Q0($v0: ID) {¶  list }¶fragment F0 on Query @rep { k: __type(name: "a b") }
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 MisplacedDirective|F0|3:22|Validation error (MisplacedDirective@[F0]) : Directive 'rep' not allowed here
@@ -1109,15 +1109,15 @@ SubselectionRequired|F0/__type|3:29|Validation error (SubselectionRequired@[F0/_
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: String! = "a b") {¶  name: __type(name: null) { __typename }, one }
 NullValueForNonNullArgument|__type|2:3|Validation error (NullValueForNonNullArgument@[__type]) : Null value for non-null field argument 'name'
-WrongType|__type|2:16|Validation error (WrongType@[__type]) : argument 'name' with value 'NullValue{}' must not be null
+WrongType|__type|2:16|Validation error (WrongType@[__type]) : argument 'name' with value 'null' must not be null
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q0 {¶  one(o: {b: "it's {0}"}) ... on Cat {¶  x } req(i: null) __typename }
 InvalidFragmentType||2:27|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Cat'
 NullValueForNonNullArgument|req|3:7|Validation error (NullValueForNonNullArgument@[req]) : Null value for non-null field argument 'i'
-WrongType|req|3:11|Validation error (WrongType@[req]) : argument 'i' with value 'NullValue{}' must not be null
+WrongType|req|3:11|Validation error (WrongType@[req]) : argument 'i' with value 'null' must not be null
 # {¶  node(id: null) {¶  id¶id¶id }¶... { a @include(if: true) @skip(if: false) } }
 NullValueForNonNullArgument|node|2:3|Validation error (NullValueForNonNullArgument@[node]) : Null value for non-null field argument 'id'
-WrongType|node|2:8|Validation error (WrongType@[node]) : argument 'id' with value 'NullValue{}' must not be null
+WrongType|node|2:8|Validation error (WrongType@[node]) : argument 'id' with value 'null' must not be null
 # subscription Q($v0: ID) { __typename¶__typename }¶fragment F0 on Node { name: id }
 SubscriptionIntrospectionRootField||1:27|Validation error (SubscriptionIntrospectionRootField) : Subscription operation 'Q' root field '__typename' cannot be an introspection field
 UnusedVariable||1:16|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -1141,7 +1141,7 @@ InvalidFragmentType||1:21|Validation error (InvalidFragmentType) : Fragment cann
 FieldUndefined|nope|2:1|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Dog' is undefined
 UnknownArgument|__typename|2:22|Validation error (UnknownArgument@[__typename]) : Unknown field argument 'nope'
 NullValueForNonNullArgument|flt|2:31|Validation error (NullValueForNonNullArgument@[flt]) : Null value for non-null field argument 'b'
-WrongType|flt|2:35|Validation error (WrongType@[flt]) : argument 'b' with value 'NullValue{}' must not be null
+WrongType|flt|2:35|Validation error (WrongType@[flt]) : argument 'b' with value 'null' must not be null
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # subscription Q0($v0: Boolean!, $v1: String, $v2: [Pet], $v3: ID!) {¶  __typename }
 SubscriptionIntrospectionRootField||2:3|Validation error (SubscriptionIntrospectionRootField) : Subscription operation 'Q0' root field '__typename' cannot be an introspection field
@@ -1155,7 +1155,7 @@ UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 FragmentTypeConditionInvalid|F0|2:1|Validation error (FragmentTypeConditionInvalid@[F0]) : Fragment type condition is invalid, must be on Object/Interface/Union
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q($v0: ID! = "i", $v1: Int! = null) {¶  one @everywhere(nope: 99999999999) }
-BadValueForDefaultArg||1:25|Validation error (BadValueForDefaultArg) : Bad default value 'NullValue{}' for type 'Int!'
+BadValueForDefaultArg||1:25|Validation error (BadValueForDefaultArg) : Bad default value 'null' for type 'Int!'
 UnknownDirective|one|2:19|Validation error (UnknownDirective@[one]) : Unknown directive argument 'nope'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:25|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -1164,13 +1164,13 @@ FragmentTypeConditionInvalid|F0|2:1|Validation error (FragmentTypeConditionInval
 FragmentCycle|F0|2:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query($v0: Int) { one @skip(if: null) }¶{ __typename ... on Dog {¶  barks barks } }
-WrongType|one|1:29|Validation error (WrongType@[one]) : argument 'if' with value 'NullValue{}' must not be null
+WrongType|one|1:29|Validation error (WrongType@[one]) : argument 'if' with value 'null' must not be null
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 LoneAnonymousOperationViolation||2:1|Validation error (LoneAnonymousOperationViolation) : Anonymous operation with other operations
 InvalidFragmentType||2:14|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Dog'
 # query($v0: One = {}, $v1: ID, $v0: Boolean) { ...F0 }¶fragment F0 on Nope { ...F0 }
 DuplicateVariableName||1:31|Validation error (DuplicateVariableName) : There can be only one variable named 'v0'
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[]}' for type 'One'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '{}' for type 'One'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:31|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -1185,7 +1185,7 @@ UnknownArgument|b|2:12|Validation error (UnknownArgument@[b]) : Unknown field ar
 UndefinedVariable|b|2:15|Validation error (UndefinedVariable@[b]) : Undefined variable 'v0'
 # {¶  list req(i: {c: GREEN, s: null, r: 1}, i: {one: {}, c: GREEN, r: 99999999999}) }
 DuplicateArgumentNames|req|2:8|Validation error (DuplicateArgumentNames@[req]) : There can be only one argument named 'i'
-WrongType|req|2:12|Validation error (WrongType@[req]) : argument 'i.s' with value 'NullValue{}' must not be null
+WrongType|req|2:12|Validation error (WrongType@[req]) : argument 'i.s' with value 'null' must not be null
 WrongType|req|2:42|Validation error (WrongType@[req]) : Exactly one key must be specified for OneOf type 'One'.
 # query Q0($v0: In!, $v1: Boolean!) {¶  __typename¶req(i: {r: 1, r: $v1, nest: $v0}) }
 UniqueObjectFieldName|req|3:8|Validation Error (UniqueObjectFieldName@[req]) : There can be only one field named 'r'
@@ -1196,7 +1196,7 @@ UnknownDirective|list|2:20|Validation error (UnknownDirective@[list]) : Unknown 
 MisplacedDirective|b|3:25|Validation error (MisplacedDirective@[b]) : Directive 'defer' not allowed here
 # query($v0: One, $v2: [[Int!]!] = [[[] ["" -5]] 1]) { k: nope }¶directive @d on FIELD
 NonExecutableDefinition||2:1|Validation error (NonExecutableDefinition) : Directive 'd' definition is not executable
-BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[ArrayValue{values=[ArrayValue{values=[]}, ArrayValue{values=[StringValue{value=''}, IntValue{value=-5}]}]}, IntValue{value=1}]}' for type '[[Int!]!]'
+BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value '[[[], ["", -5]], 1]' for type '[[Int!]!]'
 FieldUndefined|nope|1:54|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:17|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -1241,7 +1241,7 @@ UnusedVariable||1:13|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
 # mutation @defer(if: null, label: "a b") {¶  ... on CatOrDog { ... {¶  __typename } } }
 MisplacedDirective||1:10|Validation error (MisplacedDirective) : Directive 'defer' not allowed here
-WrongType||1:17|Validation error (WrongType) : argument 'if' with value 'NullValue{}' must not be null
+WrongType||1:17|Validation error (WrongType) : argument 'if' with value 'null' must not be null
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Mutation' can never be of type 'CatOrDog'
 # query Q($v0: In, $v1: One = {b: "a b"}) { __typename @onField¶one(o: {a: $v0, b: ""}) }
 MissingDirectiveArgument|__typename|1:54|Validation error (MissingDirectiveArgument@[__typename]) : Missing directive argument 'req'
@@ -1251,7 +1251,7 @@ UnusedVariable||1:18|Validation error (UnusedVariable) : Unused variable 'v1'
 # fragment F0 on Node { id ...F0 id k: id }¶mutation Q0 {¶  ...F0 @skip(if: null)¶...F0 }
 FragmentCycle|F0|1:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 InvalidFragmentType||3:3|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Mutation' can never be of type 'Node'
-WrongType||3:15|Validation error (WrongType) : argument 'if' with value 'NullValue{}' must not be null
+WrongType||3:15|Validation error (WrongType) : argument 'if' with value 'null' must not be null
 InvalidFragmentType||4:1|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Mutation' can never be of type 'Node'
 # query { k: __typename¶a {¶  owner(nope: 99999999999) } }¶fragment F0 on Person { name }
 SubselectionNotAllowed|a|2:1|Validation error (SubselectionNotAllowed@[a]) : Subselection not allowed on leaf type 'Int' of field 'a'
@@ -1266,7 +1266,7 @@ UnusedVariable||1:18|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: Boolean! = true, $v1: Float @everywhere(x: [1]), $v2: In) {¶  b(x: null) }
 NullValueForNonNullArgument|b|2:3|Validation error (NullValueForNonNullArgument@[b]) : Null value for non-null field argument 'x'
-WrongType|b|2:5|Validation error (WrongType@[b]) : argument 'x' with value 'NullValue{}' must not be null
+WrongType|b|2:5|Validation error (WrongType@[b]) : argument 'x' with value 'null' must not be null
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:32|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:64|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -1298,15 +1298,15 @@ UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v2'
 UnusedVariable||1:42|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q0($v0: [In!], $v1: Float = -0.25) {¶  one(o: {a: "x", a: $v1})¶req(i: 99999999999) }
-WrongType|one|2:7|Validation error (WrongType@[one]) : argument 'o.a' with value 'StringValue{value='x'}' is not a valid 'Int' - Expected an AST type of 'IntValue' but it was a 'StringValue'
+WrongType|one|2:7|Validation error (WrongType@[one]) : argument 'o.a' with value '"x"' is not a valid 'Int' - Expected an integer, but it was a string
 UniqueObjectFieldName|one|2:10|Validation Error (UniqueObjectFieldName@[one]) : There can be only one field named 'a'
 VariableTypeMismatch|one|2:22|Validation error (VariableTypeMismatch@[one]) : Variable 'v1' of type 'Float!' used in position expecting type 'Int'
-WrongType|req|3:5|Validation error (WrongType@[req]) : argument 'i' with value 'IntValue{value=99999999999}' must be an object type
+WrongType|req|3:5|Validation error (WrongType@[req]) : argument 'i' with value '99999999999' must be an object type
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # mutation @include(if: {a: -5, b: 1, a: 99999999999}) { a¶dog {¶  name: nope }¶a(nope: -5) }
 FieldsConflict||1:56 4:1|Validation error (FieldsConflict) : 'a' : fields have different arguments
 MisplacedDirective||1:10|Validation error (MisplacedDirective) : Directive 'include' not allowed here
-WrongType||1:19|Validation error (WrongType) : argument 'if' with value 'ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=-5}}, ObjectField{name='b', value=IntValue{value=1}}, ObjectField{name='a', value=IntValue{value=99999999999}}]}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'ObjectValue'
+WrongType||1:19|Validation error (WrongType) : argument 'if' with value '{a: -5, b: 1, a: 99999999999}' is not a valid 'Boolean' - Expected a boolean, but it was an object
 UniqueObjectFieldName||1:23|Validation Error (UniqueObjectFieldName) : There can be only one field named 'a'
 MissingFieldArgument|dog|2:1|Validation error (MissingFieldArgument@[dog]) : Missing field argument 'name'
 FieldUndefined|dog/nope|3:3|Validation error (FieldUndefined@[dog/nope]) : Field 'nope' in type 'Dog' is undefined
@@ -1319,14 +1319,14 @@ UnusedVariable||2:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||2:23|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedFragment||1:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q($v0: [In!] = {b: "x", b: "it's {0}"}, $v1: ID @everywhere(x: [1])) {¶  __typename }
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='x'}}, ObjectField{name='b', value=StringValue{value='it's {0}'}}]}' for type '[In!]'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value '{b: "x", b: "it's {0}"}' for type '[In!]'
 UniqueObjectFieldName||1:22|Validation Error (UniqueObjectFieldName) : There can be only one field named 'b'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:47|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q {¶  b(x: 0) }¶fragment F0 on Person @include(if: "", nope: 0) {¶  name name ...F0 }
 FragmentCycle|F0|3:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 MisplacedDirective|F0|3:23|Validation error (MisplacedDirective@[F0]) : Directive 'include' not allowed here
-WrongType|F0|3:32|Validation error (WrongType@[F0]) : argument 'if' with value 'StringValue{value=''}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'StringValue'
+WrongType|F0|3:32|Validation error (WrongType@[F0]) : argument 'if' with value '""' is not a valid 'Boolean' - Expected a boolean, but it was a string
 UnknownDirective|F0|3:40|Validation error (UnknownDirective@[F0]) : Unknown directive argument 'nope'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0 { ...F1 }¶fragment F0 on CatOrDog {¶  __typename }¶fragment F1 on Query {¶  ...F0 }
@@ -1346,7 +1346,7 @@ DuplicateArgumentNames||1:41|Validation error (DuplicateArgumentNames) : There c
 UndefinedVariable||1:62|Validation error (UndefinedVariable) : Undefined variable 'zz'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q { a @onField(a: 1, req: "a b") @rep }¶fragment F0 on Pet {¶  nick(s: {a: -5, a: 0}) }
-WrongType|F0/nick|3:8|Validation error (WrongType@[F0/nick]) : argument 's' with value 'ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=-5}}, ObjectField{name='a', value=IntValue{value=0}}]}' is not a valid 'Int' - Expected an AST type of 'IntValue' but it was a 'ObjectValue'
+WrongType|F0/nick|3:8|Validation error (WrongType@[F0/nick]) : argument 's' with value '{a: -5, a: 0}' is not a valid 'Int' - Expected an integer, but it was an object
 UniqueObjectFieldName|F0/nick|3:11|Validation Error (UniqueObjectFieldName@[F0/nick]) : There can be only one field named 'a'
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # subscription Q {¶  nope¶dog(nope: 1) {¶  friend { __typename } nick } }¶query Q {¶  name: a }
@@ -1355,11 +1355,11 @@ FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' 
 UnknownArgument|dog|3:5|Validation error (UnknownArgument@[dog]) : Unknown field argument 'nope'
 DuplicateOperationName||5:1|Validation error (DuplicateOperationName) : There can be only one operation named 'Q'
 # query Q0 { pets {¶  nick¶l: __typename¶name @skip(if: "") } }¶query { l: one(o: {b: "a b"}) }
-WrongType|pets/name|4:12|Validation error (WrongType@[pets/name]) : argument 'if' with value 'StringValue{value=''}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'StringValue'
+WrongType|pets/name|4:12|Validation error (WrongType@[pets/name]) : argument 'if' with value '""' is not a valid 'Boolean' - Expected a boolean, but it was a string
 LoneAnonymousOperationViolation||5:1|Validation error (LoneAnonymousOperationViolation) : Anonymous operation with other operations
 # subscription Q0($v1: [Pet] = 1, $v2: In = {s: "x", r: 1, c: GREEN}, $v3: One) {¶  __typename }
 SubscriptionIntrospectionRootField||2:3|Validation error (SubscriptionIntrospectionRootField) : Subscription operation 'Q0' root field '__typename' cannot be an introspection field
-BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=1}' for type '[Pet]'
+BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value '1' for type '[Pet]'
 NonInputTypeOnVariable||1:17|Validation error (NonInputTypeOnVariable) : Input variable 'v1' type 'Pet' is not an input type
 UnusedVariable||1:17|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:33|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -1372,7 +1372,7 @@ LoneAnonymousOperationViolation||3:1|Validation error (LoneAnonymousOperationVio
 UnusedVariable||3:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||3:22|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q($v0: ID! = RED) { a @skip(if: $v0)¶...Nope }¶fragment F0 on Node { __typename, ...F0 }
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'EnumValue{name='RED'}' for type 'ID!'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'RED' for type 'ID!'
 VariableTypeMismatch|a|1:39|Validation error (VariableTypeMismatch@[a]) : Variable 'v0' of type 'ID!' used in position expecting type 'Boolean!'
 UndefinedFragment||2:1|Validation error (UndefinedFragment) : Undefined fragment 'Nope'
 FragmentCycle|F0|3:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
@@ -1397,19 +1397,19 @@ InlineFragmentTypeConditionInvalid||3:3|Validation error (InlineFragmentTypeCond
 MisplacedDirective|id|4:22|Validation error (MisplacedDirective@[id]) : Directive 'defer' not allowed here
 # query Q @onField(a: 99999999999, req: "it's {0}") {¶  one(o: {b: "a b", nope: null}, nope: 1) }
 MisplacedDirective||1:9|Validation error (MisplacedDirective) : Directive 'onField' not allowed here
-WrongType||1:18|Validation error (WrongType) : argument 'a' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
-WrongType|one|2:7|Validation error (WrongType@[one]) : argument 'o' with value 'ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='a b'}}, ObjectField{name='nope', value=NullValue{}}]}' contains a field not in 'One': 'nope'
+WrongType||1:18|Validation error (WrongType) : argument 'a' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|one|2:7|Validation error (WrongType@[one]) : argument 'o' with value '{b: "a b", nope: null}' contains a field not in 'One': 'nope'
 UnknownArgument|one|2:34|Validation error (UnknownArgument@[one]) : Unknown field argument 'nope'
 # mutation Q($v0: Int!) { dog { l: name¶nick(s: 99999999999) @defer(nope: 1)¶barks¶name: id }¶a }
 MissingFieldArgument|dog|1:25|Validation error (MissingFieldArgument@[dog]) : Missing field argument 'name'
-WrongType|dog/nick|2:6|Validation error (WrongType@[dog/nick]) : argument 's' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|dog/nick|2:6|Validation error (WrongType@[dog/nick]) : argument 's' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 MisplacedDirective|dog/nick|2:22|Validation error (MisplacedDirective@[dog/nick]) : Directive 'defer' not allowed here
 UnknownDirective|dog/nick|2:29|Validation error (UnknownDirective@[dog/nick]) : Unknown directive argument 'nope'
 UnusedVariable||1:12|Validation error (UnusedVariable) : Unused variable 'v0'
 # mutation Q($v0: Color) @onField(a: 99999999999, req: "x") {¶  a(nope: null)¶a¶a¶dog { barks } }
 FieldsConflict||2:3 3:1|Validation error (FieldsConflict) : 'a' : fields have different arguments
 MisplacedDirective||1:24|Validation error (MisplacedDirective) : Directive 'onField' not allowed here
-WrongType||1:33|Validation error (WrongType) : argument 'a' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType||1:33|Validation error (WrongType) : argument 'a' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnknownArgument|a|2:5|Validation error (UnknownArgument@[a]) : Unknown field argument 'nope'
 MissingFieldArgument|dog|5:1|Validation error (MissingFieldArgument@[dog]) : Missing field argument 'name'
 UnusedVariable||1:12|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -1433,7 +1433,7 @@ MisplacedDirective||1:49|Validation error (MisplacedDirective) : Directive 'defe
 VariableTypeMismatch||1:60|Validation error (VariableTypeMismatch) : Variable 'v0' of type 'String!' used in position expecting type 'Boolean!'
 UnusedVariable||1:38|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q0($v0: [In!] = [null], $v1: Boolean) {¶  b(x: $v1), req(i: {one: $v1, r: 0, one: null}) }
-BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[NullValue{}]}' for type '[In!]'
+BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value '[null]' for type '[In!]'
 VariableTypeMismatch|b|2:8|Validation error (VariableTypeMismatch@[b]) : Variable 'v1' of type 'Boolean' used in position expecting type 'Int!'
 UniqueObjectFieldName|req|2:21|Validation Error (UniqueObjectFieldName@[req]) : There can be only one field named 'one'
 VariableTypeMismatch|req|2:27|Validation error (VariableTypeMismatch@[req]) : Variable 'v1' of type 'Boolean' used in position expecting type 'One'
@@ -1457,7 +1457,7 @@ VariableTypeMismatch|flt|2:18|Validation error (VariableTypeMismatch@[flt]) : Va
 UndefinedFragment|F0|4:3|Validation error (UndefinedFragment@[F0]) : Undefined fragment 'Nope'
 # query Q @skip(if: {r: 0, nest: {r: 1, one: {a: 99999999999}, nope: 99999999999}}) {¶  __typename }
 MisplacedDirective||1:9|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
-WrongType||1:15|Validation error (WrongType) : argument 'if' with value 'ObjectValue{objectFields=[ObjectField{name='r', value=IntValue{value=0}}, ObjectField{name='nest', value=ObjectValue{objectFields=[ObjectField{name='r', value=IntValue{value=1}}, ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=99999999999}}]}}, ObjectField{name='nope', value=IntValue{value=99999999999}}]}}]}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'ObjectValue'
+WrongType||1:15|Validation error (WrongType) : argument 'if' with value '{r: 0, nest: {r: 1, one: {a: 99999999999}, nope: 99999999999}}' is not a valid 'Boolean' - Expected a boolean, but it was an object
 # query Q0($v0: One = {a: 1}, $v1: Color = RED, $v2: One = {a: 1, a: 0}, $v3: [Int]) {¶  l: nope, a }
 UniqueObjectFieldName||1:58|Validation Error (UniqueObjectFieldName) : There can be only one field named 'a'
 FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
@@ -1466,12 +1466,12 @@ UnusedVariable||1:29|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:47|Validation error (UnusedVariable) : Unused variable 'v2'
 UnusedVariable||1:72|Validation error (UnusedVariable) : Unused variable 'v3'
 # query Q0($v0: Int) {¶  pet(name: RED) @everywhere {¶  nick(s: -5), ... on Color {¶  nick, nick } } }
-WrongType|pet|2:7|Validation error (WrongType@[pet]) : argument 'name' with value 'EnumValue{name='RED'}' is not a valid 'String' - Expected an AST type of 'StringValue' but it was a 'EnumValue'
+WrongType|pet|2:7|Validation error (WrongType@[pet]) : argument 'name' with value 'RED' is not a valid 'String' - Expected a string, but it was an enum value
 InlineFragmentTypeConditionInvalid|pet|3:16|Validation error (InlineFragmentTypeConditionInvalid@[pet]) : Inline fragment type condition is invalid, must be on Object/Interface/Union
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query($v0: Boolean!, $v1: Int! = 0, $v2: [In!]) { ... on Dog @include(if: 7) @everywhere {¶  nick } }
 InvalidFragmentType||1:51|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Dog'
-WrongType||1:71|Validation error (WrongType) : argument 'if' with value 'IntValue{value=7}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'IntValue'
+WrongType||1:71|Validation error (WrongType) : argument 'if' with value '7' is not a valid 'Boolean' - Expected a boolean, but it was an integer
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:37|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -1490,7 +1490,7 @@ MissingFieldArgument|b|2:3|Validation error (MissingFieldArgument@[b]) : Missing
 UnusedVariable||1:25|Validation error (UnusedVariable) : Unused variable 'v1'
 # subscription Q0($v0: One = {a: 1, b: "", b: "it's {0}"}) @include(if: $v0) {¶  l: nope a __typename }
 SubscriptionMultipleRootFields||1:1|Validation error (SubscriptionMultipleRootFields) : Subscription operation 'Q0' must have exactly one root field
-BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=1}}, ObjectField{name='b', value=StringValue{value=''}}, ObjectField{name='b', value=StringValue{value='it's {0}'}}]}' for type 'One'
+BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value '{a: 1, b: "", b: "it's {0}"}' for type 'One'
 UniqueObjectFieldName||1:28|Validation Error (UniqueObjectFieldName) : There can be only one field named 'b'
 MisplacedDirective||1:58|Validation error (MisplacedDirective) : Directive 'include' not allowed here
 VariableTypeMismatch||1:71|Validation error (VariableTypeMismatch) : Variable 'v0' of type 'One!' used in position expecting type 'Boolean!'
@@ -1524,9 +1524,9 @@ FragmentTypeConditionInvalid|F0|3:1|Validation error (FragmentTypeConditionInval
 FragmentCycle|F0|3:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: One, $v2: [[Int!]!], $v3: Int! = 99999999999) @skip(if: null) {¶  ... on Query { nope } }
-BadValueForDefaultArg||1:36|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=99999999999}' for type 'Int!'
+BadValueForDefaultArg||1:36|Validation error (BadValueForDefaultArg) : Bad default value '99999999999' for type 'Int!'
 MisplacedDirective||1:61|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
-WrongType||1:67|Validation error (WrongType) : argument 'if' with value 'NullValue{}' must not be null
+WrongType||1:67|Validation error (WrongType) : argument 'if' with value 'null' must not be null
 FieldUndefined|nope|2:18|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:20|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -1538,8 +1538,8 @@ FieldUndefined|F0/nope|4:25|Validation error (FieldUndefined@[F0/nope]) : Field 
 InvalidFragmentType|F0|4:45|Validation error (InvalidFragmentType@[F0]) : Fragment 'F0' cannot be spread here as objects of type 'Person' can never be of type 'Pet'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query($v0: [[Int!]!] = [], $v1: String! = false, $v2: Int! = null) @everywhere(x: [], nope: -5) { list }
-BadValueForDefaultArg||1:28|Validation error (BadValueForDefaultArg) : Bad default value 'BooleanValue{value=false}' for type 'String!'
-BadValueForDefaultArg||1:50|Validation error (BadValueForDefaultArg) : Bad default value 'NullValue{}' for type 'Int!'
+BadValueForDefaultArg||1:28|Validation error (BadValueForDefaultArg) : Bad default value 'false' for type 'String!'
+BadValueForDefaultArg||1:50|Validation error (BadValueForDefaultArg) : Bad default value 'null' for type 'Int!'
 UnknownDirective||1:87|Validation error (UnknownDirective) : Unknown directive argument 'nope'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:28|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -1654,7 +1654,7 @@ UnusedFragment||1:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 UnusedFragment||4:1|Validation error (UnusedFragment) : Unused fragment 'F1'
 # subscription Q @skip(if: 1.5) @include {¶  ... on Cat { name¶l: nick @include(if: false)¶name¶__typename } a }
 MisplacedDirective||1:16|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
-WrongType||1:22|Validation error (WrongType) : argument 'if' with value 'FloatValue{value=1.5}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'FloatValue'
+WrongType||1:22|Validation error (WrongType) : argument 'if' with value '1.5' is not a valid 'Boolean' - Expected a boolean, but it was a decimal number
 MisplacedDirective||1:31|Validation error (MisplacedDirective) : Directive 'include' not allowed here
 MissingDirectiveArgument||1:31|Validation error (MissingDirectiveArgument) : Missing directive argument 'if'
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Subscription' can never be of type 'Cat'
@@ -1665,7 +1665,7 @@ UnknownDirective|name|4:25|Validation error (UnknownDirective@[name]) : Unknown 
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:21|Validation error (UnusedVariable) : Unused variable 'v1'
 # query Q0($v0: Int, $v1: Boolean!) {¶  req(i: {i: 1, i: -5, list: [null], nest: $v1, r: 99999999999}, nope: -5) }
-WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i.list[0]' with value 'NullValue{}' must not be null
+WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i.list[0]' with value 'null' must not be null
 UniqueObjectFieldName|req|2:10|Validation Error (UniqueObjectFieldName@[req]) : There can be only one field named 'i'
 VariableTypeMismatch|req|2:44|Validation error (VariableTypeMismatch@[req]) : Variable 'v1' of type 'Boolean!' used in position expecting type 'In'
 UnknownArgument|req|2:66|Validation error (UnknownArgument@[req]) : Unknown field argument 'nope'
@@ -1687,7 +1687,7 @@ SubselectionRequired|pets|2:3|Validation error (SubselectionRequired@[pets]) : S
 UnknownArgument|pets|2:8|Validation error (UnknownArgument@[pets]) : Unknown field argument 'first'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UndefinedFragment|F0|3:22|Validation error (UndefinedFragment@[F0]) : Undefined fragment 'Nope'
-WrongType|F0/nick|3:35|Validation error (WrongType@[F0/nick]) : argument 's' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|F0/nick|3:35|Validation error (WrongType@[F0/nick]) : argument 's' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: [In!] = []) @skip {¶  __typename @everywhere, a }¶fragment F0 on Node {¶  id, id, name: id, l: id }
 MisplacedDirective||1:27|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
@@ -1741,7 +1741,7 @@ UndefinedVariable|one|2:15|Validation error (UndefinedVariable@[one]) : Undefine
 UnknownArgument|one|2:20|Validation error (UnknownArgument@[one]) : Unknown field argument 'nope'
 UndefinedVariable|one|2:26|Validation error (UndefinedVariable@[one]) : Undefined variable 'v0'
 NullValueForNonNullArgument|__type|2:32|Validation error (NullValueForNonNullArgument@[__type]) : Null value for non-null field argument 'name'
-WrongType|__type|2:39|Validation error (WrongType@[__type]) : argument 'name' with value 'NullValue{}' must not be null
+WrongType|__type|2:39|Validation error (WrongType@[__type]) : argument 'name' with value 'null' must not be null
 InvalidFragmentType|__type|2:53|Validation error (InvalidFragmentType@[__type]) : Fragment cannot be spread here as objects of type '__Type' can never be of type 'Node'
 # mutation Q0 { a¶...F0¶dog {¶  ...F0 @onField(req: "x") } }¶fragment F0 on Person @include(if: true) {¶  name¶...F0 }
 InvalidFragmentType||2:1|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Mutation' can never be of type 'Person'
@@ -1799,15 +1799,15 @@ FieldUndefined|nope|3:17|Validation error (FieldUndefined@[nope]) : Field 'nope'
 UndefinedFragment||3:44|Validation error (UndefinedFragment) : Undefined fragment 'Nope'
 InvalidFragmentType||3:55|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Node'
 # query Q($v0: Boolean, $v1: In = {r: 99999999999, r: 1, c: RED}) { l: nope {¶  name @onField(req: null, nope: 0) barks } }
-BadValueForDefaultArg||1:23|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='r', value=IntValue{value=99999999999}}, ObjectField{name='r', value=IntValue{value=1}}, ObjectField{name='c', value=EnumValue{name='RED'}}]}' for type 'In'
+BadValueForDefaultArg||1:23|Validation error (BadValueForDefaultArg) : Bad default value '{r: 99999999999, r: 1, c: RED}' for type 'In'
 UniqueObjectFieldName||1:33|Validation Error (UniqueObjectFieldName) : There can be only one field named 'r'
 FieldUndefined|nope|1:67|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
-WrongType|nope/name|2:17|Validation error (WrongType@[nope/name]) : argument 'req' with value 'NullValue{}' must not be null
+WrongType|nope/name|2:17|Validation error (WrongType@[nope/name]) : argument 'req' with value 'null' must not be null
 UnknownDirective|nope/name|2:28|Validation error (UnknownDirective@[nope/name]) : Unknown directive argument 'nope'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:23|Validation error (UnusedVariable) : Unused variable 'v1'
 # mutation($v0: [In!] = [{i: 0, r: 0, nest: {list: [0], r: null, r: 99999999999}}]) { ... on CatOrDog { nope¶__typename } }
-BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[ObjectValue{objectFields=[ObjectField{name='i', value=IntValue{value=0}}, ObjectField{name='r', value=IntValue{value=0}}, ObjectField{name='nest', value=ObjectValue{objectFields=[ObjectField{name='list', value=ArrayValue{values=[IntValue{value=0}]}}, ObjectField{name='r', value=NullValue{}}, ObjectField{name='r', value=IntValue{value=99999999999}}]}}]}]}' for type '[In!]'
+BadValueForDefaultArg||1:10|Validation error (BadValueForDefaultArg) : Bad default value '[{i: 0, r: 0, nest: {list: [0], r: null, r: 99999999999}}]' for type '[In!]'
 UniqueObjectFieldName||1:43|Validation Error (UniqueObjectFieldName) : There can be only one field named 'r'
 InvalidFragmentType||1:85|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Mutation' can never be of type 'CatOrDog'
 FieldUndefined|nope|1:103|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'CatOrDog' is undefined
@@ -1822,7 +1822,7 @@ UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 FragmentCycle|F0|3:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 MisplacedDirective|F0|3:33|Validation error (MisplacedDirective@[F0]) : Directive 'onField' not allowed here
 MissingDirectiveArgument|F0|3:33|Validation error (MissingDirectiveArgument@[F0]) : Missing directive argument 'req'
-WrongType|F0|3:42|Validation error (WrongType@[F0]) : argument 'a' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|F0|3:42|Validation error (WrongType@[F0]) : argument 'a' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnknownDirective|F0|3:58|Validation error (UnknownDirective@[F0]) : Unknown directive argument 'nope'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: Boolean! = false, $v2: String, $v3: Color) { dog { ...Nope } }¶fragment F0 on Person {¶  ...F0, l: name, x }
@@ -1842,7 +1842,7 @@ MissingDirectiveArgument|F0/id|4:6|Validation error (MissingDirectiveArgument@[F
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: Float, $v0: [In!] = [null]) { flt(b: false) @include(if: false) list }¶fragment F0 on Nope {¶  name: id id }
 DuplicateVariableName||1:22|Validation error (DuplicateVariableName) : There can be only one variable named 'v0'
-BadValueForDefaultArg||1:22|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[NullValue{}]}' for type '[In!]'
+BadValueForDefaultArg||1:22|Validation error (BadValueForDefaultArg) : Bad default value '[null]' for type '[In!]'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v0'
 UnknownType|F0||Validation error (UnknownType@[F0]) : Unknown type 'Nope'
@@ -1872,7 +1872,7 @@ UnusedVariable||1:26|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:36|Validation error (UnusedVariable) : Unused variable 'v2'
 UnusedVariable||1:49|Validation error (UnusedVariable) : Unused variable 'v3'
 # query($v0: [Int!] = []) {¶  l: __typename, cd { k: __typename @everywhere(i: {r: 99999999999, r: -5, c: $v0})¶__typename } }
-WrongType|cd/__typename|2:49|Validation error (WrongType@[cd/__typename]) : argument 'i.r' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|cd/__typename|2:49|Validation error (WrongType@[cd/__typename]) : argument 'i.r' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UniqueObjectFieldName|cd/__typename|2:52|Validation Error (UniqueObjectFieldName@[cd/__typename]) : There can be only one field named 'r'
 VariableTypeMismatch|cd/__typename|2:79|Validation error (VariableTypeMismatch@[cd/__typename]) : Variable 'v0' of type '[Int!]!' used in position expecting type 'Color'
 # query Q {¶  pets(first: -5) {¶  name, name, nick } }¶fragment F0 on CatOrDog { ... @onField {¶  ...F0 }, __typename, ...F0 }
@@ -1882,7 +1882,7 @@ MisplacedDirective|F0|4:31|Validation error (MisplacedDirective@[F0]) : Directiv
 MissingDirectiveArgument|F0|4:31|Validation error (MissingDirectiveArgument@[F0]) : Missing directive argument 'req'
 UnusedFragment||4:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q($v1: [Int], $v2: Boolean = {i: 99999999999, r: 1, one: {a: -5}, s: "x"}) @everywhere(x: [$zz]) { flt(b: true) list }
-BadValueForDefaultArg||1:21|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='i', value=IntValue{value=99999999999}}, ObjectField{name='r', value=IntValue{value=1}}, ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=-5}}]}}, ObjectField{name='s', value=StringValue{value='x'}}]}' for type 'Boolean'
+BadValueForDefaultArg||1:21|Validation error (BadValueForDefaultArg) : Bad default value '{i: 99999999999, r: 1, one: {a: -5}, s: "x"}' for type 'Boolean'
 UndefinedVariable||1:98|Validation error (UndefinedVariable) : Undefined variable 'zz'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:21|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -1917,7 +1917,7 @@ UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F1'
 # query Q { l: dogs(in: {r: 99999999999, r: -5}) @skip(if: true) { ...F0 } }¶fragment F0 on Pet {¶  name }¶directive @d on FIELD
 NonExecutableDefinition||4:1|Validation error (NonExecutableDefinition) : Directive 'd' definition is not executable
-WrongType|dogs|1:19|Validation error (WrongType@[dogs]) : argument 'in.r' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|dogs|1:19|Validation error (WrongType@[dogs]) : argument 'in.r' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UniqueObjectFieldName|dogs|1:23|Validation Error (UniqueObjectFieldName@[dogs]) : There can be only one field named 'r'
 # query($v0: Int!, $v1: In, $v2: String, $v3: In!) { ...F0¶list }¶fragment F0 on Pet {¶  ...F1¶...F0 }¶fragment F0 on Node { id }
 InvalidFragmentType||1:52|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Node'
@@ -1928,7 +1928,7 @@ UnusedVariable||1:40|Validation error (UnusedVariable) : Unused variable 'v3'
 UndefinedFragment|F0|4:3|Validation error (UndefinedFragment@[F0]) : Undefined fragment 'F1'
 DuplicateFragmentName|F0|6:1|Validation error (DuplicateFragmentName@[F0]) : There can be only one fragment named 'F0'
 # query Q($v0: One = {}, $v1: Nope = 1, $v2: ID!) { flt(b: $v1) }¶fragment F0 on Node { id, nope(nope: 1), ... on In {¶  nope } }
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[]}' for type 'One'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value '{}' for type 'One'
 UnknownType||1:29|Validation error (UnknownType) : Unknown type 'Nope'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:39|Validation error (UnusedVariable) : Unused variable 'v2'
@@ -1938,14 +1938,14 @@ UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # fragment F0 on Pet { __typename nope nope }¶query Q {¶  req(i: {a: 1, b: ""})¶...F0 }¶mutation Q { name: __typename ...F0 a a }
 FieldUndefined|F0/nope|1:33|Validation error (FieldUndefined@[F0/nope]) : Field 'nope' in type 'Pet' is undefined
 FieldUndefined|F0/nope|1:38|Validation error (FieldUndefined@[F0/nope]) : Field 'nope' in type 'Pet' is undefined
-WrongType|req|3:7|Validation error (WrongType@[req]) : argument 'i' with value 'ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=1}}, ObjectField{name='b', value=StringValue{value=''}}]}' is missing required fields '[r]'
+WrongType|req|3:7|Validation error (WrongType@[req]) : argument 'i' with value '{a: 1, b: ""}' is missing required fields '[r]'
 InvalidFragmentType||4:1|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Pet'
 DuplicateOperationName||5:1|Validation error (DuplicateOperationName) : There can be only one operation named 'Q'
 InvalidFragmentType||5:31|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Mutation' can never be of type 'Pet'
 # query Q0 @rep(n: 99999999999) {¶  b(x: -5, nope: 1)¶name: one(o: [], nope: 0) }¶fragment F0 on In {¶  id¶name: x¶...Nope @rep }
-WrongType||1:15|Validation error (WrongType) : argument 'n' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType||1:15|Validation error (WrongType) : argument 'n' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnknownArgument|b|2:12|Validation error (UnknownArgument@[b]) : Unknown field argument 'nope'
-WrongType|one|3:11|Validation error (WrongType@[one]) : argument 'o' with value 'ArrayValue{values=[]}' must be an object type
+WrongType|one|3:11|Validation error (WrongType@[one]) : argument 'o' with value '[]' must be an object type
 UnknownArgument|one|3:18|Validation error (UnknownArgument@[one]) : Unknown field argument 'nope'
 FragmentTypeConditionInvalid|F0|4:1|Validation error (FragmentTypeConditionInvalid@[F0]) : Fragment type condition is invalid, must be on Object/Interface/Union
 UndefinedFragment|F0|7:1|Validation error (UndefinedFragment@[F0]) : Undefined fragment 'Nope'
@@ -1975,7 +1975,7 @@ MisplacedDirective|F0|2:20|Validation error (MisplacedDirective@[F0]) : Directiv
 UnknownType|F0|3:10|Validation error (UnknownType@[F0]) : Unknown type 'Nope'
 # query Q0 @skip(if: true) { __typename @onField(a: [-5 -5 -5], req: "") list a }¶fragment F0 on Nope { id ...F0 nope { name } id }
 MisplacedDirective||1:10|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
-WrongType|__typename|1:48|Validation error (WrongType@[__typename]) : argument 'a' with value 'ArrayValue{values=[IntValue{value=-5}, IntValue{value=-5}, IntValue{value=-5}]}' is not a valid 'Int' - Expected an AST type of 'IntValue' but it was a 'ArrayValue'
+WrongType|__typename|1:48|Validation error (WrongType@[__typename]) : argument 'a' with value '[-5, -5, -5]' is not a valid 'Int' - Expected an integer, but it was a list
 FragmentCycle|F0|2:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 UnknownType|F0||Validation error (UnknownType@[F0]) : Unknown type 'Nope'
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
@@ -1995,7 +1995,7 @@ VariableTypeMismatch|dogs|1:73|Validation error (VariableTypeMismatch@[dogs]) : 
 UnknownArgument|dogs/name|2:8|Validation error (UnknownArgument@[dogs/name]) : Unknown field argument 'nope'
 UnknownArgument|dogs/color|2:36|Validation error (UnknownArgument@[dogs/color]) : Unknown field argument 'nope'
 # query Q0($v0: ID!, $v1: ID, $v2: In = {r: 99999999999, one: {b: "a b"}, one: {b: "it's {0}"}}, $v3: ID! = "i") { one(o: {a: 1}) }
-BadValueForDefaultArg||1:29|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='r', value=IntValue{value=99999999999}}, ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='a b'}}]}}, ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='it's {0}'}}]}}]}' for type 'In'
+BadValueForDefaultArg||1:29|Validation error (BadValueForDefaultArg) : Bad default value '{r: 99999999999, one: {b: "a b"}, one: {b: "it's {0}"}}' for type 'In'
 UniqueObjectFieldName||1:39|Validation Error (UniqueObjectFieldName) : There can be only one field named 'one'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:20|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -2016,7 +2016,7 @@ InvalidFragmentType|F0/pet|3:34|Validation error (InvalidFragmentType@[F0/pet]) 
 UndefinedFragment|F0/pet|3:78|Validation error (UndefinedFragment@[F0/pet]) : Undefined fragment 'Nope'
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q($v0: [In!], $v1: String! = null) {¶  one(o: {a: 0, b: "x"}) @include(if: $v1) }¶mutation Q($v0: Boolean, $v1: [Int]) { a }
-BadValueForDefaultArg||1:21|Validation error (BadValueForDefaultArg) : Bad default value 'NullValue{}' for type 'String!'
+BadValueForDefaultArg||1:21|Validation error (BadValueForDefaultArg) : Bad default value 'null' for type 'String!'
 WrongType|one|2:7|Validation error (WrongType@[one]) : Exactly one key must be specified for OneOf type 'One'.
 VariableTypeMismatch|one|2:39|Validation error (VariableTypeMismatch@[one]) : Variable 'v1' of type 'String!' used in position expecting type 'Boolean!'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -2056,7 +2056,7 @@ UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:40|Validation error (UnusedVariable) : Unused variable 'v2'
 # query($v0: Int! = 99999999999, $v1: Int!, $v2: String) {¶  ... on Dog { name owner {¶  name } } }¶fragment F0 on Nope { ...F0¶...F0 }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'IntValue{value=99999999999}' for type 'Int!'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '99999999999' for type 'Int!'
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Dog'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:32|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -2067,12 +2067,12 @@ UnusedFragment||4:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: In, $v1: [Int]) {¶  flt(f: 1.5, b: false), name: flt(b: $v0) @onField(req: $v0), req(i: {r: null, list: $v0, r: $v1}) }
 VariableTypeMismatch|flt|2:39|Validation error (VariableTypeMismatch@[flt]) : Variable 'v0' of type 'In' used in position expecting type 'Boolean!'
 VariableTypeMismatch|flt|2:58|Validation error (VariableTypeMismatch@[flt]) : Variable 'v0' of type 'In' used in position expecting type 'String!'
-WrongType|req|2:68|Validation error (WrongType@[req]) : argument 'i.r' with value 'NullValue{}' must not be null
+WrongType|req|2:68|Validation error (WrongType@[req]) : argument 'i.r' with value 'null' must not be null
 UniqueObjectFieldName|req|2:71|Validation Error (UniqueObjectFieldName@[req]) : There can be only one field named 'r'
 VariableTypeMismatch|req|2:87|Validation error (VariableTypeMismatch@[req]) : Variable 'v0' of type 'In' used in position expecting type '[Int!]'
 VariableTypeMismatch|req|2:95|Validation error (VariableTypeMismatch@[req]) : Variable 'v1' of type '[Int]' used in position expecting type 'Int!'
 # query Q0($v0: [[Int!]!]) {¶  k: node(id: {b: "it's {0}", b: "x"}) { l: id name: id } }¶fragment F0 on Person @skip(if: true) {¶  id }
-WrongType|node|2:11|Validation error (WrongType@[node]) : argument 'id' with value 'ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='it's {0}'}}, ObjectField{name='b', value=StringValue{value='x'}}]}' is not a valid 'ID' - Expected an AST type of 'IntValue' or 'StringValue' but it was a 'ObjectValue'
+WrongType|node|2:11|Validation error (WrongType@[node]) : argument 'id' with value '{b: "it's {0}", b: "x"}' is not a valid 'ID' - Expected an integer or a string, but it was an object
 UniqueObjectFieldName|node|2:15|Validation Error (UniqueObjectFieldName@[node]) : There can be only one field named 'b'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 MisplacedDirective|F0|3:23|Validation error (MisplacedDirective@[F0]) : Directive 'skip' not allowed here
@@ -2086,7 +2086,7 @@ UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F1'
 UnusedFragment||4:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # fragment F0 on Person { x }¶query Q($v0: [Int!] = GREEN) {¶  name: nope list flt(b: $v0) }¶subscription Q($v0: String) @defer {¶  a }
-BadValueForDefaultArg||2:9|Validation error (BadValueForDefaultArg) : Bad default value 'EnumValue{name='GREEN'}' for type '[Int!]'
+BadValueForDefaultArg||2:9|Validation error (BadValueForDefaultArg) : Bad default value 'GREEN' for type '[Int!]'
 FieldUndefined|nope|3:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 VariableTypeMismatch|flt|3:26|Validation error (VariableTypeMismatch@[flt]) : Variable 'v0' of type '[Int!]!' used in position expecting type 'Boolean!'
 DuplicateOperationName||4:1|Validation error (DuplicateOperationName) : There can be only one operation named 'Q'
@@ -2128,7 +2128,7 @@ VariableTypeMismatch|dogs|2:17|Validation error (VariableTypeMismatch@[dogs]) : 
 InlineFragmentTypeConditionInvalid|dogs|4:1|Validation error (InlineFragmentTypeConditionInvalid@[dogs]) : Inline fragment type condition is invalid, must be on Object/Interface/Union
 UnknownArgument|a|6:3|Validation error (UnknownArgument@[a]) : Unknown field argument 'nope'
 # query Q($v0: In! = {list: [1], one: {}, s: "it's {0}", r: 1.5}, $v1: In) { ... on CatOrDog @include(if: true, if: true) {¶  __typename } }
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='list', value=ArrayValue{values=[IntValue{value=1}]}}, ObjectField{name='one', value=ObjectValue{objectFields=[]}}, ObjectField{name='s', value=StringValue{value='it's {0}'}}, ObjectField{name='r', value=FloatValue{value=1.5}}]}' for type 'In!'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value '{list: [1], one: {}, s: "it's {0}", r: 1.5}' for type 'In!'
 InvalidFragmentType||1:76|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'CatOrDog'
 DuplicateArgumentNames||1:92|Validation error (DuplicateArgumentNames) : There can be only one argument named 'if'
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -2213,7 +2213,7 @@ UnusedVariable||2:14|Validation error (UnusedVariable) : Unused variable 'v0'
 SubselectionNotAllowed|F0/id|1:26|Validation error (SubselectionNotAllowed@[F0/id]) : Subselection not allowed on leaf type 'ID!' of field 'id'
 DuplicateFragmentName|F0|2:1|Validation error (DuplicateFragmentName@[F0]) : There can be only one fragment named 'F0'
 MisplacedDirective|F0/id|2:26|Validation error (MisplacedDirective@[F0/id]) : Directive 'defer' not allowed here
-BadValueForDefaultArg||3:9|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[IntValue{value=-5}, StringValue{value='i'}, IntValue{value=1}]}' for type '[Int]'
+BadValueForDefaultArg||3:9|Validation error (BadValueForDefaultArg) : Bad default value '[-5, "i", 1]' for type '[Int]'
 UnusedVariable||3:9|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedFragment||1:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
@@ -2230,7 +2230,7 @@ MisplacedDirective||1:7|Validation error (MisplacedDirective) : Directive 'inclu
 FieldUndefined|nope|1:29|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 InvalidFragmentType||2:1|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Dog'
 MisplacedDirective|F0|4:20|Validation error (MisplacedDirective@[F0]) : Directive 'skip' not allowed here
-WrongType|F0|4:26|Validation error (WrongType@[F0]) : argument 'if' with value 'ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='a b'}}]}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'ObjectValue'
+WrongType|F0|4:26|Validation error (WrongType@[F0]) : argument 'if' with value '{b: "a b"}' is not a valid 'Boolean' - Expected a boolean, but it was an object
 InlineFragmentTypeConditionInvalid|F0|5:3|Validation error (InlineFragmentTypeConditionInvalid@[F0]) : Inline fragment type condition is invalid, must be on Object/Interface/Union
 InvalidFragmentType|F0|6:14|Validation error (InvalidFragmentType@[F0]) : Fragment cannot be spread here as objects of type 'Dog' can never be of type 'Person'
 FieldUndefined|F0/nope|7:3|Validation error (FieldUndefined@[F0/nope]) : Field 'nope' in type 'Person' is undefined
@@ -2272,7 +2272,7 @@ UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: String, $v1: Boolean!, $v2: ID) @skip {¶  req(i: {i: 99999999999, nest: {c: RED, r: -5}, r: 99999999999, list: [], s: ""}) @rep(n: $v2) }
 MisplacedDirective||1:47|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
 MissingDirectiveArgument||1:47|Validation error (MissingDirectiveArgument) : Missing directive argument 'if'
-WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i.i' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|req|2:7|Validation error (WrongType@[req]) : argument 'i.i' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 VariableTypeMismatch|req|2:92|Validation error (VariableTypeMismatch@[req]) : Variable 'v2' of type 'ID' used in position expecting type 'Int'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:23|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -2349,16 +2349,16 @@ InvalidFragmentType||3:3|Validation error (InvalidFragmentType) : Fragment canno
 InvalidFragmentType||4:23|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Cat' can never be of type 'Person'
 UnusedVariable||2:10|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q($v0: [Int] = [1 -5 99999999999]) { list @include(if: true) @skip(if: $v0) @skip(if: $v0) flt(f: -0.25, b: $v0) }¶fragment F0 on Query { __typename }
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[IntValue{value=1}, IntValue{value=-5}, IntValue{value=99999999999}]}' for type '[Int]'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value '[1, -5, 99999999999]' for type '[Int]'
 DuplicateDirectiveName|list|1:83|Validation error (DuplicateDirectiveName@[list]) : Non repeatable directives must be uniquely named within a location. The directive 'skip' used on a 'Field' is not unique
 VariableTypeMismatch|list|1:78|Validation error (VariableTypeMismatch@[list]) : Variable 'v0' of type '[Int]!' used in position expecting type 'Boolean!'
 VariableTypeMismatch|list|1:93|Validation error (VariableTypeMismatch@[list]) : Variable 'v0' of type '[Int]!' used in position expecting type 'Boolean!'
 VariableTypeMismatch|flt|1:115|Validation error (VariableTypeMismatch@[flt]) : Variable 'v0' of type '[Int]!' used in position expecting type 'Boolean!'
 UnusedFragment||2:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: In!, $v1: [Int] = [99999999999], $v2: [Int] = [1 0], $v3: Int!) @skip(if: null) { ... on Cat @skip(if: $zz) {¶  l: owner }¶dog { barks name } }
-BadValueForDefaultArg||1:20|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[IntValue{value=99999999999}]}' for type '[Int]'
+BadValueForDefaultArg||1:20|Validation error (BadValueForDefaultArg) : Bad default value '[99999999999]' for type '[Int]'
 MisplacedDirective||1:79|Validation error (MisplacedDirective) : Directive 'skip' not allowed here
-WrongType||1:85|Validation error (WrongType) : argument 'if' with value 'NullValue{}' must not be null
+WrongType||1:85|Validation error (WrongType) : argument 'if' with value 'null' must not be null
 InvalidFragmentType||1:97|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Cat'
 UndefinedVariable||1:118|Validation error (UndefinedVariable) : Undefined variable 'zz'
 SubselectionRequired|owner|2:3|Validation error (SubselectionRequired@[owner]) : Subselection required for type '[Person]' of field 'owner'
@@ -2404,7 +2404,7 @@ InvalidFragmentType||4:1|Validation error (InvalidFragmentType) : Fragment canno
 VariableTypeMismatch|id|7:22|Validation error (VariableTypeMismatch@[id]) : Variable 'v0' of type 'Int!' used in position expecting type 'Boolean!'
 # query Q($v0: One) { l: list¶req(i: {r: 99999999999, one: $v0})¶l: nope }¶subscription Q($v0: String!) { b(x: 99999999999) }¶fragment F0 on Pet {¶  ...F0, name }
 FieldsConflict||1:21 3:1|Validation error (FieldsConflict) : 'l' : 'list' and 'nope' are different fields
-WrongType|req|2:5|Validation error (WrongType@[req]) : argument 'i.r' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|req|2:5|Validation error (WrongType@[req]) : argument 'i.r' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 FieldUndefined|nope|3:1|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 DuplicateOperationName||4:1|Validation error (DuplicateOperationName) : There can be only one operation named 'Q'
 UnknownArgument|b|4:34|Validation error (UnknownArgument@[b]) : Unknown field argument 'x'
@@ -2438,8 +2438,8 @@ UnusedVariable||2:38|Validation error (UnusedVariable) : Unused variable 'v2'
 # query Q0 { req @everywhere(x: [99999999999]) @everywhere(x: [-5 99999999999 0]), pet, one(o: {a: 0}, o: {a: 1, b: ""}) }¶fragment F0 on Query { l: flt(b: true) }
 MissingFieldArgument|req|1:12|Validation error (MissingFieldArgument@[req]) : Missing field argument 'i'
 DuplicateDirectiveName|req|1:46|Validation error (DuplicateDirectiveName@[req]) : Non repeatable directives must be uniquely named within a location. The directive 'everywhere' used on a 'Field' is not unique
-WrongType|req|1:28|Validation error (WrongType@[req]) : argument 'x[0]' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
-WrongType|req|1:58|Validation error (WrongType@[req]) : argument 'x[1]' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|req|1:28|Validation error (WrongType@[req]) : argument 'x[0]' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|req|1:58|Validation error (WrongType@[req]) : argument 'x[1]' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 SubselectionRequired|pet|1:82|Validation error (SubselectionRequired@[pet]) : Subselection required for type 'Pet' of field 'pet'
 DuplicateArgumentNames|one|1:87|Validation error (DuplicateArgumentNames@[one]) : There can be only one argument named 'o'
 WrongType|one|1:102|Validation error (WrongType@[one]) : Exactly one key must be specified for OneOf type 'One'.
@@ -2492,7 +2492,7 @@ VariableTypeMismatch|F0/id|6:77|Validation error (VariableTypeMismatch@[F0/id]) 
 UnknownDirective|F0/id|6:9|Validation error (UnknownDirective@[F0/id]) : Unknown directive argument 'nope'
 DuplicateDirectiveName|F0/id|6:43|Validation error (DuplicateDirectiveName@[F0/id]) : Non repeatable directives must be uniquely named within a location. The directive 'include' used on a 'Field' is not unique
 # query Q($v0: ID, $v1: In = {c: GREEN, c: RED, r: 99999999999, i: -5}, $v2: Boolean!, $v3: Float = -0.25) { ... on Dog @defer(nope: -5) { ... {¶  name } } __typename }
-BadValueForDefaultArg||1:18|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='c', value=EnumValue{name='GREEN'}}, ObjectField{name='c', value=EnumValue{name='RED'}}, ObjectField{name='r', value=IntValue{value=99999999999}}, ObjectField{name='i', value=IntValue{value=-5}}]}' for type 'In'
+BadValueForDefaultArg||1:18|Validation error (BadValueForDefaultArg) : Bad default value '{c: GREEN, c: RED, r: 99999999999, i: -5}' for type 'In'
 UniqueObjectFieldName||1:28|Validation Error (UniqueObjectFieldName) : There can be only one field named 'c'
 InvalidFragmentType||1:108|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Dog'
 UnknownDirective||1:126|Validation error (UnknownDirective) : Unknown directive argument 'nope'
@@ -2519,7 +2519,7 @@ FieldUndefined|nope|1:112|Validation error (FieldUndefined@[nope]) : Field 'nope
 FieldUndefined|pet/nope|2:7|Validation error (FieldUndefined@[pet/nope]) : Field 'nope' in type 'Pet' is undefined
 DuplicateArgumentNames|flt|4:1|Validation error (DuplicateArgumentNames@[flt]) : There can be only one argument named 'b'
 # query($v0: Float, $v1: In = {one: {b: "a b", b: "it's {0}"}, nope: 99999999999, c: GREEN, r: 99999999999}, $v2: Nope, $v3: [[Int!]!]) { flt(b: false)¶name: __typename }
-BadValueForDefaultArg||1:19|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='a b'}}, ObjectField{name='b', value=StringValue{value='it's {0}'}}]}}, ObjectField{name='nope', value=IntValue{value=99999999999}}, ObjectField{name='c', value=EnumValue{name='GREEN'}}, ObjectField{name='r', value=IntValue{value=99999999999}}]}' for type 'In'
+BadValueForDefaultArg||1:19|Validation error (BadValueForDefaultArg) : Bad default value '{one: {b: "a b", b: "it's {0}"}, nope: 99999999999, c: GREEN, r: 99999999999}' for type 'In'
 UniqueObjectFieldName||1:35|Validation Error (UniqueObjectFieldName) : There can be only one field named 'b'
 UnknownType||1:113|Validation error (UnknownType) : Unknown type 'Nope'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -2530,9 +2530,9 @@ UnusedVariable||1:119|Validation error (UnusedVariable) : Unused variable 'v3'
 InvalidFragmentType||2:3|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Person'
 DuplicateDirectiveName|x|3:42|Validation error (DuplicateDirectiveName@[x]) : Non repeatable directives must be uniquely named within a location. The directive 'skip' used on a 'Field' is not unique
 VariableTypeMismatch|x|3:37|Validation error (VariableTypeMismatch@[x]) : Variable 'v3' of type 'Int!' used in position expecting type 'Boolean!'
-WrongType|x|3:48|Validation error (WrongType@[x]) : argument 'if' with value 'IntValue{value=1}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'IntValue'
+WrongType|x|3:48|Validation error (WrongType@[x]) : argument 'if' with value '1' is not a valid 'Boolean' - Expected a boolean, but it was an integer
 NullValueForNonNullArgument|req|3:60|Validation error (NullValueForNonNullArgument@[req]) : Null value for non-null field argument 'i'
-WrongType|req|3:64|Validation error (WrongType@[req]) : argument 'i' with value 'NullValue{}' must not be null
+WrongType|req|3:64|Validation error (WrongType@[req]) : argument 'i' with value 'null' must not be null
 FieldUndefined|nope|3:74|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:22|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -2563,27 +2563,27 @@ UndefinedVariable|dog/id|3:12|Validation error (UndefinedVariable@[dog/id]) : Un
 InvalidFragmentType||8:1|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Cat'
 FragmentCycle|F0|9:1|Validation error (FragmentCycle@[F0]) : Fragment cycles not allowed
 # query($v0: ID, $v1: Int!, $v2: In = {one: {b: "it's {0}", a: "it's {0}", b: ""}, r: 0}) {¶  k: flt(b: false) }¶fragment F0 on Pet {¶  friend {¶  nick }, nick(s: 99999999999) }
-BadValueForDefaultArg||1:27|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='it's {0}'}}, ObjectField{name='a', value=StringValue{value='it's {0}'}}, ObjectField{name='b', value=StringValue{value=''}}]}}, ObjectField{name='r', value=IntValue{value=0}}]}' for type 'In'
+BadValueForDefaultArg||1:27|Validation error (BadValueForDefaultArg) : Bad default value '{one: {b: "it's {0}", a: "it's {0}", b: ""}, r: 0}' for type 'In'
 UniqueObjectFieldName||1:43|Validation Error (UniqueObjectFieldName) : There can be only one field named 'b'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:16|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:27|Validation error (UnusedVariable) : Unused variable 'v2'
-WrongType|F0/nick|5:16|Validation error (WrongType@[F0/nick]) : argument 's' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|F0/nick|5:16|Validation error (WrongType@[F0/nick]) : argument 's' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: ID! = "i", $v1: Int) @everywhere(i: {r: -5, s: $zz, one: {b: "x", nope: $v1}, i: 1}) { ...F0 }¶fragment F0 on Query {¶  b(x: 1)¶... on Person { __typename id } }
-WrongType||1:48|Validation error (WrongType) : argument 'i.one' with value 'ObjectValue{objectFields=[ObjectField{name='r', value=IntValue{value=-5}}, ObjectField{name='s', value=VariableReference{name='zz'}}, ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='b', value=StringValue{value='x'}}, ObjectField{name='nope', value=VariableReference{name='v1'}}]}}, ObjectField{name='i', value=IntValue{value=1}}]}' contains a field not in 'One': 'nope'
+WrongType||1:48|Validation error (WrongType) : argument 'i.one' with value '{r: -5, s: $zz, one: {b: "x", nope: $v1}, i: 1}' contains a field not in 'One': 'nope'
 UndefinedVariable||1:62|Validation error (UndefinedVariable) : Undefined variable 'zz'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 InvalidFragmentType|F0|4:1|Validation error (InvalidFragmentType@[F0]) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Person'
 # query($v0: One = {b: null, a: 1, a: -5}) {¶  one, pets(in: {r: -5}) { nick }, dog {¶  ...F0 @skip(if: true)¶nick(s: $zz, nope: 1)¶id } }¶fragment F0 on CatOrDog { __typename }
-BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='b', value=NullValue{}}, ObjectField{name='a', value=IntValue{value=1}}, ObjectField{name='a', value=IntValue{value=-5}}]}' for type 'One'
+BadValueForDefaultArg||1:7|Validation error (BadValueForDefaultArg) : Bad default value '{b: null, a: 1, a: -5}' for type 'One'
 UniqueObjectFieldName||1:18|Validation Error (UniqueObjectFieldName) : There can be only one field named 'a'
 UnknownArgument|pets|2:13|Validation error (UnknownArgument@[pets]) : Unknown field argument 'in'
 UndefinedVariable|dog/nick|4:9|Validation error (UndefinedVariable@[dog/nick]) : Undefined variable 'zz'
 UnknownArgument|dog/nick|4:14|Validation error (UnknownArgument@[dog/nick]) : Unknown field argument 'nope'
 UnusedVariable||1:7|Validation error (UnusedVariable) : Unused variable 'v0'
 # query Q($v0: [In!] = [{i: -5, r: 99999999999, list: [1 99999999999 99999999999], list: [-5 99999999999]} {r: 99999999999}], $v1: [[Int!]!], $v2: In!) @defer {¶  nope¶__typename }
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'ArrayValue{values=[ObjectValue{objectFields=[ObjectField{name='i', value=IntValue{value=-5}}, ObjectField{name='r', value=IntValue{value=99999999999}}, ObjectField{name='list', value=ArrayValue{values=[IntValue{value=1}, IntValue{value=99999999999}, IntValue{value=99999999999}]}}, ObjectField{name='list', value=ArrayValue{values=[IntValue{value=-5}, IntValue{value=99999999999}]}}]}, ObjectValue{objectFields=[ObjectField{name='r', value=IntValue{value=99999999999}}]}]}' for type '[In!]'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value '[{i: -5, r: 99999999999, list: [1, 99999999999, 99999999999], list: [-5, 99999999999]}, {r: 99999999999}]' for type '[In!]'
 UniqueObjectFieldName||1:23|Validation Error (UniqueObjectFieldName) : There can be only one field named 'list'
 MisplacedDirective||1:151|Validation error (MisplacedDirective) : Directive 'defer' not allowed here
 FieldUndefined|nope|2:3|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
@@ -2599,7 +2599,7 @@ MisplacedDirective|F0|3:47|Validation error (MisplacedDirective@[F0]) : Directiv
 UnknownArgument|F0/id|5:30|Validation error (UnknownArgument@[F0/id]) : Unknown field argument 'nope'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q0($v0: ID, $v1: ID, $v2: Float = -0.25, $v3: In! = {nest: {c: null, r: 99999999999, one: {a: 1}}, r: 99999999999, r: 0, s: "x"}) { k: a }¶fragment F0 on Nope { __typename }
-BadValueForDefaultArg||1:48|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='nest', value=ObjectValue{objectFields=[ObjectField{name='c', value=NullValue{}}, ObjectField{name='r', value=IntValue{value=99999999999}}, ObjectField{name='one', value=ObjectValue{objectFields=[ObjectField{name='a', value=IntValue{value=1}}]}}]}}, ObjectField{name='r', value=IntValue{value=99999999999}}, ObjectField{name='r', value=IntValue{value=0}}, ObjectField{name='s', value=StringValue{value='x'}}]}' for type 'In!'
+BadValueForDefaultArg||1:48|Validation error (BadValueForDefaultArg) : Bad default value '{nest: {c: null, r: 99999999999, one: {a: 1}}, r: 99999999999, r: 0, s: "x"}' for type 'In!'
 UniqueObjectFieldName||1:59|Validation Error (UniqueObjectFieldName) : There can be only one field named 'r'
 UnusedVariable||1:10|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:19|Validation error (UnusedVariable) : Unused variable 'v1'
@@ -2612,7 +2612,7 @@ InvalidFragmentType||1:3|Validation error (InvalidFragmentType) : Fragment canno
 DuplicateDirectiveName||1:31|Validation error (DuplicateDirectiveName) : Non repeatable directives must be uniquely named within a location. The directive 'skip' used on a 'InlineFragment' is not unique
 # subscription Q0($v0: [Int!] = false, $v1: Int = null) {¶  __typename }¶query Q1($v0: Int = 1, $v1: String = "a b") @onField(req: $zz) {¶  ...F0 }¶fragment F0 on Cat { name¶x¶...F0¶color }
 SubscriptionIntrospectionRootField||2:3|Validation error (SubscriptionIntrospectionRootField) : Subscription operation 'Q0' root field '__typename' cannot be an introspection field
-BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value 'BooleanValue{value=false}' for type '[Int!]'
+BadValueForDefaultArg||1:17|Validation error (BadValueForDefaultArg) : Bad default value 'false' for type '[Int!]'
 UnusedVariable||1:17|Validation error (UnusedVariable) : Unused variable 'v0'
 UnusedVariable||1:38|Validation error (UnusedVariable) : Unused variable 'v1'
 MisplacedDirective||3:45|Validation error (MisplacedDirective) : Directive 'onField' not allowed here
@@ -2651,8 +2651,8 @@ MisplacedDirective|F0/x|8:9|Validation error (MisplacedDirective@[F0/x]) : Direc
 UnusedFragment||5:1|Validation error (UnusedFragment) : Unused fragment 'F0'
 # query Q($v0: One = {}, $v1: ID) { req(i: {r: 99999999999}), __typename, __typename @experimental_disableErrorPropagation, k: nope }¶fragment F0 on Query {¶  k: __typename }¶directive @d on FIELD
 NonExecutableDefinition||4:1|Validation error (NonExecutableDefinition) : Directive 'd' definition is not executable
-BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[]}' for type 'One'
-WrongType|req|1:39|Validation error (WrongType@[req]) : argument 'i.r' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+BadValueForDefaultArg||1:9|Validation error (BadValueForDefaultArg) : Bad default value '{}' for type 'One'
+WrongType|req|1:39|Validation error (WrongType@[req]) : argument 'i.r' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 MisplacedDirective|__typename|1:84|Validation error (MisplacedDirective@[__typename]) : Directive 'experimental_disableErrorPropagation' not allowed here
 FieldUndefined|nope|1:123|Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined
 UnusedVariable||1:9|Validation error (UnusedVariable) : Unused variable 'v0'
@@ -2679,10 +2679,10 @@ UnusedVariable||1:70|Validation error (UnusedVariable) : Unused variable 'v3'
 # query Q0($v0: String = "", $v1: ID! = 7, $v2: In! = {s: "a b", list: [1 99999999999], r: [1]}) { pet @defer {¶  name nick(nope: $v0) nick(s: 99999999999) } }¶fragment F0 on Node { id id k: id }¶directive @d on FIELD
 NonExecutableDefinition||4:1|Validation error (NonExecutableDefinition) : Directive 'd' definition is not executable
 FieldsConflict||2:8 2:24|Validation error (FieldsConflict) : 'pet/nick' : fields have different arguments
-BadValueForDefaultArg||1:42|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='s', value=StringValue{value='a b'}}, ObjectField{name='list', value=ArrayValue{values=[IntValue{value=1}, IntValue{value=99999999999}]}}, ObjectField{name='r', value=ArrayValue{values=[IntValue{value=1}]}}]}' for type 'In!'
+BadValueForDefaultArg||1:42|Validation error (BadValueForDefaultArg) : Bad default value '{s: "a b", list: [1, 99999999999], r: [1]}' for type 'In!'
 MisplacedDirective|pet|1:102|Validation error (MisplacedDirective@[pet]) : Directive 'defer' not allowed here
 UnknownArgument|pet/nick|2:13|Validation error (UnknownArgument@[pet/nick]) : Unknown field argument 'nope'
-WrongType|pet/nick|2:29|Validation error (WrongType@[pet/nick]) : argument 's' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType|pet/nick|2:29|Validation error (WrongType@[pet/nick]) : argument 's' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 UnusedVariable||1:28|Validation error (UnusedVariable) : Unused variable 'v1'
 UnusedVariable||1:42|Validation error (UnusedVariable) : Unused variable 'v2'
 UnusedFragment||3:1|Validation error (UnusedFragment) : Unused fragment 'F0'
@@ -2711,8 +2711,8 @@ UnknownArgument|dog/name|2:6|Validation error (UnknownArgument@[dog/name]) : Unk
 UndefinedFragment|F0|4:3|Validation error (UndefinedFragment@[F0]) : Undefined fragment 'Nope'
 # query Q0($v0: String!, $v1: In = {s: "x", r: -5, list: [99999999999 0]}, $v2: [Int] = [0]) @everywhere(x: 7) @everywhere(x: [99999999999 $v0 1], i: $v1) {¶  flt(b: $v0), ... on Node {¶  l: id, id @skip(if: $v1), id }, one(o: {}) }
 DuplicateDirectiveName||1:110|Validation error (DuplicateDirectiveName) : Non repeatable directives must be uniquely named within a location. The directive 'everywhere' used on a 'OperationDefinition' is not unique
-BadValueForDefaultArg||1:24|Validation error (BadValueForDefaultArg) : Bad default value 'ObjectValue{objectFields=[ObjectField{name='s', value=StringValue{value='x'}}, ObjectField{name='r', value=IntValue{value=-5}}, ObjectField{name='list', value=ArrayValue{values=[IntValue{value=99999999999}, IntValue{value=0}]}}]}' for type 'In'
-WrongType||1:122|Validation error (WrongType) : argument 'x[0]' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+BadValueForDefaultArg||1:24|Validation error (BadValueForDefaultArg) : Bad default value '{s: "x", r: -5, list: [99999999999, 0]}' for type 'In'
+WrongType||1:122|Validation error (WrongType) : argument 'x[0]' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 VariableTypeMismatch||1:138|Validation error (VariableTypeMismatch) : Variable 'v0' of type 'String!' used in position expecting type 'Int!'
 VariableTypeMismatch|flt|2:10|Validation error (VariableTypeMismatch@[flt]) : Variable 'v0' of type 'String!' used in position expecting type 'Boolean!'
 InvalidFragmentType||2:16|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Query' can never be of type 'Node'
@@ -2732,7 +2732,7 @@ DuplicateDirectiveName||1:51|Validation error (DuplicateDirectiveName) : Non rep
 MisplacedDirective||1:33|Validation error (MisplacedDirective) : Directive 'include' not allowed here
 VariableTypeMismatch||1:46|Validation error (VariableTypeMismatch) : Variable 'v0' of type 'Boolean' used in position expecting type 'Boolean!'
 MisplacedDirective||1:51|Validation error (MisplacedDirective) : Directive 'include' not allowed here
-WrongType||1:60|Validation error (WrongType) : argument 'if' with value 'IntValue{value=7}' is not a valid 'Boolean' - Expected an AST type of 'BooleanValue' but it was a 'IntValue'
+WrongType||1:60|Validation error (WrongType) : argument 'if' with value '7' is not a valid 'Boolean' - Expected a boolean, but it was an integer
 InvalidFragmentType||1:77|Validation error (InvalidFragmentType) : Fragment 'F0' cannot be spread here as objects of type 'Query' can never be of type 'Person'
 UndefinedVariable|F0/id|3:85|Validation error (UndefinedVariable@[F0/id]) : Undefined variable 'zz'
 VariableTypeMismatch|F0/id|3:97|Validation error (VariableTypeMismatch@[F0/id]) : Variable 'v0' of type 'Boolean' used in position expecting type 'Color'
@@ -2747,7 +2747,7 @@ MisplacedDirective||2:17|Validation error (MisplacedDirective) : Directive 'onFi
 DuplicateArgumentNames||2:17|Validation error (DuplicateArgumentNames) : There can be only one argument named 'req'
 VariableTypeMismatch||2:54|Validation error (VariableTypeMismatch) : Variable 'v0' of type 'ID!' used in position expecting type 'String!'
 MisplacedDirective||2:59|Validation error (MisplacedDirective) : Directive 'onField' not allowed here
-WrongType||2:68|Validation error (WrongType) : argument 'a' with value 'IntValue{value=99999999999}' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
+WrongType||2:68|Validation error (WrongType) : argument 'a' with value '99999999999' is not a valid 'Int' - Expected value to be in the integer range, but it was a '99999999999'
 InvalidFragmentType||2:98|Validation error (InvalidFragmentType) : Fragment cannot be spread here as objects of type 'Person' can never be of type 'CatOrDog'
 VariableTypeMismatch|pets|3:36|Validation error (VariableTypeMismatch@[pets]) : Variable 'v0' of type 'ID!' used in position expecting type 'In'
 FieldUndefined|pets/nope|3:43|Validation error (FieldUndefined@[pets/nope]) : Field 'nope' in type 'Pet' is undefined

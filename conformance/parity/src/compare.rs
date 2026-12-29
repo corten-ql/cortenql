@@ -20,7 +20,8 @@ pub fn compare(request: &Value, viaduct: &Value, cortenql: &Value) -> Verdict {
     if let Some(reason) = known(request, viaduct, cortenql) {
         return Verdict::Known(reason);
     }
-    let (expected, actual) = (whole(&by_value(viaduct)), whole(&by_value(cortenql)));
+    let answer = |answer| without_values(whole(&by_value(answer)));
+    let (expected, actual) = (answer(viaduct), answer(cortenql));
     let ((expected_errors, expected_hidden), (actual_errors, actual_hidden)) = (errors(&expected), errors(&actual));
     // An error that only Viaduct has would say why it has no data. It can lack some of ours, for fields that it lost too.
     let mut their_errors = expected_errors.iter().chain(&expected_hidden);
@@ -85,14 +86,11 @@ fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static 
     } else if refuses_null(&ours) && has_null(request) {
         // Viaduct has another message for one in a list. If resolvers run again, it can lose a node without an error.
         Some("CortenQL has an error for a null in a variable, and Viaduct another one or none")
-    } else if refuses_only(cortenql, "has an invalid value: Expected a", |error| has_other_type(request, error))
+    } else if refuses_only(cortenql, "has an invalid value: Expected ", |error| has_other_type(request, error))
         && !theirs.contains("has an invalid value")
     {
         Some("Viaduct converts variables of another type, such as a number for a String")
-    } else if refuses_only(cortenql, "' is not a valid ", |error| has_wrong_date_or_time(request, error))
-        || theirs.contains("'java.time.temporal.TemporalAccessor' but was 'Integer'")
-            && refuses_only(cortenql, "Expected a 'String' but was 'Integer'.", |_| true)
-    {
+    } else if refuses_only(cortenql, "' is not a valid ", |error| has_wrong_date_or_time(request, error)) {
         Some("CortenQL reads dates and times by RFC 3339, and Viaduct as Java does")
     } else if theirs.contains("Could not parse selections _rfr_") {
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
@@ -191,8 +189,8 @@ fn has_wrong_date_or_time(request: &Value, error: &str) -> bool {
     })
 }
 
-/// Whether the variable in `Variable 'v' has an invalid value: Expected a String input, but it was a 'Integer'` has a
-/// number, and a number is not a string.
+/// Whether the variable in `Variable 'v' has an invalid value: Expected a string, but it was a number` has a number, and a
+/// number is not a string.
 fn has_other_type(request: &Value, error: &str) -> bool {
     fn has(value: &Value, is_type: &dyn Fn(&Value) -> bool) -> bool {
         is_type(value)
@@ -201,17 +199,17 @@ fn has_other_type(request: &Value, error: &str) -> bool {
     }
     let parts = || {
         let (variable, types) = error.split_once('\'')?.1.split_once('\'')?;
-        let (expected, actual) = types.split_once("Expected a ")?.1.split_once(" but it was a '")?;
-        Some((variable, expected, actual.split_once('\'')?.0))
+        let (expected, actual) = types.split_once("Expected ")?.1.split_once(", but it was ")?;
+        Some((variable, expected, actual))
     };
     parts().is_some_and(|(variable, expected, actual)| {
         let value = &request["variables"][variable];
         match actual {
-            "String" => !expected.starts_with("String") && has(value, &Value::is_string),
-            "Boolean" => !expected.starts_with("Boolean") && has(value, &Value::is_boolean),
-            "LinkedHashMap" => has(value, &Value::is_object),
-            "ArrayList" => has(value, &Value::is_array),
-            _ => !expected.starts_with("Number") && has(value, &Value::is_number),
+            "a string" => expected != actual && has(value, &Value::is_string),
+            "a boolean" => expected != actual && has(value, &Value::is_boolean),
+            "an object" => has(value, &Value::is_object),
+            "a list" => has(value, &Value::is_array),
+            _ => expected != "a number" && has(value, &Value::is_number),
         }
     })
 }
@@ -327,6 +325,18 @@ fn errors(whole: &Value) -> (Vec<String>, Vec<String>) {
     };
     let (seen, hidden) = whole["errors"].as_array().into_iter().flatten().partition(|error| is_in_data(error));
     (text(seen), text(hidden))
+}
+
+/// The answer without what its errors say about a value that does not fit its type. Viaduct names classes of Java there,
+/// as in `with value 'IntValue{value=1}' is not a valid 'String' - …`, and CortenQL has words of its own.
+fn without_values(mut answer: Value) -> Value {
+    for error in answer["errors"].as_array_mut().into_iter().flatten() {
+        let Some(Value::String(text)) = error.get_mut("message") else { continue };
+        for start in [" with value '", "Bad default value '", "' has an invalid value: "] {
+            text.truncate(text.find(start).map_or(text.len(), |at| at + start.len()));
+        }
+    }
+    answer
 }
 
 /// The log without what depends on time: how often and for which fields a selective resolver runs again. With mutations,
@@ -445,7 +455,7 @@ mod tests {
         assert!(!is_known(json!({}), &id("Author and not of Author")));
         assert!(!is_known(json!({}), &id("Book and not of Author")));
 
-        let converted = "Variable 'v' has an invalid value: Expected a String input, but it was a 'Integer'";
+        let converted = "Variable 'v' has an invalid value: Expected a string, but it was a number";
         assert!(is_known(json!({ "v": 1 }), converted));
         assert!(!is_known(json!({ "v": "1" }), converted));
 
