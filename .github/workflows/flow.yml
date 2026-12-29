@@ -1,0 +1,51 @@
+# Runs a few requests and records which lines of CortenQL they go through. The overview of the run says what a pull
+# request changes in that, compared with the newest main.
+name: Flow
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flow:
+    name: Record the flow of requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/flow
+      - name: Format
+        run: cargo fmt --check
+        working-directory: tools/flow
+      - name: Flow of the newest main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/flow-of-main.json
+          key: flow-${{ github.event.pull_request.base.sha }}
+          restore-keys: flow-
+      - name: Record
+        run: python3 tools/flow/flow.py --before ~/flow-of-main.json
+      - name: Overview
+        run: cat tools/flow/target/summary.md >>"$GITHUB_STEP_SUMMARY"
+      - name: Keep the flow for the next pull requests
+        if: github.event_name == 'push'
+        run: cp tools/flow/target/flow.json ~/flow-of-main.json
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push'
+        with:
+          path: ~/flow-of-main.json
+          key: flow-${{ github.sha }}

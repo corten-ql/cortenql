@@ -1,0 +1,24 @@
+extend type Query {
+  books(count: Int): [Book] @resolver
+  report(title: String!): String @resolver
+}
+
+extend type Mutation {
+  rename(title: String!): Book @resolver
+}
+
+extend type Subscription {
+  readings: Book @resolver
+}
+
+type Book {
+  title: String
+  price: Int
+  author: Author @resolver(isBatching: true)
+  label: String @resolver
+}
+
+type Author implements Node @resolver {
+  id: ID!
+  name: String
+}

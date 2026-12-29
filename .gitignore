@@ -1,6 +1,7 @@
 /.port/
 /target/
 /examples/target/
+/tools/flow/target/
 **/__pycache__/
 *.pyc
 .env

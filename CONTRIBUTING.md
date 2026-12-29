@@ -63,6 +63,18 @@ UPDATE_GENERATED=1 cargo test -p cortenql_codegen
 
 Mark an example as `ignore` only if it cannot be compiled, because it shows several files or needs a library that the package does not have.
 
+## The flow of a request
+
+`tools/flow` has a small app and a tracer. They record which lines of CortenQL run for a few requests, without a change of its code. The workflow `Flow` does that for every pull request, and the overview of its run says which functions are new in a request, which run other lines and which no longer run. To see it on Linux before you push:
+
+```sh
+python3 tools/flow/flow.py                                        # on main
+cp tools/flow/target/flow.json /tmp/flow-of-main.json
+python3 tools/flow/flow.py --before /tmp/flow-of-main.json        # on your branch
+```
+
+The app uses the CortenQL of the checkout, so a change of the public API changes `tools/flow/src` too. A new kind of request is one more line in `tools/flow/src/bin/app.rs`.
+
 ## The documentation site
 
 The concepts are explained in `site/src`, with code from the crate `site/snippets`. The tests of the workspace run that code and compare the responses that the pages show. `bash tools/build-site.sh` builds the site and checks its links, and [docs/site.md](docs/site.md) has the details. If you change a public API or a response, the pages change with it.
