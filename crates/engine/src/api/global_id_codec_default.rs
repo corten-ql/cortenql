@@ -4,6 +4,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::Engine;
 use cortenql_errors::exceptions::shortened;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
 use crate::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 
@@ -52,43 +53,20 @@ fn decode(global_id: &str) -> Result<DecodedGlobalID, String> {
     Ok(DecodedGlobalID::new(type_name, form_decode(local_id)?))
 }
 
-/// Guava's `urlFormParameterEscaper`.
+/// The characters that an HTML form escapes. Clients keep the IDs, so this must not change.
+const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.').remove(b'*').remove(b' ');
+
+/// Escapes a text as an HTML form does, where a space is a `+`.
 fn form_encode(text: &str) -> String {
-    let mut encoded = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => encoded.push(byte as char),
-            b' ' => encoded.push('+'),
-            _ => encoded.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    encoded
+    utf8_percent_encode(text, ESCAPED).to_string().replace(' ', "+")
 }
 
-/// `java.net.URLDecoder`.
+/// The opposite of [`form_encode`]. Fails if a `%` does not start an escape, which the crate would keep as it is.
 fn form_decode(text: &str) -> Result<String, String> {
-    let mut decoded = Vec::with_capacity(text.len());
-    let mut rest = text.as_bytes();
-    while let Some((&byte, tail)) = rest.split_first() {
-        rest = tail;
-        match byte {
-            b'+' => decoded.push(b' '),
-            b'%' => {
-                let Some((digits, tail)) = rest.split_at_checked(2) else {
-                    return Err("URLDecoder: Incomplete trailing escape (%) pattern".to_owned());
-                };
-                let value = std::str::from_utf8(digits).ok().and_then(|d| u8::from_str_radix(d, 16).ok());
-                let Some(value) = value else {
-                    return Err(format!(
-                        "URLDecoder: Illegal hex characters in escape (%) pattern - \"{}\"",
-                        String::from_utf8_lossy(digits)
-                    ));
-                };
-                decoded.push(value);
-                rest = tail;
-            }
-            _ => decoded.push(byte),
-        }
+    let is_escape =
+        |rest: &str| matches!(rest.as_bytes(), [a, b, ..] if a.is_ascii_hexdigit() && b.is_ascii_hexdigit());
+    if !text.split('%').skip(1).all(is_escape) {
+        return Err(format!("A '%' has to be followed by two hexadecimal digits: \"{}\"", shortened(text)));
     }
-    Ok(String::from_utf8_lossy(&decoded).into_owned())
+    Ok(percent_decode_str(&text.replace('+', " ")).decode_utf8_lossy().into_owned())
 }
