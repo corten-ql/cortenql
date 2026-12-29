@@ -8,6 +8,7 @@
 - `to_offset_limit` and `to_offset_limit_with_total` fail if the default page size is not positive, as `from_list` does. Before, they gave a limit of zero or less.
 - `isSelective: true` and `isBatching: true` on the resolver of a mutation or of a subscription are refused by the rules for schemas. So the error is listed together with all other mistakes of a schema, and a service checks it when it starts. Before, code generation refused them after all other rules, and named only the first.
 - `generate` and `generate_from_sdl` of `cortenql_codegen` check the rules for schemas first, as its other functions do.
+- Texts, whole numbers and Booleans that already have the type of their field are not converted and copied again on their way into the response.
 
 ### Fixed
 - An object that was read from JSON can be written as JSON again if its type has a field of the type `BackingData!`. Before, this failed with `Got null value for non-null type BackingData!`.

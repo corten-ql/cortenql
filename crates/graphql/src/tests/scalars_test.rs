@@ -329,3 +329,34 @@ fn backing_data_is_never_coerced() {
     assert_fails(BACKING_DATA.parse_value(&json!("any")), CoercionStage::ParseValue, &message("parseValue"));
     assert_fails(parse_literal(&BACKING_DATA, r#""any""#), CoercionStage::ParseLiteral, &message("parseLiteral"));
 }
+
+/// Who asks `keeps` leaves out the conversion, so it must never be wrong about a value.
+#[test]
+fn a_kept_value_is_the_same_after_each_conversion() {
+    let values = [
+        json!("text"),
+        json!(""),
+        json!("7"),
+        json!(true),
+        json!(7),
+        json!(-1),
+        json!(i32::MAX),
+        json!(i64::MAX),
+        json!(1.0),
+        json!(-0.0),
+        json!(1e20),
+        json!([1]),
+        json!({"a": 1}),
+        json!(null),
+    ];
+    let mut kept = 0;
+    for scalar in [&INT, &FLOAT, &STRING, &BOOLEAN, &ID].iter().chain(&CORTENQL_STANDARD_SCALARS) {
+        for value in values.iter().filter(|value| scalar.keeps(value)) {
+            kept += 1;
+            assert_eq!(value, &scalar.serialize(value).unwrap());
+            assert_eq!(value, &scalar.parse_value(value).unwrap());
+        }
+    }
+    // Three texts for String and ID, one Boolean and three numbers for Int.
+    assert_eq!(10, kept);
+}
