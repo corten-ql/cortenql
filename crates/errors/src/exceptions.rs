@@ -5,12 +5,6 @@
 //! [`FrameworkException`] when framework code ran, or in a [`ResolverException`] when a resolver ran.
 //
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/Exceptions.kt
-//
-// Kotlin `throw` becomes `Err(Throwable)`. Two JVM-only branches have no counterpart:
-// * `isJvmSignal` (VirtualMachineError, ThreadDeath, InterruptedException). Their Rust
-//   equivalents abort the process or do not exist.
-// * `currentCoroutineContext().ensureActive()`. Cancelling a Rust caller drops its
-//   future, so code after the await never runs and cannot misattribute the failure.
 use std::borrow::Cow;
 use std::fmt;
 use std::future::Future;
@@ -20,8 +14,8 @@ use std::task::Poll;
 
 use serde_json::{Map, Value};
 
+use crate::error::{Error, Kind, PanicException};
 use crate::errors_for_clients;
-use crate::throwable::{Kind, PanicException, Throwable};
 
 /// The most characters that [`shortened`] keeps.
 const LONGEST_VALUE: usize = 200;
@@ -44,11 +38,11 @@ macro_rules! message_and_cause_exception {
             /// What went wrong.
             pub message: String,
             /// The failure that led to this one, if there is one.
-            pub cause: Option<Throwable>,
+            pub cause: Option<Error>,
         }
         impl $name {
             /// Creates the error from its message and an optional cause.
-            pub fn new(message: impl Into<String>, cause: Option<Throwable>) -> Self {
+            pub fn new(message: impl Into<String>, cause: Option<Error>) -> Self {
                 Self { message: message.into(), cause }
             }
         }
@@ -57,7 +51,7 @@ macro_rules! message_and_cause_exception {
                 f.write_str(&self.message)
             }
         }
-        impl From<$name> for Throwable {
+        impl From<$name> for Error {
             fn from(error: $name) -> Self {
                 let cause = error.cause.clone();
                 Self::of_kind($kind, error, cause)
@@ -103,7 +97,7 @@ impl fmt::Display for InternalError {
     }
 }
 /// It is nobody else's, so it is never attributed to the resolver that ran.
-impl From<InternalError> for Throwable {
+impl From<InternalError> for Error {
     fn from(error: InternalError) -> Self {
         Self::of_kind(Kind::Internal, error, None)
     }
@@ -114,14 +108,14 @@ impl From<InternalError> for Throwable {
 pub struct ResolverException {
     /// The failure of the resolver. A `ResolverException` here means that this resolver called another
     /// resolver, which failed.
-    pub cause: Throwable,
+    pub cause: Error,
     /// The resolver that failed, such as `User.fullName`.
     pub resolver: String,
 }
 
 impl ResolverException {
     /// Wraps `cause` as a failure of `resolver`.
-    pub fn new(cause: Throwable, resolver: impl Into<String>) -> Self {
+    pub fn new(cause: Error, resolver: impl Into<String>) -> Self {
         Self { cause, resolver: resolver.into() }
     }
 
@@ -138,7 +132,7 @@ impl fmt::Display for ResolverException {
         self.cause.client_message().fmt(f)
     }
 }
-impl From<ResolverException> for Throwable {
+impl From<ResolverException> for Error {
     fn from(error: ResolverException) -> Self {
         let cause = error.cause.clone();
         Self::attributed(Kind::Resolver, error, cause)
@@ -198,13 +192,13 @@ impl fmt::Display for ErroneousFieldException {
 errors_for_clients!(ErroneousFieldException);
 
 /// Whether the error comes from the code of a module: a wrong use of CortenQL, or a field that it set to an error.
-pub fn is_module_error(e: &Throwable) -> bool {
+pub fn is_module_error(e: &Error) -> bool {
     e.kind() == Kind::Usage || e.is::<ErroneousFieldException>()
 }
 
 /// Leaves a classified error (attributed or of a module) as it is, and wraps any other in a [`FrameworkException`]
 /// with the message `"{message} ({e})"`.
-fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
+fn attributed_to_framework(message: &str, e: Error) -> Error {
     if e.is_attributed() || is_module_error(&e) {
         e
     } else {
@@ -216,13 +210,13 @@ fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
 /// framework unless it has already been classified.
 ///
 /// Panics are not caught: upstream catches `Exception` here, not `Error`.
-pub fn handle_framework_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+pub fn handle_framework_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
     block().map_err(|e| attributed_to_framework(message, e))
 }
 
 /// Framework attribution for generated accessors, where cancellation must
 /// remain cancellation.
-pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
     handle_framework_errors(message, block).map_err(|e| cancellation_in_attributed_chain(&e).unwrap_or(e))
 }
 
@@ -230,13 +224,13 @@ pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T
 /// framework unless it is already classified.
 pub async fn handle_framework_errors_async<T>(
     message: &str,
-    block: impl Future<Output = Result<T, Throwable>>,
-) -> Result<T, Throwable> {
+    block: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
     block.await.map_err(|e| attributed_to_framework(message, e))
 }
 
 /// The first cancellation in the chain of causes, looking only through attributed errors.
-fn cancellation_in_attributed_chain(exception: &Throwable) -> Option<Throwable> {
+fn cancellation_in_attributed_chain(exception: &Error) -> Option<Error> {
     let mut current = Some(exception);
     while let Some(e) = current {
         if e.kind() == Kind::Cancelled {
@@ -254,13 +248,13 @@ fn cancellation_in_attributed_chain(exception: &Throwable) -> Option<Throwable> 
 /// failure in a [`ResolverException`] for the resolver `op_name`.
 pub async fn handle_module_errors_async<T>(
     op_name: &str,
-    block: impl Future<Output = Result<T, Throwable>>,
-) -> Result<T, Throwable> {
+    block: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
     result_of_module_call_async(block).await.map_err(|e| attributed_to_module(e, op_name))
 }
 
 /// Returns any failure of module code unchanged. A panic becomes a [`PanicException`].
-pub async fn result_of_module_call_async<T>(block: impl Future<Output = Result<T, Throwable>>) -> Result<T, Throwable> {
+pub async fn result_of_module_call_async<T>(block: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
     let mut block = pin!(block);
     std::future::poll_fn(move |cx| {
         // After a panic the future is never polled again, so no broken state is observed.
@@ -273,7 +267,7 @@ pub async fn result_of_module_call_async<T>(block: impl Future<Output = Result<T
 }
 
 /// Leaves an attributed error as it is, and wraps any other in a [`ResolverException`] for `op_name`.
-fn attributed_to_module(e: Throwable, op_name: &str) -> Throwable {
+fn attributed_to_module(e: Error, op_name: &str) -> Error {
     if e.is_attributed() {
         e
     } else {
@@ -284,8 +278,8 @@ fn attributed_to_module(e: Throwable, op_name: &str) -> Throwable {
 /// Like [`handle_module_errors_async`], but module exceptions also stay unwrapped.
 pub async fn handle_module_errors_result_async<T>(
     op_name: &str,
-    block: impl Future<Output = Result<T, Throwable>>,
-) -> Result<T, Throwable> {
+    block: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
     result_of_module_call_async(block).await.map_err(|e| {
         if is_module_error(&e) {
             e
@@ -300,7 +294,7 @@ pub async fn handle_module_errors_result_async<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::throwable::CancellationException;
+    use crate::error::CancellationException;
     use std::task::{Context, Waker};
 
     fn ready<T>(f: impl Future<Output = T>) -> T {
@@ -309,10 +303,10 @@ mod tests {
             Poll::Pending => panic!("future was expected to be ready"),
         }
     }
-    fn plain() -> Throwable {
-        Throwable::message("boom")
+    fn plain() -> Error {
+        Error::message("boom")
     }
-    fn usage() -> Throwable {
+    fn usage() -> Error {
         UsageException::new("misuse", None).into()
     }
 
@@ -330,7 +324,7 @@ mod tests {
 
     #[test]
     fn accessor_keeps_cancellation() {
-        let c: Throwable = CancellationException::new("stop").into();
+        let c: Error = CancellationException::new("stop").into();
         let e = handle_accessor_errors::<()>("x", || Err(c.clone())).unwrap_err();
         assert!(e.same(&c));
         let e = handle_framework_errors::<()>("x", || Err(c)).unwrap_err();
@@ -344,7 +338,7 @@ mod tests {
         let e = ready(handle_module_errors_async::<()>("A.b", async { panic!("bug") })).unwrap_err();
         let t = e.downcast_ref::<ResolverException>().unwrap();
         assert_eq!("bug", t.cause.downcast_ref::<PanicException>().unwrap().0);
-        let framework: Throwable = FrameworkException::new("f", None).into();
+        let framework: Error = FrameworkException::new("f", None).into();
         let e = ready(handle_module_errors_async::<()>("A.b", async { Err(framework.clone()) })).unwrap_err();
         assert!(e.same(&framework));
     }

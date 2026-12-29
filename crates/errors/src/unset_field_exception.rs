@@ -3,7 +3,7 @@
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/UnsetFieldException.kt
 use std::fmt;
 
-use crate::throwable::{Kind, Throwable};
+use crate::error::{Error, Kind};
 
 /// What [`UnsetFieldException`] needs to know about an object type.
 /// The GraphQL crate sits above this one, so it supplies the implementation.
@@ -45,7 +45,7 @@ impl fmt::Display for UnsetFieldException {
         f.write_str(&self.message)
     }
 }
-impl From<UnsetFieldException> for Throwable {
+impl From<UnsetFieldException> for Error {
     fn from(error: UnsetFieldException) -> Self {
         Self::of_kind(Kind::Usage, error, None)
     }
