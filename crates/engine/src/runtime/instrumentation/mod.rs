@@ -50,6 +50,10 @@ pub struct ResolverCall<'a> {
 
 /// The hooks of a service. By default, each makes the call as it is.
 pub trait Instrumentation: Send + Sync {
+    /// Whether this does nothing.
+    fn is_none(&self) -> bool {
+        false
+    }
     /// The instrumentation for a request, if it is another one than this. Upstream keeps the state of
     /// a request apart. Here, an instrumentation with state is created for each request.
     fn for_request(&self, _input: &ExecutionInput) -> Outcome<Option<Arc<dyn Instrumentation>>> {
@@ -88,4 +92,8 @@ pub trait Instrumentation: Send + Sync {
 
 /// Does nothing.
 pub struct NoInstrumentation;
-impl Instrumentation for NoInstrumentation {}
+impl Instrumentation for NoInstrumentation {
+    fn is_none(&self) -> bool {
+        true
+    }
+}

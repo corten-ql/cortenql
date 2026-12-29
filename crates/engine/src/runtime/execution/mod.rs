@@ -40,6 +40,7 @@ pub(crate) mod field_resolution_result;
 pub(crate) mod field_resolver;
 pub(crate) mod group;
 pub(crate) mod introspection;
+pub(crate) mod loaded_together;
 pub(crate) mod needed_fields;
 pub(crate) mod object_engine_result;
 pub(crate) mod parameters;
@@ -49,6 +50,7 @@ pub mod probe;
 pub(crate) mod request_scope;
 pub(crate) mod step_info;
 pub(crate) mod subscription;
+pub(crate) mod together;
 pub(crate) mod variable_inliner;
 
 use std::fmt;

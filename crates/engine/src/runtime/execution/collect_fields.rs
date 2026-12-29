@@ -26,6 +26,7 @@ use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx, Resolution};
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::plain_fields::Shape;
+use crate::runtime::execution::together::Selected;
 use crate::runtime::incremental::defer::{Defer, DeferUsage, DeferUsageSet};
 use crate::runtime::query_plan::{
     Field, FieldChildPlan, FragmentDefinition, Fragments, Selection, SelectionSet, SelectionVariableReference,
@@ -72,6 +73,8 @@ pub struct CollectedField {
     plain_shape: OnceLock<Option<Shape>>,
     /// See `value_shape`.
     value_shape: OnceLock<Option<Shape>>,
+    /// See `selected_together`.
+    together: OnceLock<Option<Selected>>,
     /// The resolver of the field as the caller of what it executes, or `None` if it has none.
     pub(crate) resolver_caller: OnceLock<Option<Arc<Caller>>>,
     /// The fields of the objects that this field resolves to.
@@ -87,7 +90,8 @@ impl CollectedField {
         let subfields = KnownFields::default();
         let (plain_shape, value_shape) = (OnceLock::new(), OnceLock::new());
         let (selection_set, resolver_caller) = (OnceLock::new(), OnceLock::new());
-        Self { occurrences, schema, selection_set, plain_shape, value_shape, resolver_caller, subfields }
+        let together = OnceLock::new();
+        Self { occurrences, schema, selection_set, plain_shape, value_shape, together, resolver_caller, subfields }
     }
     /// Every selection of this response key, in the order of the query. Never empty.
     pub fn occurrences(&self) -> &[FieldDetails] {
@@ -129,6 +133,10 @@ impl CollectedField {
     /// The same for the value of the field when it is there, also if a resolver gives it.
     pub fn value_shape(&self, compute: impl FnOnce() -> Option<Shape>) -> Option<&Shape> {
         self.value_shape.get_or_init(compute).as_ref()
+    }
+    /// What is selected on the objects of this field, if it can be answered for all of them together.
+    pub fn selected_together(&self, compute: impl FnOnce() -> Option<Selected>) -> Option<&Selected> {
+        self.together.get_or_init(compute).as_ref()
     }
     /// Merges the selection sets of the occurrences. A set that several occurrences share is used once.
     fn merge_selection_sets(&self) -> Result<Option<Arc<SelectionSet>>, Error> {
@@ -213,7 +221,7 @@ struct FieldsOfType {
 }
 impl KnownFields {
     /// The fields for this object type, collected now if they are not known. Not remembered if there already are
-    /// those of another type.
+    /// those of another type. Otherwise everybody gets the same ones, also if two requests collect them at once.
     pub fn get_or_collect(
         &self,
         object_type: &Name,
@@ -223,9 +231,9 @@ impl KnownFields {
             return Ok(known.collected.clone());
         }
         let collected = collect()?;
-        // If another request was faster, its result is the same.
-        let _ = self.0.set(FieldsOfType { object_type: object_type.clone(), collected: collected.clone() });
-        Ok(collected)
+        let known =
+            self.0.get_or_init(|| FieldsOfType { object_type: object_type.clone(), collected: collected.clone() });
+        Ok(if known.object_type == *object_type { known.collected.clone() } else { collected })
     }
 }
 

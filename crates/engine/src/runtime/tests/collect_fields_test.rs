@@ -670,3 +670,19 @@ fn known_fields_are_collected_once_for_the_first_type() {
     assert!(!Arc::ptr_eq(&first, &get("Page")));
     assert!(Arc::ptr_eq(&first, &get("User")));
 }
+
+/// Whoever fetches fields and whoever completes them compare them by address.
+#[test]
+fn requests_at_the_same_time_get_the_same_fields() {
+    let (known, collected) = (KnownFields::default(), || Ok(Arc::new(Collected::default())));
+    let mut faster = None;
+    let slower = known.get_or_collect(&name("Query"), || {
+        faster = Some(known.get_or_collect(&name("Query"), collected).unwrap());
+        collected()
+    });
+    let slower = slower.unwrap();
+    assert!(Arc::ptr_eq(&slower, &faster.unwrap()));
+    assert!(Arc::ptr_eq(&slower, &known.get_or_collect(&name("Query"), collected).unwrap()));
+    let other = |known: &KnownFields| known.get_or_collect(&name("Other"), collected).unwrap();
+    assert!(!Arc::ptr_eq(&other(&known), &other(&known)));
+}

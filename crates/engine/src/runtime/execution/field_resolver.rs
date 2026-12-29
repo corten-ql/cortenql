@@ -11,7 +11,7 @@
 //! makes progress while something waits for it. What fetches an object waits for everything below it, and so
 //! keeps all of it going.
 use std::collections::VecDeque;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
@@ -20,12 +20,14 @@ use cortenql_errors::error::{Error, Kind};
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
+use serde_json::Value as JsonValue;
 use tokio::sync::SetOnce;
 
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
+use crate::api::resolver_error::PathSegment;
 use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
@@ -34,6 +36,7 @@ use crate::runtime::execution::field_helpers::{
     result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
+use crate::runtime::execution::loaded_together::LoadedTogether;
 use crate::runtime::execution::object_engine_result::{
     FieldCell, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
@@ -42,6 +45,7 @@ use crate::runtime::execution::plain_fields::{required_in_memory, PlainObject, P
 #[cfg(test)]
 use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
+use crate::runtime::execution::together::{ListOfNodes, Selected};
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
@@ -431,7 +435,7 @@ fn fetched_result(
     }
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = to_fetched(parameters, field, fetched).and_then(|fetched| {
-        let builder = ResultBuilder { parameters: parameters.clone() };
+        let builder = ResultBuilder::new(parameters);
         builder.build(&field_type, fetched, false)?.into_completed()
     });
     slot(parameters, field, result)
@@ -770,11 +774,36 @@ fn fetch_parent_field(
         None => EngineValue::Null,
         Some(ancestor) => EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor })),
     };
-    let builder = ResultBuilder { parameters: parameters.clone() };
+    let builder = ResultBuilder::new(parameters);
     let result = builder.build(&field_type, to_fetched_value(value), false).and_then(Value::into_completed);
     cell.set(RAW_VALUE_SLOT, slot(parameters, field, result));
     cell.set(ACCESS_CHECK_SLOT, check);
     Ok(())
+}
+
+/// The JSON of a whole list that is answered in one step.
+pub struct Answer {
+    /// Whose selections it is for.
+    field: Arc<CollectedField>,
+    /// `None` if the list has to take the usual way, or if somebody took the answer.
+    json: SetOnce<Mutex<Option<JsonValue>>>,
+}
+impl Answer {
+    /// Ready when it is known whether there is an answer.
+    pub fn is_known(self: &Arc<Self>) -> Value<()> {
+        if self.json.initialized() {
+            return Value::Ready(());
+        }
+        let answer = self.clone();
+        Value::pending(async move {
+            answer.json.wait().await;
+            Ok(())
+        })
+    }
+    /// Takes the JSON, because a copy of it would be large. Everybody after the first one gets `None`.
+    pub fn take(&self) -> Option<JsonValue> {
+        self.json.get()?.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
 }
 
 /// A list from a resolver whose items get no cells for now, because the response is usually written without them.
@@ -790,11 +819,23 @@ pub struct PlainList {
     items: Arc<[EngineValue]>,
     /// The cells, once somebody asked for them.
     cells: OnceLock<Outcome<Arc<[FieldCell]>>>,
+    /// The items that are loaded at once.
+    loaded: Arc<LoadedTogether>,
+    /// See `answer_together`.
+    answer: OnceLock<Arc<Answer>>,
 }
 impl PlainList {
     /// One cell per item. Everybody gets the same ones.
     pub fn cells(&self) -> Outcome<Arc<[FieldCell]>> {
         self.cells.get_or_init(|| self.builder.cells(&self.item_type, &self.items)).clone()
+    }
+    /// The answer for this field, if the list was answered in one step for it.
+    pub fn answer_of(&self, field: &Arc<CollectedField>) -> Option<Arc<Answer>> {
+        self.answer.get().filter(|answer| Arc::ptr_eq(&answer.field, field)).cloned()
+    }
+    /// Whether the list is answered in one step, but for other selections than those of this field.
+    pub fn is_answered_for_another(&self, field: &Arc<CollectedField>) -> bool {
+        self.answer.get().is_some() && self.answer_of(field).is_none()
     }
     /// The number of items.
     pub fn len(&self) -> usize {
@@ -807,8 +848,14 @@ impl PlainList {
 struct ResultBuilder {
     /// The parameters of the field that was fetched. For a list in a list, those of the item that it is.
     parameters: Arc<ExecutionParameters>,
+    /// What was loaded for the list that this makes the items of.
+    loaded: Option<Arc<LoadedTogether>>,
 }
 impl ResultBuilder {
+    /// Makes the result of the field of these parameters.
+    fn new(parameters: &Arc<ExecutionParameters>) -> Self {
+        Self { parameters: parameters.clone(), loaded: None }
+    }
     /// Builds the result for a value of type `ty`. `is_item` tells whether the value is in a list.
     fn build(&self, ty: &Type, mut fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
         // From here on, everybody reads the reference that this request uses, and nobody has to look for it again.
@@ -861,15 +908,22 @@ impl ResultBuilder {
         let EngineValue::List(items) = value else {
             return Err(Error::message(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
         };
-        let is_plain = PlainValue::new(&self.parameters, self.parameters.field()?).is_some();
+        let field = self.parameters.field()?;
+        // The items of a list in a list belong to the answer of the outer one.
+        let is_whole = !matches!(self.parameters.path().last(), Some(PathSegment::Index(_)));
+        let is_plain = PlainValue::new(&self.parameters, field).is_some()
+            || (is_whole && Selected::new(&self.parameters, field).is_some());
         if !is_plain {
             return Ok(EngineResult::List(self.cells(item_type, items)?));
         }
+        let loaded = self.loaded.clone().unwrap_or_default();
         Ok(EngineResult::PlainList(Arc::new(PlainList {
-            builder: self.clone(),
+            builder: Self { loaded: Some(loaded.clone()), ..self.clone() },
             item_type: item_type.clone(),
             items: items.clone(),
             cells: OnceLock::new(),
+            loaded,
+            answer: OnceLock::new(),
         })))
     }
 
@@ -912,7 +966,7 @@ impl ResultBuilder {
     /// A reference that still has to be resolved gives a pending store.
     fn object(&self, object_type: GraphQLObjectType, fetched: &FetchedValue) -> ObjectEngineResult {
         if let Some(lazy) = as_object_data(&fetched.value).as_ref().and_then(LazyEngineObjectData::of) {
-            return resolve_lazy_object(&self.parameters, object_type, lazy);
+            return resolve_lazy_object(&self.parameters, object_type, lazy, self.loaded.clone());
         }
         let result = ObjectEngineResult::new(object_type);
         self.parameters.request.add_result(&result);
@@ -954,7 +1008,7 @@ impl ResultBuilder {
             return Ok(self.build(item_type, fetched, true));
         }
         // The items of a list in a list are below the place of that list.
-        let builder = Self { parameters: self.parameters.for_list_item(index)? };
+        let builder = Self { parameters: self.parameters.for_list_item(index)?, loaded: self.loaded.clone() };
         Ok(builder.build(item_type, fetched, true))
     }
 }
@@ -1006,12 +1060,21 @@ fn resolve_lazy_object(
     parameters: &Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
     lazy: LazyEngineObjectData,
+    loaded: Option<Arc<LoadedTogether>>,
 ) -> ObjectEngineResult {
     let result = ObjectEngineResult::new_pending(object_type.clone());
     parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().begin(async move {
-        let data = resolve_lazy_data(&parameters, &lazy).await;
+        let known = match loaded {
+            // It can be loaded with the others in its list.
+            Some(loaded) => loaded.find(&lazy.clone().data()).await,
+            None => None,
+        };
+        let data = match known {
+            Some(data) => data.map(Some),
+            None => resolve_lazy_data(&parameters, &lazy).await,
+        };
         if !matches!(pending.resolution(), Value::Pending(_)) {
             // It failed because an access check waited for itself through this object.
             return;
@@ -1086,6 +1149,57 @@ pub(crate) fn fetch_plain_list(
     in_background(|waiters| fetch_list_items(&cells, &list.item_type, field, parameters, true, waiters))
 }
 
+/// Loads the nodes of a list in one step, and makes the JSON of it. If something is not as it should be, the list
+/// takes the usual way after that, which finds what was loaded.
+///
+/// `false` if nothing was started, so that the caller has to fetch the items.
+fn answer_together(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    list: &Arc<PlainList>,
+    value: &EngineValue,
+    waiters: &Waiters,
+) -> bool {
+    if Selected::new(parameters, field).is_none() {
+        return false;
+    }
+    let answer = Arc::new(Answer { field: field.clone(), json: SetOnce::new() });
+    if list.answer.set(answer.clone()).is_err() {
+        // Another place with the same list is doing it. The same selections wait for its answer, and others go through
+        // the items and find what it loads.
+        return list.answer_of(field).is_some();
+    }
+    let (parameters, field, list) = (parameters.clone(), field.clone(), list.clone());
+    let (value, waiters) = (value.clone(), waiters.clone());
+    parameters.scope().clone().begin(async move {
+        let json = answer_of_list(&parameters, &field, &list, value).await;
+        if json.is_none() {
+            let fetch = |cells: Arc<[FieldCell]>| {
+                fetch_list_items(&cells, &list.item_type, &field, &parameters, true, &waiters)
+            };
+            waiters.check(list.cells().and_then(fetch));
+        }
+        let _ = answer.json.set(Mutex::new(json));
+    });
+    true
+}
+
+/// The JSON of the list, or `None` if it has to take the usual way.
+async fn answer_of_list(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    list: &PlainList,
+    value: EngineValue,
+) -> Option<JsonValue> {
+    let selected = Selected::new(parameters, field)?;
+    let nodes = ListOfNodes::new(selected, parameters, value, &list.loaded)?;
+    // Whoever has the cells by now can have started to load the items. Whoever gets them later finds what is announced.
+    if list.cells.get().is_some() {
+        return None;
+    }
+    nodes.answer().await
+}
+
 /// The parameters to execute the fields of an object that a field resolved to. A `@parent` field goes back to the
 /// place of the object that contains the current one.
 fn parameters_of_object(
@@ -1120,10 +1234,13 @@ fn fetch_nested_object(
         }
         (EngineResult::PlainList(list), Type::List(item_type) | Type::NonNullList(item_type)) => {
             let plain = PlainValue::new(parameters, field);
-            match plain.is_some_and(|plain| plain.is_in_memory(&result.original_source)) {
-                true => Ok(()),
-                false => fetch_list_items(&list.cells()?, item_type, field, parameters, start_checks, waiters),
+            if plain.is_some_and(|plain| plain.is_in_memory(&result.original_source)) {
+                return Ok(());
             }
+            if answer_together(parameters, field, list, &result.original_source, waiters) {
+                return Ok(());
+            }
+            fetch_list_items(&list.cells()?, item_type, field, parameters, start_checks, waiters)
         }
         (EngineResult::Object(object), _) => {
             let source = &result.original_source;

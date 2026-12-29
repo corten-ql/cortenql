@@ -26,6 +26,7 @@ mod selection_set_extensions_test;
 mod selection_set_test;
 mod sync_engine_object_data_factory_test;
 mod sync_proxy_engine_object_data_test;
+mod together_test;
 mod traversal_test;
 mod value_test;
 mod variable_inliner_test;
