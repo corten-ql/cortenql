@@ -9,7 +9,7 @@ use std::sync::Arc;
 use cortenql_errors::errors_for_clients;
 use cortenql_errors::exceptions::{InternalError, ResolverException};
 use cortenql_errors::throwable::{Kind, Throwable};
-use cortenql_graphql::scalars::{CoercingException, CoercionStage};
+use cortenql_graphql::scalars::{CoercionError, CoercionStage};
 use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
@@ -160,8 +160,8 @@ impl FieldCompletionException {
     }
 }
 /// The cause as a failure to serialize a scalar, if it is one.
-fn serialize_failure(cause: &Throwable) -> Option<&CoercingException> {
-    cause.downcast_ref().filter(|coercing: &&CoercingException| coercing.stage == CoercionStage::Serialize)
+fn serialize_failure(cause: &Throwable) -> Option<&CoercionError> {
+    cause.downcast_ref().filter(|coercing: &&CoercionError| coercing.stage == CoercionStage::Serialize)
 }
 impl fmt::Display for FieldCompletionException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -4,10 +4,10 @@ The one field of a `@oneOf` input can be null.
 +++ b/crates/graphql/src/values_resolver.rs
 @@ -208,7 +208,7 @@
              let message = format!("Exactly one key must be specified for OneOf type '{name}'.");
-             return Err(OneOfException(message).into());
+             return Err(OneOfError(message).into());
          };
 -        if values.get(field).is_none_or(JsonValue::is_null) {
 +        if values.get(field).is_none() {
-             return Err(OneOfException(format!("OneOf type field '{name}.{field}' must be non-null.")).into());
+             return Err(OneOfError(format!("OneOf type field '{name}.{field}' must be non-null.")).into());
          }
      }

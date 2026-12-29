@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::graphql_schema::ChildKey;
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
@@ -22,12 +22,12 @@ fn set(scopes: &[&str]) -> BTreeSet<String> {
 fn visits_types_in_the_order_of_graphql_java() {
     struct Log(Vec<String>);
     impl SchemaVisitor for Log {
-        fn enter(&mut self, visited: &VisitedType, _: &mut SchemaTransformations) -> Result<(), Throwable> {
+        fn enter(&mut self, visited: &VisitedType, _: &mut SchemaTransformations) -> Result<(), Error> {
             let mark = if visited.retained_by_directive { "@" } else { "" };
             self.0.push(format!("{mark}{}", visited.name));
             Ok(())
         }
-        fn leave(&mut self, visited: &VisitedType, _: &mut SchemaTransformations) -> Result<(), Throwable> {
+        fn leave(&mut self, visited: &VisitedType, _: &mut SchemaTransformations) -> Result<(), Error> {
             self.0.push(format!("/{}", visited.name));
             Ok(())
         }
@@ -187,7 +187,7 @@ fn filters_types_that_nothing_in_scope_refers_to() {
 const SCOPE: &str =
     "directive @scope(to: [String!]!) repeatable on OBJECT | INPUT_OBJECT | ENUM | INTERFACE | UNION | SCALAR";
 
-fn validate_scopes(sdl: &str) -> Result<(), Throwable> {
+fn validate_scopes(sdl: &str) -> Result<(), Error> {
     let schema = schema(&format!("{SCOPE} {sdl}"));
     let valid_scopes = set(&["myscope", "otherscope"]);
     let parser = ScopeDirectiveParser::new(&schema, &valid_scopes);

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::DirectiveLocation;
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::schema::literal::Literal;
 
@@ -230,9 +230,9 @@ impl CortenQLSchema {
     ///
     /// Fails if a name refers to nothing, or to a type of the wrong kind: with a message
     /// for an unknown type or directive, an implemented type that is not an interface or a union member
-    /// that is not an object, and with an `IllegalArgumentException` for a type without extensions or a
+    /// that is not an object, and with an `InvalidArgumentError` for a type without extensions or a
     /// root type that is missing or not an object.
-    pub fn new(data: SchemaData) -> Result<Self, Throwable> {
+    pub fn new(data: SchemaData) -> Result<Self, Error> {
         check_references(&data)?;
         let mut subtypes: IndexMap<String, IndexSet<String>> = IndexMap::default();
         let mut unions: IndexMap<String, IndexSet<String>> = IndexMap::default();
@@ -297,9 +297,9 @@ impl CortenQLSchema {
 }
 
 /// Checks that every name in `data` refers to something of the right kind. See [`CortenQLSchema::new`].
-fn check_references(data: &SchemaData) -> Result<(), Throwable> {
-    let state = |message: String| Throwable::message(message);
-    let argument = |message: String| Throwable::from(IllegalArgumentException::new(message));
+fn check_references(data: &SchemaData) -> Result<(), Error> {
+    let state = |message: String| Error::message(message);
+    let argument = |message: String| Error::from(InvalidArgumentError::new(message));
     // `owner` is the part that refers to the type, and `file` the one that it is in.
     let kind_of = |name: &str, owner: &str, file: &Option<String>| {
         data.types.get(name).map(|def| def.kind).ok_or_else(|| {

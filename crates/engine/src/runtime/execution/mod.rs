@@ -63,8 +63,7 @@ use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::validation::TOO_LARGE;
 use cortenql_graphql::values_resolver::{
-    check_variable_values, coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException,
-    OneOfException,
+    check_variable_values, coerce_variable_values, InputMapDefinesTooManyFieldsError, InvalidVariableError, OneOfError,
 };
 use futures_util::future::{select, FutureExt};
 use serde_json::Value as JsonValue;
@@ -473,11 +472,11 @@ pub(crate) fn find_operation<'a>(
 /// definition of the variable, except for a wrong `@oneOf` input or an unknown input field, as in
 /// graphql-java. `None` for any other failure.
 fn variable_error(failure: &Throwable, document: &Document, definition: &OperationDefinition) -> Option<GraphQLError> {
-    if failure.is::<OneOfException>() || failure.is::<InputMapDefinesTooManyFieldsException>() {
+    if failure.is::<OneOfError>() || failure.is::<InputMapDefinesTooManyFieldsError>() {
         let error_type = ErrorClassification::VALIDATION_ERROR;
         return Some(GraphQLError { locations: None, error_type, ..GraphQLError::new(failure.to_string()) });
     }
-    let invalid = failure.downcast_ref::<InvalidVariableException>()?;
+    let invalid = failure.downcast_ref::<InvalidVariableError>()?;
     let variable = definition.variables.iter().find(|variable| variable.name == invalid.variable);
     let sources = FragmentDefinitions::of_document(document);
     let location = variable.and_then(|variable| sources.source_location(variable.location()));

@@ -13,7 +13,7 @@ use apollo_compiler::ast::{
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::graphql_schema::SchemaProblem;
 use crate::source_location::{at, SourceLocation};
@@ -59,7 +59,7 @@ impl TypeDefinitionRegistry {
     /// A registry with the definitions of `sdl`. `source_name` is reported in source locations.
     ///
     /// Fails with a `SchemaProblem` when the text is not valid SDL or defines something twice.
-    pub fn parse(sdl: &str, source_name: impl AsRef<Path>) -> Result<Self, Throwable> {
+    pub fn parse(sdl: &str, source_name: impl AsRef<Path>) -> Result<Self, Error> {
         let mut registry = Self::new();
         registry.parse_more(sdl, source_name)?;
         Ok(registry)
@@ -69,7 +69,7 @@ impl TypeDefinitionRegistry {
     ///
     /// Each definition keeps the path of its file as source name. Fails when a file cannot be read, and as
     /// [`Self::parse_more`] does.
-    pub fn parse_files<P: AsRef<Path>>(paths: &[P]) -> Result<Self, Throwable> {
+    pub fn parse_files<P: AsRef<Path>>(paths: &[P]) -> Result<Self, Error> {
         let mut registry = Self::new();
         for path in paths {
             let path = path.as_ref();
@@ -83,7 +83,7 @@ impl TypeDefinitionRegistry {
     ///
     /// `source_name` is reported in source locations. Fails with a `SchemaProblem` when the text does not parse
     /// or a definition cannot be added, see [`Self::add`]. Definitions before the failing one stay added.
-    pub fn parse_more(&mut self, sdl: &str, source_name: impl AsRef<Path>) -> Result<(), Throwable> {
+    pub fn parse_more(&mut self, sdl: &str, source_name: impl AsRef<Path>) -> Result<(), Error> {
         let is_ignored = |line: &str| line.trim().is_empty() || line.trim_start().starts_with('#');
         // A line can also end with a single `\r`.
         if sdl.trim_start_matches('\u{FEFF}').split(['\n', '\r']).all(is_ignored) {
@@ -105,7 +105,7 @@ impl TypeDefinitionRegistry {
     /// Fails with a `SchemaProblem` for a second `schema` definition, a second definition of a directive or
     /// type name, and for an operation or fragment. Any number of extensions may be added, also before the
     /// type they extend.
-    pub fn add(&mut self, definition: Definition) -> Result<(), Throwable> {
+    pub fn add(&mut self, definition: Definition) -> Result<(), Error> {
         let place = at(definition.location(), &self.sources);
         let redefined = |what: &str, existing| {
             let existing = match at(existing, &self.sources) {

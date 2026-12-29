@@ -16,7 +16,7 @@ use apollo_compiler::schema::{Component, ComponentName, ExtendedType};
 use apollo_compiler::validation::Valid;
 use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{name, Name, Node, Schema};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::scalars::scalar_type;
 use crate::source_location::at;
@@ -259,7 +259,7 @@ impl GraphQLSchema {
     /// The definitions of `@defer`, `@experimental_disableErrorPropagation` and `@oneOf` are added to the
     /// registry unless it has its own. Fails with a [`SchemaProblem`] that lists every error when the
     /// definitions do not form a valid schema.
-    pub fn make_unexecutable_schema(registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
+    pub fn make_unexecutable_schema(registry: TypeDefinitionRegistry) -> Result<Self, Error> {
         let schema = Self::assemble(registry)?;
         check_one_of_fields(&schema.schema)?;
         check_default_values(&schema.schema)?;
@@ -270,11 +270,11 @@ impl GraphQLSchema {
     /// [`make_unexecutable_schema`](Self::make_unexecutable_schema) for a scoped view of a schema that was
     /// checked already. Its defaults are not checked again, since they can name what the view hides, and
     /// graphql-java does not check a transformed schema either.
-    pub fn make_view(registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
+    pub fn make_view(registry: TypeDefinitionRegistry) -> Result<Self, Error> {
         Self::assemble(registry)
     }
 
-    fn assemble(mut registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
+    fn assemble(mut registry: TypeDefinitionRegistry) -> Result<Self, Error> {
         registry.add_sources(GRAPHQL_JAVA_DIRECTIVES.sources());
         for directive in GRAPHQL_JAVA_DIRECTIVES.directive_definitions() {
             if registry.directive_definition(&directive.name).is_none() {
@@ -295,7 +295,7 @@ impl GraphQLSchema {
     ///
     /// `source_name` is reported in source locations. Fails with a [`SchemaProblem`] when the SDL does not
     /// parse or is not a valid schema.
-    pub fn parse(sdl: &str, source_name: &str) -> Result<Self, Throwable> {
+    pub fn parse(sdl: &str, source_name: &str) -> Result<Self, Error> {
         Self::make_unexecutable_schema(TypeDefinitionRegistry::parse(sdl, source_name)?)
     }
 

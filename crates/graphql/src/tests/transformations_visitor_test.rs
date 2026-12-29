@@ -1,6 +1,6 @@
 use apollo_compiler::ast::Definition;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::scope_directive_parser::members;
@@ -11,7 +11,7 @@ use crate::transformations_visitor::transform_schema;
 /// Replaces the members of each type with whatever the function returns.
 struct Replace<F>(F);
 impl<F: Fn(&Name, Vec<SchemaChild>) -> Vec<SchemaChild>> SchemaVisitor for Replace<F> {
-    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable> {
+    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Error> {
         let children = result.element_children.remove(visited.name).unwrap_or_default();
         result.element_children.insert(visited.name.clone(), self.0(visited.name, children));
         Ok(())

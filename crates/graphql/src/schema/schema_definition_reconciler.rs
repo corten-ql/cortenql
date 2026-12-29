@@ -10,19 +10,19 @@ use apollo_compiler::ast::{Definition, EnumValueDefinition, FieldDefinition, Inp
 use apollo_compiler::diagnostic::ToCliReport;
 use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::source_location::{line_and_column, SourceLocation};
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
-/// Parses files, each with its name and content. Problems are `IllegalArgumentException`s.
+/// Parses files, each with its name and content. Problems are `InvalidArgumentError`s.
 ///
 /// Files with nothing but blank lines and comments are skipped. A second definition of a type, directive or
 /// `schema` is a conflict, as are two members of a type with the same name. The registry keeps the
 /// definitions in the order of the sources.
 pub fn parse_sources<N: AsRef<str>, C: AsRef<str>>(
     sources: impl IntoIterator<Item = (N, C)>,
-) -> Result<TypeDefinitionRegistry, Throwable> {
+) -> Result<TypeDefinitionRegistry, Error> {
     let mut files = Files::default();
     for (name, content) in sources {
         let has_no_code = |line: &str| {
@@ -45,7 +45,7 @@ struct Files {
 }
 impl Files {
     /// Parses one file and keeps its definitions. Only the first syntax error is reported.
-    fn read(&mut self, name: &str, sdl: &str) -> Result<(), IllegalArgumentException> {
+    fn read(&mut self, name: &str, sdl: &str) -> Result<(), InvalidArgumentError> {
         match Parser::new().parse_ast(sdl, name) {
             Ok(document) => {
                 let sources = document.sources.iter().map(|(id, file)| (*id, file.clone()));
@@ -58,7 +58,7 @@ impl Files {
                 let position = first.error.location().and_then(|span| line_and_column(span, first.sources));
                 let (line, column) = position.unwrap_or((-1, -1));
                 let message = format!("Invalid SDL at {name}:{line}:{column}: {}", first.error);
-                Err(IllegalArgumentException::new(message))
+                Err(InvalidArgumentError::new(message))
             }
         }
     }
@@ -67,7 +67,7 @@ impl Files {
     }
 
     /// All definitions in one registry. Fails if something is defined twice.
-    fn merge(self) -> Result<TypeDefinitionRegistry, Throwable> {
+    fn merge(self) -> Result<TypeDefinitionRegistry, Error> {
         let mut defined: HashMap<_, &Definition> = HashMap::new();
         for definition in self.definitions.iter().filter(|it| !it.is_extension_definition()) {
             if let Some(first) = defined.insert(identity(definition), definition) {
@@ -84,7 +84,7 @@ impl Files {
     }
 
     /// A type and its extensions must not have two members with the same name.
-    fn check_members(&self) -> Result<(), IllegalArgumentException> {
+    fn check_members(&self) -> Result<(), InvalidArgumentError> {
         let mut members: HashMap<_, Option<SourceLocation>> = HashMap::new();
         for definition in &self.definitions {
             let name = definition.name().map_or("schema", Name::as_str);
@@ -101,12 +101,12 @@ impl Files {
 }
 
 /// The error for `what` being defined in two `places`.
-fn conflict(what: &str, places: [Option<SourceLocation>; 2]) -> IllegalArgumentException {
+fn conflict(what: &str, places: [Option<SourceLocation>; 2]) -> InvalidArgumentError {
     let [first, second] = places.map(|location| match location {
         Some(it) => format!("{}:{}:{}", it.source_name.as_deref().unwrap_or("null"), it.line, it.column),
         None => "null:null:null".into(),
     });
-    IllegalArgumentException::new(format!("Conflicting GraphQL {what} supplied by {first} and {second}"))
+    InvalidArgumentError::new(format!("Conflicting GraphQL {what} supplied by {first} and {second}"))
 }
 
 /// Two definitions with the same identity are a conflict, unless they are extensions.

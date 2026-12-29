@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
@@ -19,7 +19,7 @@ fn scope_aware(sdl: &str, scopes: &[&str]) -> ScopedSchemaBuilder {
     ScopedSchemaBuilder::new(schema_with_defaults(sdl), mode)
 }
 
-fn try_scoped(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> Result<GraphQLSchema, Throwable> {
+fn try_scoped(builder: &ScopedSchemaBuilder, scopes: &[&str]) -> Result<GraphQLSchema, Error> {
     builder.build(&SchemaView::scoped(scopes.iter().copied())?)
 }
 
@@ -153,7 +153,7 @@ fn base_and_scoped_views_show_different_fields() {
 #[test]
 fn scoped_views_require_scope_aware_schemas_and_known_non_empty_scopes() {
     let none: [&str; 0] = [];
-    let is_rejected = |error: Throwable| error.is::<IllegalArgumentException>();
+    let is_rejected = |error: Error| error.is::<InvalidArgumentError>();
     assert!(is_rejected(SchemaView::scoped(none).unwrap_err()));
     assert!(is_rejected(SchemaView::scoped(["*"]).unwrap_err()));
     assert!(is_rejected(SchemaScopingMode::scope_aware(none).unwrap_err()));

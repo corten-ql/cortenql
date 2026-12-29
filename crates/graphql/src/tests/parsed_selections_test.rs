@@ -1,6 +1,6 @@
 //! Upstream: `ParsedSelectionsTest`, `SelectionsParserUtilsTest` and `DeferUsageTest`.
 use apollo_compiler::ast::{Document, OperationType};
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, MessageError};
 
 use crate::ast_node::parse_document;
 use crate::defer_usage::find_defer_usages;
@@ -11,7 +11,7 @@ use crate::selections_parser::{
     normalize_to_fragment_document, parse_operation_selections, wrap_shorthand_as_fragment, SelectionsForm,
 };
 
-fn try_parse(type_name: &str, document: &str) -> Result<ParsedSelections, Throwable> {
+fn try_parse(type_name: &str, document: &str) -> Result<ParsedSelections, Error> {
     ParsedSelections::from_document(type_name, &parse_document(document)?)
 }
 
@@ -83,9 +83,9 @@ fn from_document_rejects_documents_that_are_not_selections() {
     ];
     for (document, message) in rejected {
         let error = try_parse("Query", document).unwrap_err();
-        assert!(error.is::<IllegalArgumentException>() && error.to_string().contains(message), "{error}");
+        assert!(error.is::<InvalidArgumentError>() && error.to_string().contains(message), "{error}");
     }
-    assert!(try_parse("Query", "fragment Main on {").unwrap_err().is::<IllegalArgumentException>());
+    assert!(try_parse("Query", "fragment Main on {").unwrap_err().is::<InvalidArgumentError>());
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn filter_to_path_fails_for_missing_and_cyclic_fragments() {
         "fragment Main on Query { ...A } fragment A on Query { a { ...A } }",
     ] {
         let error = parse(document).filter_to_path(&["a"]).unwrap_err();
-        assert!(error.is::<MessageException>(), "{error}");
+        assert!(error.is::<MessageError>(), "{error}");
     }
 }
 
@@ -211,7 +211,7 @@ fn a_single_fragment_can_use_known_fragments() {
 
 #[test]
 fn parse_operation_selections_passes_on_parser_failures() {
-    let failure = Throwable::message("parser failure");
+    let failure = Error::message("parser failure");
     let fail = |_: &str| Err(failure.clone());
     let error =
         parse_operation_selections("ReadRoot", OperationType::Query, "query {", &Default::default(), fail).unwrap_err();
@@ -317,7 +317,7 @@ fn finds_the_entry_point_fragment() {
         let fragments = format!("fragment A on User {{ x }} fragment B on {other} {{ x }}");
         assert_eq!(entry(&format!("{fragments} fragment Main on User {{ x }}")).unwrap(), "Main");
         let error = entry(&fragments).unwrap_err();
-        assert!(error.is::<IllegalArgumentException>() && error.to_string().contains("Main"));
+        assert!(error.is::<InvalidArgumentError>() && error.to_string().contains("Main"));
     }
 }
 

@@ -6,7 +6,7 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::schema::cortenql_schema::{
     AppliedDirective, ArgData, CortenQLSchema, DirectiveData, EnumValueData, ExtensionData, FieldData, SchemaData,
@@ -29,7 +29,7 @@ static STANDARD_DIRECTIVES: LazyLock<TypeDefinitionRegistry> = LazyLock::new(|| 
 impl CortenQLSchema {
     /// The registry is not validated, but names in it must refer to something. The root types are those
     /// of the `schema` definition, or else the types with the usual names.
-    pub fn from_type_definition_registry(registry: &TypeDefinitionRegistry) -> Result<Self, Throwable> {
+    pub fn from_type_definition_registry(registry: &TypeDefinitionRegistry) -> Result<Self, Error> {
         Decoder { registry }.decode()
     }
 }
@@ -38,7 +38,7 @@ struct Decoder<'a> {
     registry: &'a TypeDefinitionRegistry,
 }
 impl Decoder<'_> {
-    fn decode(&self) -> Result<CortenQLSchema, Throwable> {
+    fn decode(&self) -> Result<CortenQLSchema, Error> {
         let mut types = IndexMap::default();
         for definition in self.registry.type_definitions() {
             let Some((kind, name, description)) = header_of(definition) else { continue };
@@ -54,7 +54,7 @@ impl Decoder<'_> {
         let standard = STANDARD_DIRECTIVES.directive_definitions().filter(is_missing);
         let directives = self.registry.directive_definitions().chain(standard);
         let directives = directives.map(|it| Ok((it.name.to_string(), self.directive(it)?)));
-        let directives = directives.collect::<Result<IndexMap<_, _>, Throwable>>()?;
+        let directives = directives.collect::<Result<IndexMap<_, _>, Error>>()?;
         let root = |operation, usual: &str| {
             // Without a definition of the schema, the types with the usual names are the root types.
             let Some(definition) = self.registry.schema_definition() else {
@@ -73,7 +73,7 @@ impl Decoder<'_> {
         })
     }
 
-    fn extension(&self, definition: &Definition) -> Result<ExtensionData, Throwable> {
+    fn extension(&self, definition: &Definition) -> Result<ExtensionData, Error> {
         let source_name = self.registry.source_location(definition.location()).and_then(|it| it.source_name);
         let empty = || ExtensionData { source_name: source_name.clone(), ..ExtensionData::default() };
         let output = |directives, supers: &[Name], fields: &[Node<FieldDefinition>]| {
@@ -124,7 +124,7 @@ impl Decoder<'_> {
         }
     }
 
-    fn output_field(&self, field: &FieldDefinition) -> Result<FieldData, Throwable> {
+    fn output_field(&self, field: &FieldDefinition) -> Result<FieldData, Error> {
         Ok(FieldData {
             name: field.name.to_string(),
             ty: type_expr(&field.ty),
@@ -134,11 +134,11 @@ impl Decoder<'_> {
             args: field.arguments.iter().map(|arg| self.arg(arg)).collect::<Result<_, _>>()?,
         })
     }
-    fn input_field(&self, field: &InputValueDefinition) -> Result<FieldData, Throwable> {
+    fn input_field(&self, field: &InputValueDefinition) -> Result<FieldData, Error> {
         let ArgData { name, ty, description, applied_directives, default_value } = self.arg(field)?;
         Ok(FieldData { name, ty, description, applied_directives, default_value, args: vec![] })
     }
-    fn arg(&self, arg: &InputValueDefinition) -> Result<ArgData, Throwable> {
+    fn arg(&self, arg: &InputValueDefinition) -> Result<ArgData, Error> {
         Ok(ArgData {
             name: arg.name.to_string(),
             ty: type_expr(&arg.ty),
@@ -147,14 +147,14 @@ impl Decoder<'_> {
             default_value: arg.default_value.as_ref().map(|value| Literal::try_from(&**value)).transpose()?,
         })
     }
-    fn enum_value(&self, value: &ast::EnumValueDefinition) -> Result<EnumValueData, Throwable> {
+    fn enum_value(&self, value: &ast::EnumValueDefinition) -> Result<EnumValueData, Error> {
         Ok(EnumValueData {
             name: value.value.to_string(),
             description: value.description.as_ref().map(ToString::to_string),
             applied_directives: self.applied(&value.directives)?,
         })
     }
-    fn directive(&self, directive: &Node<ast::DirectiveDefinition>) -> Result<DirectiveData, Throwable> {
+    fn directive(&self, directive: &Node<ast::DirectiveDefinition>) -> Result<DirectiveData, Error> {
         let mut allowed_locations = vec![];
         for location in &directive.locations {
             if !allowed_locations.contains(location) {
@@ -172,7 +172,7 @@ impl Decoder<'_> {
     }
 
     /// Arguments that are not given have their default value.
-    fn applied(&self, directives: &DirectiveList) -> Result<Vec<AppliedDirective>, Throwable> {
+    fn applied(&self, directives: &DirectiveList) -> Result<Vec<AppliedDirective>, Error> {
         let convert = |applied: &Node<ast::Directive>| {
             let name = &applied.name;
             let definition = self.registry.directive_definition(name);
@@ -191,7 +191,7 @@ impl Decoder<'_> {
                 };
                 Ok((arg.name.to_string(), value))
             };
-            let arguments = definition.arguments.iter().map(argument).collect::<Result<_, Throwable>>()?;
+            let arguments = definition.arguments.iter().map(argument).collect::<Result<_, Error>>()?;
             Ok(AppliedDirective { name: name.to_string(), arguments })
         };
         directives.iter().map(convert).collect()
@@ -227,6 +227,6 @@ fn type_expr(mut ty: &Type) -> TypeExpr {
     }
 }
 
-fn illegal_state(message: String) -> Throwable {
-    Throwable::message(message)
+fn illegal_state(message: String) -> Error {
+    Error::message(message)
 }
