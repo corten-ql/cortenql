@@ -186,7 +186,7 @@ fn applied_scopes() {
     let cortenql = |sdl| {
         let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes([scoped("SCOPE1")]);
         let schemas = schemas(&configuration).unwrap();
-        CortenQL::new(EngineRegistry::new(Arc::new(schemas), |_, _| unreachable!()))
+        CortenQL::new(EngineRegistry::new(Arc::new(schemas), |_| unreachable!()))
     };
     let scopes = |sdl| Vec::from_iter(cortenql(sdl).get_applied_scopes(&scoped("SCOPE1").schema_id()).unwrap());
     assert_eq!(["SCOPE1"], scopes(r#"extend type Query @scope(to: ["SCOPE1"]) { field: Int }"#)[..]);

@@ -315,7 +315,7 @@ impl CortenQLBuilder {
             error_builder: self.resolver_error_builder,
         });
         let engine_factory = EngineFactory::new(full_schema, configuration, dispatcher_registry);
-        let engines = EngineRegistry::new(schemas, move |_, schema| engine_factory.create(schema));
+        let engines = EngineRegistry::new(schemas, move |schema| engine_factory.create(schema));
         Ok(CortenQL::new(engines))
     }
 

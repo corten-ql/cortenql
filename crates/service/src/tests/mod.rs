@@ -159,7 +159,7 @@ where
 {
     let execute: Execute = Arc::new(move |input, is_incremental| execute(input, is_incremental).boxed());
     let schemas = schemas(&SchemaConfiguration::from_sdl("extend type Query { test: String }")).unwrap();
-    CortenQL::new(EngineRegistry::new(Arc::new(schemas), move |_, schema| {
+    CortenQL::new(EngineRegistry::new(Arc::new(schemas), move |schema| {
         Arc::new(FakeEngine { schema, execute: execute.clone() })
     }))
 }

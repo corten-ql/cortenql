@@ -14,8 +14,6 @@ pub enum SchemaId {
     Scoped(ScopedSchemaId),
     /// A schema that does not exist.
     None,
-    /// A schema defined by the framework itself, such as the full internal schema.
-    Internal(&'static str),
 }
 
 /// The id of a scoped schema: a name and the scopes that the schema is limited to.
@@ -48,13 +46,12 @@ impl SchemaId {
         }
         Ok(Self::Scoped(ScopedSchemaId { id: id.into(), scope_ids }))
     }
-    /// The name of the schema: `BASE`, `NONE`, or the id of a scoped or internal schema.
+    /// The name of the schema: `BASE`, `NONE`, or the id of a scoped schema.
     pub fn id(&self) -> &str {
         match self {
             Self::Base => "BASE",
             Self::Scoped(scoped) => scoped.id(),
             Self::None => "NONE",
-            Self::Internal(id) => id,
         }
     }
 }

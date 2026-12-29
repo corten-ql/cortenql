@@ -22,5 +22,4 @@ fn scoped_schema_requires_at_least_one_scope() {
 fn fixed_schemas_have_their_upstream_ids() {
     assert_eq!("SchemaId(id='BASE')", SchemaId::default().to_string());
     assert_eq!("NONE", SchemaId::None.id());
-    assert_ne!(SchemaId::Base, SchemaId::Internal("BASE"));
 }

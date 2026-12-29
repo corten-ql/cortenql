@@ -1,11 +1,10 @@
 // Ported from EngineRegistryTest.kt and SchemaConfigurationDeclaredScopesTest.kt
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_graphql::scoped_schema_builder::SchemaScopingMode;
 
 use super::*;
-use crate::engine_registry::INTERNAL_FULL_SCHEMA;
 use crate::schema_configuration::{scoping_mode, ScopeConfig};
 use crate::schema_registry::SchemaNotFoundException;
 
@@ -104,13 +103,13 @@ fn scopes_that_can_be_used() {
 #[test]
 fn each_schema_has_one_engine() {
     let schemas = Arc::new(schemas(&with_scopes(SCOPED, &["admin", "public"]).with_lazy_scopes()).unwrap());
-    let created = Arc::new(Mutex::new(vec![]));
-    let add = created.clone();
-    let engines = EngineRegistry::new(schemas.clone(), move |id, schema| {
-        add.lock().unwrap().push(id.clone());
+    let created = Arc::new(AtomicUsize::new(0));
+    let count = created.clone();
+    let engines = EngineRegistry::new(schemas.clone(), move |schema| {
+        count.fetch_add(1, SeqCst);
         Arc::new(FakeEngine { schema, execute: Arc::new(|_, _| unimplemented!()) })
     });
-    assert!(created.lock().unwrap().is_empty());
+    assert_eq!(0, created.load(SeqCst));
     let ids = [SchemaId::Base, id("admin"), id("public")];
     for id in &ids {
         let engine = engines.engine(id).unwrap();
@@ -120,10 +119,8 @@ fn each_schema_has_one_engine() {
     let full = engines.full_schema_engine().unwrap();
     assert!(Arc::ptr_eq(&full, &engines.full_schema_engine().unwrap()));
     assert_eq!(&**schemas.full_schema(), full.schema());
-    assert_eq!([&ids[..], &[INTERNAL_FULL_SCHEMA]].concat(), *created.lock().unwrap());
+    assert_eq!(ids.len() + 1, created.load(SeqCst));
 
     let missing = SchemaId::scoped("nonexistent", ["test"]).unwrap();
-    for id in [missing, INTERNAL_FULL_SCHEMA] {
-        assert!(engines.engine(&id).err().unwrap().is::<SchemaNotFoundException>());
-    }
+    assert!(engines.engine(&missing).err().unwrap().is::<SchemaNotFoundException>());
 }
