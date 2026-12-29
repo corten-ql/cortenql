@@ -51,7 +51,7 @@ use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
-use crate::runtime::resolvers::data_fetcher::{data_fetcher_for, field_location, DataFetchingEnvironment};
+use crate::runtime::resolvers::data_fetcher::{field_location, start_fetch, DataFetchingEnvironment};
 use crate::runtime::select::create_selections;
 use crate::runtime::value::{Outcome, Value};
 
@@ -669,7 +669,7 @@ fn try_fetch_field(
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let is_gated = is_mutation_or_subscription_field(parameters)?;
     let gate = is_gated.then(|| field_check.clone());
-    let fetched = fetch_value(parameters, field, environment, gate)?;
+    let fetched = fetch_value(parameters, environment, gate)?;
     let field_type = parameters.step_info.unwrapped_non_null_type();
     // An asynchronous data fetcher may be done already, so this polls it once.
     let started = match fetched {
@@ -699,20 +699,22 @@ pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters
     Ok(is_root || mode_for(parameters, object_type) == ExecutionMode::Serial)
 }
 
-/// Runs the data fetcher. With a gate, only if that check succeeds, and otherwise gives null.
+/// Fetches the value of the field. With a gate, only if that check succeeds, and otherwise gives null.
 fn fetch_value(
     parameters: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
     gate: Option<CheckValue>,
 ) -> Outcome<Value<EngineValue>> {
     #[cfg(test)]
     parameters.request.probe.step(Step::FetchField, parameters)?;
-    let fetcher = data_fetcher_for(parameters, field.field_name());
-    #[cfg(test)]
-    let fetcher = parameters.request.probe.fetcher(fetcher, environment);
     let environment = environment.clone();
-    let fetch = move || fetcher.get(&environment).unwrap_or_else(Value::Failed);
+    let fetch = move || {
+        #[cfg(test)]
+        if let Some(fetcher) = environment.parameters.request.probe.fetcher(&environment) {
+            return fetcher(&environment).unwrap_or_else(Value::Failed);
+        }
+        start_fetch(&environment).unwrap_or_else(Value::Failed)
+    };
     let subscription = parameters.request.subscription.clone();
     match gate {
         None => Ok(fetch()),

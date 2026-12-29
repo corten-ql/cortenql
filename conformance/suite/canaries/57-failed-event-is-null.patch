@@ -1,12 +1,13 @@
 An event that is a failure becomes a null without an error.
 
---- a/crates/engine/src/runtime/execution/subscription.rs
-+++ b/crates/engine/src/runtime/execution/subscription.rs
-@@ -86,6 +86,6 @@ impl DataFetcher for StartFetcher {
- pub struct EventFetcher(pub Result<EngineValue, Error>);
- impl DataFetcher for EventFetcher {
-     fn get(&self, _: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
--        Ok(Value::from_outcome(self.0.clone()))
-+        Ok(Value::Ready(self.0.clone().unwrap_or(EngineValue::Null)))
-     }
- }
+--- a/crates/engine/src/runtime/resolvers/data_fetcher.rs
++++ b/crates/engine/src/runtime/resolvers/data_fetcher.rs
+@@ -164,7 +164,7 @@ pub fn start_fetch(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<
+     let resolver = parameters.request.dispatcher_registry.field_resolver(type_name, field_name);
+     if let Some(step) = parameters.request.subscription.as_ref().filter(|_| is_subscription_root(environment)) {
+         return match (&**step, resolver) {
+-            (SubscriptionStep::Event { event, .. }, _) => Ok(Value::from_outcome(event.clone())),
++            (SubscriptionStep::Event { event, .. }, _) => Ok(Value::Ready(event.clone().unwrap_or(EngineValue::Null))),
+             (SubscriptionStep::Start(_), Some(resolver)) => {
+                 step.keep_events(fetch_from_resolver(resolver, environment))
+             }

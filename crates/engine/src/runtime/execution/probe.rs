@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_value::EngineValue;
 use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::value::{Outcome, Value};
 
 /// What the engine is about to do for the current object or field.
@@ -45,21 +45,9 @@ impl Probe {
     pub fn step(&self, step: Step, parameters: &Arc<ExecutionParameters>) -> Outcome<()> {
         self.on_step.as_ref().map_or(Ok(()), |on_step| on_step(step, parameters))
     }
-    /// The data fetcher for the field: the one of the test, or else `fetcher`.
-    pub fn fetcher(
-        &self,
-        fetcher: Arc<dyn DataFetcher>,
-        environment: &DataFetchingEnvironment,
-    ) -> Arc<dyn DataFetcher> {
-        let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
-        let own = self.fetchers.get(&Coordinate::new(object_type, environment.field.field_name().as_str()));
-        own.map_or(fetcher, |own| Arc::new(ProbeFetcher(own.clone())))
-    }
-}
-
-struct ProbeFetcher(Fetcher);
-impl DataFetcher for ProbeFetcher {
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        (self.0)(environment)
+    /// What the test wants to run in place of the data fetcher of the field, if anything.
+    pub fn fetcher(&self, environment: &DataFetchingEnvironment) -> Option<&Fetcher> {
+        let type_name = environment.parent_type().name.as_str();
+        self.fetchers.get(&Coordinate::new(type_name, environment.field.field_name().as_str()))
     }
 }

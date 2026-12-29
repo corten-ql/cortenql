@@ -2,7 +2,7 @@
 //!
 //! A subscription is executed once to start it, and then once for each event, always as a request of its own with
 //! new data loaders. All of them execute the same operation, and differ in where the value of the subscription field
-//! comes from: [`SubscriptionStep`] says it, and [`StartFetcher`] and [`EventFetcher`] act on it.
+//! comes from: [`SubscriptionStep`] says it, and `data_fetcher::start_fetch` acts on it.
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -10,7 +10,6 @@ use cortenql_errors::error::Error;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::event_source::{EventSource, Events};
-use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::runtime::value::{Outcome, Value};
 
 /// What one execution of a subscription does.
@@ -44,6 +43,21 @@ impl SubscriptionStep {
             Self::Event { .. } => None,
         }
     }
+    /// Keeps the events that the resolver of the subscription field gives. The value of the field is null, because there
+    /// is no event yet.
+    pub fn keep_events(self: &Arc<Self>, resolved: Value<EngineValue>) -> Outcome<Value<EngineValue>> {
+        let step = self.clone();
+        resolved.and_then(move |value| {
+            let Some(source) = EventSource::take(&value) else {
+                let message = "The resolver of a subscription field has to return its events";
+                return Err(Error::message(message));
+            };
+            if let Self::Start(events) = &*step {
+                *lock(events) = Some(source);
+            }
+            Ok(Value::Ready(EngineValue::Null))
+        })
+    }
     /// Remembers that the access check of the field refused this step.
     pub fn refuse(&self) {
         if let Self::Event { is_refused, .. } = self {
@@ -58,34 +72,4 @@ impl SubscriptionStep {
 
 fn lock(events: &Mutex<Option<Events>>) -> std::sync::MutexGuard<'_, Option<Events>> {
     events.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Calls the resolver of the subscription field with the fetcher `resolver`, and keeps the events in the step. The
-/// value of the field is null, because there is no event yet.
-pub struct StartFetcher {
-    pub resolver: Arc<dyn DataFetcher>,
-    pub step: Arc<SubscriptionStep>,
-}
-impl DataFetcher for StartFetcher {
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        let step = self.step.clone();
-        self.resolver.get(environment)?.and_then(move |value| {
-            let Some(source) = EventSource::take(&value) else {
-                let message = "The resolver of a subscription field has to return its events";
-                return Err(Error::message(message));
-            };
-            if let SubscriptionStep::Start(events) = &*step {
-                *lock(events) = Some(source);
-            }
-            Ok(Value::Ready(EngineValue::Null))
-        })
-    }
-}
-
-/// Gives the event as the value of the subscription field. Its failure is that of the field.
-pub struct EventFetcher(pub Result<EngineValue, Error>);
-impl DataFetcher for EventFetcher {
-    fn get(&self, _: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        Ok(Value::from_outcome(self.0.clone()))
-    }
 }
