@@ -10,11 +10,11 @@ use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
 /// Allows access with `Ok`, and denies it with the error that the client gets.
-type Check = Arc<dyn Fn(&Context) -> Result<(), Throwable> + Send + Sync>;
+type Check = Arc<dyn Fn(&Context) -> Result<(), Error> + Send + Sync>;
 
 /// Who may use which field, decided from the request context. For the builder of a service:
 ///
@@ -23,7 +23,7 @@ type Check = Arc<dyn Fn(&Context) -> Result<(), Throwable> + Send + Sync>;
 /// struct Viewer;
 ///
 /// fn signed_in(ctx: &Context) -> Result<()> {
-///     ctx.request_context::<Viewer>().map(|_| ()).ok_or_else(|| Throwable::message("Sign in first"))
+///     ctx.request_context::<Viewer>().map(|_| ()).ok_or_else(|| Error::message("Sign in first"))
 /// }
 ///
 /// fn builder() -> CortenQLBuilder {
@@ -56,7 +56,7 @@ impl AccessChecks {
     pub fn field<F: OutputField>(
         mut self,
         _field: F,
-        check: impl Fn(&Context) -> Result<(), Throwable> + Send + Sync + 'static,
+        check: impl Fn(&Context) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self {
         self.fields.push((F::Parent::NAME, F::NAME, Arc::new(check)));
         self
@@ -68,7 +68,7 @@ impl CheckerExecutorFactory for AccessChecks {
         schema: &EngineSchema,
         type_name: &str,
         field_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         // Values always have an object type, so that is where the checks of its interfaces go.
         let Some(object) = schema.schema().get_object(type_name) else { return Ok(None) };
         let is_type_or_its_interface = |name: &str| {
@@ -85,11 +85,7 @@ impl CheckerExecutorFactory for AccessChecks {
         }
         Ok(Some(Arc::new(FieldChecks(checks))))
     }
-    fn checker_executor_for_type(
-        &self,
-        _: &EngineSchema,
-        _: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    fn checker_executor_for_type(&self, _: &EngineSchema, _: &str) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         Ok(None)
     }
 }
@@ -103,7 +99,7 @@ impl CheckerExecutor for FieldChecks {
         _: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
         context: &'a Arc<dyn EngineExecutionContext>,
         _: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
+    ) -> BoxFuture<'a, Result<CheckerResult, Error>> {
         let context = Context::from_engine(&**context);
         let result = self.0.iter().try_for_each(|check| check(&context));
         let denied = |error| CheckerResult::Error(Arc::new(Denied(error)));
@@ -112,9 +108,9 @@ impl CheckerExecutor for FieldChecks {
 }
 
 /// The error of a check.
-struct Denied(Throwable);
+struct Denied(Error);
 impl CheckerError for Denied {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0.clone()
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {

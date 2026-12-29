@@ -19,7 +19,7 @@ use cortenql_engine::api::node_resolver_executor::NodeResolverExecutor;
 use cortenql_engine::api::resolver_metadata::ModuleMetadata;
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::runtime::module_loading::module_resolvers::{CreateExecutor, ModuleResolvers};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
 use log::info;
@@ -35,7 +35,7 @@ struct ModuleInfo {
 }
 
 /// Creates the executor of a field resolver. Fails if its required selections do not parse.
-type CreateField = Arc<dyn Fn(&ModuleInfo) -> Result<Arc<dyn FieldResolverExecutor>, Throwable> + Send + Sync>;
+type CreateField = Arc<dyn Fn(&ModuleInfo) -> Result<Arc<dyn FieldResolverExecutor>, Error> + Send + Sync>;
 /// Creates the executor of a node resolver.
 type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Send + Sync>;
 
@@ -154,7 +154,7 @@ impl Resolvers {
         // Without any selections there is nothing that could use variables.
         let has_selections = object_fragment.is_some() || query_fragment.is_some();
         let variables: Vec<_> = variables.into_iter().filter(|_| has_selections).map(selection_set_variable).collect();
-        let create = move |module: &ModuleInfo| -> Result<Arc<dyn FieldResolverExecutor>, Throwable> {
+        let create = move |module: &ModuleInfo| -> Result<Arc<dyn FieldResolverExecutor>, Error> {
             info!("- Adding field resolver for '{type_name}.{field_name}'");
             let executor = FieldExecutor::<F, I>::new(
                 invoker.clone(),
@@ -168,7 +168,7 @@ impl Resolvers {
             let executor = executor.map_err(|error| {
                 let resolver = invoker.resolver_name();
                 let message = format!("What the resolver {resolver} of {type_name}.{field_name} requires is not valid");
-                IllegalArgumentException(format!("{message}: {}", error))
+                InvalidArgumentError(format!("{message}: {}", error))
             })?;
             Ok(Arc::new(executor))
         };
@@ -187,11 +187,11 @@ impl Resolvers {
 
     /// The resolvers as the engine takes them.
     ///
-    /// Fails with an `IllegalArgumentException` if the named fragments do not parse, if something among them is not a
+    /// Fails with an `InvalidArgumentError` if the named fragments do not parse, if something among them is not a
     /// fragment or is called `Main`, or if the module has two fragments with one name or two resolvers for one field or node type. The
     /// executors are only created when the service is built. Fragments and required selections that do not fit the schema
     /// are found then.
-    pub fn resolvers(self) -> Result<ModuleResolvers, Throwable> {
+    pub fn resolvers(self) -> Result<ModuleResolvers, Error> {
         let fragments = Arc::new(self.parse_named_fragments()?);
         self.check_resolved_once()?;
 
@@ -211,7 +211,7 @@ impl Resolvers {
     }
 
     /// The fragments of all documents that were added. Fails if a document has a mistake.
-    fn parse_named_fragments(&self) -> Result<FragmentDefinitions, Throwable> {
+    fn parse_named_fragments(&self) -> Result<FragmentDefinitions, Error> {
         let mut fragments = FragmentDefinitions::default();
         let mut names = HashSet::new();
         for text in &self.named_fragments {
@@ -225,7 +225,7 @@ impl Resolvers {
 
     /// Fails if the document has something that is not a fragment, a fragment called `Main`, or a name that is already
     /// in `names`. Adds the names of the document to `names`.
-    fn check_fragments(&self, document: &Document, names: &mut HashSet<Name>) -> Result<(), Throwable> {
+    fn check_fragments(&self, document: &Document, names: &mut HashSet<Name>) -> Result<(), Error> {
         for definition in &document.definitions {
             let Some(fragment) = definition.as_fragment_definition() else {
                 return Err(self.mistake(format!("something else among its named fragments: {definition}")));
@@ -244,7 +244,7 @@ impl Resolvers {
     }
 
     /// Fails if two resolvers are for the same field or for the same node type.
-    fn check_resolved_once(&self) -> Result<(), Throwable> {
+    fn check_resolved_once(&self) -> Result<(), Error> {
         let mut fields = HashSet::new();
         for (type_name, field_name, _) in &self.fields {
             if !fields.insert((type_name, field_name)) {
@@ -261,8 +261,8 @@ impl Resolvers {
     }
 
     /// The error that says what is wrong with this module.
-    fn mistake(&self, what: impl Display) -> Throwable {
-        IllegalArgumentException(format!("Module '{}' has {what}", self.name)).into()
+    fn mistake(&self, what: impl Display) -> Error {
+        InvalidArgumentError(format!("Module '{}' has {what}", self.name)).into()
     }
 }
 
@@ -291,6 +291,6 @@ fn selection_set_variable(variable: Variable) -> SelectionSetVariable {
 /// # }
 /// # fn main() {}
 /// ```
-pub fn load_modules(modules: impl IntoIterator<Item = Resolvers>) -> Result<Vec<ModuleResolvers>, Throwable> {
+pub fn load_modules(modules: impl IntoIterator<Item = Resolvers>) -> Result<Vec<ModuleResolvers>, Error> {
     modules.into_iter().map(Resolvers::resolvers).collect()
 }
