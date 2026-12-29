@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = HERE / "target"
+SHOWN = 25  # lines of code at least, so that a short function is seen with the code around it
 
 # The boxes of the picture, and which files belong to them. The first match wins.
 BOXES = [
@@ -136,6 +137,18 @@ def record():
         return list(pool.map(run, json.loads(subprocess.check_output([programs / "app"]))))
 
 
+def code_of(function, lines):
+    """Return the first line to show and the text from there: the function, its comment and the code around it."""
+    start = function.first
+    while start > 1 and re.match(r" *(///|#\[|\)\])", lines[start - 2]):
+        start -= 1
+    missing = max(SHOWN - (function.last - start + 1), 0)
+    start = max(start - missing // 2, 1)
+    last = min(max(function.last, start + SHOWN - 1), len(lines) - 1)
+    start = max(min(start, last - SHOWN + 1), 1)
+    return start, lines[start - 1:last]
+
+
 def compare(flow, before):
     """Return the functions of each request that are new, that run other lines, and that no longer run."""
     changes = {}
@@ -183,9 +196,10 @@ def main():
         for function, lines in played:
             if function not in numbers:
                 numbers[function] = len(shown)
-                text = sources[function.file][0][function.first - 1:function.last]
+                start, text = code_of(function, sources[function.file][0])
                 box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
                 shown.append({"file": function.file, "name": function.name, "first": function.first,
+                              "last": function.last, "start": start,
                               "doc": function.doc, "typeDoc": function.type_doc, "box": box,
                               "text": text})
             text = sources[function.file][0]

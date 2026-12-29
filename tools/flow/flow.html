@@ -37,18 +37,19 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
 .three > div + div::before { position: absolute; top: 2px; left: -25px; color: var(--rust); font-size: 20px; content: "→"; }
 .label { color: var(--soft); font-size: 14px; }
 .side b { display: block; overflow-wrap: anywhere; font-size: 17px; }
-.side p { display: -webkit-box; overflow: hidden; color: var(--soft); font-size: 15px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.three p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.side p { color: var(--soft); font-size: 15px; }
 .three > div { max-height: 92px; overflow: visible clip; }
-.about { max-height: 140px; padding: 9px 16px; overflow: auto; border-bottom: 1px solid var(--line); white-space: pre-line; }
 
 /* The code. */
 .panel { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--card); }
-.panel header { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between; padding: 9px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.panel header { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between; padding: 6px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .panel header a { overflow-wrap: anywhere; font-size: 14px; font-weight: 400; }
-.code { flex: 1; padding: 8px 0; overflow: auto; font-size: 15px; line-height: 1.65; tab-size: 4; }
+.code { flex: 1; padding: 8px 0; overflow: auto; font-size: 14px; line-height: 1.5; }
 .code div { width: max-content; min-width: 100%; padding-right: 16px; border-left: 5px solid transparent; white-space: pre; }
 .code i { display: inline-block; width: 52px; padding-right: 16px; color: var(--soft); font-style: normal; font-size: 13px; text-align: right; }
 .code .later { color: #85776a; }
+.code .own { background: #fff; }
 .code .now { border-color: var(--rust); background: var(--mark); color: var(--ink); }
 .code .new i { background: var(--new); }
 .code b { color: var(--rust); font-weight: 400; }
@@ -93,7 +94,7 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
   <div><div class="label">Now</div><h2 id="name"></h2><p id="short"></p></div>
   <div class="side" id="to"></div>
 </div>
-<section class="panel"><header><span id="type"></span><a id="place" target="_blank" rel="noopener"></a></header><p class="about" id="doc" tabindex="0"></p><div class="code" id="code" tabindex="0" aria-label="Code"></div></section>
+<section class="panel"><header><span id="type"></span><a id="place" target="_blank" rel="noopener"></a></header><div class="code" id="code" tabindex="0" aria-label="Code"></div></section>
 <div id="flight"></div>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>
@@ -121,7 +122,7 @@ const sentence = text => plain(text).split(/(?<=\.)\s/)[0];
 function choose() {
   stop();
   request = data.requests[$("request").value];
-  steps = request.steps.filter(step => $("small").checked || data.functions[step[0]].text.length > 5 || isChanged(step));
+  steps = request.steps.filter(step => $("small").checked || data.functions[step[0]].last - data.functions[step[0]].first > 4 || isChanged(step));
   $("change").hidden = !steps.some(isChanged);
   $("send").textContent = request.query ? "Send" : "Start";
   $("progress").max = steps.length;
@@ -143,11 +144,7 @@ function show() {
   if (innerWidth < 1000) $("boxes").scrollLeft = boxes[code.box].offsetLeft - innerWidth / 3;
   $("where").textContent = isEnd ? "This is the end." : `Step ${at + 1} of ${steps.length}, line ${line + 1} of ${lines.length}`;
   $("name").textContent = code.name;
-  $("doc").textContent = plain(code.doc);
-  $("doc").scrollTop = 0;
-  $("short").textContent = sentence(code.doc);
-  // The rest of the comment, if there is more than the sentence above.
-  $("doc").hidden = sentence(code.doc) === plain(code.doc);
+  $("short").textContent = plain(code.doc).split("\n")[0];
   $("type").textContent = code.typeDoc ? `${code.name.split("::")[0]}: ${sentence(code.typeDoc)}` : boxes[code.box].firstChild.textContent;
   $("place").textContent = `${code.file.split("/").pop()}:${lines[line]}`;
   $("place").title = code.file;
@@ -179,10 +176,11 @@ function colour(place, text) {
 function showCode(code, lines, number) {
   const ran = new Set([...steps.slice(0, at).filter(([other]) => other === number).flatMap(([, before]) => before), ...lines.slice(0, line)]);
   // Without the indentation that all lines have.
-  const indent = code.text[0].search(/\S/);
+  const indent = Math.min(...code.text.filter(text => text).map(text => text.search(/\S/)));
   $("code").replaceChildren(...code.text.map((text, index) => {
-    const here = code.first + index;
+    const here = code.start + index;
     const row = element("div", here === lines[line] ? "now" : ran.has(here) ? "" : "later");
+    if (here >= code.first && here <= code.last) row.classList.add("own");
     if (isChanged(steps[at])) row.classList.add("new");
     row.append(element("i", "", here));
     colour(row, text.slice(indent));
