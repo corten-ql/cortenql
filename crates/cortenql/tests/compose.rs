@@ -87,7 +87,7 @@ mod clash {
 }
 
 async fn run(service: &CortenQL, query: &str) -> Value {
-    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await.unwrap();
     Value::Object(result.to_specification())
 }
 

@@ -91,7 +91,7 @@ async fn functions_resolve_fields_and_nodes() -> Result<()> {
     let module = resolvers!("books", Services::default().with(names))?;
     let service = compose([Module::new(schema::SDL, module)])?.build().await?;
     let query = "{ featured { title copies label(loud: true) } book(id: 1) { copies label(loud: false) } }";
-    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+    let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await?;
     let expected = json!({
         "featured": { "title": "The Hobbit", "copies": 2, "label": "THE HOBBIT, TOLKIEN!" },
         "book": { "copies": 2, "label": "The Silmarillion, Tolkien, like The Hobbit" },

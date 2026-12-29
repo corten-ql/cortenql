@@ -78,8 +78,11 @@ async fn variables_cannot_have_what_is_out_of_scope() {
     let cortenql = module.builder("").with_schema_configuration(configuration).build().await.unwrap();
     let search = async |id: &SchemaId, variables: JsonValue| {
         let query = "query($filter: Filter, $level: Level, $order: Order) { search(filter: $filter, level: $level, order: $order) }";
-        let input = ExecutionInput::builder().operation_text(query).variables(variables.as_object().unwrap().clone());
-        let result = cortenql.execute(input.build().unwrap(), id).await.unwrap().to_specification();
+        let input = ExecutionInput::builder()
+            .schema_id(id.clone())
+            .operation_text(query)
+            .variables(variables.as_object().unwrap().clone());
+        let result = cortenql.execute(input.build().unwrap()).await.unwrap().to_specification();
         serde_json::from_str::<JsonValue>(result.get("data")?["search"].as_str()?).ok()
     };
 
@@ -175,7 +178,7 @@ async fn unknown_schemas_give_an_error() {
     let (cortenql, ..) = cortenql().await;
     for id in [SchemaId::Base, SchemaId::None, SchemaId::scoped("other", ["SCOPE1"]).unwrap()] {
         assert_eq!([format!("Schema not found for schemaId={id}")], messages(&cortenql, &id, "{ both }").await[..]);
-        let result = cortenql.execute(ExecutionInput::new("{ both }"), &id).await.unwrap();
+        let result = cortenql.execute(ExecutionInput::new("{ both }", id.clone())).await.unwrap();
         assert!(!result.is_data_present());
         assert!(cortenql.applied_scopes(&id).unwrap_err().is::<SchemaNotFoundError>());
     }
@@ -185,8 +188,8 @@ async fn unknown_schemas_give_an_error() {
 fn applied_scopes() {
     let cortenql = |sdl| {
         let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes([scoped("SCOPE1")]);
-        let schemas = schemas(&configuration).unwrap();
-        CortenQL::new(Arc::new(schemas), Arc::new(FakeEngine(Arc::new(|_, _| unreachable!()))))
+        let schemas = Arc::new(schemas(&configuration).unwrap());
+        CortenQL::new(Arc::new(FakeEngine { schemas, execute: Arc::new(|_, _| unreachable!()) }))
     };
     let scopes = |sdl| Vec::from_iter(cortenql(sdl).applied_scopes(&scoped("SCOPE1").schema_id()).unwrap());
     assert_eq!(["SCOPE1"], scopes(r#"extend type Query @scope(to: ["SCOPE1"]) { field: Int }"#)[..]);
@@ -215,11 +218,11 @@ async fn refused_requests_have_no_data() {
         "query($v: Int!) { __typename @skip(if: false) }",
         "query A { __typename } query B { __typename }",
     ] {
-        let result = cortenql.execute(ExecutionInput::new(query), &one).await.unwrap();
+        let result = cortenql.execute(ExecutionInput::new(query, one.clone())).await.unwrap();
         assert!(!result.is_data_present() && !result.errors().is_empty(), "{query}");
         assert!(!result.to_specification().contains_key("data"), "{query}");
     }
-    let result = cortenql.execute(ExecutionInput::new("query"), &one).await.unwrap();
+    let result = cortenql.execute(ExecutionInput::new("query", one.clone())).await.unwrap();
     let [error] = result.errors() else { panic!("{:?}", result.errors()) };
     assert!(error.message.starts_with("Invalid syntax"), "{}", error.message);
     assert_eq!(json!("InvalidSyntax"), result.to_specification()["errors"][0]["extensions"]["classification"]);

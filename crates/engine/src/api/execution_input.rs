@@ -6,6 +6,8 @@ use std::sync::Arc;
 use cortenql_errors::error::Error;
 use serde_json::{Map, Value};
 
+use crate::api::schema_id::SchemaId;
+
 /// A value that the service attaches to a request, available to resolvers through their context.
 pub type RequestContext = Arc<dyn Any + Send + Sync>;
 
@@ -13,6 +15,7 @@ pub type RequestContext = Arc<dyn Any + Send + Sync>;
 /// [`builder`](Self::builder).
 #[derive(Clone)]
 pub struct ExecutionInput {
+    schema_id: SchemaId,
     operation_text: String,
     operation_name: Option<String>,
     variables: Map<String, Value>,
@@ -21,9 +24,10 @@ pub struct ExecutionInput {
 }
 
 impl ExecutionInput {
-    /// The common case: an operation without variables, name or context.
-    pub fn new(operation_text: impl Into<String>) -> Self {
+    /// The common case: an operation without variables, name or context, for clients that see this schema.
+    pub fn new(operation_text: impl Into<String>, schema_id: SchemaId) -> Self {
         Self {
+            schema_id,
             operation_text: operation_text.into(),
             operation_name: None,
             variables: Map::new(),
@@ -34,6 +38,10 @@ impl ExecutionInput {
     /// A builder, for inputs with variables, an operation name or a request context.
     pub fn builder() -> Builder {
         Builder::default()
+    }
+    /// The schema that the client sees. The operation can only use what this schema has.
+    pub fn schema_id(&self) -> &SchemaId {
+        &self.schema_id
     }
     /// The text of an executable document.
     pub fn operation_text(&self) -> &str {
@@ -64,9 +72,10 @@ impl fmt::Debug for ExecutionInput {
     }
 }
 
-/// Builds an [`ExecutionInput`]. Only the operation text is required.
+/// Builds an [`ExecutionInput`]. The operation text and the schema are required.
 #[derive(Clone, Default)]
 pub struct Builder {
+    schema_id: Option<SchemaId>,
     operation_text: Option<String>,
     operation_name: Option<String>,
     variables: Map<String, Value>,
@@ -74,6 +83,12 @@ pub struct Builder {
     partial_response: bool,
 }
 impl Builder {
+    /// The schema that the client sees. Required, and without a default: [`SchemaId::Base`] has the fields of all
+    /// scopes, so a client must not get it by mistake.
+    pub fn schema_id(mut self, schema_id: SchemaId) -> Self {
+        self.schema_id = Some(schema_id);
+        self
+    }
     /// Required.
     pub fn operation_text(mut self, operation_text: impl Into<String>) -> Self {
         self.operation_text = Some(operation_text.into());
@@ -100,12 +115,16 @@ impl Builder {
         self.partial_response = partial_response;
         self
     }
-    /// Fails without an operation text.
+    /// Fails without an operation text or a schema.
     pub fn build(self) -> Result<ExecutionInput, Error> {
         let Some(operation_text) = self.operation_text else {
             return Err(Error::message("operationText is required"));
         };
+        let Some(schema_id) = self.schema_id else {
+            return Err(Error::message("A request needs a schema: call schema_id"));
+        };
         Ok(ExecutionInput {
+            schema_id,
             operation_text,
             operation_name: self.operation_name,
             variables: self.variables,

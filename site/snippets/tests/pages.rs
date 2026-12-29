@@ -28,13 +28,13 @@ fn check(name: &str, response: Value) {
 }
 
 async fn execute(service: &CortenQL, input: ExecutionInput) -> Value {
-    service.execute(input, &SchemaId::Base).await.unwrap().to_specification().into()
+    service.execute(input).await.unwrap().to_specification().into()
 }
 
 /// For the pages with nothing but a service, a request and a response.
 async fn page(name: &str, service: impl Future<Output = Result<CortenQL>>) {
     let service = service.await.unwrap_or_else(|error| panic!("{name}: {error}"));
-    check(name, execute(&service, ExecutionInput::new(request(name))).await);
+    check(name, execute(&service, ExecutionInput::new(request(name), SchemaId::Base)).await);
 }
 
 #[tokio::test]
@@ -52,22 +52,23 @@ async fn the_responses_are_those_of_the_pages() {
     page("errors-field", errors::service()).await;
     page("errors-non-null", errors::service()).await;
     let with_codes = errors::service_with_codes().await.unwrap();
-    check("errors-codes", execute(&with_codes, ExecutionInput::new(request("errors-non-null"))).await);
+    check("errors-codes", execute(&with_codes, ExecutionInput::new(request("errors-non-null"), SchemaId::Base)).await);
 }
 
 #[tokio::test]
 async fn a_module_that_is_left_out_takes_its_fields_along() {
     let service = modules::books_only().await.unwrap();
-    let response = execute(&service, ExecutionInput::new("{ bookOfTheWeek }")).await;
+    let response = execute(&service, ExecutionInput::new("{ bookOfTheWeek }", SchemaId::Base)).await;
     assert_eq!(json!({ "data": { "bookOfTheWeek": "Tides" } }), response);
-    let response = execute(&service, ExecutionInput::new("{ nextReading }")).await;
+    let response = execute(&service, ExecutionInput::new("{ nextReading }", SchemaId::Base)).await;
     assert!(response["errors"][0]["message"].as_str().unwrap().contains("nextReading"), "{response}");
 }
 
 #[tokio::test]
 async fn resolvers_share_a_fragment() {
     let service = fragments::service().await.unwrap();
-    let response = execute(&service, ExecutionInput::new("{ bookOfTheWeek { label shelfMark } }")).await;
+    let response =
+        execute(&service, ExecutionInput::new("{ bookOfTheWeek { label shelfMark } }", SchemaId::Base)).await;
     let book = json!({ "label": "Tides by Mara Lind", "shelfMark": "Mar-T" });
     assert_eq!(json!({ "data": { "bookOfTheWeek": book } }), response);
 }
@@ -95,7 +96,7 @@ async fn each_client_sees_its_schema() {
     let service = scopes::service().await.unwrap();
     check("scopes-website", scopes::ask_website(&service, &request("scopes")).await.unwrap());
     let till = scopes::till().unwrap().schema_id();
-    let response = service.execute(ExecutionInput::new(request("scopes")), &till).await.unwrap();
+    let response = service.execute(ExecutionInput::new(request("scopes"), till.clone())).await.unwrap();
     check("scopes-till", response.to_specification().into());
 }
 
@@ -105,7 +106,7 @@ async fn deferred_fields_come_later() {
     check("defer", defer::payloads(&service, &request("defer")).await.unwrap().into());
 
     let complete = json!({"data": {"bookOfTheWeek": {"title": "Tides", "recommendations": ["Salt", "Harbour"]}}});
-    assert_eq!(complete, execute(&service, ExecutionInput::new(request("defer"))).await);
+    assert_eq!(complete, execute(&service, ExecutionInput::new(request("defer"), SchemaId::Base)).await);
 }
 
 #[tokio::test]
@@ -139,16 +140,19 @@ async fn a_server_sends_deferred_fields_in_a_part_of_their_own() {
 #[tokio::test]
 async fn each_sale_is_an_event() {
     let (service, stock) = docs_snippets_subscriptions::service().await.unwrap();
-    let input = ExecutionInput::builder().operation_text(request("subscriptions")).partial_response(true);
-    let result = service.execute(input.build().unwrap(), &SchemaId::Base).await.unwrap();
+    let input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
+        .operation_text(request("subscriptions"))
+        .partial_response(true);
+    let result = service.execute(input.build().unwrap()).await.unwrap();
     assert!(result.is_subscription());
     let mut results = result.into_payloads();
     let mut responses: Vec<Value> = vec![];
     // A book that does not exist must not break the stock for the others.
     stock.sell("999");
     // The ID is `Book:999`.
-    let unknown = ExecutionInput::new(r#"{ node(id: "Qm9vazo5OTk=") { id } }"#);
-    let response = service.execute(unknown, &SchemaId::Base).await.unwrap().to_specification();
+    let unknown = ExecutionInput::new(r#"{ node(id: "Qm9vazo5OTk=") { id } }"#, SchemaId::Base);
+    let response = service.execute(unknown).await.unwrap().to_specification();
     assert!(response["errors"][0]["message"].as_str().unwrap().contains("There is no book 999"));
     for _ in 0..2 {
         stock.sell("111");
@@ -191,7 +195,7 @@ async fn a_server_sends_events() {
 async fn the_log_has_all_calls_and_failures() {
     let log = instrumentation::Log::default();
     let service = instrumentation::service(log.clone()).await.unwrap();
-    execute(&service, ExecutionInput::new(request("instrumentation"))).await;
+    execute(&service, ExecutionInput::new(request("instrumentation"), SchemaId::Base)).await;
     let mut lines = log.lock().unwrap().clone();
     lines.sort();
     check("instrumentation-log", lines.into());

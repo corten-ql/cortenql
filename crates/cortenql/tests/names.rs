@@ -33,11 +33,11 @@ async fn types_can_have_the_names_of_the_standard_library() {
     let modules = [Module::new(schema::SDL, cortenql::resolvers!("names").unwrap())];
     let service = compose(modules).unwrap().build().await.unwrap();
     let query = "{ result { ... on Ok { _ clone } } pages(first: 1, validate: true) { edges { node { _ } } } }";
-    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await.unwrap();
     let expected = json!({"result": {"_": 1, "clone": "copy"}, "pages": {"edges": [{"node": {"_": 1}}]}});
     assert_eq!(json!({ "data": expected }), json!(result.to_specification()));
     let query = "{ pages(first: -1, validate: true) { __typename } }";
-    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await.unwrap();
     assert_eq!("first must be positive, got: -1", json!(result.to_specification())["errors"][0]["message"]);
 }
 

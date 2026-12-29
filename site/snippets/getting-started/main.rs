@@ -16,8 +16,8 @@ async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let service = compose([module()])?.build().await?;
-    let query = ExecutionInput::new(r#"{ greet(name: "World") }"#);
-    let response = service.execute(query, &SchemaId::Base).await?;
+    let query = ExecutionInput::new(r#"{ greet(name: "World") }"#, SchemaId::Base);
+    let response = service.execute(query).await?;
     println!("{}", response.to_specification()["data"]);
     Ok(())
 }

@@ -49,7 +49,7 @@ async fn each_place_gets_the_value_for_its_own_arguments() -> Result<()> {
         ("{ priced { price } }", json!({ "priced": { "price": 80 } })),
         ("{ priced { ... on Item { price } } }", json!({ "priced": { "price": 80 } })),
     ] {
-        let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+        let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await?;
         assert_eq!(json!({ "data": expected }), json!(result.to_specification()), "{query}");
     }
     Ok(())

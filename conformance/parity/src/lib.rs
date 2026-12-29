@@ -65,21 +65,21 @@ impl App {
         let query: Vec<_> =
             line["query"].as_str().expect("a request has a query").split('"').map(compare::our_cursor).collect();
         let mut input = ExecutionInput::builder()
+            .schema_id(if line["schema"] == "PUBLIC" { public()? } else { SchemaId::Base })
             .operation_text(query.join("\""))
             .variables(compare::in_our_words(&line["variables"]).as_object().cloned().unwrap_or_default())
             .request_context(request.clone());
         if let Some(name) = line["operationName"].as_str() {
             input = input.operation_name(name);
         }
-        let schema = if line["schema"] == "PUBLIC" { public()? } else { SchemaId::Base };
         let Self(service) = self;
         let answer = async {
             if line["defer"] == true {
-                let payloads = service.execute_stream(input.build()?, &schema).collect::<Vec<_>>().await;
+                let payloads = service.execute_stream(input.build()?).collect::<Vec<_>>().await;
                 let payloads = payloads.into_iter().map(|payload| Ok(payload?.to_specification()));
                 return Ok(json!({ "payloads": payloads.collect::<Result<Vec<_>>>()? }));
             }
-            Ok(json!({ "response": service.execute(input.build()?, &schema).await?.to_specification() }))
+            Ok(json!({ "response": service.execute(input.build()?).await?.to_specification() }))
         };
         let answer: Result<Result<Value>, _> = tokio::time::timeout(Duration::from_secs(10), answer).await;
         let mut answer = match answer {

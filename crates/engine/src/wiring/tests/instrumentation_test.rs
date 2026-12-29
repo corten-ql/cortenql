@@ -13,6 +13,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::event_source::EventSource;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult, IncrementalExecutionResult};
 use crate::api::graphql_error::GraphQLError;
+use crate::api::schema_id::SchemaId;
 use crate::api::ExecutionInput;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
@@ -48,7 +49,12 @@ async fn durations_are_recorded() {
         .config(|config| config.metrics_recorder = Some(Arc::new(recorder)))
         .engine();
     let query = "query Named { user { name } again: user { name } required { name } }";
-    let named = ExecutionInput::builder().operation_text(query).operation_name("Named").build().unwrap();
+    let named = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
+        .operation_text(query)
+        .operation_name("Named")
+        .build()
+        .unwrap();
     runner.run_input(named).await;
     let expected = [
         "cortenql.execution operation_name=Named success=true x1",
@@ -82,7 +88,12 @@ async fn invented_names_of_operations_do_not_get_metrics_without_end() {
         .config(|config| config.metrics_recorder = Some(Arc::new(recorder)))
         .engine();
     let run = async |name: &str| {
-        let input = ExecutionInput::builder().operation_text("{ a }").operation_name(name).build().unwrap();
+        let input = ExecutionInput::builder()
+            .schema_id(SchemaId::Base)
+            .operation_text("{ a }")
+            .operation_name(name)
+            .build()
+            .unwrap();
         runner.run_input(input).await
     };
     run(&"x".repeat(1000)).await;
@@ -360,7 +371,8 @@ impl Instrumentation for ChangeRequest {
 
 #[tokio::test]
 async fn a_request_can_be_changed_or_refused() {
-    let other_input = Arc::new(ChangeRequest(|_, execute| execute(ExecutionInput::new("{ other: number }"))));
+    let other_input =
+        Arc::new(ChangeRequest(|_, execute| execute(ExecutionInput::new("{ other: number }", SchemaId::Base))));
     with_instrumentation(other_input).assert_data("{ number }", json!({"other": 1})).await;
 
     let other_result = Arc::new(ChangeRequest(|input, execute| {
@@ -374,7 +386,7 @@ async fn a_request_can_be_changed_or_refused() {
     with_instrumentation(other_result).assert_data("{ number }", json!({"number": 1, "more": 2})).await;
 
     let refused = with_instrumentation(Arc::new(ChangeRequest(|_, _| async { Err(failure("refused")) }.boxed())));
-    let refusal = refused.engine.execute(&refused.schema, ExecutionInput::new("{ number }"), false).await;
+    let refusal = refused.engine.execute(ExecutionInput::new("{ number }", SchemaId::Base), false).await;
     assert!(refusal.unwrap_err().to_string().contains("refused"));
 }
 
@@ -477,7 +489,10 @@ async fn a_request_can_have_an_instrumentation_of_its_own() {
     runner.run("{ __typename }").await;
     assert_eq!("shared starts a request", log.lock().unwrap()[0]);
     log.lock().unwrap().clear();
-    let named = ExecutionInput::builder().operation_text("query Named { __typename }").operation_name("Named");
+    let named = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
+        .operation_text("query Named { __typename }")
+        .operation_name("Named");
     runner.run_input(named.build().unwrap()).await;
     assert_eq!(["own starts a request", "shared starts a request"], log.lock().unwrap()[..2]);
 }

@@ -69,6 +69,7 @@ async fn graphql(
         Err(error) => return refuse(error),
     };
     let mut input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
         .operation_text(request.query)
         .variables(request.variables.unwrap_or_default());
     if let Some(name) = request.operation_name {
@@ -77,7 +78,7 @@ async fn graphql(
     // Only now, so that a client that sends its request slowly does not take a turn. It ends with this function.
     let _turn = TURNS.acquire().await;
     let result = match input.build() {
-        Ok(input) => cortenql.execute(input, &SchemaId::Base).await,
+        Ok(input) => cortenql.execute(input).await,
         Err(error) => Err(error),
     };
     match result {

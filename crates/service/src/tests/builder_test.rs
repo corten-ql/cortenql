@@ -157,9 +157,8 @@ async fn each_schema_has_its_own_documents() {
     let builder =
         module.builder("extend type Query { visible: String @resolver  hidden: String @inaccessible @resolver }");
     let cortenql = builder.build().await.unwrap();
-    let full_schema = cortenql.schemas().full_schema();
     for _ in 0..2 {
-        let result = cortenql.engine().execute(full_schema, ExecutionInput::new("{ hidden }"), false).await.unwrap();
+        let result = cortenql.execute(ExecutionInput::new("{ hidden }", SchemaId::Full)).await.unwrap();
         assert_eq!(data(json!({"hidden": "value"})), JsonValue::from(result.to_specification()));
         let errors = messages(&cortenql, &SchemaId::Base, "{ hidden }").await;
         assert!(errors[0].contains("Field 'hidden' in type 'Query' is undefined"), "{errors:?}");

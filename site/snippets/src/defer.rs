@@ -25,8 +25,9 @@ pub async fn service() -> Result<CortenQL> {
 // ANCHOR: execute
 /// All payloads of a request. A server would send each one when it arrives.
 pub async fn payloads(service: &CortenQL, query: &str) -> Result<Vec<serde_json::Value>> {
-    let input = ExecutionInput::builder().operation_text(query).partial_response(true).build()?;
-    let mut results = service.execute(input, &SchemaId::Base).await?.into_payloads();
+    let input =
+        ExecutionInput::builder().schema_id(SchemaId::Base).operation_text(query).partial_response(true).build()?;
+    let mut results = service.execute(input).await?.into_payloads();
     let mut payloads = vec![];
     while let Some(result) = results.next().await {
         payloads.push(result?.to_specification().into());

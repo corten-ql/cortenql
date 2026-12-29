@@ -134,15 +134,20 @@ impl FieldResolverExecutor for TestResolver {
 }
 
 type Execute = Arc<dyn Fn(ExecutionInput, bool) -> BoxFuture<'static, Outcome<EngineExecutionResult>> + Send + Sync>;
-struct FakeEngine(Execute);
+struct FakeEngine {
+    schemas: Arc<SchemaRegistry>,
+    execute: Execute,
+}
 impl Engine for FakeEngine {
-    fn execute<'a>(
-        &'a self,
-        _: &'a EngineSchema,
+    fn schemas(&self) -> &Arc<SchemaRegistry> {
+        &self.schemas
+    }
+    fn execute(
+        &self,
         input: ExecutionInput,
         incremental_execution: bool,
-    ) -> BoxFuture<'a, Outcome<EngineExecutionResult>> {
-        (self.0)(input, incremental_execution)
+    ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
+        (self.execute)(input, incremental_execution)
     }
 }
 /// Executes all requests with this function. It gets whether the result can be incremental.
@@ -152,7 +157,7 @@ where
 {
     let execute: Execute = Arc::new(move |input, is_incremental| execute(input, is_incremental).boxed());
     let schemas = schemas(&SchemaConfiguration::from_sdl("extend type Query { test: String }")).unwrap();
-    CortenQL::new(Arc::new(schemas), Arc::new(FakeEngine(execute)))
+    CortenQL::new(Arc::new(FakeEngine { schemas: Arc::new(schemas), execute }))
 }
 fn schemas(configuration: &SchemaConfiguration) -> Outcome<SchemaRegistry> {
     SchemaRegistry::new(configuration)
@@ -169,14 +174,14 @@ fn map(value: JsonValue) -> JsonMap {
 }
 
 async fn run_for(cortenql: &CortenQL, id: &SchemaId, query: &str) -> JsonValue {
-    cortenql.execute(ExecutionInput::new(query), id).await.unwrap().to_specification().into()
+    cortenql.execute(ExecutionInput::new(query, id.clone())).await.unwrap().to_specification().into()
 }
 async fn run(cortenql: &CortenQL, query: &str) -> JsonValue {
     run_for(cortenql, &SchemaId::Base, query).await
 }
 /// The response with only the messages of the errors.
 async fn messages(cortenql: &CortenQL, id: &SchemaId, query: &str) -> Vec<String> {
-    let result = cortenql.execute(ExecutionInput::new(query), id).await.unwrap();
+    let result = cortenql.execute(ExecutionInput::new(query, id.clone())).await.unwrap();
     assert!(result.data().is_none(), "{:?}", result.data());
     result.errors().iter().map(|error| error.message.clone()).collect()
 }

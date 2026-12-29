@@ -33,7 +33,7 @@ async fn null_inside(ctx: FieldContext<query::NullInside>) -> FieldResult<query:
 #[tokio::test]
 async fn values_inside_json_stay_as_they_are() -> Result<()> {
     let service = compose([Module::new(schema::SDL, resolvers!("queries")?)])?.build().await?;
-    let result = service.execute(ExecutionInput::new("{ inList nullInside }"), &SchemaId::Base).await?;
+    let result = service.execute(ExecutionInput::new("{ inList nullInside }", SchemaId::Base)).await?;
     let expected = json!({ "inList": [{ "kind": "a" }], "nullInside": { "note": null } });
     assert_eq!(json!({ "data": expected }), json!(result.to_specification()));
     Ok(())

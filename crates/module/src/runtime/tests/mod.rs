@@ -154,7 +154,7 @@ async fn execute(modules: impl IntoIterator<Item = Resolvers>, input: ExecutionI
 }
 async fn run_with(sdl: &str, modules: impl IntoIterator<Item = Resolvers>, input: ExecutionInput) -> Response {
     let service = builder_for(sdl, modules).unwrap().build().await.unwrap_or_else(|error| panic!("{error}"));
-    let result = service.execute(input, &SchemaId::Base).await.unwrap().to_specification();
+    let result = service.execute(input).await.unwrap().to_specification();
     let error = |error: &JsonValue| {
         let path = error["path"].as_array().into_iter().flatten();
         let path: Vec<_> = path.map(|it| it.as_str().map_or_else(|| it.to_string(), str::to_owned)).collect();
@@ -164,7 +164,7 @@ async fn run_with(sdl: &str, modules: impl IntoIterator<Item = Resolvers>, input
     Response { data: result.get("data").cloned().unwrap_or_default(), errors }
 }
 async fn run(module: Resolvers, query: &str) -> Response {
-    execute([module], ExecutionInput::new(query)).await
+    execute([module], ExecutionInput::new(query, SchemaId::Base)).await
 }
 /// For requests without errors.
 async fn data(module: Resolvers, query: &str) -> JsonValue {

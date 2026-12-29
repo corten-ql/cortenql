@@ -37,7 +37,7 @@ pub async fn service() -> Result<CortenQL> {
 // ANCHOR: execute
 /// Runs a query against the schema of the website.
 pub async fn ask_website(service: &CortenQL, query: &str) -> Result<serde_json::Value> {
-    let result = service.execute(ExecutionInput::new(query), &website()?.schema_id()).await?;
+    let result = service.execute(ExecutionInput::new(query, website()?.schema_id())).await?;
     Ok(result.to_specification().into())
 }
 // ANCHOR_END: execute

@@ -34,7 +34,7 @@ async fn copies(contexts: BatchFieldContext<book::Copies>) -> BatchFieldResult<b
 async fn execute(query: &str) -> Result<Value> {
     let module = resolvers!("books")?;
     let service = compose([Module::new(schema::SDL, module)])?.build().await?;
-    Ok(json!(service.execute(ExecutionInput::new(query), &SchemaId::Base).await?.to_specification()))
+    Ok(json!(service.execute(ExecutionInput::new(query, SchemaId::Base)).await?.to_specification()))
 }
 
 #[tokio::test]

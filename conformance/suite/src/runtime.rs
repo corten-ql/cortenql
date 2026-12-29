@@ -23,6 +23,7 @@ use cortenql_engine::api::execution_result::{
 use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::resolver_error::PathSegment;
 use cortenql_engine::api::result_path::ResultPath;
+use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::api::ExecutionInput;
 use cortenql_errors::error::Error;
 use futures_util::StreamExt;
@@ -123,11 +124,8 @@ fn not_built(error: Error) -> NoAnswer {
     NoAnswer::NotBuilt(format!("{error:?}"))
 }
 
-/// An engine that answers requests of clients that see one schema.
-pub struct Service {
-    engine: Arc<dyn Engine>,
-    schema: EngineSchema,
-}
+/// An engine that answers requests.
+pub struct Service(Arc<dyn Engine>);
 impl Service {
     /// The one that has the resolvers of the case.
     pub fn new(case: &Case) -> Result<Self, NoAnswer> {
@@ -136,7 +134,7 @@ impl Service {
     }
     /// The same with another full schema, for clients that see `visible`.
     pub fn for_clients(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Result<Self, NoAnswer> {
-        Ok(Self { engine: adapter::engine(case, schema).map_err(not_built)?, schema: visible })
+        adapter::engine(case, schema, visible).map(Self).map_err(not_built)
     }
     fn request<'a>(
         &'a self,
@@ -145,12 +143,15 @@ impl Service {
         journal: &Journal,
         is_incremental: bool,
     ) -> impl Future<Output = Result<EngineExecutionResult, Error>> + Send + 'a {
-        let input = ExecutionInput::builder().operation_text(document).variables(case.variables.clone());
+        let input = ExecutionInput::builder()
+            .schema_id(SchemaId::Base)
+            .operation_text(document)
+            .variables(case.variables.clone());
         let mut input = input.request_context(Arc::new(journal.clone()));
         if let Some(name) = &case.operation.operation_name {
             input = input.operation_name(name.clone());
         }
-        self.engine.execute(&self.schema, input.build().expect("the input is complete"), is_incremental)
+        self.0.execute(input.build().expect("the input is complete"), is_incremental)
     }
     /// Sends the request of the case with this document. Nothing of it may be left after the answer.
     pub async fn answer(&self, case: &Case, document: &str) -> Result<Observed, NoAnswer> {

@@ -8,7 +8,7 @@ use super::*;
 const SDL: &str = include_str!("../../../../codegen/testdata/contracts.graphqls");
 
 async fn run(module: Resolvers, query: &str) -> Response {
-    run_with(SDL, [module], ExecutionInput::new(query)).await
+    run_with(SDL, [module], ExecutionInput::new(query, SchemaId::Base)).await
 }
 async fn data(module: Resolvers, query: &str) -> JsonValue {
     run(module, query).await.into_data()
@@ -154,7 +154,7 @@ async fn resolvers_of_excluded_fields_are_not_called() {
     assert_eq!(json!({}), data(module.clone(), "{ inner @include(if: false) }").await);
     let query = "query ($yes: Boolean!) { greeting @include(if: $yes) inner @skip(if: $yes) }";
     let variables = json!({ "yes": true }).as_object().unwrap().clone();
-    let input = ExecutionInput::builder().operation_text(query).variables(variables).build();
+    let input = ExecutionInput::builder().schema_id(SchemaId::Base).operation_text(query).variables(variables).build();
     let response = run_with(SDL, [module], input.unwrap()).await;
     assert_eq!(json!({ "greeting": "Hello, you" }), response.into_data());
 }

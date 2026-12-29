@@ -31,8 +31,11 @@ async fn all_checks_of_a_field_must_allow_access() {
         (vec!["editor"], JsonValue::Null, Some("not an admin")),
         (vec![], JsonValue::Null, Some("not an editor")),
     ] {
-        let input = ExecutionInput::builder().operation_text(&*query).request_context(Arc::new(roles));
-        let result = service.execute(input.build().unwrap(), &SchemaId::Base).await.unwrap();
+        let input = ExecutionInput::builder()
+            .schema_id(SchemaId::Base)
+            .operation_text(&*query)
+            .request_context(Arc::new(roles));
+        let result = service.execute(input.build().unwrap()).await.unwrap();
         let response = JsonValue::Object(result.to_specification());
         let film = json!({ "title": "A New Hope", "type": value, "summary": value });
         assert_eq!(film, response["data"]["film"]);
@@ -61,7 +64,7 @@ async fn a_check_on_an_interface_guards_the_types_that_implement_it() {
         for type_name in ["Character", "Droid"] {
             let query =
                 format!("{{ node(id: \"{}\") {{ ... on {type_name} {{ id name }} }} }}", global_id("Droid", "1"));
-            let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+            let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await.unwrap();
             let response = JsonValue::Object(result.to_specification());
             assert_eq!(json!({"id": global_id("Droid", "1"), "name": null}), response["data"]["node"]);
             assert!(response["errors"][0]["message"].as_str().unwrap().contains(denied), "{response}");

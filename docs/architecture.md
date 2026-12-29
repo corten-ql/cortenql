@@ -55,7 +55,7 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 
 ## What happens to a request
 
-1. **Service.** `CortenQL::execute` picks the schema for the `SchemaId` of the request. There is one engine for all schemas, and it gets that schema with the request.
+1. **Schema.** `CortenQL::execute` gives the request to the engine. There is one engine for all schemas, and it finds the client's schema by the `SchemaId` of the request.
 2. **Document.** The engine parses and validates the operation against the client's schema. Valid documents are cached by the schema and their text, up to an estimated number of bytes.
 3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached in the same way.
 4. **Execution.** `runtime::execution` walks the plan. Before the first selective resolver is called, `needed_fields` goes through the plan and all plans that it leads to, to tell the resolver everything that is needed of its object. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.

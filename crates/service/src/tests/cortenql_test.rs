@@ -17,7 +17,7 @@ use crate::api::execution_result::ExecutionResult;
 
 /// All payloads of a request that accepts incremental results.
 async fn stream(cortenql: &CortenQL, query: &str) -> Vec<Outcome<JsonValue>> {
-    let results = cortenql.execute_stream(ExecutionInput::new(query), &SchemaId::Base);
+    let results = cortenql.execute_stream(ExecutionInput::new(query, SchemaId::Base));
     results.map(|result| result.map(|result| result.to_specification().into())).collect().await
 }
 fn update(has_next: bool, field: &str, value: JsonValue) -> IncrementalUpdate {
@@ -40,15 +40,16 @@ async fn the_engine_gets_the_input_as_it_is() {
     });
     let context: Arc<dyn std::any::Any + Send + Sync> = Arc::new("context");
     let input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
         .operation_text("query Selected { test }")
         .operation_name("Selected")
         .variables(map(json!({"value": "value"})))
         .request_context(context.clone());
     let input = input.build().unwrap();
     let expected = data(json!({"test": "value"}));
-    let result = cortenql.execute(input.clone(), &SchemaId::Base).await.unwrap();
+    let result = cortenql.execute(input.clone()).await.unwrap();
     assert_eq!(expected, JsonValue::from(result.to_specification()));
-    let results: Vec<_> = cortenql.execute_stream(input, &SchemaId::Base).collect().await;
+    let results: Vec<_> = cortenql.execute_stream(input).collect().await;
     let [Ok(result @ ExecutionResult::Standard(_))] = &results[..] else { panic!("expected a complete result") };
     assert_eq!(expected, JsonValue::from(result.to_specification()));
 
@@ -78,7 +79,7 @@ async fn a_refused_request_has_no_data() {
 #[tokio::test]
 async fn failures_of_the_engine_are_passed_on() {
     let cortenql = cortenql_over(|_, _| async { Err(failure("broken")) });
-    let error = cortenql.execute(ExecutionInput::new("{ test }"), &SchemaId::Base).await.err().unwrap();
+    let error = cortenql.execute(ExecutionInput::new("{ test }", SchemaId::Base)).await.err().unwrap();
     assert_eq!("broken", error.to_string());
     let results = stream(&cortenql, "{ test }").await;
     assert_eq!(1, results.len());
@@ -94,7 +95,7 @@ async fn failures_of_the_engine_are_passed_on() {
     assert_eq!([true, true, false], [results[0].is_ok(), results[1].is_ok(), results[2].is_ok()]);
     assert_eq!("deferred", results[2].as_ref().unwrap_err().to_string());
     // The engine must not do this if the client cannot take it.
-    let error = cortenql.execute(ExecutionInput::new("{ test }"), &SchemaId::Base).await.err().unwrap();
+    let error = cortenql.execute(ExecutionInput::new("{ test }", SchemaId::Base)).await.err().unwrap();
     assert_eq!("Expected a standard execution result", error.downcast_ref::<InternalError>().unwrap().detail());
 }
 
@@ -110,7 +111,7 @@ async fn nothing_runs_before_the_stream_is_read() {
         let result = IncrementalExecutionResult::new(initial, vec![entry], true, updates);
         async { Ok(EngineExecutionResult::Incremental(result)) }
     });
-    let streams = [0, 1].map(|_| cortenql.execute_stream(ExecutionInput::new("{ test }"), &SchemaId::Base));
+    let streams = [0, 1].map(|_| cortenql.execute_stream(ExecutionInput::new("{ test }", SchemaId::Base)));
     assert_eq!(0, calls.load(SeqCst));
     for (value, results) in streams.into_iter().enumerate() {
         let results: Vec<_> = results.map(|result| JsonValue::from(result.unwrap().to_specification())).collect().await;
@@ -147,7 +148,7 @@ async fn deferring() -> (CortenQL, [Arc<Semaphore>; 2]) {
 #[tokio::test]
 async fn deferred_fields_arrive_when_they_are_ready() {
     let (cortenql, [first, second]) = deferring().await;
-    let mut results = cortenql.execute_stream(ExecutionInput::new(DEFERRING), &SchemaId::Base);
+    let mut results = cortenql.execute_stream(ExecutionInput::new(DEFERRING, SchemaId::Base));
     let mut next = async || JsonValue::from(results.next().await.unwrap().unwrap().to_specification());
     let initial = next().await;
     assert_eq!((json!({"initial": "initial"}), json!(true)), (initial["data"].clone(), initial["hasNext"].clone()));
@@ -182,13 +183,14 @@ async fn variables_and_failures_of_resolvers() {
     let sdl = "extend type Query { greet(name: String!): String @resolver  broken: Int @resolver }";
     let cortenql = module.builder(sdl).build().await.unwrap();
     let input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
         .operation_text("query Other { broken } query Test($name: String!) { greet(name: $name) }")
         .operation_name("Test")
         .variables(map(json!({"name": "World"})));
-    let result = cortenql.execute(input.build().unwrap(), &SchemaId::Base).await.unwrap();
+    let result = cortenql.execute(input.build().unwrap()).await.unwrap();
     assert_eq!(data(json!({"greet": "Hello, World!"})), JsonValue::from(result.to_specification()));
 
-    let result = cortenql.execute(ExecutionInput::new("{ broken }"), &SchemaId::Base).await.unwrap();
+    let result = cortenql.execute(ExecutionInput::new("{ broken }", SchemaId::Base)).await.unwrap();
     assert_eq!(Some(&map(json!({"broken": null}))), result.data());
     let [error] = result.errors() else { panic!("{:?}", result.errors()) };
     assert!(error.message.ends_with("resolver error"), "{}", error.message);

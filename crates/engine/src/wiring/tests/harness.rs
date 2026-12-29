@@ -35,6 +35,7 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_metadata::{ModuleMetadata, ResolverMetadata};
 use crate::api::result_path::ResultPath;
+use crate::api::schema_id::SchemaId;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
@@ -46,6 +47,7 @@ use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleRes
 use crate::runtime::select::create_selections_from_text;
 use crate::wiring::builtin_resolvers::builtin_modules;
 use crate::wiring::engine_configuration::EngineConfiguration;
+use crate::wiring::schema_registry::SchemaRegistry;
 use crate::wiring::standard_engine::StandardEngine;
 
 pub type Outcome<T> = Result<T, Error>;
@@ -762,8 +764,9 @@ impl Module {
             ..DispatcherRegistryFactory::default()
         };
         let registry = factory.create(&self.schema, &[module], &builtin)?;
-        let engine = StandardEngine::new(FullSchema::from(self.schema), self.config, registry);
-        Ok(Runner { engine: Arc::new(engine), schema })
+        let schemas = SchemaRegistry::with_base(FullSchema::from(self.schema), schema);
+        let engine = StandardEngine::new(Arc::new(schemas), self.config, registry);
+        Ok(Runner { engine: Arc::new(engine) })
     }
 }
 
@@ -791,23 +794,19 @@ impl CheckerExecutorFactory for Checkers {
 #[derive(Clone)]
 pub struct Runner {
     pub engine: Arc<dyn Engine>,
-    /// What the client sees.
-    pub schema: EngineSchema,
 }
 impl Runner {
     pub async fn run(&self, query: &str) -> ExecutionResult {
-        self.run_input(ExecutionInput::new(query)).await
+        self.run_input(ExecutionInput::new(query, SchemaId::Base)).await
     }
     pub async fn run_with(&self, query: &str, variables: JsonValue) -> ExecutionResult {
-        let input = ExecutionInput::builder().operation_text(query).variables(map(variables));
+        let input = ExecutionInput::builder().schema_id(SchemaId::Base).operation_text(query).variables(map(variables));
         self.run_input(input.build().unwrap()).await
     }
     /// The result of a subscription is that of its first event.
     pub async fn run_input(&self, input: ExecutionInput) -> ExecutionResult {
         let is_subscription = input.operation_text().starts_with("subscription");
-        let result =
-            tokio::time::timeout(Duration::from_secs(10), self.engine.execute(&self.schema, input, is_subscription))
-                .await;
+        let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, is_subscription)).await;
         match result.expect("the execution hangs").unwrap() {
             EngineExecutionResult::Complete(result) => result,
             EngineExecutionResult::Subscription(mut results) => {
@@ -819,13 +818,20 @@ impl Runner {
     }
     /// For a client that accepts deferred parts later.
     pub async fn run_incrementally(&self, query: &str, variables: JsonValue) -> EngineExecutionResult {
-        let input = ExecutionInput::builder().operation_text(query).variables(map(variables)).build().unwrap();
-        let result =
-            tokio::time::timeout(Duration::from_secs(10), self.engine.execute(&self.schema, input, true)).await;
+        let input = ExecutionInput::builder()
+            .schema_id(SchemaId::Base)
+            .operation_text(query)
+            .variables(map(variables))
+            .build()
+            .unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, true)).await;
         result.expect("the execution hangs").unwrap()
     }
     pub async fn run_for(&self, query: &str, request_context: &'static str) -> ExecutionResult {
-        let input = ExecutionInput::builder().operation_text(query).request_context(Arc::new(request_context));
+        let input = ExecutionInput::builder()
+            .schema_id(SchemaId::Base)
+            .operation_text(query)
+            .request_context(Arc::new(request_context));
         self.run_input(input.build().unwrap()).await
     }
     /// Checks the data, and that there are no errors.

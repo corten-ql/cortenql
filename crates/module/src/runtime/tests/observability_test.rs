@@ -36,7 +36,7 @@ async fn observe(module: Resolvers, query: &str) -> Observed {
     let errors = recorder.errors.clone();
     let builder = builder([module]).unwrap().with_resolver_error_reporter(Arc::new(reporter));
     let service = builder.with_instrumentation(Arc::new(recorder)).build().await.unwrap();
-    service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    service.execute(ExecutionInput::new(query, SchemaId::Base)).await.unwrap();
     Observed { reports: reports.take(), errors: errors.take() }
 }
 
@@ -145,6 +145,6 @@ async fn selective_fields_are_told_what_other_resolvers_need() {
         });
     let service = builder([module]).unwrap().build().await.unwrap();
     let query = "{ search(filter: {}) { ... on Film { summary characters { name } } } }";
-    service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    service.execute(ExecutionInput::new(query, SchemaId::Base)).await.unwrap();
     assert_eq!(vec![[true, true]], calls.take());
 }

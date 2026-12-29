@@ -265,11 +265,12 @@ async fn each_module_has_the_resolvers_below_it() {
     let film = json!({ "latestFilm": { "title": "A New Hope", "rating": 4.5 } });
     let heroes = json!([{ "name": "Dr. LUKE" }, { "name": "Dr. LEIA" }]);
 
-    let response = execute([team.clone(), team_two::module().unwrap()], ExecutionInput::new(query)).await;
+    let response =
+        execute([team.clone(), team_two::module().unwrap()], ExecutionInput::new(query, SchemaId::Base)).await;
     let expected = json!({ "heroes": heroes, "statistics": film });
     assert_eq!(Response { data: expected, errors: vec![] }, response);
 
-    let response = execute([team], ExecutionInput::new(query)).await;
+    let response = execute([team], ExecutionInput::new(query, SchemaId::Base)).await;
     let expected = json!({ "heroes": heroes, "statistics": { "latestFilm": null } });
     assert_eq!(expected, response.data);
 }
@@ -277,7 +278,7 @@ async fn each_module_has_the_resolvers_below_it() {
 #[tokio::test]
 async fn fragments_in_constants_belong_to_their_module() {
     let query = format!("{{ film(id: \"{}\") {{ summary }} }}", global_id("Film", "1"));
-    let response = execute([summaries::module().unwrap()], ExecutionInput::new(&query)).await;
+    let response = execute([summaries::module().unwrap()], ExecutionInput::new(&query, SchemaId::Base)).await;
     assert_eq!(json!({ "film": { "summary": "A film" } }), response.into_data());
     // The attribute leaves the constant as it is.
     assert_eq!("fragment Basics on Film { title ...Kind }", summaries::BASICS);
@@ -303,7 +304,7 @@ async fn a_module_makes_what_it_provides_once() {
     let query = format!("{{ film(id: \"{}\") {{ summary }} statistics {{ filmCount }} }}", global_id("Film", "1"));
     let made = Arc::new(provided::Made::default());
     let module = provided::module(Services::default().with(made.clone())).unwrap();
-    let response = execute([module], ExecutionInput::new(&query)).await;
+    let response = execute([module], ExecutionInput::new(&query, SchemaId::Base)).await;
     let expected = json!({ "film": { "summary": "HELLO" }, "statistics": { "filmCount": 5 } });
     assert_eq!(expected, response.into_data());
     // Two resolvers have the greeting.
@@ -321,7 +322,7 @@ async fn a_given_service_is_used_in_place_of_a_provided_one() {
     let names: Arc<dyn Names> = Arc::new(Reversed);
     let services = Services::default().with(Arc::new(provided::Made::default())).with(names);
     let query = format!("{{ film(id: \"{}\") {{ summary }} }}", global_id("Film", "1"));
-    let response = execute([provided::module(services).unwrap()], ExecutionInput::new(&query)).await;
+    let response = execute([provided::module(services).unwrap()], ExecutionInput::new(&query, SchemaId::Base)).await;
     assert_eq!(json!({ "film": { "summary": "olleh" } }), response.into_data());
 }
 

@@ -39,7 +39,7 @@ async fn greeting(_: FieldContext<schema::query::Greeting>) -> FieldResult<schem
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let service = compose([module()])?.build().await?;
-    let response = service.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
+    let response = service.execute(ExecutionInput::new("{ greeting }", SchemaId::Base)).await?;
     assert_eq!(response.to_specification()["data"]["greeting"], "Hello, World!");
     Ok(())
 }
