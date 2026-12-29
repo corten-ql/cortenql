@@ -120,7 +120,7 @@ impl fmt::Debug for SyncProxyEngineObjectData {
     }
 }
 
-/// How to read an engine result. Kotlin: `SyncEngineObjectDataFactory`.
+/// How to read an engine result.
 #[derive(Clone, Copy)]
 pub struct Reader<'a> {
     /// Says how to fix the read of a field that was not selected.

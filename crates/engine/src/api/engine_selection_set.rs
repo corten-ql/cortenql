@@ -103,7 +103,7 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     ) -> Result<Option<Arc<dyn FieldDirectives>>, Error> {
         Ok(None)
     }
-    /// Kotlin: `equals`. Data loaders use it to find requests for the same thing.
+    /// Whether both select the same. Data loaders use it to find requests for the same thing.
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool;
     /// A number that equal selections have in common, and different ones rarely do.
     fn fingerprint(&self) -> u64;

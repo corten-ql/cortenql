@@ -68,7 +68,7 @@ pub trait EngineObjectData: EngineObject {
     }
 }
 
-/// An object that is already resolved. Kotlin: `EngineObjectData.Sync`.
+/// An object that is already resolved.
 pub trait SyncEngineObjectData: EngineObjectData {
     /// Fails with an `UnsetFieldError` if the selection is unset.
     fn get(&self, selection: &str) -> Result<EngineValue, Error>;

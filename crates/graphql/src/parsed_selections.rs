@@ -140,7 +140,7 @@ impl ParsedSelections {
 
     /// The fragment that `selections` were taken from, if it is among `fragments`.
     pub fn entry_fragment(&self) -> Option<&Node<FragmentDefinition>> {
-        // Kotlin compares the selection sets by identity. Cloned selections still share their nodes.
+        // Selection sets are compared by identity. Cloned selections still share their nodes.
         let same = |a: &Selection, b: &Selection| match (a, b) {
             (Selection::Field(a), Selection::Field(b)) => a.ptr_eq(b),
             (Selection::FragmentSpread(a), Selection::FragmentSpread(b)) => a.ptr_eq(b),

@@ -11,7 +11,7 @@ use crate::api::engine_object_data::{
     EngineObject, EngineObjectData, NodeReference, RootFieldReference, SyncEngineObjectData,
 };
 
-/// A value produced by a resolver or read from an object. Kotlin uses `Any?` for these.
+/// A value produced by a resolver or read from an object.
 /// Cheap to clone, except for large JSON scalars.
 #[derive(Clone, Default)]
 pub enum EngineValue {

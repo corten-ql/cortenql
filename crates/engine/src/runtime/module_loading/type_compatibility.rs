@@ -1,4 +1,4 @@
-//! Whether the value of a variable can be used at some place. Kotlin: `Utils.kt`.
+//! Whether the value of a variable can be used at some place.
 //!
 //! `variable_validators` uses this to compare the type that a variable gets its value from with the type of each
 //! argument or input field where the variable is used.
