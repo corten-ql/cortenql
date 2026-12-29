@@ -9,8 +9,8 @@
 //!
 //! The dispatchers of a schema are kept in a `dispatcher::DispatcherRegistry`, which also tells the planner what
 //! each resolver and checker requires. The dispatchers in `loaders` do not call an executor directly: they go
-//! through a data loader of the request, so calls that start in the same tick become one batch and equal calls
-//! are made once.
+//! through a data loader of the request, so calls that are made before all tasks of the request wait become one
+//! batch, and equal calls are made once.
 //!
 //! `access_check_runner` runs the checkers of a field and of the type it resolves to. `exception_handler`
 //! turns the failure of a fetcher into the errors of the response and reports it.

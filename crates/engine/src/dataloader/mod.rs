@@ -1,10 +1,10 @@
-//! Data loaders: they collect the loads of one tick into a batch, and cache results by key.
+//! Data loaders: they collect loads into batches, and cache results by key.
 //!
 //! `loader` is what the rest of the engine uses, in `runtime::resolvers::loaders`.
-//! `next_tick_dispatcher` tells when every task of a request is suspended. That moment is a tick, and
-//! it is when batches are loaded.
+//! `request_tasks` runs the tasks of a request and tells when all of them wait. That is when batches
+//! are loaded.
 pub mod loader;
-pub mod next_tick_dispatcher;
+pub mod request_tasks;
 
 #[cfg(test)]
 mod tests;

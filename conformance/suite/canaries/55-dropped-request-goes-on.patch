@@ -6,8 +6,8 @@ A request that was dropped goes on.
      {
          let scope = Self::request();
          let result = scope.spawn(block(scope.clone()));
--        scope.0.dispatcher.run(result).await
-+        tokio::spawn(async move { scope.0.dispatcher.run(result).await }).await.unwrap()
+-        scope.0.runner.run(result).await
++        tokio::spawn(async move { scope.0.runner.run(result).await }).await.unwrap()
      }
  
      /// Whether the work of this scope was cancelled.

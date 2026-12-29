@@ -1,4 +1,4 @@
-//! Collects the loads of one tick into a batch, and caches the results by key.
+//! Collects the loads that are made before all tasks of a request wait into a batch, and caches the results by key.
 //!
 //! A [`BatchLoader`] says how to load keys, and [`DataLoader`] adds caching and batching.
 #[cfg(test)]
@@ -16,7 +16,7 @@ use cortenql_errors::types::result_of_module_call_async;
 use futures_util::future::{join_all, BoxFuture};
 use tokio::sync::SetOnce;
 
-use crate::dataloader::next_tick_dispatcher::next_tick;
+use crate::dataloader::request_tasks::when_all_wait;
 
 /// The most loads that go into one batch.
 const MAX_BATCH_SIZE: usize = 1000;
@@ -93,7 +93,7 @@ pub struct DataLoader<L: BatchLoader>(Arc<Inner<L>>);
 struct Inner<L: BatchLoader> {
     loader: L,
     cache: Mutex<Cache<L>>,
-    /// The loads that wait for the next tick.
+    /// The loads that wait for the next batch.
     waiting: Mutex<Vec<Entry<L>>>,
 }
 
@@ -118,8 +118,8 @@ impl<L: BatchLoader> DataLoader<L> {
 
     /// Loads one key. `None` if the loader has no value for it.
     ///
-    /// Loads that are made in the same tick go into one batch. A key that was loaded before, or is loading, shares
-    /// that result. The failure of a batch is never cached.
+    /// Loads that are made before all tasks of the request wait go into one batch. A key that was loaded before, or is
+    /// loading, shares that result. The failure of a batch is never cached.
     ///
     /// A call can also need a key of its own batch, while loading that one does not need the call. So the key is loaded
     /// again on its own then. If it does need the call, both wait until the time of the request is over.
@@ -140,7 +140,7 @@ impl<L: BatchLoader> DataLoader<L> {
         }
     }
 
-    /// Loads the entry now, or registers it for the next tick.
+    /// Loads the entry now, or registers it for the next batch.
     async fn start(&self, entry: Entry<L>) {
         if !self.0.loader.is_batching() {
             return self.0.load(vec![entry]).await;
@@ -154,7 +154,7 @@ impl<L: BatchLoader> DataLoader<L> {
             return;
         }
         let inner = self.0.clone();
-        let scheduled = next_tick(async move {
+        let scheduled = when_all_wait(async move {
             let mut groups: IndexMap<usize, Vec<_>> = IndexMap::default();
             for entry in std::mem::take(&mut *lock(&inner.waiting)) {
                 groups.entry(inner.loader.group(&entry.context)).or_default().push(entry);

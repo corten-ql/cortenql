@@ -1,11 +1,10 @@
 //! Runs the tasks of a request, and tells when all of them wait.
 //!
-//! That moment is a tick. A data loader registers the dispatch of its batch for it, so a batch
-//! has all the loads that the tasks made before they had to wait.
+//! A data loader starts its batch at that moment, so a batch has all the loads that the tasks made before they had to
+//! wait.
 //!
-//! All tasks of a request run inside the one future that [`NextTickDispatcher::run`] returns. When it has polled
-//! every task that was woken and none of them can go on, all of them wait. Upstream counts the coroutines that are
-//! queued or running on several threads instead.
+//! All tasks of a request run inside the one future that [`RequestTasks::run`] returns. When it has polled
+//! every task that was woken and none of them can go on, all of them wait.
 use std::cell::RefCell;
 use std::future::{poll_fn, Future};
 use std::panic::AssertUnwindSafe;
@@ -24,11 +23,11 @@ use tokio_util::sync::CancellationToken;
 /// How many tasks may finish before the request lets other work of its thread run.
 const FINISHED_PER_POLL: usize = 128;
 
-/// Runs tasks, and starts what is registered once all of them wait. Create one per request. Clones share the tasks.
+/// The tasks of one request. Clones share them.
 #[derive(Clone, Default)]
-pub struct NextTickDispatcher(Arc<Inner>);
+pub struct RequestTasks(Arc<Inner>);
 
-/// What the clones of a dispatcher share.
+/// What the clones share.
 #[derive(Default)]
 struct Inner {
     queues: Mutex<Queues>,
@@ -40,26 +39,26 @@ struct Inner {
 struct Queues {
     /// Tasks that were not polled yet.
     spawned: Vec<BoxFuture<'static, ()>>,
-    /// What starts at the next tick.
-    next_tick: Vec<BoxFuture<'static, ()>>,
+    /// What starts once all tasks wait.
+    when_all_wait: Vec<BoxFuture<'static, ()>>,
     /// Whether the request is over. Nothing is accepted then.
     has_ended: bool,
 }
 
 impl Inner {
-    /// Locks the queues. Do not drop a task meanwhile, since that can call the dispatcher.
+    /// Locks the queues. Do not drop a task meanwhile, since that can use the queues.
     fn queues(&self) -> MutexGuard<'_, Queues> {
         self.queues.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 thread_local! {
-    /// The dispatcher whose tasks this thread is polling.
-    static RUNNING: RefCell<Option<NextTickDispatcher>> = const { RefCell::new(None) };
+    /// The request whose tasks this thread is polling.
+    static RUNNING: RefCell<Option<RequestTasks>> = const { RefCell::new(None) };
 }
 
-/// Puts back the dispatcher that was current on this thread, also after a panic. Requests can be nested.
-struct Restore(Option<NextTickDispatcher>);
+/// Puts back the request that was current on this thread, also after a panic. Requests can be nested.
+struct Restore(Option<RequestTasks>);
 impl Drop for Restore {
     fn drop(&mut self) {
         RUNNING.set(self.0.take());
@@ -90,8 +89,8 @@ impl Wake for Woken {
     }
 }
 
-impl NextTickDispatcher {
-    /// Whether this thread is polling a task of this dispatcher.
+impl RequestTasks {
+    /// Whether this thread is polling a task of this request.
     pub fn is_running_on_current_thread(&self) -> bool {
         RUNNING.with_borrow(|running| running.as_ref().is_some_and(|running| Arc::ptr_eq(&running.0, &self.0)))
     }
@@ -145,15 +144,15 @@ impl NextTickDispatcher {
                 if woken.is_woken.load(SeqCst) {
                     return Poll::Pending;
                 }
-                // All tasks wait, so this is a tick.
-                let next_tick = std::mem::take(&mut self.0.queues().next_tick);
-                if next_tick.is_empty() {
+                // All tasks wait.
+                let registered = std::mem::take(&mut self.0.queues().when_all_wait);
+                if registered.is_empty() {
                     return Poll::Pending;
                 }
-                tasks.extend(next_tick);
+                tasks.extend(registered);
             }
         });
-        // Tokio makes a task that did a lot wait although it could go on. That would look like a tick.
+        // Tokio makes a task that did a lot wait although it could go on. That would look as if it waited.
         tokio::task::unconstrained(run).await
     }
 }
@@ -169,24 +168,24 @@ pub async fn unless_cancelled<T>(token: CancellationToken, future: impl Future<O
     }
 }
 
-/// Starts `callback` as a task of its own once all tasks of the running dispatcher wait. A panic in it is logged.
-pub fn next_tick(callback: impl Future<Output = ()> + Send + 'static) -> Result<(), Error> {
-    let dispatcher = RUNNING.with_borrow(Clone::clone);
-    let dispatcher = dispatcher.ok_or_else(|| InternalError::new("Called next_tick outside of a request"))?;
+/// Starts `callback` as a task of its own once all tasks of the running request wait. A panic in it is logged.
+pub fn when_all_wait(callback: impl Future<Output = ()> + Send + 'static) -> Result<(), Error> {
+    let request = RUNNING.with_borrow(Clone::clone);
+    let request = request.ok_or_else(|| InternalError::new("Called when_all_wait outside of a request"))?;
     let callback = async move {
         if let Err(payload) = AssertUnwindSafe(callback).catch_unwind().await {
-            log::error!("next tick failed: {}", PanicError::from_payload(payload));
+            log::error!("A task that waited for the others failed: {}", PanicError::from_payload(payload));
         }
     };
-    dispatcher.0.queues().next_tick.push(callback.boxed());
+    request.0.queues().when_all_wait.push(callback.boxed());
     Ok(())
 }
 
-/// Lets other tasks run without counting as suspended.
+/// Lets other tasks run without counting as waiting.
 ///
 /// Use this in tracked tasks instead of `tokio::task::yield_now`, which postpones its
-/// wake-up until the poll has ended. The task then looks suspended for a moment, so a tick
-/// can start early and split a batch. The loaded values are the same either way.
+/// wake-up until the poll has ended. The task then looks as if it waited for a moment, so a batch
+/// can start early and be split. The loaded values are the same either way.
 #[cfg(test)]
 pub async fn yield_now() {
     let mut yielded = false;

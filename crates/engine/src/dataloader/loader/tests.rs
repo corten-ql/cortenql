@@ -8,11 +8,11 @@ use futures_util::future::{join, FutureExt};
 use tokio::sync::Notify;
 
 use super::*;
-use crate::dataloader::next_tick_dispatcher::{yield_now, NextTickDispatcher};
+use crate::dataloader::request_tasks::{yield_now, RequestTasks};
 
 /// Runs a test body as a tracked task, failing instead of hanging.
 async fn run<T: Send + 'static>(body: impl Future<Output = T> + Send + 'static) -> T {
-    let request = NextTickDispatcher::default();
+    let request = RequestTasks::default();
     tokio::time::timeout(Duration::from_secs(10), request.run(body)).await.expect("hangs")
 }
 
@@ -55,7 +55,7 @@ impl BatchLoader for Tens {
 }
 
 #[tokio::test]
-async fn loads_of_one_tick_are_a_batch() {
+async fn loads_before_all_tasks_wait_are_a_batch() {
     let tens = Tens::default();
     let loader = DataLoader::new(tens.clone());
     let results = run(async move {
