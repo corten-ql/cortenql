@@ -1,6 +1,6 @@
-//! The fetcher of a field that has a resolver.
+//! Fetches a field that has a resolver.
 //!
-//! [`ResolverDataFetcher`] is created by `data_fetcher_for` for each field with a resolver. It resolves the
+//! `data_fetcher::start_fetch` calls [`fetch_from_resolver`] for each field with a resolver. It resolves the
 //! variables of the required selection sets, wraps the parent and query results as lazily read data, and calls the
 //! dispatcher of the resolver in the request scope.
 use std::sync::Arc;
@@ -19,23 +19,19 @@ use crate::runtime::execution::loaded_together::What;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
-use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
 use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
 
-/// Runs the resolver of a field, with the objects that it requires.
-pub struct ResolverDataFetcher {
-    /// The dispatcher of the resolver.
-    pub dispatcher: Arc<FieldResolverDispatcher>,
-}
-impl DataFetcher for ResolverDataFetcher {
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        let resolver = environment.parameters.field_resolver_caller();
-        let (dispatcher, environment) = (self.dispatcher.clone(), environment.clone());
-        Ok(Value::pending(resolve(dispatcher, environment, resolver)))
-    }
+/// Runs the resolver of the field, with the objects that it requires.
+pub(super) fn fetch_from_resolver(
+    dispatcher: &Arc<FieldResolverDispatcher>,
+    environment: &Arc<DataFetchingEnvironment>,
+) -> Value<EngineValue> {
+    let resolver = environment.parameters.field_resolver_caller();
+    Value::pending(resolve(dispatcher.clone(), environment.clone(), resolver))
 }
 
 /// Calls the resolver of the field of `environment`.

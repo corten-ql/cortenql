@@ -1,15 +1,14 @@
 //! Gets the values of fields.
 //!
-//! [`DataFetcher`] is what execution calls for one field, with a [`DataFetchingEnvironment`] that describes it.
-//! [`data_fetcher_for`] picks the fetcher: the resolver of the field, introspection, or a fetcher that reads the
-//! field from the value of the parent. The fetchers that read from the parent also notice when a resolver returned
-//! an object without a selected field, and report it as a [`ResolverOutputMissingFieldError`].
+//! Execution calls [`start_fetch`] for one field, with a [`DataFetchingEnvironment`] that describes it. The value comes
+//! from the resolver of the field, from introspection, or from the value of the parent. What reads from the parent
+//! also notices when a resolver returned an object without a selected field, and reports it as a [`ResolverOutputMissingFieldError`].
 use std::any::Any;
 use std::fmt;
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::FieldDefinition;
-use apollo_compiler::{Name, Node};
+use apollo_compiler::Node;
 use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
 use cortenql_graphql::source_location::SourceLocation;
@@ -29,22 +28,13 @@ use crate::runtime::execution::field_helpers::ResolvedVariables;
 use crate::runtime::execution::introspection;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
+use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::object_data::sync::UnreadableError;
 use crate::runtime::resolvers::error_handler::report;
-use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
-use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
+use crate::runtime::resolvers::resolver_data_fetcher::fetch_from_resolver;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
-
-/// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
-pub trait DataFetcher: Send + Sync {
-    /// Fetches the value. It is either ready, or pending until it is waited for.
-    ///
-    /// `Err` is for failures before the fetch starts; a failure of the fetch itself is in the pending value.
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>>;
-}
 
 /// A value with errors. Items of a list can be such results too.
 #[derive(Debug, Clone, Default)]
@@ -160,85 +150,81 @@ pub fn field_location(parameters: &ExecutionParameters, field: &CollectedField) 
     parameters.plan.query_plan.fragments.source.source_location(field.field().field.location())
 }
 
-/// The data fetcher of a field, before other instrumentation. Upstream finds it in the code registry
-/// of the schema, and `ResolverDataFetcherInstrumentation` replaces it if there is a resolver.
-pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> Arc<dyn DataFetcher> {
-    static PROPERTY: LazyLock<Arc<dyn DataFetcher>> = LazyLock::new(|| Arc::new(PropertyDataFetcher));
-    static INTROSPECTION: LazyLock<Arc<dyn DataFetcher>> =
-        LazyLock::new(|| Arc::new(introspection::IntrospectionDataFetcher));
+/// Fetches the value of a field: from introspection, from the event of a subscription, from the resolver of the field,
+/// or from the value of the parent if it has none. A value can be a [`DataFetcherResult`], as an opaque value.
+///
+/// The value is either ready, or pending until it is waited for. `Err` is for failures before the fetch starts; a
+/// failure of the fetch itself is in the pending value.
+pub fn start_fetch(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
+    let parameters = &environment.parameters;
+    let (type_name, field_name) = (&environment.parent_type().name, environment.field.field_name());
+    if field_name.starts_with("__") || type_name.starts_with("__") {
+        return introspection::fetch(environment).map(Value::Ready);
+    }
+    let resolver = parameters.request.dispatcher_registry.field_resolver(type_name, field_name);
+    if let Some(step) = parameters.request.subscription.as_ref().filter(|_| is_subscription_root(environment)) {
+        return match (&**step, resolver) {
+            (SubscriptionStep::Event { event, .. }, _) => Ok(Value::from_outcome(event.clone())),
+            (SubscriptionStep::Start(_), Some(resolver)) => {
+                step.keep_events(fetch_from_resolver(resolver, environment))
+            }
+            (SubscriptionStep::Start(_), None) => {
+                Err(Error::message(format!("{type_name}.{field_name} has no resolver that gives its events")))
+            }
+        };
+    }
+    match resolver {
+        Some(resolver) => Ok(fetch_from_resolver(resolver, environment)),
+        None => read_from_parent(environment),
+    }
+}
 
-    let object = &parameters.current_object_engine_result;
-    let object_type = object.object_type();
-    if field_name.starts_with("__") || object_type.name.starts_with("__") {
-        return INTROSPECTION.clone();
-    }
-    let resolver = |resolver: &Arc<FieldResolverDispatcher>| -> Arc<dyn DataFetcher> {
-        Arc::new(ResolverDataFetcher { dispatcher: resolver.clone() })
-    };
-    let resolver =
-        || parameters.request.dispatcher_registry.field_resolver(&object_type.name, field_name).map(resolver);
-    if let Some(step) = &parameters.request.subscription {
-        let root = &parameters.schema().schema().schema_definition.subscription;
-        if root.as_ref().is_some_and(|root| root.name == object_type.name) {
-            return match &**step {
-                SubscriptionStep::Event { event, .. } => Arc::new(EventFetcher(event.clone())),
-                SubscriptionStep::Start(_) => match resolver() {
-                    Some(resolver) => Arc::new(StartFetcher { resolver, step: step.clone() }),
-                    None => {
-                        let message =
-                            format!("{}.{field_name} has no resolver that gives its events", object_type.name);
-                        Arc::new(EventFetcher(Err(Error::message(message))))
-                    }
-                },
-            };
-        }
-    }
-    resolver().unwrap_or_else(|| PROPERTY.clone())
+/// Whether the field is on the subscription type of the schema.
+fn is_subscription_root(environment: &DataFetchingEnvironment) -> bool {
+    let root = &environment.parameters.schema().schema().schema_definition.subscription;
+    root.as_ref().is_some_and(|root| root.name == environment.parent_type().name)
 }
 
 /// Reads the field from the source. It has no arguments, because a service only starts if the fields with arguments have
 /// resolvers. Upstream: `ViaductWiringFactory.getDefaultDataFetcher`.
-struct PropertyDataFetcher;
-impl DataFetcher for PropertyDataFetcher {
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        let source = &environment.parameters.source;
-        let field_name = environment.field.field_name();
-        if let EngineValue::Scalar(JsonValue::Object(properties)) = source {
-            let value = properties.get(field_name.as_str()).cloned().map(EngineValue::from);
-            return Ok(Value::Ready(value.unwrap_or_else(|| missing_field(environment))));
-        }
-        let Some(mut data) = as_object_data(source) else {
-            return Ok(Value::Ready(missing_field(environment)));
-        };
-        let object = environment.parameters.current_object_engine_result.clone();
-        let is_reference = match LazyEngineObjectData::of(&data) {
-            // The object that a resolver returned for a node does not need to have the ID, but the reference has it.
-            Some(LazyEngineObjectData::Node(_)) => field_name != "id",
-            Some(LazyEngineObjectData::RootField(_)) => true,
-            None => false,
-        };
+fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
+    let source = &environment.parameters.source;
+    let field_name = environment.field.field_name();
+    if let EngineValue::Scalar(JsonValue::Object(properties)) = source {
+        let value = properties.get(field_name.as_str()).cloned().map(EngineValue::from);
+        return Ok(Value::Ready(value.unwrap_or_else(|| missing_field(environment))));
+    }
+    let Some(mut data) = as_object_data(source) else {
+        return Ok(Value::Ready(missing_field(environment)));
+    };
+    let object = environment.parameters.current_object_engine_result.clone();
+    let is_reference = match LazyEngineObjectData::of(&data) {
+        // The object that a resolver returned for a node does not need to have the ID, but the reference has it.
+        Some(LazyEngineObjectData::Node(_)) => field_name != "id",
+        Some(LazyEngineObjectData::RootField(_)) => true,
+        None => false,
+    };
+    if is_reference {
+        data = object.data().unwrap_or(data);
+    }
+    if let Some(sync) = data.as_sync() {
+        let value = sync.get_field(field_name, environment.arguments(), environment.field.response_key());
+        return value_or_missing(environment, value).map(Value::Ready);
+    }
+    let environment = environment.clone();
+    Ok(Value::pending(async move {
+        // Another place can have the same reference with other selections, so the reference may be ready before the
+        // object of this place is.
         if is_reference {
+            if object.resolution().wait().await? == LazyResolutionResult::Null {
+                return Ok(EngineValue::Null);
+            }
             data = object.data().unwrap_or(data);
         }
-        if let Some(sync) = data.as_sync() {
-            let value = sync.get_field(field_name, environment.arguments(), environment.field.response_key());
-            return value_or_missing(environment, value).map(Value::Ready);
-        }
-        let environment = environment.clone();
-        Ok(Value::pending(async move {
-            // Another place can have the same reference with other selections, so the reference may be ready before the
-            // object of this place is.
-            if is_reference {
-                if object.resolution().wait().await? == LazyResolutionResult::Null {
-                    return Ok(EngineValue::Null);
-                }
-                data = object.data().unwrap_or(data);
-            }
-            let field = &environment.field;
-            let value = data.fetch_field(field.field_name(), environment.arguments(), field.response_key()).await;
-            value_or_missing(&environment, value)
-        }))
-    }
+        let field = &environment.field;
+        let value = data.fetch_field(field.field_name(), environment.arguments(), field.response_key()).await;
+        value_or_missing(&environment, value)
+    }))
 }
 
 /// A resolver returned an object without a field that was selected.

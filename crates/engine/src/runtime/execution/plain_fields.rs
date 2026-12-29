@@ -122,7 +122,7 @@ impl Shape {
         Ok(Some(Self::Object(ty.clone(), fields)))
     }
 
-    /// The JSON for a field of `data` that has this shape. Reads the value as `PropertyDataFetcher` does.
+    /// The JSON for a field of `data` that has this shape. Reads the value as `read_from_parent` does.
     pub(crate) fn read(
         &self,
         schema: &GraphQLSchema,

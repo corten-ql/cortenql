@@ -1,6 +1,6 @@
 //! Answers queries about the schema, and `__typename`. Upstream, graphql-java does most of this.
 //!
-//! `IntrospectionDataFetcher` is the data fetcher of `__typename`, `__schema`, `__type` and of all fields of
+//! `fetch` gives the values of `__typename`, `__schema`, `__type` and of all fields of
 //! the introspection types. `__schema` and `__type` give an opaque `Item`, a part of the schema, and the
 //! fields below read from the `Item` that is their source. `wiring::query_limits` refuses such queries if the
 //! service does not allow them.
@@ -16,9 +16,8 @@ use serde_json::Value as JsonValue;
 
 use crate::api::engine_value::EngineValue;
 use crate::runtime::execution::field_helpers::internal_error;
-use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::value::Outcome;
-use crate::runtime::value::Value;
 
 /// A part of the schema, as the source of the fields of the introspection types.
 enum Item {
@@ -39,31 +38,28 @@ enum Item {
 /// Fetches `__typename`, `__schema`, `__type`, and the fields of the introspection types.
 ///
 /// The answers are always about the schema of the client. `__type` is null for a name that it does not have. The fields of introspection types fail if their source is not
-/// a part of the schema that this fetcher made.
-pub struct IntrospectionDataFetcher;
-impl DataFetcher for IntrospectionDataFetcher {
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        // Not the active schema: below the root, an operation that also asks for data can ask about the schema.
-        let schema = environment.parameters.request.scoped_schema.schema();
-        let name = environment.field.field_name().as_str();
-        Ok(Value::Ready(match name {
-            "__typename" => text(&environment.parent_type().name),
-            "__schema" => item(Item::Schema),
-            "__type" => {
-                let type_name = environment.arguments().get("name").and_then(JsonValue::as_str).unwrap_or_default();
-                schema.types.get(type_name).map_or(EngineValue::Null, |ty| named(ty.name()))
-            }
-            _ => {
-                let source = match &environment.parameters.source {
-                    EngineValue::Opaque(source) => source.downcast_ref::<Item>(),
-                    _ => None,
-                };
-                let source = source.ok_or_else(|| internal_error("Expected a part of the schema"))?;
-                let include_deprecated = environment.arguments().get("includeDeprecated");
-                source.read(name, schema, include_deprecated == Some(&JsonValue::Bool(true)))
-            }
-        }))
-    }
+/// a part of the schema that this function gave.
+pub fn fetch(environment: &DataFetchingEnvironment) -> Outcome<EngineValue> {
+    // Not the active schema: below the root, an operation that also asks for data can ask about the schema.
+    let schema = environment.parameters.request.scoped_schema.schema();
+    let name = environment.field.field_name().as_str();
+    Ok(match name {
+        "__typename" => text(&environment.parent_type().name),
+        "__schema" => item(Item::Schema),
+        "__type" => {
+            let type_name = environment.arguments().get("name").and_then(JsonValue::as_str).unwrap_or_default();
+            schema.types.get(type_name).map_or(EngineValue::Null, |ty| named(ty.name()))
+        }
+        _ => {
+            let source = match &environment.parameters.source {
+                EngineValue::Opaque(source) => source.downcast_ref::<Item>(),
+                _ => None,
+            };
+            let source = source.ok_or_else(|| internal_error("Expected a part of the schema"))?;
+            let include_deprecated = environment.arguments().get("includeDeprecated");
+            source.read(name, schema, include_deprecated == Some(&JsonValue::Bool(true)))
+        }
+    })
 }
 
 impl Item {

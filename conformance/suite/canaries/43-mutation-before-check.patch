@@ -8,6 +8,6 @@ A mutation runs while its access check is still running.
      let is_gated = is_mutation_or_subscription_field(parameters)?;
 -    let gate = is_gated.then(|| field_check.clone());
 +    let gate = (is_gated && field_check.get_completed().is_err()).then(|| field_check.clone());
-     let fetched = fetch_value(parameters, field, environment, gate)?;
+     let fetched = fetch_value(parameters, environment, gate)?;
      let field_type = parameters.step_info.unwrapped_non_null_type();
      // An asynchronous data fetcher may be done already, so this polls it once.
