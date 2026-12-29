@@ -22,20 +22,34 @@ ROOT = HERE.parents[1]
 OUT = HERE / "target"
 SHOWN = 25  # lines of code at least, so that a short function is seen with the code around it
 
-# The boxes of the picture, and which files belong to them. The first match wins.
-BOXES = [
-    ("app", "Your code", ["tools/flow/"]),
-    ("check", "Check the query", ["crates/service/", "crates/engine/src/wiring/", "crates/engine/src/api/",
-                                   "crates/engine/src/runtime/incremental/directive_validation.rs"]),
-    ("plan", "Make a plan", ["crates/engine/src/runtime/query_plan/", "crates/engine/src/runtime/select/",
-                             "crates/engine/src/runtime/constraints.rs"]),
-    ("call", "Call resolvers", ["crates/module/", "crates/engine/src/runtime/resolvers/",
-                                "crates/engine/src/runtime/module_loading/", "crates/cortenql/"]),
-    ("batch", "Collect calls", ["crates/engine/src/dataloader/"]),
-    ("answer", "Write the answer", ["crates/engine/src/runtime/execution/field_completer.rs",
-                                    "crates/engine/src/runtime/incremental/"]),
-    ("fetch", "Fetch the fields", ["crates/engine/"]),
-]
+# The boxes of the picture in the order in which they follow each other mostly, and which files belong to them. The
+# longest match wins. While the app starts, the same files do something else, so there are other boxes.
+BOXES = {
+    "request": [
+        ("Check the query", ["crates/service/", "crates/engine/src/wiring/", "crates/engine/src/api/",
+                             "crates/engine/src/runtime/incremental/directive_validation.rs"]),
+        ("Make a plan", ["crates/engine/src/runtime/query_plan/", "crates/engine/src/runtime/select/",
+                         "crates/engine/src/runtime/constraints.rs"]),
+        ("Fetch the fields", ["crates/engine/"]),
+        ("Call resolvers", ["crates/module/", "crates/engine/src/runtime/resolvers/",
+                            "crates/engine/src/runtime/module_loading/", "crates/cortenql/"]),
+        ("Collect calls", ["crates/engine/src/dataloader/"]),
+        ("Your code", ["tools/flow/"]),
+        ("Write the answer", ["crates/engine/src/runtime/execution/field_completer.rs",
+                              "crates/engine/src/runtime/incremental/"]),
+    ],
+    "start": [
+        ("Your code", ["tools/flow/"]),
+        ("Put the modules together", ["crates/cortenql/"]),
+        ("Read the schema", ["crates/engine/src/wiring/schema_", "crates/engine/src/api/engine_schema.rs"]),
+        ("Make the services", ["crates/module/src/runtime/registration.rs", "crates/engine/src/api/services.rs"]),
+        ("Collect the resolvers", ["crates/module/", "crates/engine/src/runtime/module_loading/module_resolvers.rs"]),
+        ("Build the engine", ["crates/service/", "crates/engine/",
+                              "crates/engine/src/runtime/module_loading/dispatcher_registry_factory.rs"]),
+        ("Check the resolvers", ["crates/engine/src/runtime/module_loading/", "crates/engine/src/runtime/select/",
+                                 "crates/engine/src/runtime/constraints.rs"]),
+    ],
+}
 # These read text, check schemas and count bytes. They run inside of the steps above.
 LEFT_OUT = ("crates/graphql/", "crates/errors/", "crates/engine/src/runtime/argument_size.rs",
             "crates/engine/src/runtime/cache_weight.rs", "crates/engine/src/runtime/index.rs")
@@ -180,6 +194,11 @@ def number_of(seen, texts, sets):
     return sets.setdefault(numbers, len(sets))
 
 
+def box_of(file, boxes):
+    """Return the number of the box that a file belongs to."""
+    return max(range(len(boxes)), key=lambda box: max([len(start) for start in boxes[box][1] if file.startswith(start)], default=0))
+
+
 def code_of(function, lines):
     """Return the first line to show and the text from there: the function, its comment and the code around it."""
     start = function.first
@@ -239,10 +258,10 @@ def main():
         if function not in numbers:
             numbers[function] = len(shown)
             start, text = code_of(function, sources[function.file][0])
-            box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
             shown.append({"file": function.file, "name": function.name, "first": function.first,
                           "last": function.last, "start": start,
-                          "doc": function.doc, "typeDoc": function.type_doc, "box": box,
+                          "doc": function.doc, "typeDoc": function.type_doc,
+                          "box": {kind: box_of(function.file, boxes) for kind, boxes in BOXES.items()},
                           "text": text})
         return numbers[function]
 
@@ -258,7 +277,8 @@ def main():
 
     changes = compare(flow, json.loads(before.read_text())) if before and before.exists() else None
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    data = {"commit": commit, "boxes": [box[:2] for box in BOXES], "functions": shown, "requests": requests,
+    data = {"commit": commit, "functions": shown, "requests": requests,
+            "boxes": {kind: [name for name, _ in boxes] for kind, boxes in BOXES.items()},
             "texts": list(texts), "sets": list(sets), "changes": changes}
     page = (HERE / "flow.html").read_text()
     page = page.replace("/*DATA*/", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
