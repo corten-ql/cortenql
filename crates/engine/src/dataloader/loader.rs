@@ -125,11 +125,7 @@ impl<L: BatchLoader> DataLoader<L> {
     /// again on its own then. If it does need the call, both wait until the time of the request is over.
     pub async fn load(&self, key: L::Key, context: L::Context) -> Result<Option<L::Value>, Error> {
         loop {
-            let (mut result, mut is_new) = self.0.find_or_create(&key);
-            let caller = self.0.loader.caller(&context);
-            if caller.is_some() && result.running() == caller {
-                (result, is_new) = (Arc::new(LoadResult::new()), true);
-            }
+            let (result, is_new) = self.0.result_for(&key, &context);
             if is_new {
                 self.start(Entry { key: key.clone(), context: context.clone(), result: result.clone() }).await;
             }
@@ -140,15 +136,47 @@ impl<L: BatchLoader> DataLoader<L> {
         }
     }
 
+    /// Like `load` for several keys from the same place, with the results in their order. The loader must be batching.
+    pub async fn load_all(&self, keys: Vec<L::Key>, context: &L::Context) -> Vec<Result<Option<L::Value>, Error>> {
+        let mut entries = Vec::with_capacity(keys.len());
+        let mut results = Vec::with_capacity(keys.len());
+        for key in &keys {
+            let (result, is_new) = self.0.result_for(key, context);
+            if is_new {
+                entries.push(Entry { key: key.clone(), context: context.clone(), result: result.clone() });
+            }
+            results.push(result);
+        }
+        self.start_all(entries).await;
+        let mut values = Vec::with_capacity(keys.len());
+        for (key, result) in keys.into_iter().zip(results) {
+            let known = result.value.wait().await.clone();
+            values.push(match known {
+                Some(value) => value,
+                // Another caller made the load and was dropped.
+                None => self.load(key, context.clone()).await,
+            });
+        }
+        values
+    }
+
     /// Loads the entry now, or registers it for the next batch.
     async fn start(&self, entry: Entry<L>) {
         if !self.0.loader.is_batching() {
             return self.0.load(vec![entry]).await;
         }
+        self.start_all(vec![entry]).await;
+    }
+    /// Registers the entries for the next batch. The loader must be batching.
+    async fn start_all(&self, entries: Vec<Entry<L>>) {
+        if entries.is_empty() {
+            return;
+        }
         let is_first = {
             let mut waiting = lock(&self.0.waiting);
-            waiting.push(entry);
-            waiting.len() == 1
+            let is_first = waiting.is_empty();
+            waiting.extend(entries);
+            is_first
         };
         if !is_first {
             return;
@@ -179,6 +207,17 @@ impl<L: BatchLoader> DataLoader<L> {
 }
 
 impl<L: BatchLoader> Inner<L> {
+    /// The result to wait for, and whether this caller has to start the load. A call that is loading the key itself
+    /// gets a new result, because it would wait for itself otherwise.
+    fn result_for(&self, key: &L::Key, context: &L::Context) -> (Arc<LoadResult<L::Value>>, bool) {
+        let (result, is_new) = self.find_or_create(key);
+        let caller = self.loader.caller(context);
+        if caller.is_some() && result.running() == caller {
+            return (Arc::new(LoadResult::new()), true);
+        }
+        (result, is_new)
+    }
+
     /// The shared result for a key, and whether it was just created.
     fn find_or_create(&self, key: &L::Key) -> (Arc<LoadResult<L::Value>>, bool) {
         let Some(cache_key) = self.loader.cache_key(key) else { return (Arc::new(LoadResult::new()), true) };

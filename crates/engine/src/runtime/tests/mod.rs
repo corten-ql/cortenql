@@ -21,6 +21,7 @@ mod owned_selections_test;
 mod projected_engine_selection_set_test;
 mod query_plan_test;
 mod request_scope_test;
+mod resolve_all_test;
 mod selection_set_extensions_test;
 mod selection_set_test;
 mod sync_engine_object_data_factory_test;
