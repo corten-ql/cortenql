@@ -81,8 +81,8 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
   <button id="back">Back</button>
   <button id="play">Play</button>
   <button class="main" id="line">Next line</button>
+  <button id="previous">Previous function</button>
   <button id="step">Next function</button>
-  <button id="box">Next box</button>
   <button id="change" hidden>Next change</button>
   <select id="speed" aria-label="Speed"><option value="2500">Slow</option><option value="1000" selected>Normal speed</option><option value="400">Fast</option></select>
   <label><input type="checkbox" id="small" checked> Small functions too</label>
@@ -134,7 +134,8 @@ function show() {
   const isEnd = at === steps.length - 1 && line === steps[at][1].length - 1;
   $("query").textContent = isEnd && request.answer.length ? request.answer.map(part => JSON.stringify(part)).join("\n") : request.query || "The app starts.";
   $("back").disabled = !at && !line;
-  for (const id of ["line", "step", "box", "play"]) $(id).disabled = isEnd;
+  $("previous").disabled = !at;
+  for (const id of ["line", "step", "play"]) $(id).disabled = isEnd;
   $("progress").value = at + 1;
   for (const box of Object.values(boxes)) { box.classList.remove("now"); box.lastChild.textContent = "\u00a0"; }
   // The last function of each box.
@@ -231,8 +232,8 @@ $("send").onclick = () => { stop(); go(0); play(); };
 const byHand = action => () => { stop(); action(); };
 $("line").onclick = byHand(nextLine);
 $("back").onclick = byHand(back);
+$("previous").onclick = byHand(() => go(at - 1));
 $("step").onclick = byHand(() => go(at + 1));
-$("box").onclick = byHand(() => { const { box } = data.functions[steps[at][0]]; find(([number]) => data.functions[number].box !== box); });
 $("change").onclick = byHand(() => find(isChanged));
 $("request").onchange = $("small").onchange = choose;
 // Begins with a query, unless something else changed.
