@@ -200,7 +200,7 @@ impl<L: BatchLoader> DataLoader<L> {
         if let Err(failure) = scheduled {
             // Nothing will ever load these.
             let entries = std::mem::take(&mut *lock(&self.0.waiting));
-            let results = entries.into_iter().map(|entry| (entry.key, entry.result)).collect();
+            let results = entries.into_iter().map(|entry| Unset { key: entry.key, result: entry.result }).collect();
             Loading { inner: &self.0, results }.fail(&failure);
         }
     }
@@ -228,9 +228,9 @@ impl<L: BatchLoader> Inner<L> {
     }
 
     /// Forgets results, so that the next load of their keys starts again.
-    fn evict(&self, results: &[(L::Key, Arc<LoadResult<L::Value>>)]) {
+    fn evict(&self, results: &[Unset<L>]) {
         let mut cache = lock(&self.cache);
-        for (key, result) in results {
+        for Unset { key, result } in results {
             let Some(cache_key) = self.loader.cache_key(key) else { continue };
             // A load that a call needed of its own batch is not in the cache.
             if cache.get(&cache_key).is_some_and(|cached| Arc::ptr_eq(cached, result)) {
@@ -245,13 +245,14 @@ impl<L: BatchLoader> Inner<L> {
         for entry in &entries {
             let _ = entry.result.call.set(call);
         }
-        let results = entries.iter().map(|entry| (entry.key.clone(), entry.result.clone())).collect();
+        let unset = |entry: &Entry<L>| Unset { key: entry.key.clone(), result: entry.result.clone() };
+        let results = entries.iter().map(unset).collect();
         let mut loading = Loading { inner: self, results };
         let batch = entries.into_iter().map(|entry| (entry.key, entry.context)).collect();
         // The inner block also covers a loader that panics before it returns its future.
         match result_of_module_call_async(async { self.loader.load_batch(batch, call).await }).await {
             Ok(values) => {
-                for (index, (key, result)) in std::mem::take(&mut loading.results).into_iter().enumerate() {
+                for (index, Unset { key, result }) in std::mem::take(&mut loading.results).into_iter().enumerate() {
                     // Usually they are in the same order.
                     let value = values.get_index(index).filter(|(other, _)| **other == key).map(|(_, value)| value);
                     let _ = result.value.set(Some(Ok(value.or_else(|| values.get(&key)).cloned())));
@@ -265,7 +266,12 @@ impl<L: BatchLoader> Inner<L> {
 /// The results that a load has to set. If it is dropped before that, those who share them load again.
 struct Loading<'a, L: BatchLoader> {
     inner: &'a Inner<L>,
-    results: Vec<(L::Key, Arc<LoadResult<L::Value>>)>,
+    results: Vec<Unset<L>>,
+}
+/// A result that is not set yet.
+struct Unset<L: BatchLoader> {
+    key: L::Key,
+    result: Arc<LoadResult<L::Value>>,
 }
 impl<L: BatchLoader> Loading<'_, L> {
     /// Fails all results.
@@ -276,7 +282,7 @@ impl<L: BatchLoader> Loading<'_, L> {
     fn finish(&mut self, outcome: impl Fn() -> Option<Result<Option<L::Value>, Error>>) {
         let results = std::mem::take(&mut self.results);
         self.inner.evict(&results);
-        for (_, result) in results {
+        for Unset { result, .. } in results {
             let _ = result.value.set(outcome());
         }
     }

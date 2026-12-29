@@ -89,7 +89,7 @@ impl Files {
         for definition in &self.definitions {
             let name = definition.name().map_or("schema", Name::as_str);
             let (kind, nodes) = members_of(definition);
-            for (member, span) in nodes {
+            for Member { name: member, span } in nodes {
                 let location = self.location(span);
                 if let Some(previous) = members.insert((kind, name, member.clone()), location.clone()) {
                     return Err(conflict(&format!("member '{name}.{member}'"), [previous, location]));
@@ -117,16 +117,25 @@ fn identity(definition: &Definition) -> (Option<std::mem::Discriminant<Definitio
     ((!is_type).then(|| discriminant(definition)), definition.name())
 }
 
-type Members = Vec<(String, Option<SourceSpan>)>;
-fn members_of(definition: &Definition) -> (&'static str, Members) {
-    let fields = |all: &[Node<FieldDefinition>]| all.iter().map(|it| (it.name.to_string(), it.location())).collect();
-    let inputs =
-        |all: &[Node<InputValueDefinition>]| all.iter().map(|it| (it.name.to_string(), it.location())).collect();
-    let values =
-        |all: &[Node<EnumValueDefinition>]| all.iter().map(|it| (it.value.to_string(), it.location())).collect();
-    let names = |all: &[Name]| all.iter().map(|it| (it.to_string(), it.location())).collect();
-    let operations =
-        |all: &[Node<(OperationType, Name)>]| all.iter().map(|it| (it.0.to_string(), it.location())).collect();
+struct Member {
+    name: String,
+    span: Option<SourceSpan>,
+}
+/// What the members of a definition are called in the error, and the members.
+fn members_of(definition: &Definition) -> (&'static str, Vec<Member>) {
+    let fields = |all: &[Node<FieldDefinition>]| {
+        all.iter().map(|it| Member { name: it.name.to_string(), span: it.location() }).collect()
+    };
+    let inputs = |all: &[Node<InputValueDefinition>]| {
+        all.iter().map(|it| Member { name: it.name.to_string(), span: it.location() }).collect()
+    };
+    let values = |all: &[Node<EnumValueDefinition>]| {
+        all.iter().map(|it| Member { name: it.value.to_string(), span: it.location() }).collect()
+    };
+    let names = |all: &[Name]| all.iter().map(|it| Member { name: it.to_string(), span: it.location() }).collect();
+    let operations = |all: &[Node<(OperationType, Name)>]| {
+        all.iter().map(|it| Member { name: it.0.to_string(), span: it.location() }).collect()
+    };
     match definition {
         Definition::ObjectTypeDefinition(it) => ("object-field", fields(&it.fields)),
         Definition::ObjectTypeExtension(it) => ("object-field", fields(&it.fields)),
