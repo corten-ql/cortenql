@@ -24,8 +24,7 @@ async fn library_stats_resolver(ctx: FieldContext<library::Stats>) -> FieldResul
 #[resolver]
 async fn library_make_cover(ctx: FieldContext<library::MakeCover>) -> FieldResult<library::MakeCover> {
     let (color, range, size) = (ctx.arguments().color()?, ctx.arguments().range()?, ctx.arguments().size()?);
-    let text =
-        range.as_ref().map(|it| Ok::<_, Throwable>(format!("{}..{}", it.from()?, it.to()?.show()))).transpose()?;
+    let text = range.as_ref().map(|it| Ok::<_, Error>(format!("{}..{}", it.from()?, it.to()?.show()))).transpose()?;
     log(&ctx, format!("Library.makeCover {color} {} {}", text.show(), size.show()));
     if color == "bad" {
         return state("bad color");

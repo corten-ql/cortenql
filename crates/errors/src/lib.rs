@@ -12,28 +12,3 @@
 pub mod error;
 pub mod types;
 pub mod unset_field;
-
-/// The old names of [`error`], until all crates use the new ones.
-#[doc(hidden)]
-pub mod throwable {
-    pub use crate::error::*;
-    pub use crate::error::{
-        CancellationError as CancellationException, Error as Throwable,
-        InvalidArgumentError as IllegalArgumentException, MessageError as MessageException,
-        PanicError as PanicException,
-    };
-}
-/// The old names of [`types`], until all crates use the new ones.
-#[doc(hidden)]
-pub mod exceptions {
-    pub use crate::types::*;
-    pub use crate::types::{
-        ErroneousFieldError as ErroneousFieldException, FrameworkError as FrameworkException,
-        ResolverError as ResolverException, UsageError as UsageException,
-    };
-}
-/// The old name of [`unset_field`], until all crates use the new one.
-#[doc(hidden)]
-pub mod unset_field_exception {
-    pub use crate::unset_field::{ObjectTypeInfo, UnsetFieldError as UnsetFieldException};
-}

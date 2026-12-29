@@ -15,7 +15,7 @@ async fn opening_hours(_: FieldContext<query::OpeningHours>) -> FieldResult<quer
 
 #[resolver]
 async fn next_reading(_: FieldContext<query::NextReading>) -> FieldResult<query::NextReading> {
-    Err(Throwable::message("The calendar is down"))
+    Err(Error::message("The calendar is down"))
 }
 
 /// Stands for a system that collects logs.
@@ -46,7 +46,7 @@ use cortenql::engine::api::error_reporter::Metadata;
 /// The service of this page with this log.
 pub async fn service(log: Log) -> Result<CortenQL> {
     let errors = log.clone();
-    let report = move |error: &Throwable, _message: &str, metadata: &Metadata| {
+    let report = move |error: &Error, _message: &str, metadata: &Metadata| {
         let field = metadata.field_name.as_deref().unwrap_or("?");
         errors.lock().unwrap().push(format!("error in {field}: {error}"));
     };

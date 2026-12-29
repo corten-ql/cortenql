@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use crate::api::global_id::GlobalID;
 use crate::api::resolver::*;
 use crate::api::resolver_context::{FieldContext, NodeContext};
-use crate::api::{Result, Throwable};
+use crate::api::{Error, Result};
 use cortenql_engine::api::execution_input::ExecutionInput;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
@@ -51,8 +51,8 @@ impl std::fmt::Display for TestError {
     }
 }
 impl std::error::Error for TestError {}
-fn failure(message: &'static str) -> Throwable {
-    Throwable::for_clients(TestError(message))
+fn failure(message: &'static str) -> Error {
+    Error::for_clients(TestError(message))
 }
 
 /// Adds functions as resolvers, as `#[resolver]` does.
@@ -172,7 +172,7 @@ async fn data(module: Resolvers, query: &str) -> JsonValue {
 }
 
 /// The error and its causes.
-fn causes(error: Throwable) -> String {
+fn causes(error: Error) -> String {
     let chain = std::iter::successors(Some(error), |error| error.cause().cloned());
     chain.map(|error| error.to_string()).collect::<Vec<_>>().join("\n")
 }

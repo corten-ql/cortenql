@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::schema_files::schema_files;
 use cortenql_module::runtime::registration::{check_given, register_in, Needed, RustModule};
 use cortenql_service::builder::CortenQLBuilder;
@@ -112,7 +112,7 @@ impl Package {
         for file in schema_files(&folder).unwrap_or_default() {
             let file = format!("schema/{file}");
             if !self.schema_files.contains(&file.as_str()) {
-                return Err(IllegalArgumentException(format!(
+                return Err(InvalidArgumentError(format!(
                     "Module '{name}' was built without its schema file {file}, because Cargo does not notice new files. \
                      Save a source file of the module, such as src/lib.rs, and build again"
                 ))
@@ -228,7 +228,7 @@ fn check_modules(modules: &[Module]) -> Result<()> {
                 "Module '{}' is composed more than once: each needs a name of its own, which is that of its package or in resolvers!",
                 module.name()
             );
-            return Err(IllegalArgumentException(message).into());
+            return Err(InvalidArgumentError(message).into());
         }
         if let Some(package) = module.package.filter(|_| cfg!(debug_assertions)) {
             package.check_schema_files(module.name())?;

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use apollo_compiler::collections::IndexSet;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::schema_id::{SchemaId, ScopedSchemaId};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 
 /// A schema that clients can use, derived from the full one.
@@ -35,11 +35,11 @@ pub enum ScopeConfig {
 }
 impl ScopeConfig {
     /// A schema with the name `id` that has what belongs to any of `scope_ids`. Fails with an
-    /// `IllegalArgumentException` if there are no scopes.
+    /// `InvalidArgumentError` if there are no scopes.
     pub fn scoped(
         id: impl Into<String>,
         scope_ids: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Result<Self, Throwable> {
+    ) -> Result<Self, Error> {
         Ok(match SchemaId::scoped(id, scope_ids)? {
             SchemaId::Scoped(id) => Self::Scoped(id),
             other => unreachable!("{other} is not scoped"),
@@ -53,7 +53,7 @@ impl ScopeConfig {
         }
     }
     /// What the builder of scoped schemas keeps for this schema.
-    pub(crate) fn schema_view(&self) -> Result<SchemaView, Throwable> {
+    pub(crate) fn schema_view(&self) -> Result<SchemaView, Error> {
         match self {
             Self::Base => Ok(SchemaView::Base),
             Self::Scoped(id) => SchemaView::scoped(id.scope_ids().iter().cloned()),
@@ -146,7 +146,7 @@ pub fn scopes_of(schema: &EngineSchema) -> BTreeSet<String> {
 
 /// The scopes that can be used are those that occur in the schema. If types only have the scope `*`,
 /// none occur, so there can be no scoped schemas.
-pub(crate) fn scoping_mode(full_schema: &EngineSchema) -> Result<SchemaScopingMode, Throwable> {
+pub(crate) fn scoping_mode(full_schema: &EngineSchema) -> Result<SchemaScopingMode, Error> {
     let scopes = scopes_of(full_schema);
     if scopes.is_empty() {
         return Ok(SchemaScopingMode::Unscoped);

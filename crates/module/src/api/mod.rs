@@ -61,9 +61,6 @@ pub use crate::api::support::connection_arguments_support::OffsetLimit;
 /// The failure of a resolver. Any error becomes one with `?`. For a message that clients read, use
 /// [`Error::message`].
 pub use cortenql_errors::error::Error;
-/// The old name of [`Error`], until all crates use the new one.
-#[doc(hidden)]
-pub use cortenql_errors::error::Error as Throwable;
 
 /// The result of a resolver and of most calls of this API: `Result<T>` fails with an [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -81,4 +81,4 @@ The parity and conformance tests protect what was ported. They say nothing about
 
 - `rustfmt` with the settings in `rustfmt.toml` (lines up to 120 characters)
 - short doc comments that say what a reader cannot see from the code
-- errors are `cortenql::Throwable`; a resolver returns `cortenql::Result<T>`
+- errors are `cortenql::Error`; a resolver returns `cortenql::Result<T>`

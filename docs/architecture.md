@@ -91,7 +91,7 @@ All three macros use the caller's Cargo package name, version and Rust module pa
 
 ## Errors
 
-`Throwable` holds any Rust error, and next to it whose failure it is and what caused it. A failed resolver fails its field, not the request. Errors at startup are `GraphQLBuildError`s and stop `build()`.
+`Error` holds any Rust error, and next to it whose failure it is and what caused it. A failed resolver fails its field, not the request. Errors at startup are `GraphQLBuildError`s and stop `build()`.
 
 ## Schemas and scopes
 

@@ -23,7 +23,7 @@ use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::resolver_error::PathSegment;
 use cortenql_engine::api::result_path::ResultPath;
 use cortenql_engine::api::ExecutionInput;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::StreamExt;
 
 use crate::adapter;
@@ -135,7 +135,7 @@ impl Service {
         document: &str,
         journal: &Journal,
         is_incremental: bool,
-    ) -> impl Future<Output = Result<EngineExecutionResult, Throwable>> + Send + 'a {
+    ) -> impl Future<Output = Result<EngineExecutionResult, Error>> + Send + 'a {
         let input = ExecutionInput::builder().operation_text(document).variables(case.variables.clone());
         let mut input = input.request_context(Arc::new(journal.clone()));
         if let Some(name) = &case.operation.operation_name {
@@ -237,7 +237,7 @@ impl Service {
     pub async fn subscribe(&self, case: &Case, count: usize) -> Result<Subscription, NoAnswer> {
         let journal = Journal::default();
         let hangs = |why: &str| NoAnswer::Hangs(format!("{why}, after {:?}", journal.events()));
-        let fails = |error: Throwable| NoAnswer::Failed(format!("{error:?}"));
+        let fails = |error: Error| NoAnswer::Failed(format!("{error:?}"));
         let document = case.operation.to_document();
         let result = within_bounds(self.request(case, &document, &journal, true)).await.map_err(hangs)?;
         let subscription = match result.map_err(fails)? {

@@ -50,7 +50,7 @@ async fn book_node(ctx: NodeContext<Book>, stock: &Stock) -> NodeResult<Book> {
     let isbn = ctx.id().internal_id();
     // No `unwrap` on the book: a panic while the lock is held would make every later `lock()` fail.
     let copies = stock.copies.lock().unwrap().get(isbn).copied();
-    let copies = copies.ok_or_else(|| Throwable::message(format!("There is no book {isbn}")))?;
+    let copies = copies.ok_or_else(|| Error::message(format!("There is no book {isbn}")))?;
     Book::builder(&ctx).id(ctx.id().clone()).title("Tides").copies(copies).build()
 }
 

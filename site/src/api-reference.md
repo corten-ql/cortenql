@@ -20,7 +20,7 @@ The reference is made from the same commit as these pages. The reference of each
 | Write resolvers | [`#[resolver]`](api:cortenql/attr.resolver.html), [`#[provide]`](api:cortenql/attr.provide.html), [`#[fragment]`](api:cortenql/attr.fragment.html) |
 | Use what a resolver gets | [`FieldContext`](api:cortenql/prelude/struct.FieldContext.html), [`NodeContext`](api:cortenql/prelude/struct.NodeContext.html), [`BatchFieldContext`](api:cortenql/prelude/type.BatchFieldContext.html), [`BatchNodeContext`](api:cortenql/prelude/type.BatchNodeContext.html), [`SubscriptionContext`](api:cortenql/prelude/struct.SubscriptionContext.html) |
 | Give the result of a resolver | [`FieldResult`](api:cortenql/prelude/type.FieldResult.html), [`NodeResult`](api:cortenql/prelude/type.NodeResult.html), [`BatchFieldResult`](api:cortenql/prelude/type.BatchFieldResult.html), [`BatchNodeResult`](api:cortenql/prelude/type.BatchNodeResult.html), [`Batch`](api:cortenql/prelude/trait.Batch.html), [`SubscriptionResult`](api:cortenql/prelude/type.SubscriptionResult.html) |
-| Fail | [`Throwable`](api:cortenql/struct.Throwable.html), [`FieldError`](api:cortenql/struct.FieldError.html) |
+| Fail | [`Error`](api:cortenql/struct.Error.html), [`FieldError`](api:cortenql/struct.FieldError.html) |
 | Guard fields | [`AccessChecks`](api:cortenql/struct.AccessChecks.html) |
 
 ## The other crates

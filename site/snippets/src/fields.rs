@@ -19,7 +19,7 @@ async fn price(ctx: FieldContext<query::Price>, prices: &Prices) -> FieldResult<
     let copies = ctx.arguments().copies()?;
     let Some(price) = prices.0.get(&isbn) else { return Ok(None) };
     // A client can send any number, and the result of a `*` may not fit into an `Int`.
-    price.checked_mul(copies).map(Some).ok_or_else(|| Throwable::message("That is too many copies"))
+    price.checked_mul(copies).map(Some).ok_or_else(|| Error::message("That is too many copies"))
 }
 // ANCHOR_END: resolver
 

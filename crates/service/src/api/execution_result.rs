@@ -7,7 +7,7 @@ use std::future::ready;
 
 use cortenql_engine::api::resolver_error::{GraphQLError, PathSegment};
 use cortenql_engine::api::{execution_result as engine, graphql_error as engine_error};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::stream::{self, BoxStream, StreamExt};
 use serde_json::{Map, Value};
 
@@ -29,7 +29,7 @@ enum Kind {
     /// The answer for a server that does not look for a subscription, and the result of each event.
     Subscription(StandardResult, Payloads),
 }
-type Payloads = BoxStream<'static, Result<ExecutionResult, Throwable>>;
+type Payloads = BoxStream<'static, Result<ExecutionResult, Error>>;
 
 impl OperationResult {
     pub(crate) fn complete(result: StandardResult) -> Self {
@@ -62,7 +62,7 @@ impl OperationResult {
     /// the resolver when the result of the one before it was taken from here.
     ///
     /// An `Err` means that the engine itself failed after the first part, and is the last one.
-    pub fn into_payloads(self) -> BoxStream<'static, Result<ExecutionResult, Throwable>> {
+    pub fn into_payloads(self) -> BoxStream<'static, Result<ExecutionResult, Error>> {
         let first = |result| stream::once(ready(Ok(result)));
         match self.0 {
             Kind::Complete(result) => first(ExecutionResult::Standard(result)).boxed(),

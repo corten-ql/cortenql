@@ -21,7 +21,7 @@ impl App {
         let may_count = Arc::new(AtomicBool::new(true));
         let may = may_count.clone();
         let checks = AccessChecks::new().field(subscription::Countdown, move |_: &Context| {
-            may.load(SeqCst).then_some(()).ok_or_else(|| Throwable::message("not for you"))
+            may.load(SeqCst).then_some(()).ok_or_else(|| Error::message("not for you"))
         });
         let builder = compose([module()])
             .unwrap()

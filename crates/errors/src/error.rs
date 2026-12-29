@@ -82,7 +82,7 @@ trait Held: Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn message(&self) -> &(dyn fmt::Display + 'static);
     fn source(&self) -> Option<&(dyn StdError + 'static)>;
-    fn class_name(&self) -> &'static str;
+    fn type_name(&self) -> &'static str;
 }
 /// Any Rust error, which knows its own source.
 struct Foreign<E>(E);
@@ -96,8 +96,8 @@ impl<E: StdError + Send + Sync + 'static> Held for Foreign<E> {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         self.0.source()
     }
-    fn class_name(&self) -> &'static str {
-        class_name::<E>()
+    fn type_name(&self) -> &'static str {
+        type_name::<E>()
     }
 }
 /// An error of the framework. The cause is in the [`Failure`]. Clients can read the message, so it must not have the text
@@ -113,12 +113,12 @@ impl<T: fmt::Display + Send + Sync + 'static> Held for Own<T> {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         None
     }
-    fn class_name(&self) -> &'static str {
-        class_name::<T>()
+    fn type_name(&self) -> &'static str {
+        type_name::<T>()
     }
 }
 /// The name of a Rust type, without its module path and type parameters.
-fn class_name<T>() -> &'static str {
+fn type_name<T>() -> &'static str {
     let full = std::any::type_name::<T>();
     let base = full.split('<').next().unwrap_or(full);
     base.rsplit("::").next().unwrap_or(base)
@@ -211,8 +211,8 @@ impl Error {
     }
 
     /// The name of the Rust type of the error, without its module path and type parameters.
-    pub fn class_name(&self) -> &'static str {
-        self.0.error.class_name()
+    pub fn type_name(&self) -> &'static str {
+        self.0.error.type_name()
     }
 
     /// The error as the type `T`, or `None` if it has another type. Does not look at causes.
@@ -241,7 +241,7 @@ impl fmt::Display for Error {
 /// The class name and the message, followed by ` caused by ` and each cause in turn.
 impl fmt::Debug for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {self}", self.class_name())?;
+        write!(f, "{}: {self}", self.type_name())?;
         if let Some(cause) = self.cause() {
             write!(f, " caused by {cause:?}")?;
         }

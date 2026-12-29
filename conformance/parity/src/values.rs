@@ -1,6 +1,6 @@
 //! Scalars, `@oneOf`, scopes and failures.
 use crate::support::*;
-use cortenql::ErroneousFieldException;
+use cortenql::ErroneousFieldError;
 use cortenql::FieldError;
 use serde_json::json;
 
@@ -52,7 +52,7 @@ pub(crate) fn failure(kind: i32) -> Result<Option<String>> {
         3 => {
             let mut custom = FieldError::new("custom");
             custom.extensions = json!({ "code": "E3", "n": 3 }).as_object().unwrap().clone();
-            Err(ErroneousFieldException::new(vec![custom, FieldError::new("second")]).into())
+            Err(ErroneousFieldError::new(vec![custom, FieldError::new("second")]).into())
         }
         4 => state(""),
         _ => Ok(None),

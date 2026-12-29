@@ -30,9 +30,9 @@
 //!   same for a subscription, whose resolver returns a stream of events.
 //! - [`GlobalID`](prelude::GlobalID) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
 //!   lists with pages.
-//! - [`Throwable`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
+//! - [`Error`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
 //!   the request.
-//! - [`FieldError`] in an [`ErroneousFieldException`]: an error whose message and extensions reach the client as
+//! - [`FieldError`] in an [`ErroneousFieldError`]: an error whose message and extensions reach the client as
 //!   they are.
 //! - [`AccessChecks`]: who may use which field.
 //!
@@ -54,12 +54,12 @@ mod compose;
 
 pub use compose::{compose, Module};
 pub use cortenql_codegen::build;
-pub use cortenql_errors::exceptions::{ErroneousFieldException, FieldError};
-pub use cortenql_errors::throwable::IllegalArgumentException;
+pub use cortenql_errors::error::InvalidArgumentError;
+pub use cortenql_errors::types::{ErroneousFieldError, FieldError};
 #[doc(hidden)]
 pub use cortenql_macros::__module_types;
 pub use cortenql_macros::schema;
-pub use cortenql_module::api::{batching, Result, Throwable};
+pub use cortenql_module::api::{batching, Error, Result};
 pub use cortenql_module::runtime::access_checks::AccessChecks;
 /// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
 pub use cortenql_module::runtime::fragment;
@@ -99,7 +99,7 @@ pub mod prelude {
     pub use cortenql_module::resolvers;
 
     pub use crate::{
-        compose, fragment, load_modules, provide, resolver, AccessChecks, CortenQL, CortenQLBuilder, ExecutionInput,
-        Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Throwable,
+        compose, fragment, load_modules, provide, resolver, AccessChecks, CortenQL, CortenQLBuilder, Error,
+        ExecutionInput, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
     };
 }

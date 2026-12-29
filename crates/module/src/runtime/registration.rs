@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub use cortenql_engine::api::services::Services;
-use cortenql_errors::throwable::{IllegalArgumentException, Kind, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, Kind};
 
 use crate::runtime::resolvers::Resolvers;
 
@@ -44,7 +44,7 @@ impl RustModule {
 }
 
 /// Adds one resolver to a module, taking its fields from the injector.
-type Register = fn(Resolvers, &Injector<'_>) -> Result<Resolvers, Throwable>;
+type Register = fn(Resolvers, &Injector<'_>) -> Result<Resolvers, Error>;
 
 /// Made by `#[resolver]`.
 #[doc(hidden)]
@@ -91,7 +91,7 @@ pub struct Provider {
     /// The name of that type, for messages.
     type_name: fn() -> &'static str,
     /// Makes the service. What it needs itself, it takes from the injector.
-    provide: fn(&Injector<'_>) -> Result<Service, Throwable>,
+    provide: fn(&Injector<'_>) -> Result<Service, Error>,
 }
 impl Provider {
     /// Called by the code that `#[provide]` generates. `provide` must return an `Arc` of the type of `type_id`, and
@@ -100,7 +100,7 @@ impl Provider {
         rust_module: RustModule,
         type_id: fn() -> TypeId,
         type_name: fn() -> &'static str,
-        provide: fn(&Injector<'_>) -> Result<Service, Throwable>,
+        provide: fn(&Injector<'_>) -> Result<Service, Error>,
     ) -> Self {
         Self { rust_module, type_id, type_name, provide }
     }
@@ -127,22 +127,22 @@ pub struct Injector<'a> {
 }
 impl Injector<'_> {
     /// The service of type `T` for a resolver. Used by `#[resolver]`.
-    pub fn require<T: ?Sized + Send + Sync + 'static>(&self, resolver: &str) -> Result<Arc<T>, Throwable> {
+    pub fn require<T: ?Sized + Send + Sync + 'static>(&self, resolver: &str) -> Result<Arc<T>, Error> {
         self.find_or_make(&format!("Resolver {resolver}"))
     }
     /// The service of type `T` for the function `provider`. Used by `#[provide]`.
-    pub fn require_for<T: ?Sized + Send + Sync + 'static>(&self, provider: &str) -> Result<Arc<T>, Throwable> {
+    pub fn require_for<T: ?Sized + Send + Sync + 'static>(&self, provider: &str) -> Result<Arc<T>, Error> {
         self.find_or_make(&format!("The provider {provider}"))
     }
 
     /// The error for a function with `#[provide]` that returned `cause`. Used by `#[provide]`.
-    pub fn failed(&self, provider: &'static str, cause: Throwable) -> Throwable {
+    pub fn failed(&self, provider: &'static str, cause: Error) -> Error {
         ProviderFailed { provider, cause }.into()
     }
 
     /// The service of type `T`: the one that was given, or the one that was made before, or a new one of its provider.
     /// `wanted_by` is who needs it, for the message.
-    fn find_or_make<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Throwable> {
+    fn find_or_make<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Error> {
         let (id, name) = (TypeId::of::<T>(), type_name::<T>());
         self.needed.borrow_mut().insert(id, name);
         if let Some(given) = self.given.get() {
@@ -163,7 +163,7 @@ impl Injector<'_> {
         let service = result?;
         let Some(made) = service.downcast_ref::<Arc<T>>().cloned() else {
             let message = format!("The provider of {name} made a value of another type");
-            return Err(IllegalArgumentException(message).into());
+            return Err(InvalidArgumentError(message).into());
         };
         self.made.borrow_mut().insert(id, service);
         Ok(made)
@@ -177,7 +177,7 @@ impl Injector<'_> {
     }
 
     /// Fails if the service is needed to make itself, directly or through others.
-    fn check_not_being_made(&self, id: TypeId, name: &str) -> Result<(), Throwable> {
+    fn check_not_being_made(&self, id: TypeId, name: &str) -> Result<(), Error> {
         let making = self.making.borrow();
         // By ID, because two types can have the same name, for example in two blocks of code.
         if !making.iter().any(|(making_id, _)| *making_id == id) {
@@ -186,18 +186,18 @@ impl Injector<'_> {
         let names: Vec<_> = making.iter().map(|(_, name)| *name).collect();
         let circle = names.join(" needs ");
         let message = format!("Provided services need each other in a circle: {circle} needs {name}");
-        Err(IllegalArgumentException(message).into())
+        Err(InvalidArgumentError(message).into())
     }
 
     /// The error for a service that is neither given nor provided. It lists those that are, because the service can be
     /// there as another type, such as an `Arc` of the one that is needed, or a `dyn Trait` where a
     /// `dyn Trait + Send + Sync` is needed.
-    fn missing_service(&self, name: &str, wanted_by: &str, providers: &[&Provider]) -> Throwable {
+    fn missing_service(&self, name: &str, wanted_by: &str, providers: &[&Provider]) -> Error {
         let provided_names: Vec<_> = providers.iter().map(|provider| (provider.type_name)()).collect();
         let given_names: Vec<_> = self.given.types().map(|(_, name)| name).collect();
         let provided = sentence_with_names("It provides", provided_names);
         let given = sentence_with_names("The services are", given_names);
-        IllegalArgumentException(format!(
+        InvalidArgumentError(format!(
             "{wanted_by} needs a {name}, which is not in the services and which the module does not provide\
              {provided}{given}"
         ))
@@ -222,14 +222,14 @@ fn providers_of(rust_module: &RustModule) -> Vec<&'static Provider> {
 /// Fails if a service was given that nothing asked for. It is most likely there as the wrong type, and a module uses its
 /// own in its place, such as the real one in a test that gives a fake. `given_to` starts the message.
 #[doc(hidden)]
-pub fn check_given(given_to: &str, given: &Services, needed: &Needed) -> Result<(), Throwable> {
+pub fn check_given(given_to: &str, given: &Services, needed: &Needed) -> Result<(), Error> {
     let needed = needed.borrow();
     let unused = given.types().filter(|(id, _)| !needed.contains_key(id)).map(|(_, name)| name);
     let Some(name) = unused.min() else { return Ok(()) };
     let mut names: Vec<_> = needed.values().copied().collect();
     names.sort_unstable();
     let needs = if names.is_empty() { "no services".to_owned() } else { names.join(", ") };
-    Err(IllegalArgumentException(format!(
+    Err(InvalidArgumentError(format!(
         "{given_to} was given a {name}, which nothing in it needs. It needs: {needs}. To give it for a trait, write \
          `let service: Arc<dyn Trait> = Arc::new(..)` first"
     ))
@@ -240,14 +240,14 @@ pub fn check_given(given_to: &str, given: &Services, needed: &Needed) -> Result<
 #[derive(Debug)]
 struct ProviderFailed {
     provider: &'static str,
-    cause: Throwable,
+    cause: Error,
 }
 impl fmt::Display for ProviderFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "The provider {} failed: {}", self.provider, self.cause)
     }
 }
-impl From<ProviderFailed> for Throwable {
+impl From<ProviderFailed> for Error {
     fn from(error: ProviderFailed) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)
@@ -318,7 +318,7 @@ macro_rules! __cortenql_registration_path {
 /// Adds the fragments and the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
 /// [`resolvers!`].
 #[doc(hidden)]
-pub fn register(module: Resolvers, rust_module: RustModule, services: &Services) -> Result<Resolvers, Throwable> {
+pub fn register(module: Resolvers, rust_module: RustModule, services: &Services) -> Result<Resolvers, Error> {
     let needed = Needed::default();
     let module = register_in(module, rust_module, services, &needed)?;
     check_given(&format!("Module '{}'", module.name()), services, &needed)?;
@@ -333,7 +333,7 @@ pub fn register_in(
     rust_module: RustModule,
     services: &Services,
     needed: &Needed,
-) -> Result<Resolvers, Throwable> {
+) -> Result<Resolvers, Error> {
     check_provided_once(module.name(), &rust_module)?;
 
     let mut module = module;
@@ -354,13 +354,13 @@ pub fn register_in(
 
 /// Fails if the module has two providers of one type. Also if nothing needs the service or the app gives one. Otherwise
 /// a test with a fake would pass, and the app that uses the real one would not start.
-fn check_provided_once(module_name: &str, rust_module: &RustModule) -> Result<(), Throwable> {
+fn check_provided_once(module_name: &str, rust_module: &RustModule) -> Result<(), Error> {
     let mut provided = HashSet::new();
     for provider in providers_of(rust_module) {
         let is_first = provided.insert((provider.type_id)());
         if !is_first {
             let message = format!("Module '{module_name}' provides a {} more than once", (provider.type_name)());
-            return Err(IllegalArgumentException(message).into());
+            return Err(InvalidArgumentError(message).into());
         }
     }
     Ok(())

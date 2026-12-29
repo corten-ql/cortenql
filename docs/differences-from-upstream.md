@@ -48,7 +48,7 @@ Builders of generated types collect the first error and report it from `build()`
 - The error codes are `CORTENQL_INTERNAL_ENGINE_EXCEPTION`, `CORTENQL_FIELD_FETCHING_EXCEPTION` and `CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD`. Upstream's start with `VIADUCT_`, so a client that matches on them has to know which service it talks to.
 - Upstream's directive `@tenantLocal` is `@inaccessible`, the name that Apollo Federation has for a field that clients cannot see. It does the same as upstream's.
 - `@parent` can lead to an object from a selective resolver, which is told every field that is needed of it, and `@inaccessible` can hide a field of any type. Upstream refuses both.
-- Upstream's `TenantUsageException` and `TenantResolverException` are `UsageException` and `ResolverException`, because a tenant is called a module here. Only code and logs see these names.
+- Upstream's `TenantUsageException` and `TenantResolverException` are `UsageError` and `ResolverError`, because a tenant is called a module here. Only code and logs see these names.
 - An error does not tell the client the class of the failure. Upstream begins each message with it, as in `java.lang.IllegalStateException: no broker`, and repeats it in the extension `fullyQualifiedErrorClass`.
 - If a resolver fails with an error that was not written for clients, such as one of a database driver, or panics, the client gets `The field could not be loaded.`, and the log has the rest. Upstream shows the text of every exception.
 - If the engine itself makes a mistake, the client gets `Internal error`, and the log has the rest. Upstream shows the text of its `IllegalStateException`.
