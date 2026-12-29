@@ -57,7 +57,7 @@ pub async fn graphql(
     };
     match result {
         Ok(result) if result.is_partial() => send_parts(result), // new
-        Ok(result) => Json(result.to_specification()).into_response(),
+        Ok(result) => Json(result.into_specification()).into_response(),
         Err(error) => {
             eprintln!("{error}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()

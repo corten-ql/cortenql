@@ -183,6 +183,17 @@ impl ScalarType {
         }
     }
 
+    /// Whether [`serialize`](Self::serialize) and [`parse_value`](Self::parse_value) are known to give back the same
+    /// value, so that nobody has to call them. `false` if that is not known.
+    pub fn keeps(&self, value: &JsonValue) -> bool {
+        match self.kind {
+            Kind::String | Kind::Id => value.is_string(),
+            Kind::Boolean => value.is_boolean(),
+            Kind::Int => value.as_i64().is_some_and(|value| i32::try_from(value).is_ok()),
+            _ => false,
+        }
+    }
+
     /// Converts the value of a variable to its internal form. Not for null.
     ///
     /// The built-in scalars are strict about the JSON type: `Int` and `Float` need a number, `String` a string

@@ -134,7 +134,15 @@ impl Shape {
             Self::Leaf(ty) | Self::Object(ty, _) => ty,
         };
         let value = read_field(data, name, key).ok()??;
-        self.write(schema, ty, &value)
+        self.write_owned(schema, ty, value)
+    }
+
+    /// Like `write`, but does not copy a scalar that is written as it is.
+    fn write_owned(&self, schema: &GraphQLSchema, ty: &Type, value: EngineValue) -> Option<JsonValue> {
+        match value {
+            EngineValue::Scalar(json) if is_written_as_it_is(schema, ty, &json) => Some(json),
+            value => self.write(schema, ty, &value),
+        }
     }
 
     /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
@@ -323,6 +331,12 @@ fn write_leaf(schema: &GraphQLSchema, type_name: &Name, value: &EngineValue, is_
         _ => scalar_type(type_name).serialize(json).ok()?,
     };
     (!is_non_null || !json.is_null()).then_some(json)
+}
+
+/// Whether the value has a scalar type, and `serialize` of that would give the same value.
+fn is_written_as_it_is(schema: &GraphQLSchema, ty: &Type, value: &JsonValue) -> bool {
+    let (Type::Named(name) | Type::NonNullNamed(name)) = ty else { return false };
+    matches!(schema.types.get(name), Some(ExtendedType::Scalar(_))) && scalar_type(name).keeps(value)
 }
 
 /// The object that a value is. `None` if it is a reference that has to be resolved first.

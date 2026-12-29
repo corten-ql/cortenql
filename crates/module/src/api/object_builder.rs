@@ -158,7 +158,8 @@ fn check_enum_value(definition: &EnumType, field: &FieldDefinition, value: &Engi
 
 /// Fails if the scalar type does not accept the value.
 fn check_scalar_value(type_name: &str, field: &FieldDefinition, value: &EngineValue) -> Result<(), Throwable> {
-    let is_accepted = |json: &serde_json::Value| scalar_type(type_name).parse_value(json).is_ok();
+    let scalar = scalar_type(type_name);
+    let is_accepted = |json: &serde_json::Value| scalar.keeps(json) || scalar.parse_value(json).is_ok();
     let is_valid = match value {
         // The same as below, without a copy.
         EngineValue::Scalar(json) => is_accepted(json),

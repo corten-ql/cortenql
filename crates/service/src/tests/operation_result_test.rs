@@ -82,6 +82,21 @@ async fn a_result_is_complete_if_nothing_is_deferred_or_the_input_does_not_allow
     }
 }
 
+/// The same response, whether the result is still needed or not.
+#[tokio::test]
+async fn into_specification_gives_the_same_response() {
+    let (cortenql, release, _) = service().await;
+    release.add_permits(100);
+    for (query, partial_response) in [("{ fast }", false), ("{ missing }", false), (DEFERRING, true)] {
+        let result = execute(&cortenql, query, partial_response).await;
+        assert_eq!(result.to_specification(), result.into_specification(), "{query}");
+        let mut payloads = execute(&cortenql, query, partial_response).await.into_payloads();
+        while let Some(payload) = payloads.next().await.transpose().unwrap() {
+            assert_eq!(payload.to_specification(), payload.into_specification(), "{query}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn dropping_a_partial_result_stops_the_resolver() {
     let (cortenql, _release, [begun, ended]) = service().await;
