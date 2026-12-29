@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use apollo_compiler::Name;
 use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
 use cortenql_graphql::ast_node::parse_document;
 use serde_json::{json, Value as JsonValue};
 
@@ -152,7 +152,7 @@ fn order_and_conditions() {
 fn failures() {
     let fixture = Fixture::new(XY, "{ x @skip(if: $var) }");
     let set = &fixture.plan.selection_set;
-    let error = failure::<IllegalStateException>(collect_selections(&fixture.ctx, set, &name("Query"), None));
+    let error = failure::<MessageException>(collect_selections(&fixture.ctx, set, &name("Query"), None));
     assert_eq!(error.to_string(), "Could not collect selection: x @skip(if: $var)");
 
     let mut fixture = Fixture::new(XY, "{ ...F } fragment F on Query { x }");

@@ -16,30 +16,12 @@ pub mod unset_field;
 /// The old names of [`error`], until all crates use the new ones.
 #[doc(hidden)]
 pub mod throwable {
-    use std::fmt;
-
     pub use crate::error::*;
     pub use crate::error::{
         CancellationError as CancellationException, Error as Throwable,
         InvalidArgumentError as IllegalArgumentException, MessageError as MessageException,
         PanicError as PanicException,
     };
-
-    /// Use [`Error::message`] instead: the name of the type says nothing that the message does not.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct IllegalStateException(pub String);
-    impl IllegalStateException {
-        /// Creates the error from its message.
-        pub fn new(message: impl Into<String>) -> Self {
-            Self(message.into())
-        }
-    }
-    impl fmt::Display for IllegalStateException {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str(&self.0)
-        }
-    }
-    crate::errors_for_clients!(IllegalStateException);
 }
 /// The old names of [`types`], until all crates use the new ones.
 #[doc(hidden)]

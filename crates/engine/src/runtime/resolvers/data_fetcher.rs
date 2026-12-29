@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use apollo_compiler::ast::FieldDefinition;
 use apollo_compiler::{Name, Node};
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
@@ -186,7 +186,7 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
                     None => {
                         let message =
                             format!("{}.{field_name} has no resolver that gives its events", object_type.name);
-                        Arc::new(EventFetcher(Err(IllegalStateException(message).into())))
+                        Arc::new(EventFetcher(Err(Throwable::message(message))))
                     }
                 },
             };

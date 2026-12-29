@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cortenql_errors::throwable::{IllegalStateException, Kind, Throwable};
+use cortenql_errors::throwable::{Kind, Throwable};
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::oneshot;
@@ -135,7 +135,7 @@ async fn failures_stop_what_nobody_needs() {
 #[tokio::test]
 async fn engine_failures_and_cancellation() {
     let (a, b) = (group("a", None), group("b", None));
-    for failure in [IllegalStateException("broken".into()).into(), cancellation("stopped")] {
+    for failure in [Throwable::message("broken"), cancellation("stopped")] {
         let ((broken, one), (other, two)) = (task(&[&a]), task(&[&b]));
         let running = Running::new(vec![one, two]);
         running.events().await;
@@ -163,7 +163,7 @@ async fn engine_failures_after_the_first_result() {
     };
     let result = delivered.from_request(request.boxed()).await.unwrap();
     let EngineExecutionResult::Incremental(result) = result else { panic!("there is more to come") };
-    assert!(first.send(Err(IllegalStateException("broken".into()).into())).is_ok());
+    assert!(first.send(Err(Throwable::message("broken"))).is_ok());
     let updates: Vec<_> = result.into_updates().collect().await;
     let [Err(failure)] = &updates[..] else { panic!("{} updates", updates.len()) };
     assert_eq!("broken", failure.to_string());
@@ -229,7 +229,7 @@ fn results_of_groups() {
     assert_eq!((None, &errors, 0), (result.data, &result.errors, result.work.len()));
     // Not reported to the client, so something is wrong.
     assert!(to_result(Err(null()), vec![]).is_err());
-    let failure = || Throwable::from(IllegalStateException("broken".into()));
+    let failure = || Throwable::message("broken");
     assert!(to_result(Err(failure()), errors.clone()).is_err());
     assert!(to_result(Err(cancellation("stopped")), errors).unwrap_err().kind() == Kind::Cancelled);
 }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use serde_json::json;
 
 use super::{location, map, response_path};
@@ -24,7 +24,7 @@ fn closures_can_handle_some_exceptions_only() {
     let handled = IllegalArgumentException::new("Bad arg").into();
     let errors = builder.exception_to_graph_ql_error(&handled, &Metadata::default()).unwrap();
     assert_eq!(vec![GraphQLError::new("Invalid argument: Bad arg"), GraphQLError::new("Related issue")], errors);
-    let unhandled = IllegalStateException::new("other").into();
+    let unhandled = Throwable::message("other");
     assert_eq!(None, builder.exception_to_graph_ql_error(&unhandled, &Metadata::default()));
 }
 
@@ -41,13 +41,13 @@ fn works_with_the_error_builder() {
         source_location: Some(location(5, 10)),
         ..Metadata::default()
     };
-    let exception = IllegalStateException::new("Database connection failed").into();
+    let exception = Throwable::message("Database connection failed");
     let errors = builder.exception_to_graph_ql_error(&exception, &metadata).unwrap();
     let expected = GraphQLError {
         message: "Error: Database connection failed".into(),
         path: Some(response_path!["user", "userName"]),
         locations: Some(vec![location(5, 10)]),
-        extensions: map(json!({"exceptionClass": "IllegalStateException"})),
+        extensions: map(json!({"exceptionClass": "MessageError"})),
     };
     assert_eq!(vec![expected], errors);
 }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException};
 use serde_json::json;
 
 use super::map;
@@ -29,7 +29,7 @@ fn operation_id_is_the_jvm_hash_of_the_text() {
 
 #[test]
 fn builder_requires_operation_text() {
-    assert!(ExecutionInput::builder().build().unwrap_err().is::<IllegalStateException>());
+    assert!(ExecutionInput::builder().build().unwrap_err().is::<MessageException>());
 }
 
 #[test]

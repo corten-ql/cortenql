@@ -11,7 +11,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{Directive, FieldDefinition, InputValueDefinition, Selection, Type, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
@@ -55,14 +55,14 @@ fn variables_of<T: VariablesResolver>(required: &RequiredSelectionSet) -> impl I
 /// Where each variable is used in the selections, with the type that is expected there. Without the places inside a
 /// value of a custom scalar, where any type fits.
 ///
-/// Fails with an illegal state if the usages cannot be collected.
+/// Fails if the usages cannot be collected.
 fn variable_usages(schema: &EngineSchema, required: &RequiredSelectionSet) -> Result<VariableUsages, Throwable> {
     let ParsedSelections { type_name, selections, fragments } = required.selections();
     let usages = collect_all_variable_usages(AstNode::SelectionSet(selections), schema.schema(), type_name, fragments);
     let mut usages = usages.map_err(|cause| {
         let attribution = required.attribution().and_then(ExecutionAttribution::to_tag_string).unwrap_or_default();
         let message = format!("Variable usage collection failed for RSS with attribution {attribution}: {cause}");
-        IllegalStateException(message)
+        Throwable::message(message)
     })?;
     usages.values_mut().for_each(|usages| usages.retain(|usage| !usage.in_scalar));
     Ok(usages)

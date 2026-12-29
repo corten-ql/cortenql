@@ -4,7 +4,7 @@
 //! arguments is `input_value_reader`.
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_value::EngineValue;
@@ -30,7 +30,7 @@ impl EngineDataReader {
 
     /// Follows the path from `data` and returns the value at its end.
     ///
-    /// Fails with an `IllegalStateException` if a step before the end is neither null nor a resolved
+    /// Fails if a step before the end is neither null nor a resolved
     /// object, and with the error of a selection that is unset or failed.
     pub fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Throwable> {
         let mut value = EngineValue::from(data.clone());
@@ -42,7 +42,7 @@ impl EngineDataReader {
             };
             let object = object.ok_or_else(|| {
                 let path = self.path.join(".");
-                IllegalStateException(format!(
+                Throwable::message(format!(
                     "Expected an EngineObjectData.Sync at step {step} of path {path}, but found {value:?}"
                 ))
             })?;

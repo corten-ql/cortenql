@@ -1,5 +1,5 @@
 // Ported from InputDataValidatorTest.kt and InputTypeFactoryContractTest.kt
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException};
 use serde_json::{json, Value};
 
 use super::schema;
@@ -28,7 +28,7 @@ fn assert_input(type_name: &str, data: Value, problem: Option<&str>) {
     let ty = input_object_type(type_name, &schema(SDL)).unwrap();
     let Value::Object(data) = data else { panic!("not an object") };
     let error = validate_fields(&ty, &data).err();
-    assert!(error.iter().all(|error| error.is::<IllegalStateException>()));
+    assert!(error.iter().all(|error| error.is::<MessageException>()));
     assert_eq!(problem, error.map(|error| error.to_string()).as_deref());
 }
 

@@ -2,7 +2,7 @@
 //!
 //! Variables that come from an argument use it, see `variables_resolver::FromArgument`. The counterpart
 //! for object data is `engine_data_reader`.
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use serde_json::Value;
 
 use crate::api::JsonMap;
@@ -27,7 +27,7 @@ impl InputValueReader {
     }
 
     /// Gives null if a step on the way is null, and `None` if one is missing.
-    pub fn read(&self, map: &JsonMap) -> Result<Option<Value>, IllegalStateException> {
+    pub fn read(&self, map: &JsonMap) -> Result<Option<Value>, Throwable> {
         let mut fields = map;
         for (i, segment) in self.path.iter().enumerate() {
             let Some(value) = fields.get(segment) else { return Ok(None) };
@@ -36,7 +36,7 @@ impl InputValueReader {
             }
             fields = value
                 .as_object()
-                .ok_or_else(|| IllegalStateException(format!("Expected Map value but found: {value}")))?;
+                .ok_or_else(|| Throwable::message(format!("Expected Map value but found: {value}")))?;
         }
         unreachable!("the path is not empty")
     }

@@ -25,7 +25,7 @@ use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::api::JsonMap;
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
@@ -39,7 +39,7 @@ type Outcome<T> = Result<T, Throwable>;
 type Context = Arc<dyn EngineExecutionContext>;
 
 fn failure(message: &str) -> Throwable {
-    IllegalStateException(message.into()).into()
+    Throwable::message(message)
 }
 
 /// What a resolver gets: its arguments and the context.

@@ -3,7 +3,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use serde_json::{Map, Value};
 
 /// A value that the service attaches to a request, available to resolvers through their context.
@@ -129,11 +129,11 @@ impl Builder {
         self.partial_response = partial_response;
         self
     }
-    /// Fails with an `IllegalStateException` without an operation text, and with an
+    /// Fails without an operation text, and with an
     /// `IllegalArgumentException` if the operation id or the execution id is blank.
     pub fn build(self) -> Result<ExecutionInput, Throwable> {
         let Some(operation_text) = self.operation_text else {
-            return Err(IllegalStateException::new("operationText is required").into());
+            return Err(Throwable::message("operationText is required"));
         };
         let operation_id =
             self.operation_id.unwrap_or_else(|| generate_operation_id(&operation_text, self.operation_name.as_deref()));

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
@@ -52,7 +52,7 @@ pub type SyncData = Arc<dyn SyncEngineObjectData>;
 pub type Context = Arc<dyn EngineExecutionContext>;
 
 pub fn failure(message: impl Into<String>) -> Throwable {
-    IllegalStateException(message.into()).into()
+    Throwable::message(message)
 }
 
 /// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.

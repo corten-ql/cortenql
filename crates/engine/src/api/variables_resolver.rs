@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -131,7 +131,7 @@ impl FromArgument {
     }
 }
 impl FromArgument {
-    fn read(&self, arguments: &JsonMap) -> Result<JsonMap, IllegalStateException> {
+    fn read(&self, arguments: &JsonMap) -> Result<JsonMap, Throwable> {
         Ok(self.reader.read(arguments)?.into_iter().map(|value| (self.name.clone(), value)).collect())
     }
 }
@@ -147,7 +147,7 @@ impl VariablesResolver for FromArgument {
         resolve_context: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
     ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
-        ready(self.read(&resolve_context.arguments).map_err(Throwable::from)).boxed()
+        ready(self.read(&resolve_context.arguments)).boxed()
     }
 }
 
@@ -188,7 +188,7 @@ impl FromField {
         let value = self.reader.read(data)?;
         // Upstream passes an object on, and it fails later when the argument is coerced.
         let json = value.to_json().ok_or_else(|| {
-            IllegalStateException(format!("The value of variable `{}` is not an input value: {value:?}", self.name))
+            Throwable::message(format!("The value of variable `{}` is not an input value: {value:?}", self.name))
         })?;
         Ok(JsonMap::from_iter([(self.name.clone(), json)]))
     }
@@ -227,7 +227,7 @@ pub fn from_selection_set_variables(
     for variable in variables {
         if by_name.insert(variable.name(), variable).is_some() {
             let message = format!("Found duplicate bindings for variable `{}`", variable.name());
-            return Err(IllegalStateException(message).into());
+            return Err(Throwable::message(message));
         }
     }
     let mut builder = Builder {
@@ -274,7 +274,7 @@ impl<'a> Builder<'a> {
         }
         let path = variable.value_from_path();
         let missing = |selections, source| {
-            IllegalStateException(format!(
+            Throwable::message(format!(
                 "No {selections} selections provided, can't resolve variable `{name}` from {source} field `{path}`"
             ))
         };
@@ -318,7 +318,7 @@ impl<'a> Builder<'a> {
         let mut nested = Vec::new();
         for reference in view.collect_variable_references() {
             let variable = self.by_name.get(reference.as_str()).copied();
-            let variable = variable.ok_or_else(|| IllegalStateException(format!("Unknown variable {reference}")))?;
+            let variable = variable.ok_or_else(|| Throwable::message(format!("Unknown variable {reference}")))?;
             nested.push(self.build(variable)?);
         }
         self.building.pop();
@@ -353,12 +353,12 @@ pub(crate) async fn resolve_all(
 }
 
 /// Fails if more than one resolver provides the same variable.
-pub fn check_disjoint(resolvers: &[Arc<dyn VariablesResolver>]) -> Result<(), IllegalStateException> {
+pub fn check_disjoint(resolvers: &[Arc<dyn VariablesResolver>]) -> Result<(), Throwable> {
     let mut seen = HashSet::new();
     for name in resolvers.iter().flat_map(|resolver| resolver.variable_names()) {
         if seen.contains(&name) {
             let message = format!("Multiple VariablesResolver's provide a value for variable `{name}`");
-            return Err(IllegalStateException(message));
+            return Err(Throwable::message(message));
         }
         seen.insert(name);
     }

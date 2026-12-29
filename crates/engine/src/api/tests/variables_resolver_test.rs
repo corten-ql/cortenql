@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use serde_json::{json, Value};
 
@@ -64,14 +64,14 @@ fn invalid_paths() {
         let query = [SelectionSetVariable::from_query_field("a", path)];
         failure::<IllegalArgumentException>(build("", Some(""), &query));
     }
-    failure::<IllegalStateException>(build("", None, &[SelectionSetVariable::from_query_field("a", "a")]));
+    failure::<MessageException>(build("", None, &[SelectionSetVariable::from_query_field("a", "a")]));
 }
 #[test]
 fn duplicate_and_unknown_variables() {
     let variable = SelectionSetVariable::from_argument("a", "x");
-    failure::<IllegalStateException>(build("", None, &[variable.clone(), variable]));
+    failure::<MessageException>(build("", None, &[variable.clone(), variable]));
     let error =
-        failure::<IllegalStateException>(build("a(x: $b)", None, &[SelectionSetVariable::from_object_field("a", "a")]));
+        failure::<MessageException>(build("a(x: $b)", None, &[SelectionSetVariable::from_object_field("a", "a")]));
     assert!(error.to_string().ends_with("Unknown variable b"));
 }
 #[test]
@@ -114,7 +114,7 @@ async fn objects_are_not_variable_values() {
     outer.put("a", object_data(&query, json!({})));
     let resolvers = build("a { __typename }", None, &[SelectionSetVariable::from_object_field("v", "a")]).unwrap();
     let resolve_context = ResolveContext { object_data: outer.build(), arguments: Arc::default() };
-    failure::<IllegalStateException>(resolve_all(&resolvers, &resolve_context, &context()).await);
+    failure::<MessageException>(resolve_all(&resolvers, &resolve_context, &context()).await);
 }
 
 #[tokio::test]
@@ -126,5 +126,5 @@ async fn lists_of_resolvers() {
     assert_eq!(Ok(map(json!({ "a": 1, "b": 2 }))), resolve(&[a.clone(), b.clone()], json!({})).await);
     check_disjoint(&[]).unwrap();
     check_disjoint(&[a.clone(), b]).unwrap();
-    failure::<IllegalStateException>(check_disjoint(&[a.clone(), a]));
+    failure::<MessageException>(check_disjoint(&[a.clone(), a]));
 }

@@ -1,10 +1,10 @@
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
 use serde_json::{json, Value};
 
 use super::{failure, map};
 use crate::api::input_value_reader::InputValueReader;
 
-fn read(path: &str, value: Value) -> Result<Option<Value>, IllegalStateException> {
+fn read(path: &str, value: Value) -> Result<Option<Value>, Throwable> {
     InputValueReader::new(path.split('.').map(str::to_owned).collect()).unwrap().read(&map(value))
 }
 
@@ -24,7 +24,7 @@ fn paths_end_at_any_value() {
 #[test]
 fn paths_go_only_through_objects() {
     assert_eq!(Ok(Some(Value::Null)), read("x.y", json!({ "x": null })));
-    let error = failure::<IllegalStateException>(read("x.y", json!({ "x": 1 })));
+    let error = failure::<MessageException>(read("x.y", json!({ "x": 1 })));
     assert_eq!("Expected Map value but found: 1", error.to_string());
-    failure::<IllegalStateException>(read("x.y", json!({ "x": [1] })));
+    failure::<MessageException>(read("x.y", json!({ "x": [1] })));
 }
