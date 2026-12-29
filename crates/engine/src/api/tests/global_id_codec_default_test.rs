@@ -55,6 +55,9 @@ fn rejects_a_decoded_value_without_the_type_delimiter() {
 
 #[test]
 fn rejects_malformed_url_encoding() {
-    assert!(error(&BASE64_STANDARD.encode("User:%4")).contains("Incomplete trailing escape (%) pattern"));
-    assert!(error(&BASE64_STANDARD.encode("User:%zz")).contains("Illegal hex characters"));
+    for local_id in ["%", "%4", "a%zz", "%4%41", "%+0", "%é"] {
+        let error = error(&BASE64_STANDARD.encode(format!("User:{local_id}")));
+        let expected = format!("A '%' has to be followed by two hexadecimal digits: \"{local_id}\"");
+        assert!(error.ends_with(&expected), "{error}");
+    }
 }
