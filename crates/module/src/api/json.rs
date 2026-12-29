@@ -16,9 +16,9 @@ use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::resolved_engine_object_data::{EngineObjectDataBuilder, RenamedSelection};
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::{handle_framework_errors, UsageException};
-use cortenql_errors::throwable::Throwable;
-use cortenql_errors::unset_field_exception::UnsetFieldException;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::{handle_framework_errors, UsageError};
+use cortenql_errors::unset_field::UnsetFieldError;
 use cortenql_graphql::scalars::scalar_type;
 use cortenql_graphql::values_resolver::argument_values;
 use serde_json::Value;
@@ -39,9 +39,9 @@ fn type_of<T: GraphQLType>() -> Type {
 
 /// Reads an object, interface or union type from JSON whose keys are the names of fields.
 ///
-/// Fails with a `UsageException` if a value does not fit its type in the schema, or if the type is
+/// Fails with a `UsageError` if a value does not fit its type in the schema, or if the type is
 /// abstract and the JSON does not say which object type it is.
-pub fn object_from_json<T: CompositeOutput + OutputValue>(context: &Context, json: &Value) -> Result<T, Throwable> {
+pub fn object_from_json<T: CompositeOutput + OutputValue>(context: &Context, json: &Value) -> Result<T, Error> {
     read_object(context, json, None)
 }
 /// Reads only what is selected. The keys are the aliases of the selections.
@@ -49,7 +49,7 @@ pub fn selected_object_from_json<T: CompositeOutput + OutputValue>(
     context: &Context,
     json: &Value,
     selections: &SelectionSet<T>,
-) -> Result<T, Throwable> {
+) -> Result<T, Error> {
     read_object(context, json, Some(selections.single()?))
 }
 /// Turns the JSON into a value of the engine, following `selections` if there are any, and wraps it as `T`.
@@ -57,7 +57,7 @@ fn read_object<T: CompositeOutput + OutputValue>(
     context: &Context,
     json: &Value,
     selections: Option<&dyn EngineSelectionSet>,
-) -> Result<T, Throwable> {
+) -> Result<T, Error> {
     handle_framework_errors("Error in object_from_json", || {
         let ty = type_of::<T>().non_null();
         let value = Mapper { context }.read_value(&ty, json, selections)?;
@@ -67,7 +67,7 @@ fn read_object<T: CompositeOutput + OutputValue>(
 
 /// Fails for a reference, since its fields are not known. Also fails if a field was selected with an alias, or with
 /// other arguments than the default ones, because the JSON could not say so.
-pub fn object_to_json<T: CompositeOutput + OutputValue>(context: &Context, object: T) -> Result<Value, Throwable> {
+pub fn object_to_json<T: CompositeOutput + OutputValue>(context: &Context, object: T) -> Result<Value, Error> {
     write_object(context, object, None)
 }
 /// Writes only what is selected. The object must have the values under the aliases of the selections.
@@ -75,7 +75,7 @@ pub fn selected_object_to_json<T: CompositeOutput + OutputValue>(
     context: &Context,
     object: T,
     selections: &SelectionSet<T>,
-) -> Result<Value, Throwable> {
+) -> Result<Value, Error> {
     write_object(context, object, Some(selections.single()?))
 }
 /// Turns the object into JSON, limited to `selections` if there are any.
@@ -83,7 +83,7 @@ fn write_object<T: CompositeOutput + OutputValue>(
     context: &Context,
     object: T,
     selections: Option<&dyn EngineSelectionSet>,
-) -> Result<Value, Throwable> {
+) -> Result<Value, Error> {
     handle_framework_errors("Error in object_to_json", || {
         let value = object.to_engine(context)?;
         Mapper { context }.write_value(&type_of::<T>().non_null(), &value, selections)
@@ -91,14 +91,14 @@ fn write_object<T: CompositeOutput + OutputValue>(
 }
 
 /// Missing fields with a default value stay missing. Fails if another required field is missing, also in nested inputs.
-pub fn input_from_json<T: InputObject>(context: &Context, json: &Value) -> Result<T, Throwable> {
+pub fn input_from_json<T: InputObject>(context: &Context, json: &Value) -> Result<T, Error> {
     handle_framework_errors("Error in input_from_json", || {
         let input_type = T::input_type(context.schema())?;
         from_data(context, Mapper { context }.read_input(&input_type, json)?)
     })
 }
 /// Writes an input object as JSON with the fields that were given and a `__typename`, also in nested inputs.
-pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Value, Throwable> {
+pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Value, Error> {
     handle_framework_errors("Error in input_to_json", || {
         let input_type = T::input_type(context.schema())?;
         Mapper { context }.write_input(&input_type, input.base().data())
@@ -106,7 +106,7 @@ pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Val
 }
 
 /// The error for a value that does not fit its type.
-fn wrong_value(ty: &dyn std::fmt::Display, value: &dyn std::fmt::Debug) -> Throwable {
+fn wrong_value(ty: &dyn std::fmt::Display, value: &dyn std::fmt::Debug) -> Error {
     usage_error(format!("Got value {value:?} for type {ty}"))
 }
 /// Whether an object can have null for this type here. JSON always has null for backing data, which only its module
@@ -114,10 +114,10 @@ fn wrong_value(ty: &dyn std::fmt::Display, value: &dyn std::fmt::Debug) -> Throw
 fn can_be_null(ty: &Type) -> bool {
     !ty.is_non_null() || ty.inner_named_type() == "BackingData" && !ty.is_list()
 }
-fn as_object<'a>(ty: &Name, json: &'a Value) -> Result<&'a JsonMap, Throwable> {
+fn as_object<'a>(ty: &Name, json: &'a Value) -> Result<&'a JsonMap, Error> {
     json.as_object().ok_or_else(|| wrong_value(ty, json))
 }
-fn check_enum(definition: &EnumType, value: &Value) -> Result<(), Throwable> {
+fn check_enum(definition: &EnumType, value: &Value) -> Result<(), Error> {
     let is_valid = value.as_str().is_some_and(|name| definition.values.contains_key(name));
     if is_valid {
         Ok(())
@@ -131,12 +131,12 @@ struct Mapper<'a> {
     context: &'a Context,
 }
 impl Mapper<'_> {
-    fn type_named(&self, name: &str) -> Result<&ExtendedType, Throwable> {
+    fn type_named(&self, name: &str) -> Result<&ExtendedType, Error> {
         let ty = self.context.schema().schema().types.get(name);
         ty.ok_or_else(|| usage_error(format!("Unknown type: {name}")))
     }
     /// The object type that a value of an object, interface or union type has.
-    fn concrete_type(&self, ty: &ExtendedType, type_name: Option<&str>) -> Result<&GraphQLObjectType, Throwable> {
+    fn concrete_type(&self, ty: &ExtendedType, type_name: Option<&str>) -> Result<&GraphQLObjectType, Error> {
         if let ExtendedType::Object(object) = ty {
             if let Some(name) = type_name.filter(|name| *name != object.name.as_str()) {
                 return Err(usage_error(format!("Got an object of type {name} for type {}", object.name)));
@@ -159,7 +159,7 @@ impl Mapper<'_> {
         ty: &Type,
         json: &Value,
         selections: Option<&dyn EngineSelectionSet>,
-    ) -> Result<EngineValue, Throwable> {
+    ) -> Result<EngineValue, Error> {
         if json.is_null() {
             return if can_be_null(ty) { Ok(EngineValue::Null) } else { Err(null_for_non_null(ty)) };
         }
@@ -185,7 +185,7 @@ impl Mapper<'_> {
         ty: &ExtendedType,
         json: &Value,
         selections: Option<&dyn EngineSelectionSet>,
-    ) -> Result<EngineValue, Throwable> {
+    ) -> Result<EngineValue, Error> {
         let json = as_object(ty.name(), json)?;
         let type_name = json.get(TYPENAME).and_then(Value::as_str);
         let object = self.concrete_type(ty, type_name)?;
@@ -213,7 +213,7 @@ impl Mapper<'_> {
         ty: &Type,
         value: &EngineValue,
         selections: Option<&dyn EngineSelectionSet>,
-    ) -> Result<Value, Throwable> {
+    ) -> Result<Value, Error> {
         if value.is_null() {
             return if can_be_null(ty) { Ok(Value::Null) } else { Err(null_for_non_null(ty)) };
         }
@@ -242,7 +242,7 @@ impl Mapper<'_> {
         ty: &ExtendedType,
         value: &EngineValue,
         selections: Option<&dyn EngineSelectionSet>,
-    ) -> Result<Value, Throwable> {
+    ) -> Result<Value, Error> {
         let data = match value {
             EngineValue::Object(data) => data.as_sync(),
             _ => None,
@@ -262,7 +262,7 @@ impl Mapper<'_> {
 
     /// Writes every field that the object has. Fails if a field was selected with an alias or with arguments: the JSON
     /// has only the name of the field, so a reader would take the value for that of the field without arguments.
-    fn write_all_fields(&self, data: &dyn SyncEngineObjectData, keys: &Keys) -> Result<JsonMap, Throwable> {
+    fn write_all_fields(&self, data: &dyn SyncEngineObjectData, keys: &Keys) -> Result<JsonMap, Error> {
         let type_name = &keys.object.name;
         let mut json = JsonMap::new();
         for key in data.get_selections()? {
@@ -299,7 +299,7 @@ impl Mapper<'_> {
         data: &dyn SyncEngineObjectData,
         keys: &Keys,
         selected: &Selected,
-    ) -> Result<JsonMap, Throwable> {
+    ) -> Result<JsonMap, Error> {
         let mut json = JsonMap::new();
         for key in selected.fields.keys() {
             let Some(field) = keys.field(key)? else { continue };
@@ -314,7 +314,7 @@ impl Mapper<'_> {
             let value = match data.get_field(&field.name, &arguments, key) {
                 Ok(Some(value)) => value,
                 Ok(None) => continue,
-                Err(error) if error.is::<UnsetFieldException>() => continue,
+                Err(error) if error.is::<UnsetFieldError>() => continue,
                 Err(error) => return Err(error),
             };
             json.insert(key.clone(), self.write_value(&field.ty, &value, field.below.as_deref())?);
@@ -323,7 +323,7 @@ impl Mapper<'_> {
     }
 
     /// Reads the fields of an input object. Unknown keys are ignored.
-    fn read_input(&self, ty: &InputObjectType, json: &Value) -> Result<JsonMap, Throwable> {
+    fn read_input(&self, ty: &InputObjectType, json: &Value) -> Result<JsonMap, Error> {
         let mut data = JsonMap::new();
         let json = as_object(&ty.name, json)?;
         if let Some(name) = json.get(TYPENAME).filter(|name| *name != ty.name.as_str()) {
@@ -337,7 +337,7 @@ impl Mapper<'_> {
         Ok(data)
     }
     /// Writes the fields of an input object, with its `__typename`.
-    fn write_input(&self, ty: &InputObjectType, data: &JsonMap) -> Result<Value, Throwable> {
+    fn write_input(&self, ty: &InputObjectType, data: &JsonMap) -> Result<Value, Error> {
         let mut json = JsonMap::new();
         for (key, value) in data {
             let field = ty.fields.get(key.as_str());
@@ -348,7 +348,7 @@ impl Mapper<'_> {
         Ok(json.into())
     }
     /// Reads the value of an input field. The internal form of inputs is also JSON, without the type names.
-    fn read_input_value(&self, ty: &Type, json: &Value) -> Result<Value, Throwable> {
+    fn read_input_value(&self, ty: &Type, json: &Value) -> Result<Value, Error> {
         if json.is_null() {
             return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(Value::Null) };
         }
@@ -362,9 +362,8 @@ impl Mapper<'_> {
             ExtendedType::Enum(definition) => check_enum(definition, json).map(|()| json.clone()),
             ExtendedType::InputObject(input) => {
                 let data = self.read_input(input, json)?;
-                validate_fields(input, &data).map_err(|e| {
-                    UsageException::new(format!("Got an invalid {name} ({})", e.client_message()), Some(e))
-                })?;
+                validate_fields(input, &data)
+                    .map_err(|e| UsageError::new(format!("Got an invalid {name} ({})", e.client_message()), Some(e)))?;
                 Ok(Value::Object(data))
             }
             _ => Err(wrong_value(ty, json)),
@@ -372,7 +371,7 @@ impl Mapper<'_> {
     }
 
     /// Writes the value of an input field from its internal form.
-    fn write_input_value(&self, ty: &Type, value: &Value) -> Result<Value, Throwable> {
+    fn write_input_value(&self, ty: &Type, value: &Value) -> Result<Value, Error> {
         if value.is_null() {
             return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(Value::Null) };
         }
@@ -417,7 +416,7 @@ impl<'a> Keys<'a> {
         context: &'a Context,
         object: &'a GraphQLObjectType,
         selections: Option<&dyn EngineSelectionSet>,
-    ) -> Result<Self, Throwable> {
+    ) -> Result<Self, Error> {
         let Some(selections) = selections else { return Ok(Self { context, object, selected: None }) };
         let selections = selections.selection_set_for_type(&object.name)?;
         let mut fields = IndexMap::default();
@@ -442,7 +441,7 @@ impl<'a> Keys<'a> {
         Ok(Self { context, object, selected: Some(Selected { selections, fields }) })
     }
     /// The field that the key stands for. `None` if there is no such field or selection.
-    fn field(&self, key: &str) -> Result<Option<Field>, Throwable> {
+    fn field(&self, key: &str) -> Result<Option<Field>, Error> {
         match &self.selected {
             Some(selected) => self.selected_field(selected, key),
             None => Ok(self.field_with_default_arguments(key)),
@@ -461,7 +460,7 @@ impl<'a> Keys<'a> {
     }
 
     /// The field that is selected with this alias, with its arguments and what is selected below it.
-    fn selected_field(&self, selected: &Selected, alias: &str) -> Result<Option<Field>, Throwable> {
+    fn selected_field(&self, selected: &Selected, alias: &str) -> Result<Option<Field>, Error> {
         let Some((name, has_selections)) = selected.fields.get(alias) else { return Ok(None) };
         let Some(ty) = self.type_of_field(name) else { return Ok(None) };
         let type_name = &self.object.name;

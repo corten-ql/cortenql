@@ -1,8 +1,8 @@
 //! [`OutputValue`]: the conversion between Rust values and the values of the fields of objects.
 use apollo_compiler::ast::Type;
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_errors::exceptions::UsageException;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::UsageError;
 
 use crate::api::context::Context;
 
@@ -16,17 +16,17 @@ pub trait OutputValue: Sized + Send {
         value.is_null()
     }
     /// The value for null. Only an `Option` has one.
-    fn from_null(ty: &Type) -> Result<Self, Throwable> {
+    fn from_null(ty: &Type) -> Result<Self, Error> {
         Err(null_for_non_null(ty))
     }
     /// Converts a value that is not null. `ty` is the type of the field, or of an item of its list.
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable>;
+    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error>;
     /// The value as the engine keeps it.
-    fn to_engine(self, context: &Context) -> Result<EngineValue, Throwable>;
+    fn to_engine(self, context: &Context) -> Result<EngineValue, Error>;
 
     /// Converts a value that can be null: [`from_null`](Self::from_null) for null, and otherwise
     /// [`from_engine`](Self::from_engine).
-    fn read(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable> {
+    fn read(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
         if Self::is_null(value) {
             Self::from_null(ty)
         } else {
@@ -35,13 +35,13 @@ pub trait OutputValue: Sized + Send {
     }
 }
 
-/// A `UsageException` with this message: the module's code used the API in an invalid way.
-pub(crate) fn usage_error(message: String) -> Throwable {
-    UsageException::new(message, None).into()
+/// A `UsageError` with this message: the module's code used the API in an invalid way.
+pub(crate) fn usage_error(message: String) -> Error {
+    UsageError::new(message, None).into()
 }
 
 /// The error for null where the type does not allow it.
-pub(crate) fn null_for_non_null(ty: &Type) -> Throwable {
+pub(crate) fn null_for_non_null(ty: &Type) -> Error {
     usage_error(format!("Got null value for non-null type {ty}"))
 }
 
@@ -51,16 +51,16 @@ impl<T: OutputValue> OutputValue for Option<T> {
     fn is_null(value: &EngineValue) -> bool {
         T::is_null(value)
     }
-    fn from_null(ty: &Type) -> Result<Self, Throwable> {
+    fn from_null(ty: &Type) -> Result<Self, Error> {
         if ty.is_non_null() {
             return Err(null_for_non_null(ty));
         }
         Ok(None)
     }
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable> {
+    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
         T::from_engine(context, ty, value).map(Some)
     }
-    fn to_engine(self, context: &Context) -> Result<EngineValue, Throwable> {
+    fn to_engine(self, context: &Context) -> Result<EngineValue, Error> {
         self.map_or(Ok(EngineValue::Null), |value| value.to_engine(context))
     }
 }
@@ -68,13 +68,13 @@ impl<T: OutputValue> OutputValue for Option<T> {
 impl<T: OutputValue> OutputValue for Vec<T> {
     type NonNull = Self;
 
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable> {
+    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
         let EngineValue::List(items) = value else {
             return Err(usage_error(format!("Got non-list value {value:?} for list type")));
         };
         items.iter().map(|item| T::read(context, ty.item_type(), item)).collect()
     }
-    fn to_engine(self, context: &Context) -> Result<EngineValue, Throwable> {
+    fn to_engine(self, context: &Context) -> Result<EngineValue, Error> {
         let items: Result<Vec<_>, _> = self.into_iter().map(|item| item.to_engine(context)).collect();
         Ok(items?.into())
     }

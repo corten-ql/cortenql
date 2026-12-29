@@ -6,8 +6,8 @@ use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::GraphQLObjectType;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
-use cortenql_errors::exceptions::{shortened, UsageException};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::{shortened, UsageError};
 
 use crate::api::global_id::GlobalID;
 use crate::api::reflect::{NodeObject, NodeOutput};
@@ -55,7 +55,7 @@ impl Context {
     /// fn require_admin(ctx: &Context) -> Result<()> {
     ///     match ctx.request_context() {
     ///         Some(Role(role)) if role == "admin" => Ok(()),
-    ///         _ => Err(Throwable::message("Only for admins")),
+    ///         _ => Err(Error::message("Only for admins")),
     ///     }
     /// }
     /// # fn main() {}
@@ -78,13 +78,13 @@ impl Context {
     }
     /// Reads the text of a global ID.
     ///
-    /// Fails with a `UsageException` if the text is not a global ID, or not one of a `T`: its type must be `T`, or
+    /// Fails with a `UsageError` if the text is not a global ID, or not one of a `T`: its type must be `T`, or
     /// implement it if `T` is an interface. A client can send any ID, so without this check the internal ID of an author
     /// could be taken for that of a book.
-    pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalID<T>, Throwable> {
+    pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalID<T>, Error> {
         let decoded = self.0.codec.deserialize(text).map_err(|e| {
-            if e.is::<IllegalArgumentException>() {
-                UsageException::new(format!("Invalid GlobalID: \"{}\"", shortened(text)), Some(e)).into()
+            if e.is::<InvalidArgumentError>() {
+                UsageError::new(format!("Invalid GlobalID: \"{}\"", shortened(text)), Some(e)).into()
             } else {
                 e
             }
@@ -98,13 +98,13 @@ impl Context {
         if !is_or_implements("Node") || !is_or_implements(T::NAME) {
             let (text, expected, actual) = (shortened(text), T::NAME, shortened(&decoded.type_name));
             let message = format!("Invalid GlobalID: \"{text}\" is an ID of the type {actual} and not of {expected}");
-            return Err(UsageException::new(message, None).into());
+            return Err(UsageError::new(message, None).into());
         }
         Ok(GlobalID::of_type(decoded.type_name, decoded.local_id))
     }
     /// The object type with this name in the full schema. Fails if there is none.
-    pub(crate) fn object_type(&self, name: &str) -> Result<GraphQLObjectType, Throwable> {
+    pub(crate) fn object_type(&self, name: &str) -> Result<GraphQLObjectType, Error> {
         let ty = self.schema().schema().get_object(name);
-        Ok(ty.ok_or_else(|| IllegalArgumentException(format!("Type {name} does not exist in schema.")))?.clone())
+        Ok(ty.ok_or_else(|| InvalidArgumentError(format!("Type {name} does not exist in schema.")))?.clone())
     }
 }

@@ -1,5 +1,5 @@
 // Ported from InputDataValidatorTest.kt and InputTypeFactoryContractTest.kt
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException};
+use cortenql_errors::error::{InvalidArgumentError, MessageError};
 use serde_json::{json, Value};
 
 use super::schema;
@@ -28,7 +28,7 @@ fn assert_input(type_name: &str, data: Value, problem: Option<&str>) {
     let ty = input_object_type(type_name, &schema(SDL)).unwrap();
     let Value::Object(data) = data else { panic!("not an object") };
     let error = validate_fields(&ty, &data).err();
-    assert!(error.iter().all(|error| error.is::<MessageException>()));
+    assert!(error.iter().all(|error| error.is::<MessageError>()));
     assert_eq!(problem, error.map(|error| error.to_string()).as_deref());
 }
 
@@ -77,7 +77,7 @@ fn types_and_fields_that_do_not_fit() {
         (input_object_type("Missing", &schema).unwrap_err(), "Type Missing does not exist in schema."),
         (input_object_type("Query", &schema).unwrap_err(), "Type Query is not an input type."),
     ] {
-        assert!(error.is::<IllegalArgumentException>());
+        assert!(error.is::<InvalidArgumentError>());
         assert_eq!(message, error.to_string());
     }
 }

@@ -7,8 +7,8 @@ use apollo_compiler::schema::{EnumType, ExtendedType};
 use cortenql_engine::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::resolved_engine_object_data::{EngineObjectDataBuilder, RenamedSelection};
-use cortenql_errors::exceptions::{handle_framework_errors, FrameworkException};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::{handle_framework_errors, FrameworkError};
 use cortenql_graphql::scalars::scalar_type;
 
 use crate::api::context::Context;
@@ -22,7 +22,7 @@ use crate::api::support::overlay_engine_object_data::OverlayEngineObjectData;
 /// first error.
 pub struct ObjectBuilder<T> {
     context: Context,
-    data: Result<EngineObjectDataBuilder, Throwable>,
+    data: Result<EngineObjectDataBuilder, Error>,
     /// The object that this one is a changed copy of.
     base: Option<Arc<dyn EngineObjectData>>,
     marker: PhantomData<fn() -> T>,
@@ -40,7 +40,7 @@ impl<T: Object> ObjectBuilder<T> {
         match object.base().engine_object() {
             EngineObjectRef::Data(data) if data.as_sync().is_some() => builder.base = Some(data.clone()),
             EngineObjectRef::Data(_) => {
-                builder.data = Err(FrameworkException::new("Expected resolved data", None).into());
+                builder.data = Err(FrameworkError::new("Expected resolved data", None).into());
             }
             EngineObjectRef::Node(_) => builder.data = unresolved("NodeReference"),
             EngineObjectRef::RootField(_) => builder.data = unresolved("RootFieldReference"),
@@ -70,7 +70,7 @@ impl<T: Object> ObjectBuilder<T> {
         }
     }
     /// Makes [`build`](Self::build) fail with this error, unless there was an earlier one.
-    pub(crate) fn fail(&mut self, error: Throwable) {
+    pub(crate) fn fail(&mut self, error: Error) {
         if self.data.is_ok() {
             self.data = Err(error);
         }
@@ -79,7 +79,7 @@ impl<T: Object> ObjectBuilder<T> {
     ///
     /// Fails with the first error of the builder: an unknown field, or a value that does not fit the type of its
     /// field in the schema. Does not check that all fields are set; reading one that is not set fails later.
-    pub fn build(self) -> Result<T, Throwable> {
+    pub fn build(self) -> Result<T, Error> {
         let overlay = self.data?.into_object();
         let data: Arc<dyn EngineObjectData> = match self.base {
             Some(base) => Arc::new(OverlayEngineObjectData::new(overlay, base)?),
@@ -97,7 +97,7 @@ fn put_checked(
     field_name: &str,
     alias: &str,
     value: impl OutputValue,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let ty = data.object_type();
     let type_name = &ty.name;
     let Some(field) = ty.fields.get(field_name) else {
@@ -122,7 +122,7 @@ fn put_checked(
 
 /// Fails if the value does not fit the type in the schema, which can differ from the one that the
 /// code was generated from.
-fn check_value(context: &Context, field: &FieldDefinition, ty: &Type, value: &EngineValue) -> Result<(), Throwable> {
+fn check_value(context: &Context, field: &FieldDefinition, ty: &Type, value: &EngineValue) -> Result<(), Error> {
     if value.is_null() {
         if ty.is_non_null() {
             return Err(usage_error(format!("Got null builder value for non-null type {ty} for field {}", field.name)));
@@ -146,7 +146,7 @@ fn check_value(context: &Context, field: &FieldDefinition, ty: &Type, value: &En
 }
 
 /// Fails if the enum does not have the value.
-fn check_enum_value(definition: &EnumType, field: &FieldDefinition, value: &EngineValue) -> Result<(), Throwable> {
+fn check_enum_value(definition: &EnumType, field: &FieldDefinition, value: &EngineValue) -> Result<(), Error> {
     let json = value.to_json();
     let name = json.as_ref().and_then(|json| json.as_str()).unwrap_or_default();
     if !definition.values.contains_key(name) {
@@ -157,7 +157,7 @@ fn check_enum_value(definition: &EnumType, field: &FieldDefinition, value: &Engi
 }
 
 /// Fails if the scalar type does not accept the value.
-fn check_scalar_value(type_name: &str, field: &FieldDefinition, value: &EngineValue) -> Result<(), Throwable> {
+fn check_scalar_value(type_name: &str, field: &FieldDefinition, value: &EngineValue) -> Result<(), Error> {
     let scalar = scalar_type(type_name);
     let is_accepted = |json: &serde_json::Value| scalar.keeps(json) || scalar.parse_value(json).is_ok();
     let is_valid = match value {
@@ -173,7 +173,7 @@ fn check_scalar_value(type_name: &str, field: &FieldDefinition, value: &EngineVa
 }
 
 /// Fails if the value is not an object, or one of a type that the field cannot have.
-fn check_object_value(context: &Context, type_name: &str, value: &EngineValue) -> Result<(), Throwable> {
+fn check_object_value(context: &Context, type_name: &str, value: &EngineValue) -> Result<(), Error> {
     let object = EngineObjectRef::from_value(value)?;
     let actual = object.object_type();
     if !is_possible_type(context, type_name, actual) {

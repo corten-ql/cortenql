@@ -6,8 +6,8 @@ use std::hash::Hash;
 use std::sync::{Mutex, PoisonError};
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::result_of_module_call_async;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::result_of_module_call_async;
 use futures_util::future::join_all;
 
 use crate::api::resolver::{NodeResults, SelectiveNode};
@@ -25,7 +25,7 @@ pub struct Group<T, K> {
 }
 
 /// What any of the contexts selects, for a batch resolver that fetches the same fields for all of its nodes.
-/// Fails with an `IllegalArgumentException` if there are no contexts.
+/// Fails with an `InvalidArgumentError` if there are no contexts.
 ///
 /// ```no_run
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
@@ -40,10 +40,10 @@ pub struct Group<T, K> {
 /// }
 /// # fn main() {}
 /// ```
-pub fn selections<T: SelectiveNode>(contexts: &[NodeContext<T>]) -> Result<SelectionSet<T>, Throwable> {
+pub fn selections<T: SelectiveNode>(contexts: &[NodeContext<T>]) -> Result<SelectionSet<T>, Error> {
     if contexts.is_empty() {
         let message = "Cannot construct a batch selection view from an empty context list";
-        return Err(IllegalArgumentException(message.into()).into());
+        return Err(InvalidArgumentError(message.into()).into());
     }
     Ok(SelectionSet::any(contexts.iter().map(|context| context.selections())))
 }
@@ -53,9 +53,9 @@ pub fn selections<T: SelectiveNode>(contexts: &[NodeContext<T>]) -> Result<Selec
 pub async fn batch_by_same_selection<T: SelectiveNode, F>(
     contexts: Vec<NodeContext<T>>,
     resolve: impl Fn(Group<T, BTreeSet<SelectionStructure>>) -> F,
-) -> Result<NodeResults<T>, Throwable>
+) -> Result<NodeResults<T>, Error>
 where
-    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+    F: Future<Output = Result<NodeResults<T>, Error>>,
 {
     // The nodes of a list have the same selections, and the structure of those takes the most time here.
     let known = Mutex::new(Vec::<(SelectionSet<T>, BTreeSet<SelectionStructure>)>::new());
@@ -76,9 +76,9 @@ where
 pub async fn batch_by_own_fields<T: SelectiveNode, F>(
     contexts: Vec<NodeContext<T>>,
     resolve: impl Fn(Group<T, BTreeSet<FieldCoordinate>>) -> F,
-) -> Result<NodeResults<T>, Throwable>
+) -> Result<NodeResults<T>, Error>
 where
-    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+    F: Future<Output = Result<NodeResults<T>, Error>>,
 {
     batch_by_custom_grouping(contexts, |selections| Ok(selections.selected_field_coordinates()), resolve).await
 }
@@ -89,11 +89,11 @@ where
 /// result for all contexts of the group. Contexts that `resolve` leaves out stay left out.
 pub async fn batch_by_custom_grouping<T: SelectiveNode, K: Clone + Eq + Hash, F>(
     contexts: Vec<NodeContext<T>>,
-    group_by: impl Fn(&SelectionSet<T>) -> Result<K, Throwable>,
+    group_by: impl Fn(&SelectionSet<T>) -> Result<K, Error>,
     resolve: impl Fn(Group<T, K>) -> F,
-) -> Result<NodeResults<T>, Throwable>
+) -> Result<NodeResults<T>, Error>
 where
-    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+    F: Future<Output = Result<NodeResults<T>, Error>>,
 {
     let mut groups: IndexMap<K, Vec<NodeContext<T>>> = IndexMap::default();
     for context in contexts {
@@ -110,7 +110,7 @@ async fn resolve_group<T: SelectiveNode, K, F>(
     resolve: &impl Fn(Group<T, K>) -> F,
 ) -> NodeResults<T>
 where
-    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+    F: Future<Output = Result<NodeResults<T>, Error>>,
 {
     let selections = SelectionSet::any(contexts.iter().map(|context| context.selections()));
     let group = Group { contexts: contexts.clone(), key, selections };
@@ -125,11 +125,11 @@ where
 fn check_members<T: SelectiveNode>(
     contexts: &[NodeContext<T>],
     results: NodeResults<T>,
-) -> Result<NodeResults<T>, Throwable> {
+) -> Result<NodeResults<T>, Error> {
     let members: HashSet<_> = contexts.iter().collect();
     if !results.keys().all(|context| members.contains(context)) {
         let message = "Batch group returned a context that was not a member of that group";
-        return Err(IllegalArgumentException(message.into()).into());
+        return Err(InvalidArgumentError(message.into()).into());
     }
     Ok(results)
 }

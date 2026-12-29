@@ -11,8 +11,8 @@ use apollo_compiler::schema::InputObjectType;
 use apollo_compiler::Node;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::{handle_framework_errors, FrameworkException, UsageException};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::{handle_framework_errors, FrameworkError, UsageError};
 use cortenql_graphql::values_resolver::literal_to_internal_value;
 use serde_json::Value;
 
@@ -36,9 +36,9 @@ pub struct InputBase {
 }
 impl InputBase {
     /// Fails if a required field is missing. `data` has the internal form of the values.
-    pub fn new(context: &Context, input_type: Node<InputObjectType>, data: Arc<JsonMap>) -> Result<Self, Throwable> {
+    pub fn new(context: &Context, input_type: Node<InputObjectType>, data: Arc<JsonMap>) -> Result<Self, Error> {
         validate_fields(&input_type, &data).map_err(|e| {
-            FrameworkException::new(format!("Failed to init {} ({})", input_type.name, e.client_message()), Some(e))
+            FrameworkError::new(format!("Failed to init {} ({})", input_type.name, e.client_message()), Some(e))
         })?;
         Ok(Self { context: context.clone(), input_type, data })
     }
@@ -47,7 +47,7 @@ impl InputBase {
         &self.data
     }
     /// Reads a field, or its default value if it was not given.
-    pub fn read<T: InputValue>(&self, field_name: &str) -> Result<T, Throwable> {
+    pub fn read<T: InputValue>(&self, field_name: &str) -> Result<T, Error> {
         let type_name = &self.input_type.name;
         handle_framework_errors(&format!("InputLikeBase.get failed for {type_name}.{field_name}"), || {
             let field = find_field(&self.input_type, field_name)?;
@@ -83,16 +83,16 @@ impl fmt::Debug for InputBase {
 /// The definition of a field of an input type.
 type InputField = apollo_compiler::schema::Component<apollo_compiler::ast::InputValueDefinition>;
 
-/// The definition of the field. A missing one is a `FrameworkException`, since generated code asks.
-fn find_field<'a>(input_type: &'a InputObjectType, name: &str) -> Result<&'a InputField, Throwable> {
+/// The definition of the field. A missing one is a `FrameworkError`, since generated code asks.
+fn find_field<'a>(input_type: &'a InputObjectType, name: &str) -> Result<&'a InputField, Error> {
     let message = || format!("Field {name} not found on type {}", input_type.name);
-    input_type.fields.get(name).ok_or_else(|| FrameworkException::new(message(), None).into())
+    input_type.fields.get(name).ok_or_else(|| FrameworkError::new(message(), None).into())
 }
 
 /// An input object type, or the arguments of a field.
 pub trait InputObject: GraphQLType + Clone + Send + Sync {
     /// The definition of this type: the input type of the schema, or one made from the arguments of a field.
-    fn input_type(schema: &EngineSchema) -> Result<Node<InputObjectType>, Throwable>;
+    fn input_type(schema: &EngineSchema) -> Result<Node<InputObjectType>, Error>;
     /// Wraps the data. Does not check that it belongs to this type.
     fn from_base(base: InputBase) -> Self;
     /// The data behind this value.
@@ -106,12 +106,12 @@ pub trait InputObject: GraphQLType + Clone + Send + Sync {
 
 /// An input object from its data in the internal form. Fails if a required field is missing.
 #[doc(hidden)]
-pub fn from_data<T: InputObject>(context: &Context, data: impl Into<Arc<JsonMap>>) -> Result<T, Throwable> {
+pub fn from_data<T: InputObject>(context: &Context, data: impl Into<Arc<JsonMap>>) -> Result<T, Error> {
     InputBase::new(context, T::input_type(context.schema())?, data.into()).map(T::from_base)
 }
-/// An input object from a JSON object in the internal form. Fails with a `UsageException` for other JSON.
+/// An input object from a JSON object in the internal form. Fails with a `UsageError` for other JSON.
 #[doc(hidden)]
-pub fn from_json<T: InputObject>(context: &Context, value: &Value) -> Result<T, Throwable> {
+pub fn from_json<T: InputObject>(context: &Context, value: &Value) -> Result<T, Error> {
     let Value::Object(data) = value else {
         return Err(usage_error(format!("Got value {value} for input type {}", T::NAME)));
     };
@@ -121,7 +121,7 @@ pub fn from_json<T: InputObject>(context: &Context, value: &Value) -> Result<T, 
 /// The arguments of a field.
 pub trait Arguments: Clone + Send + Sync + 'static {
     /// Reads the arguments from their coerced values by name. Fails if a required argument is missing.
-    fn from_data(context: &Context, data: Arc<JsonMap>) -> Result<Self, Throwable>;
+    fn from_data(context: &Context, data: Arc<JsonMap>) -> Result<Self, Error>;
     /// The values by name, in their internal form.
     fn to_data(&self) -> JsonMap;
 }
@@ -129,7 +129,7 @@ pub trait Arguments: Clone + Send + Sync + 'static {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct NoArguments;
 impl Arguments for NoArguments {
-    fn from_data(_: &Context, _: Arc<JsonMap>) -> Result<Self, Throwable> {
+    fn from_data(_: &Context, _: Arc<JsonMap>) -> Result<Self, Error> {
         Ok(Self)
     }
     fn to_data(&self) -> JsonMap {
@@ -140,7 +140,7 @@ impl Arguments for NoArguments {
 /// Builds an input object or arguments. As with objects, only the building reports errors.
 pub struct InputBuilder<T> {
     context: Context,
-    input_type: Result<Node<InputObjectType>, Throwable>,
+    input_type: Result<Node<InputObjectType>, Error>,
     data: JsonMap,
     marker: PhantomData<fn() -> T>,
 }
@@ -173,12 +173,12 @@ impl<T: InputObject> InputBuilder<T> {
             Err(error) => self.input_type = Err(error),
         }
     }
-    /// The input object. Fails with the first error of [`put`](Self::put), or with a `UsageException` if a
+    /// The input object. Fails with the first error of [`put`](Self::put), or with a `UsageError` if a
     /// required field is missing or a `@oneOf` type does not have exactly one field.
-    pub fn build(self) -> Result<T, Throwable> {
+    pub fn build(self) -> Result<T, Error> {
         let input_type = self.input_type?;
         validate_fields(&input_type, &self.data).map_err(|e| {
-            UsageException::new(format!("Failed to build {} ({})", input_type.name, e.client_message()), Some(e))
+            UsageError::new(format!("Failed to build {} ({})", input_type.name, e.client_message()), Some(e))
         })?;
         InputBase::new(&self.context, input_type, self.data.into()).map(T::from_base)
     }
@@ -217,11 +217,11 @@ pub enum Paging {
 /// The arguments of a field with a connection type that has arguments for pages.
 pub trait ConnectionArguments: Arguments {
     /// The paging arguments as they were given. Fails if one of them can not be read.
-    fn paging(&self) -> Result<Paging, Throwable>;
+    fn paging(&self) -> Result<Paging, Error>;
 
     /// Whether the offset depends on the number of items, as for the last items of a list. If so,
     /// use [`to_offset_limit_with_total`](Self::to_offset_limit_with_total).
-    fn requires_total_count_for_offset_limit(&self) -> Result<bool, Throwable> {
+    fn requires_total_count_for_offset_limit(&self) -> Result<bool, Error> {
         Ok(match self.paging()? {
             Paging::Forward { .. } => false,
             Paging::Backward { before, .. } => backward_requires_total_count(before.as_deref()),
@@ -233,17 +233,17 @@ pub trait ConnectionArguments: Arguments {
     /// The offset and limit of the page that the arguments ask for. A page has `default_page_size` items if the
     /// arguments do not say.
     ///
-    /// The offset is negative if it depends on the number of items. Fails with an `IllegalArgumentException` if
+    /// The offset is negative if it depends on the number of items. Fails with an `InvalidArgumentError` if
     /// the arguments are invalid, see [`validate`](Self::validate), or if `default_page_size` is not positive.
-    fn to_offset_limit(&self, default_page_size: i32) -> Result<OffsetLimit, Throwable> {
+    fn to_offset_limit(&self, default_page_size: i32) -> Result<OffsetLimit, Error> {
         offset_limit(self.paging()?, None, default_page_size)
     }
     /// Like [`to_offset_limit`](Self::to_offset_limit), with the number of all items, so that the offset is never
     /// negative. Also fails if `total_count` is negative.
-    fn to_offset_limit_with_total(&self, total_count: i32, default_page_size: i32) -> Result<OffsetLimit, Throwable> {
+    fn to_offset_limit_with_total(&self, total_count: i32, default_page_size: i32) -> Result<OffsetLimit, Error> {
         offset_limit(self.paging()?, Some(total_count), default_page_size)
     }
-    /// Fails with an `IllegalArgumentException` if the client asks for a page with more than `maximum` items. Call it
+    /// Fails with an `InvalidArgumentError` if the client asks for a page with more than `maximum` items. Call it
     /// before the items are loaded: without it, a client can ask for all of them at once.
     ///
     /// ```no_run
@@ -254,7 +254,7 @@ pub trait ConnectionArguments: Arguments {
     /// # }
     /// # fn main() {}
     /// ```
-    fn check_page_size(&self, maximum: i32) -> Result<(), Throwable> {
+    fn check_page_size(&self, maximum: i32) -> Result<(), Error> {
         let (first, last) = match self.paging()? {
             Paging::Forward { first, .. } => (first, None),
             Paging::Backward { last, .. } => (None, last),
@@ -263,14 +263,14 @@ pub trait ConnectionArguments: Arguments {
         for (name, size) in [("first", first), ("last", last)] {
             if let Some(size) = size.filter(|size| *size > maximum) {
                 let message = format!("{name} must be at most {maximum}, got: {size}");
-                return Err(IllegalArgumentException(message).into());
+                return Err(InvalidArgumentError(message).into());
             }
         }
         Ok(())
     }
-    /// Fails with an `IllegalArgumentException` if a size is not positive, a cursor is not valid, or arguments of
+    /// Fails with an `InvalidArgumentError` if a size is not positive, a cursor is not valid, or arguments of
     /// both directions are given.
-    fn validate(&self) -> Result<(), Throwable> {
+    fn validate(&self) -> Result<(), Error> {
         match self.paging()? {
             Paging::Forward { first, after } => validate_forward(first, after.as_deref()),
             Paging::Backward { last, before } => validate_backward(last, before.as_deref()),
@@ -282,15 +282,15 @@ pub trait ConnectionArguments: Arguments {
 }
 
 /// The offset and limit for these paging arguments, with the total count if it is known.
-fn offset_limit(paging: Paging, total_count: Option<i32>, default_size: i32) -> Result<OffsetLimit, Throwable> {
+fn offset_limit(paging: Paging, total_count: Option<i32>, default_size: i32) -> Result<OffsetLimit, Error> {
     // Also if the client gives a size. Otherwise the mistake waits for the first client who does not.
     if default_size <= 0 {
         let message = format!("defaultPageSize must be positive, got: {default_size}");
-        return Err(IllegalArgumentException(message).into());
+        return Err(InvalidArgumentError(message).into());
     }
     if let Some(total_count) = total_count.filter(|count| *count < 0) {
         let message = format!("totalCount must be non-negative, got: {total_count}");
-        return Err(IllegalArgumentException(message).into());
+        return Err(InvalidArgumentError(message).into());
     }
     match paging {
         Paging::Forward { first, after } => forward_offset_limit(first, after.as_deref(), default_size),

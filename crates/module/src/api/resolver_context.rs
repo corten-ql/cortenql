@@ -15,8 +15,8 @@ use cortenql_engine::api::node_resolver_executor::NodeSelector;
 use cortenql_engine::api::options::ResolveSelectionSetOptions;
 use cortenql_engine::api::resolver_metadata::ResolverType;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::{handle_framework_errors, handle_framework_errors_async};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::{handle_framework_errors, handle_framework_errors_async};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
@@ -90,7 +90,7 @@ impl ResolverContext {
     /// # }
     /// # fn main() {}
     /// ```
-    pub async fn query<Q: Query>(&self, operation: &str, variables: Variables) -> Result<Q, Throwable> {
+    pub async fn query<Q: Query>(&self, operation: &str, variables: Variables) -> Result<Q, Error> {
         self.execute(OperationType::Query, operation, variables, ResolveSelectionSetOptions::default()).await
     }
 
@@ -101,7 +101,7 @@ impl ResolverContext {
         operation: &str,
         variables: Variables,
         options: ResolveSelectionSetOptions,
-    ) -> Result<T, Throwable> {
+    ) -> Result<T, Error> {
         let name = operation_type.name();
         if self.0.stream_runs.load(Ordering::Relaxed) {
             return Err(usage_error(format!(
@@ -127,7 +127,7 @@ impl ResolverContext {
         operation_type: OperationType,
         text: &str,
         variables: Variables,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         let parsed = parse_operation_selections(type_name, operation_type, text, &self.0.fragments, parse_document)?;
         let selections = &parsed.selections;
         let usages = selections.find_defer_usages();
@@ -163,7 +163,7 @@ impl ResolverContext {
     /// }
     /// # fn main() {}
     /// ```
-    pub fn node_ref<T: NodeObject>(&self, id: &GlobalID<T>) -> Result<T, Throwable> {
+    pub fn node_ref<T: NodeObject>(&self, id: &GlobalID<T>) -> Result<T, Error> {
         handle_framework_errors(&format!("nodeRef({})", id.type_name()), || {
             let object_type = self.object_type(id.type_name())?;
             let node = self.0.engine.create_node_reference(&self.serialize_global_id(id), &object_type);
@@ -173,7 +173,7 @@ impl ResolverContext {
 
     /// The value of a field of the query type, which the engine resolves if it is needed. For example
     /// `ctx.root_field_ref(query::Viewer, NoArguments)`. Nothing of it can be read.
-    pub fn root_field_ref<F: RootObjectField>(&self, _field: F, arguments: F::Arguments) -> Result<F::Type, Throwable> {
+    pub fn root_field_ref<F: RootObjectField>(&self, _field: F, arguments: F::Arguments) -> Result<F::Type, Error> {
         let type_name = <F::Type as GraphQLType>::NAME;
         handle_framework_errors(&format!("rootFieldRef({type_name})"), || {
             let object_type = self.object_type(type_name)?;
@@ -185,11 +185,7 @@ impl ResolverContext {
 }
 
 /// Fails if the operation is of another type or not valid.
-fn check_operation(
-    schema: &GraphQLSchema,
-    expected: OperationType,
-    parsed: &OperationSelections,
-) -> Result<(), Throwable> {
+fn check_operation(schema: &GraphQLSchema, expected: OperationType, parsed: &OperationSelections) -> Result<(), Error> {
     let actual = parsed.operation().operation_type;
     if actual != expected {
         return Err(usage_error(format!("ctx.{expected} cannot run a {actual}")));
@@ -211,7 +207,7 @@ fn complete_variables(
     schema: &GraphQLSchema,
     operation: &OperationDefinition,
     values: &mut JsonMap,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let is_declared = |name: &String| operation.variables.iter().any(|variable| variable.name == name.as_str());
     if let Some(name) = values.keys().find(|name| !is_declared(name)) {
         return Err(usage_error(format!("There is a value for ${name}, but the operation does not declare it")));
@@ -237,7 +233,7 @@ fn check_undeclared_variables(
     operation_type: OperationType,
     selections: &ParsedSelections,
     values: &mut JsonMap,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let ParsedSelections { type_name, selections, fragments } = selections;
     let variables = collect_variable_definitions(AstNode::SelectionSet(selections), schema, type_name, fragments)?;
     if let Some(variable) = variables.iter().find(|variable| !values.contains_key(&*variable.name)) {
@@ -260,7 +256,7 @@ fn coerce_variables<'a>(
     operation_type: OperationType,
     variables: impl IntoIterator<Item = &'a VariableDefinition>,
     values: &mut JsonMap,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     *values = coerce_variable_values(schema, variables, values).map_err(|error| {
         usage_error(format!("A value for ctx.{operation_type} is wrong: {}", error.client_message()))
     })?;
@@ -317,7 +313,7 @@ impl<F: ResolverField> Deref for FieldContext<F> {
 
 impl<F: ResolverField> FieldContext<F> {
     /// Called by the runtime.
-    pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Throwable> {
+    pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Error> {
         let arguments = F::Arguments::from_data(&resolver, selector.arguments.clone())?;
         Ok(Self(Arc::new(FieldInner {
             arguments,
@@ -342,16 +338,16 @@ impl<F: ResolverField> FieldContext<F> {
 impl<F: HasObjectValue> FieldContext<F> {
     /// The object that has the field, with the fields that the resolver requires with `object = "..."`.
     /// Waits until they are resolved. Only those fields can be read; reading another one fails.
-    pub async fn object_value(&self) -> Result<F::Parent, Throwable> {
+    pub async fn object_value(&self) -> Result<F::Parent, Error> {
         self.value("getObjectValue", &self.0.object_value).await
     }
     /// The query type, with the fields that the resolver requires with `query = "..."`. Waits until they
     /// are resolved. Only those fields can be read.
-    pub async fn query_value(&self) -> Result<F::Query, Throwable> {
+    pub async fn query_value(&self) -> Result<F::Query, Error> {
         self.value("getQueryValue", &self.0.query_value).await
     }
     /// Waits for required values and wraps them as the generated type.
-    async fn value<T: Object>(&self, name: &str, getter: &SyncValueGetter) -> Result<T, Throwable> {
+    async fn value<T: Object>(&self, name: &str, getter: &SyncValueGetter) -> Result<T, Error> {
         handle_framework_errors_async(name, async { to_object(self, EngineObjectRef::Data(getter().await?)) }).await
     }
 }
@@ -372,7 +368,7 @@ impl<F: MutationField> FieldContext<F> {
     /// # }
     /// # fn main() {}
     /// ```
-    pub async fn mutation<M: Mutation>(&self, operation: &str, variables: Variables) -> Result<M, Throwable> {
+    pub async fn mutation<M: Mutation>(&self, operation: &str, variables: Variables) -> Result<M, Error> {
         self.execute(OperationType::Mutation, operation, variables, ResolveSelectionSetOptions::mutation()).await
     }
 }
@@ -385,7 +381,7 @@ impl<F: SelectiveField + CompositeField> FieldContext<F> {
     }
     /// The part of the selections that this resolver must provide. Leaves out fields and nodes that
     /// have their own resolver.
-    pub fn owned_selections(&self) -> Result<SelectionSet<F::Type>, Throwable> {
+    pub fn owned_selections(&self) -> Result<SelectionSet<F::Type>, Error> {
         owned(self, self.0.selections.as_ref(), ResolverType::Field)
     }
 }
@@ -419,7 +415,7 @@ impl<F: SubscriptionField> Deref for SubscriptionContext<F> {
 }
 impl<F: SubscriptionField> SubscriptionContext<F> {
     /// Called by the module runtime.
-    pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Throwable> {
+    pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Error> {
         let arguments = F::Arguments::from_data(&resolver, selector.arguments.clone())?;
         Ok(Self(Arc::new(SubscriptionInner { resolver, arguments })))
     }
@@ -438,7 +434,7 @@ fn owned<T>(
     context: &ResolverContext,
     selections: Option<&Arc<dyn EngineSelectionSet>>,
     resolver_type: ResolverType,
-) -> Result<SelectionSet<T>, Throwable> {
+) -> Result<SelectionSet<T>, Error> {
     let project = |selections| context.0.engine.project_owned_selections(selections, resolver_type);
     Ok(SelectionSet::of(selections.map(project).transpose()?.into_iter().collect()))
 }
@@ -497,7 +493,7 @@ impl<T> fmt::Debug for NodeContext<T> {
 
 impl<T: NodeObject> NodeContext<T> {
     /// Called by the runtime.
-    pub fn new(resolver: ResolverContext, selector: &NodeSelector) -> Result<Self, Throwable> {
+    pub fn new(resolver: ResolverContext, selector: &NodeSelector) -> Result<Self, Error> {
         let id = resolver.deserialize_global_id(&selector.id)?;
         Ok(Self(Arc::new(NodeInner { resolver, id, selections: selector.selections.clone() })))
     }
@@ -514,7 +510,7 @@ impl<T: SelectiveNode> NodeContext<T> {
     }
     /// The part of the selections that this resolver must provide. Leaves out fields and nodes that
     /// have their own resolver.
-    pub fn owned_selections(&self) -> Result<SelectionSet<T>, Throwable> {
+    pub fn owned_selections(&self) -> Result<SelectionSet<T>, Error> {
         owned(self, Some(&self.0.selections), ResolverType::Node)
     }
 }
@@ -526,7 +522,7 @@ pub struct VariablesContext<A> {
 }
 impl<A: Arguments> VariablesContext<A> {
     /// Called by the runtime.
-    pub fn new(context: Context, arguments: Arc<JsonMap>) -> Result<Self, Throwable> {
+    pub fn new(context: Context, arguments: Arc<JsonMap>) -> Result<Self, Error> {
         let arguments = A::from_data(&context, arguments)?;
         Ok(Self { context, arguments })
     }

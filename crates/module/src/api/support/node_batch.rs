@@ -5,8 +5,8 @@ use std::future::Future;
 use std::hash::Hash;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::{handle_module_errors_result_async, ResolverException, UsageException};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::{handle_module_errors_result_async, ResolverError, UsageError};
 use futures_util::future::join_all;
 
 use crate::api::support::unique_key_partition::partition_by_unique_key;
@@ -29,11 +29,11 @@ pub async fn execute_node_batch<C, V, R, F>(
     inputs: Vec<NodeBatchContext<C>>,
     type_name: &str,
     invoke: impl Fn(Vec<C>) -> F,
-    unwrap: impl Fn(V) -> Result<R, Throwable>,
-) -> Vec<Result<R, Throwable>>
+    unwrap: impl Fn(V) -> Result<R, Error>,
+) -> Vec<Result<R, Error>>
 where
     C: Clone + Eq + Hash + Debug,
-    F: Future<Output = Result<IndexMap<C, V>, Throwable>>,
+    F: Future<Output = Result<IndexMap<C, V>, Error>>,
 {
     let mut results: Vec<_> = inputs.iter().map(|_| None).collect();
     let groups = partition_by_unique_key(inputs.into_iter().enumerate(), |(_, input)| input.internal_id.clone());
@@ -49,11 +49,11 @@ async fn execute_group<C, V, R, F>(
     group: Vec<(usize, NodeBatchContext<C>)>,
     type_name: &str,
     invoke: &impl Fn(Vec<C>) -> F,
-    unwrap: &impl Fn(V) -> Result<R, Throwable>,
-) -> Vec<(usize, Result<R, Throwable>)>
+    unwrap: &impl Fn(V) -> Result<R, Error>,
+) -> Vec<(usize, Result<R, Error>)>
 where
     C: Clone + Eq + Hash + Debug,
-    F: Future<Output = Result<IndexMap<C, V>, Throwable>>,
+    F: Future<Output = Result<IndexMap<C, V>, Error>>,
 {
     let contexts: Vec<_> = group.iter().map(|(_, input)| input.context.clone()).collect();
     let values = handle_module_errors_result_async(type_name, async {
@@ -73,10 +73,10 @@ fn values_in_order<C: Eq + Hash + Debug, V>(
     contexts: &[C],
     values: IndexMap<C, V>,
     type_name: &str,
-) -> Result<Vec<V>, Throwable> {
+) -> Result<Vec<V>, Error> {
     let invalid = |problem: String| {
         let message = format!("The batchResolve function in the Node resolver for {type_name} {problem}");
-        Throwable::from(ResolverException::new(UsageException::new(message, None).into(), type_name))
+        Error::from(ResolverError::new(UsageError::new(message, None).into(), type_name))
     };
     if contexts.len() != values.len() {
         let (given, returned) = (contexts.len(), values.len());

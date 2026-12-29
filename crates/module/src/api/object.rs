@@ -7,11 +7,11 @@ use cortenql_engine::api::engine_object_data::{
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::exceptions::FieldErrorsException;
 use cortenql_engine::api::resolved_engine_object_data::TypeInfo;
-use cortenql_errors::exceptions::{
-    handle_accessor_errors, handle_framework_errors, ErroneousFieldException, FrameworkException, ResolverException,
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::{
+    handle_accessor_errors, handle_framework_errors, ErroneousFieldError, FrameworkError, ResolverError,
 };
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
-use cortenql_errors::unset_field_exception::UnsetFieldException;
+use cortenql_errors::unset_field::UnsetFieldError;
 
 use crate::api::context::Context;
 use crate::api::output_value::{usage_error, OutputValue};
@@ -38,7 +38,7 @@ impl EngineObjectRef {
         }
     }
     /// Fails if the value is not an object.
-    pub fn from_value(value: &EngineValue) -> Result<Self, Throwable> {
+    pub fn from_value(value: &EngineValue) -> Result<Self, Error> {
         match value {
             EngineValue::Object(data) => Ok(Self::Data(data.clone())),
             EngineValue::NodeReference(node) => Ok(Self::Node(node.clone())),
@@ -61,10 +61,10 @@ impl From<EngineObjectRef> for EngineValue {
 ///
 /// What the framework added around the failure does not matter. A mistake of the module, a cancellation and any other
 /// failure stay errors, because a null in their place would hide them.
-pub(crate) fn null_if_the_field_failed<T>(failure: Throwable) -> Result<Option<T>, Throwable> {
+pub(crate) fn null_if_the_field_failed<T>(failure: Error) -> Result<Option<T>, Error> {
     let mut current = Some(&failure);
     while let Some(e) = current {
-        if e.is::<ResolverException>() || e.is::<ErroneousFieldException>() || e.is::<FieldErrorsException>() {
+        if e.is::<ResolverError>() || e.is::<ErroneousFieldError>() || e.is::<FieldErrorsException>() {
             return Ok(None);
         }
         current = if e.is_attributed() { e.cause() } else { None };
@@ -109,27 +109,26 @@ impl ObjectBase {
     ///
     /// Still fails for a mistake of the module's code, such as a field that was not set or selected, and for
     /// cancellation.
-    pub fn read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<Option<T>, Throwable> {
+    pub fn read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<Option<T>, Error> {
         self.read_or_throw::<Option<T>>(field_name, alias).or_else(null_if_the_field_failed)
     }
     /// Reads a field strictly: the value, or the failure of the field. With an `alias`, reads the selection with
     /// that name.
     ///
-    /// Fails with an `UnsetFieldException` if the field was not set or selected, or if the object is a reference
+    /// Fails with an `UnsetFieldError` if the field was not set or selected, or if the object is a reference
     /// (only the `id` of a node reference can be read), and with the errors of a field that failed to resolve.
-    pub fn read_or_throw<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Throwable> {
+    pub fn read_or_throw<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Error> {
         handle_accessor_errors(&format!("{}.{field_name}", self.type_name()), || self.get(field_name, alias))
     }
 
     /// Finds the field in the type, takes its value from the object and converts it.
-    fn get<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Throwable> {
+    fn get<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Error> {
         let selection = alias.unwrap_or(field_name);
         let object_type = self.object.object_type();
         let type_name = &object_type.name;
         let field = object_type.fields.get(field_name);
-        let field = field.ok_or_else(|| {
-            FrameworkException::new(format!("Field {field_name} not found on type {type_name}"), None)
-        })?;
+        let field = field
+            .ok_or_else(|| FrameworkError::new(format!("Field {field_name} not found on type {type_name}"), None))?;
         handle_framework_errors(&format!("{type_name}.{selection}"), || {
             let value = self.engine_value(selection, field_name)?;
             T::read(&self.context, &field.ty, &value)
@@ -137,9 +136,9 @@ impl ObjectBase {
     }
 
     /// The value that the object has for the selection. Fails if it has none, or one of another field.
-    fn engine_value(&self, selection: &str, field_name: &str) -> Result<EngineValue, Throwable> {
+    fn engine_value(&self, selection: &str, field_name: &str) -> Result<EngineValue, Error> {
         let object_type = self.object.object_type();
-        let unset = |details| Err(UnsetFieldException::new(selection, &TypeInfo(object_type), Some(details)).into());
+        let unset = |details| Err(UnsetFieldError::new(selection, &TypeInfo(object_type), Some(details)).into());
         let data = match &self.object {
             EngineObjectRef::Node(node) if selection == "id" => return Ok(EngineValue::Scalar(node.id().into())),
             EngineObjectRef::Node(_) => {
@@ -155,7 +154,7 @@ impl ObjectBase {
         };
         let Some(data) = data.as_sync() else {
             let message = format!("Expected resolved data for {}.{field_name}", object_type.name);
-            return Err(FrameworkException::new(message, None).into());
+            return Err(FrameworkError::new(message, None).into());
         };
         // Objects from JSON can have the aliases of a client, which must not decide what a resolver reads.
         if data.is_other_field(selection, field_name) {
@@ -177,11 +176,11 @@ pub trait Object: CompositeOutput + OutputValue + Clone + Sync {
     fn get<F: OutputField<Parent = Self>>(
         &self,
         _field: F,
-    ) -> Result<Option<<F::Value as OutputValue>::NonNull>, Throwable> {
+    ) -> Result<Option<<F::Value as OutputValue>::NonNull>, Error> {
         self.base().read(F::NAME, None)
     }
     /// Reads a field strictly, by its marker: the value, or the failure of the field.
-    fn get_or_throw<F: OutputField<Parent = Self>>(&self, _field: F) -> Result<F::Value, Throwable> {
+    fn get_or_throw<F: OutputField<Parent = Self>>(&self, _field: F) -> Result<F::Value, Error> {
         self.base().read_or_throw(F::NAME, None)
     }
     /// Reads a field that was selected with an alias.
@@ -189,11 +188,11 @@ pub trait Object: CompositeOutput + OutputValue + Clone + Sync {
         &self,
         _field: F,
         alias: &str,
-    ) -> Result<Option<<F::Value as OutputValue>::NonNull>, Throwable> {
+    ) -> Result<Option<<F::Value as OutputValue>::NonNull>, Error> {
         self.base().read(F::NAME, Some(alias))
     }
     /// Like [`get_alias`](Self::get_alias), but gives the failure of the field.
-    fn get_alias_or_throw<F: OutputField<Parent = Self>>(&self, _field: F, alias: &str) -> Result<F::Value, Throwable> {
+    fn get_alias_or_throw<F: OutputField<Parent = Self>>(&self, _field: F, alias: &str) -> Result<F::Value, Error> {
         self.base().read_or_throw(F::NAME, Some(alias))
     }
 }
@@ -201,20 +200,20 @@ pub trait Object: CompositeOutput + OutputValue + Clone + Sync {
 /// The error for an object whose type is not one that an interface or union type can have, as far as the module of the
 /// generated type knows.
 #[doc(hidden)]
-pub fn not_a_subtype(type_name: &str, actual: &str) -> Throwable {
-    IllegalArgumentException(format!(
+pub fn not_a_subtype(type_name: &str, actual: &str) -> Error {
+    InvalidArgumentError(format!(
         "Expected value to be a subtype of {type_name}, got {actual}. If {actual} is one in the schema, this module was \
          compiled without it"
     )).into()
 }
 
-/// Wraps a value of the engine as the generated type `T`. Fails with an `IllegalArgumentException` if it has
+/// Wraps a value of the engine as the generated type `T`. Fails with an `InvalidArgumentError` if it has
 /// another object type.
-pub fn to_object<T: Object>(context: &Context, object: EngineObjectRef) -> Result<T, Throwable> {
+pub fn to_object<T: Object>(context: &Context, object: EngineObjectRef) -> Result<T, Error> {
     let actual = &object.object_type().name;
     if actual != T::NAME {
         let message = format!("Expected value with GraphQL type {}, got {actual}", T::NAME);
-        return Err(IllegalArgumentException(message).into());
+        return Err(InvalidArgumentError(message).into());
     }
     Ok(T::from_base(ObjectBase::new(context.clone(), object)))
 }
