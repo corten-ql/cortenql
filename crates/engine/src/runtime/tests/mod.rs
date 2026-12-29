@@ -7,7 +7,7 @@ mod constraints_test;
 mod cortenql_execution_strategy_test;
 mod create_selections_test;
 mod defer_usage_test;
-mod exception_handler_test;
+mod error_handler_test;
 mod execution_test;
 mod execution_test_helpers;
 mod field_completer_test;

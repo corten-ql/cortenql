@@ -44,9 +44,6 @@ use crate::runtime::execution::probe::Step;
 use crate::runtime::incremental::defer::{new_defer_map, ExecutionPlan};
 use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetchingEnvironment};
-use crate::runtime::resolvers::exception_handler::{
-    guard_error_handling, DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler,
-};
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
 
@@ -291,8 +288,9 @@ pub(crate) fn makes_object_null(
     if !is_non_null(parameters, field)? {
         return Ok(Value::Ready(false));
     }
-    let exception_handler = Arc::new(SimpleDataFetcherExceptionHandler);
-    let constants = Constants { exception_handler, ..Constants::clone(&parameters.constants) };
+    // The failure is reported when the object is completed, and not twice.
+    let error_handler = Arc::default();
+    let constants = Constants { error_handler, ..Constants::clone(&parameters.constants) };
     let plan = PlanParameters { error_accumulator: Arc::default(), ..PlanParameters::clone(&parameters.plan) };
     let trial = ExecutionParameters { constants: Arc::new(constants), ..(*parameters.with_plan(plan)).clone() };
     let completed = FetchedField::new(&Arc::new(trial), field)?.complete()?;
@@ -361,15 +359,10 @@ fn handle_failures(
     })
 }
 
-/// The errors that the error handler of the operation makes of a failure. If that handler fails or panics,
-/// the simple one handles its failure instead.
+/// The errors that the handler of the operation makes of a failure.
 fn handle_failure(failure: &Error, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
     let environment = DataFetchingEnvironment::of_failure(parameters)?;
-    let handler = &parameters.constants.exception_handler;
-    let handled = guard_error_handling("The exception handler", || handler.handle(failure, &environment));
-    handled
-        .and_then(|handled| handled)
-        .or_else(|failure| SimpleDataFetcherExceptionHandler.handle(&failure, &environment))
+    Ok(parameters.constants.error_handler.handle(failure, &environment))
 }
 
 /// Adds the failure to the errors of the response, with the path and location of the field. Gives it
