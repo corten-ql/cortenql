@@ -64,7 +64,7 @@ async fn defaults_are_filled_in_for_input_objects_but_not_for_null() {
     {
         let module = with_inner().field_with::<custom_query::Outer, _>(
             move || Requirements::query(selection),
-            |ctx| async move { ctx.query_value().await?.inner_or_throw() },
+            |ctx| async move { ctx.query_value().await?.try_inner() },
         );
         assert_eq!(json!({ "outer": expected }), data(module, "{ outer }").await, "{selection}");
     }
@@ -78,7 +78,7 @@ async fn defaults_of_arguments_are_filled_in_and_passed_on() {
         assert_eq!(json!({ "outer": expected }), data(reading, query).await, "{query}");
         let passing_on = with_inner().field_with::<custom_query::Outer, _>(
             || Requirements::query("inner(inp: $var)").with_variable(Variable::from_argument("var", "arg")),
-            |ctx| async move { ctx.query_value().await?.inner_or_throw() },
+            |ctx| async move { ctx.query_value().await?.try_inner() },
         );
         assert_eq!(json!({ "outer": expected }), data(passing_on, query).await, "{query}");
     }
@@ -99,7 +99,7 @@ async fn one_of_inputs_from_variables_providers() {
                     });
                     Requirements::query("choose(choice: $choice)").with_variables_provider(provider)
                 },
-                |ctx| async move { ctx.query_value().await?.choose_or_throw() },
+                |ctx| async move { ctx.query_value().await?.try_choose() },
             )
     };
     let valid = choosing(|choice| choice.text("hello".to_owned()));
@@ -127,7 +127,7 @@ async fn children_read_the_parent_of_each_field() {
         .field_with::<child::ParentName, _>(
             || Requirements::object("parent { name }"),
             |ctx| async move {
-                let parent = ctx.object_value().await?.parent_or_throw()?;
+                let parent = ctx.object_value().await?.try_parent()?;
                 parent.unwrap().name()
             },
         );
@@ -165,7 +165,7 @@ async fn variables_of_queries_that_were_not_supplied() {
     let module = with_greeting().field::<custom_query::QueriedGreeting, _>(|ctx| async move {
         let query = "query ($name: String, $mark: String) { greeting(name: $name, mark: $mark) }";
         let query: CustomQuery = ctx.query(query, Variables::new().with("mark", "!".to_owned())).await?;
-        query.greeting_or_throw()
+        query.try_greeting()
     });
     assert_eq!(json!({ "queriedGreeting": "Hello, you!" }), data(module, "{ queriedGreeting }").await);
 }
@@ -188,10 +188,10 @@ async fn subqueries_of_the_items_of_a_batch() {
     let values = |contexts: Vec<FieldContext<item::Value>>| async move {
         let count = contexts.len();
         let value = |ctx: FieldContext<item::Value>| async move {
-            let mode = ctx.object_value().await?.mode_or_throw()?;
+            let mode = ctx.object_value().await?.try_mode()?;
             let variables = Variables::new().with("name", mode.trim_start_matches("recover ").to_owned());
             let query: CustomQuery = ctx.query("query ($name: String!) { greeting(name: $name) }", variables).await?;
-            let name = match query.greeting_or_throw() {
+            let name = match query.try_greeting() {
                 Err(_) if mode.starts_with("recover") => Some("recovered".to_owned()),
                 other => other?,
             };

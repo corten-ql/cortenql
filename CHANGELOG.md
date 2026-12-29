@@ -19,6 +19,7 @@
   | `error.class_name()` | `error.type_name()` |
   | the modules `cortenql_errors::throwable`, `exceptions`, `unset_field_exception` | `error`, `types`, `unset_field` |
 
+- The strict getters of generated types begin with `try_` and no longer end in `_or_throw`, because nothing is thrown in Rust: `film.title_or_throw()` is `film.try_title()`, and `get_or_throw`, `get_alias_or_throw` and `read_or_throw` are `try_get`, `try_get_alias` and `try_read`. They return what they did. **Breaking**, and the compiler finds each place.
 - A function with `#[resolver]` is the only way to write a resolver. The traits `FieldResolver`, `BatchFieldResolver`, `NodeResolver`, `BatchNodeResolver` and `SubscriptionResolver` are gone, and so are the methods `with_field`, `with_batch_field`, `with_node`, `with_batch_node` and `with_subscription` of `Resolvers`. **Breaking** if a module implements one of the traits itself: write a function with `#[resolver]` for each field or type. Functions with `#[resolver]` stay as they are.
 - An argument of a connection field that is called like a function of `ConnectionArguments`, such as `validate` or `paging`, gets a getter with an underscore, `validate_()`. Before, the getter took the place of the function: `ctx.arguments().validate()?` read the argument and did not check the page. **Breaking** if a module reads such an argument: add the underscore.
 - `to_offset_limit` and `to_offset_limit_with_total` fail if the default page size is not positive, as `from_list` does. Before, they gave a limit of zero or less.

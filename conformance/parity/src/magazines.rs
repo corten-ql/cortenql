@@ -73,30 +73,30 @@ async fn magazine_node(ctx: NodeContext<Magazine>) -> NodeResult<Magazine> {
 #[resolver(object = "title issue")]
 async fn magazine_headline(ctx: FieldContext<magazine::Headline>) -> FieldResult<magazine::Headline> {
     let it = ctx.object_value().await?;
-    Ok(Some(format!("{} #{}", it.title_or_throw()?, it.issue_or_throw()?.show())))
+    Ok(Some(format!("{} #{}", it.try_title()?, it.try_issue()?.show())))
 }
 
 #[resolver(object = "issue")]
 async fn magazine_sponsor(ctx: FieldContext<magazine::Sponsor>) -> FieldResult<magazine::Sponsor> {
-    author_ref(&ctx, ctx.object_value().await?.issue_or_throw()?.unwrap() + 2).map(Some)
+    author_ref(&ctx, ctx.object_value().await?.try_issue()?.unwrap() + 2).map(Some)
 }
 
 #[resolver(object = "cover { size artist { name } caption(lang: \"de\") }")]
 async fn magazine_cover_line(ctx: FieldContext<magazine::CoverLine>) -> FieldResult<magazine::CoverLine> {
-    let Some(it) = ctx.object_value().await?.cover_or_throw()? else { return Ok(None) };
-    let name = it.artist_or_throw()?.map(|it| it.name_or_throw()).transpose()?.flatten();
-    Ok(Some(format!("{} {} {}", it.size_or_throw()?.show(), name.show(), it.caption_or_throw()?.show())))
+    let Some(it) = ctx.object_value().await?.try_cover()? else { return Ok(None) };
+    let name = it.try_artist()?.map(|it| it.try_name()).transpose()?.flatten();
+    Ok(Some(format!("{} {} {}", it.try_size()?.show(), name.show(), it.try_caption()?.show())))
 }
 
 #[resolver(object = "color")]
 async fn cover_caption(ctx: FieldContext<cover::Caption>) -> FieldResult<cover::Caption> {
-    Ok(Some(format!("{}:{}", ctx.arguments().lang()?.show(), ctx.object_value().await?.color_or_throw()?.show())))
+    Ok(Some(format!("{}:{}", ctx.arguments().lang()?.show(), ctx.object_value().await?.try_color()?.show())))
 }
 
 #[resolver(object = "title words")]
 async fn article_teaser(ctx: FieldContext<article::Teaser>) -> FieldResult<article::Teaser> {
     let it = ctx.object_value().await?;
-    Ok(Some(format!("{} ({})", it.title_or_throw()?, it.words_or_throw()?.show())))
+    Ok(Some(format!("{} ({})", it.try_title()?, it.try_words()?.show())))
 }
 
 #[resolver]
@@ -146,16 +146,16 @@ async fn pamphlet_node(contexts: BatchNodeContext<Pamphlet>) -> BatchNodeResult<
 #[resolver(object = "folds topic")]
 async fn pamphlet_slogan(ctx: FieldContext<pamphlet::Slogan>) -> FieldResult<pamphlet::Slogan> {
     let it = ctx.object_value().await?;
-    Ok(Some(format!("{}x{}", it.topic_or_throw()?.show(), it.folds_or_throw()?.show())))
+    Ok(Some(format!("{}x{}", it.try_topic()?.show(), it.try_folds()?.show())))
 }
 
 #[resolver(object = "favorite { __typename id title ... on Book { price } ... on Magazine { issue } }")]
 async fn author_favorite_title(ctx: FieldContext<author::FavoriteTitle>) -> FieldResult<author::FavoriteTitle> {
-    Ok(Some(match ctx.object_value().await?.favorite_or_throw()? {
+    Ok(Some(match ctx.object_value().await?.try_favorite()? {
         Some(Titled::Book(it)) => {
-            format!("book {} {}", it.title_or_throw()?, it.price_or_throw()?.unwrap_or(0.0) >= 2.0)
+            format!("book {} {}", it.try_title()?, it.try_price()?.unwrap_or(0.0) >= 2.0)
         }
-        Some(Titled::Magazine(it)) => format!("magazine {} {}", it.title_or_throw()?, it.issue_or_throw()?.show()),
+        Some(Titled::Magazine(it)) => format!("magazine {} {}", it.try_title()?, it.try_issue()?.show()),
         None => "nothing".into(),
         _ => "other".into(),
     }))

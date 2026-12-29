@@ -264,7 +264,7 @@ impl<T: NodeOutput> OutputValue for GlobalID<T> {
 /// # }
 /// #[resolver(object = "id")]
 /// async fn cast_data(ctx: FieldContext<film::CastData>, cast: &Cast) -> FieldResult<film::CastData> {
-///     let id = ctx.object_value().await?.id_or_throw()?;
+///     let id = ctx.object_value().await?.try_id()?;
 ///     let character_ids = cast.characters_of(id.internal_id());
 ///     Ok(Some(BackingData::new(FilmCastData { character_ids })))
 /// }

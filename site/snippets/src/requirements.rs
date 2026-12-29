@@ -24,10 +24,10 @@ async fn country(_: FieldContext<author::Country>) -> FieldResult<author::Countr
 )]
 async fn label(ctx: FieldContext<book::Label>) -> FieldResult<book::Label> {
     let book = ctx.object_value().await?;
-    let author = book.author_or_throw()?;
-    let label = format!("{} by {}", book.title_or_throw()?, author.name_or_throw()?);
+    let author = book.try_author()?;
+    let label = format!("{} by {}", book.try_title()?, author.try_name()?);
     if ctx.arguments().with_country()? {
-        return Ok(format!("{label} ({})", author.country_or_throw()?));
+        return Ok(format!("{label} ({})", author.try_country()?));
     }
     Ok(label)
 }

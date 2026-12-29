@@ -150,7 +150,7 @@ fn aliases_do_not_hide_which_field_it_is() {
     let EngineObjectRef::Data(data) = film.base().engine_object() else { panic!("is a reference") };
     assert_eq!(None, data.as_sync().unwrap().get_field("title", &JsonMap::new(), "title").unwrap());
     // Nor does a resolver that reads the title.
-    assert_error("the selection with this name is another field", film.title_or_throw());
+    assert_error("the selection with this name is another field", film.try_title());
 }
 
 /// A copy of an object can use an alias of a client for another field.

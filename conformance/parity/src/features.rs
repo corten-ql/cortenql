@@ -10,14 +10,14 @@ pub(crate) fn part(ctx: &Context, n: i32) -> Result<Part> {
 #[resolver(object = "name weight")]
 async fn feature_heading(ctx: FieldContext<feature::Heading>) -> FieldResult<feature::Heading> {
     let it = ctx.object_value().await?;
-    Ok(Some(format!("{}={}", it.name_or_throw()?, it.weight_or_throw()?.show())))
+    Ok(Some(format!("{}={}", it.try_name()?, it.try_weight()?.show())))
 }
 
 #[resolver(object = "size inner { size }")]
 async fn part_big(ctx: FieldContext<part::Big>) -> FieldResult<part::Big> {
     let it = ctx.object_value().await?;
-    let inner = it.inner_or_throw()?.map(|it| it.size_or_throw()).transpose()?.flatten();
-    Ok(Some(it.size_or_throw()?.unwrap() + inner.unwrap_or(0) > 20))
+    let inner = it.try_inner()?.map(|it| it.try_size()).transpose()?.flatten();
+    Ok(Some(it.try_size()?.unwrap() + inner.unwrap_or(0) > 20))
 }
 
 #[resolver]

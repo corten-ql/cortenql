@@ -43,11 +43,11 @@ async fn add_review_and_average(
     let add = "mutation ($input: ReviewInput!) { addReview(input: $input) { isbn } }";
     let added: Mutation = ctx.mutation(add, Variables::new().with("input", input)).await?;
     // Reads the result, so that a failure of `addReview` also fails this field.
-    added.add_review_or_throw()?;
+    added.try_add_review()?;
 
     let average = "query ($isbn: String!) { averageStars(isbn: $isbn) }";
     let result: Query = ctx.query(average, Variables::new().with("isbn", isbn)).await?;
-    result.average_stars_or_throw()
+    result.try_average_stars()
 }
 // ANCHOR_END: nested
 

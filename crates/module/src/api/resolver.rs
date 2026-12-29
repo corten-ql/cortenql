@@ -87,7 +87,7 @@ pub trait SelectiveNode: ResolverNode {}
 ///     variables(anonymous = argument("anonymous")),
 /// )]
 /// # async fn reviews(ctx: FieldContext<user::Reviews>) -> FieldResult<user::Reviews> {
-/// #     ctx.object_value().await?.verified_reviews_or_throw()
+/// #     ctx.object_value().await?.try_verified_reviews()
 /// # }
 /// # fn main() {}
 /// ```
@@ -133,7 +133,7 @@ impl Variable {
 ///     provider = dashboard_variables,
 /// )]
 /// async fn dashboard_posts(ctx: FieldContext<query::DashboardPosts>) -> FieldResult<query::DashboardPosts> {
-///     ctx.query_value().await?.posts_or_throw()
+///     ctx.query_value().await?.try_posts()
 /// }
 ///
 /// async fn dashboard_variables(ctx: VariablesContext<QueryDashboardPostsArguments>) -> Result<Variables> {
@@ -189,7 +189,7 @@ impl<A> VariablesProvider<A> {
 /// #[resolver(object = "firstname lastname")]
 /// async fn full_name(ctx: FieldContext<user::FullName>) -> FieldResult<user::FullName> {
 ///     let user = ctx.object_value().await?;
-///     Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
+///     Ok(format!("{} {}", user.try_firstname()?, user.try_lastname()?))
 /// }
 /// # fn main() {}
 /// ```
@@ -346,7 +346,7 @@ pub type NodeResults<T> = IndexMap<NodeContext<T>, NodeResult<T>>;
 ///     database: &Database,
 /// ) -> BatchFieldResult<author::PostCount> {
 ///     let authors = contexts.object_values().await?;
-///     let ids = authors.iter().map(|author| author.id_or_throw()).collect::<Result<Vec<_>>>()?;
+///     let ids = authors.iter().map(|author| author.try_id()).collect::<Result<Vec<_>>>()?;
 ///     let counts = database.count_posts(&ids).await?;
 ///     contexts.resolve_with(ids, |_, id| Ok(counts.get(&id).copied().unwrap_or(0)))
 /// }

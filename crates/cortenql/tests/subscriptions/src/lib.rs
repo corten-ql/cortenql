@@ -44,7 +44,7 @@ async fn book_read(ctx: SubscriptionContext<subscription::BookRead>) -> Subscrip
 
 async fn measure(ctx: &ResolverContext) -> Result<i32> {
     let result: schema::Query = ctx.query("{ book(id: \"1\") { titleLength } }", Variables::new()).await?;
-    result.book_or_throw()?.unwrap().title_length_or_throw()
+    result.try_book()?.unwrap().try_title_length()
 }
 #[resolver]
 async fn measured(ctx: SubscriptionContext<subscription::Measured>) -> SubscriptionResult<subscription::Measured> {
@@ -77,5 +77,5 @@ async fn book_node(ctx: NodeContext<Book>, loads: &Loads) -> NodeResult<Book> {
 }
 #[resolver(object = "title")]
 async fn title_length(ctx: FieldContext<book::TitleLength>) -> FieldResult<book::TitleLength> {
-    Ok(ctx.object_value().await?.title_or_throw()?.len() as i32)
+    Ok(ctx.object_value().await?.try_title()?.len() as i32)
 }

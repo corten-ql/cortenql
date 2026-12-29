@@ -39,7 +39,7 @@ async fn fields_of_the_object_and_of_the_query_type() {
             let film = ctx.object_value().await?;
             let found = ctx.query_value().await?.search()?.unwrap_or_default();
             let kind = film.get_alias(film::Type, "kind")?.unwrap();
-            Ok(Some(format!("{} is a {kind} and not one of {}", film.title_or_throw()?, found.len())))
+            Ok(Some(format!("{} is a {kind} and not one of {}", film.try_title()?, found.len())))
         },
     );
     assert_eq!(json!("A is a film and not one of 2"), summary(module).await);
@@ -66,7 +66,7 @@ async fn soft_getters_give_none_for_failed_fields() {
                 || Requirements::object("characters { name }"),
                 move |ctx| async move {
                     let film = ctx.object_value().await?;
-                    let characters = if is_strict { film.characters_or_throw()? } else { film.characters()? };
+                    let characters = if is_strict { film.try_characters()? } else { film.characters()? };
                     Ok(Some(format!("{}", characters.is_none())))
                 },
             )
@@ -85,7 +85,7 @@ async fn getters_fail_for_fields_that_another_resolver_left_out() {
             || Requirements::object("episode"),
             move |ctx| async move {
                 let film = ctx.object_value().await?;
-                let episode = if is_strict { film.episode_or_throw()? } else { film.episode()? };
+                let episode = if is_strict { film.try_episode()? } else { film.episode()? };
                 Ok(Some(format!("{}", episode.is_none())))
             },
         );
@@ -278,7 +278,7 @@ async fn named_fragments_of_the_module() {
             .with_named_fragments("fragment Basics on Film { title ...Kind } fragment Kind on Film { type }")
             .field_with::<film::Summary, _>(requires, |ctx| async move {
                 let film = ctx.object_value().await?;
-                Ok(Some(format!("{} {}", film.title_or_throw()?, film.type_or_throw()?.unwrap())))
+                Ok(Some(format!("{} {}", film.try_title()?, film.try_type()?.unwrap())))
             });
         assert_eq!(json!("A film"), summary(module).await);
     }

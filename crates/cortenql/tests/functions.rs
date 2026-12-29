@@ -67,12 +67,12 @@ async fn author_node<'a>(ctx: NodeContext<Author>, names: &'a dyn Names) -> Node
 )]
 async fn label(ctx: FieldContext<book::Label>, _: Arc<Titles>, names: Arc<dyn Names>) -> FieldResult<book::Label> {
     let book = ctx.object_value().await?;
-    let (title, author) = (book.title_or_throw()?, book.author_or_throw()?.name_or_throw()?);
+    let (title, author) = (book.try_title()?, book.try_author()?.try_name()?);
     assert_eq!(names.author(), author);
     if ctx.arguments().loud()? {
         return Ok(format!("{title}, {author}!").to_uppercase());
     }
-    let featured = ctx.query_value().await?.featured_or_throw()?.title_or_throw()?;
+    let featured = ctx.query_value().await?.try_featured()?.try_title()?;
     Ok(format!("{title}, {author}, like {featured}"))
 }
 async fn quiet(ctx: VariablesContext<BookLabelArguments>) -> Result<Variables> {

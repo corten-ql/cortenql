@@ -29,7 +29,7 @@ async fn a_query_with_variables() {
         let variables = Variables::new().with("id", ctx.global_id_for::<Film>("7"));
         let query = "query ($id: ID!) { film(id: $id) { ...F } } fragment F on Film { title }";
         let query: Query = ctx.query(query, variables).await?;
-        query.film()?.map(|film| film.title_or_throw()).transpose()
+        query.film()?.map(|film| film.try_title()).transpose()
     });
     assert_eq!(json!({ "film": { "summary": "7" } }), data(module, &summary()).await);
 }
@@ -42,7 +42,7 @@ async fn variables_have_the_default_values_of_the_query() {
             let variables = id.into_iter().map(|id| ctx.global_id_for::<Film>(id));
             let variables = variables.fold(Variables::new(), |variables, id| variables.with("id", id));
             let query: Query = ctx.query(&query, variables).await?;
-            query.film()?.map(|film| film.title_or_throw()).transpose()
+            query.film()?.map(|film| film.try_title()).transpose()
         });
         data(module, &summary()).await
     };
@@ -104,7 +104,7 @@ async fn fields_without_an_operation_can_use_variables() {
     let module = with_summary(|ctx| async move {
         let variables = Variables::new().with("id", ctx.global_id_for::<Film>("7"));
         let query: Query = ctx.query("film(id: $id) { title }", variables).await?;
-        query.film()?.map(|film| film.title_or_throw()).transpose()
+        query.film()?.map(|film| film.try_title()).transpose()
     });
     assert_eq!(json!({ "film": { "summary": "7" } }), data(module, &summary()).await);
 }
@@ -114,7 +114,7 @@ async fn named_fragments_can_be_used_in_queries() {
     let module = with_summary(|ctx| async move {
         let variables = Variables::new().with("id", ctx.global_id_for::<Film>("8"));
         let query: Query = ctx.query("query ($id: ID!) { film(id: $id) { ...Title } }", variables).await?;
-        query.film()?.map(|film| film.title_or_throw()).transpose()
+        query.film()?.map(|film| film.try_title()).transpose()
     });
     let module = module.with_named_fragments("fragment Title on Film { title }");
     assert_eq!(json!({ "film": { "summary": "8" } }), data(module, &summary()).await);
@@ -143,7 +143,7 @@ async fn failures_within_a_query_are_failures_of_its_fields() {
     let module = with_summary(|ctx| async move {
         let query: Query = ctx.query("{ heroes { name } echo { int } }", Variables::new()).await?;
         assert!(query.echo()?.is_none());
-        let error = query.echo_or_throw().err().unwrap();
+        let error = query.try_echo().err().unwrap();
         Ok(Some(error.to_string()))
     });
     let module = module
@@ -233,7 +233,7 @@ async fn an_object_of_a_query_can_be_the_answer() {
         let module = module()
             .field::<query::Film, _>(move |ctx| async move {
                 let result: Query = ctx.query(query, Variables::new()).await?;
-                let film = result.statistics()?.map(|statistics| statistics.latest_film_or_throw()).transpose()?;
+                let film = result.statistics()?.map(|statistics| statistics.try_latest_film()).transpose()?;
                 film.flatten().map(change).transpose()
             })
             .field::<statistics::LatestFilm, _>(|ctx| async move {

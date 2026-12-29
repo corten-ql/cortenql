@@ -25,8 +25,8 @@ async fn title(ctx: FieldContext<query::Title>) -> FieldResult<query::Title> {
 #[resolver(object = "first last @skip(if: $short)", variables(short = argument("short")))]
 async fn greeting(ctx: FieldContext<person::Greeting>, hello: &Hello) -> FieldResult<person::Greeting> {
     let person = ctx.object_value().await?;
-    let first = person.first_or_throw()?;
-    let name = if ctx.arguments().short()? { first } else { format!("{first} {}", person.last_or_throw()?) };
+    let first = person.try_first()?;
+    let name = if ctx.arguments().short()? { first } else { format!("{first} {}", person.try_last()?) };
     Ok(format!("{}, {name}", hello.0))
 }
 
@@ -41,8 +41,8 @@ const NAMES: &str = "fragment Names on Person { first last }";
     variables(who = object_field("last"), rank = query_field("person.first")),
 )]
 async fn label(ctx: FieldContext<person::Label>, hello: &Hello) -> FieldResult<person::Label> {
-    let first = ctx.object_value().await?.first_or_throw()?;
-    Ok(format!("{}, {first} and {}", hello.0, ctx.query_value().await?.title_or_throw()?))
+    let first = ctx.object_value().await?.try_first()?;
+    Ok(format!("{}, {first} and {}", hello.0, ctx.query_value().await?.try_title()?))
 }
 
 /// Has a variable that a function computes, next to one from an argument.
@@ -53,8 +53,8 @@ async fn label(ctx: FieldContext<person::Label>, hello: &Hello) -> FieldResult<p
     provider = card_variables,
 )]
 async fn card(ctx: FieldContext<person::Card>) -> FieldResult<person::Card> {
-    let title = ctx.query_value().await?.title_or_throw()?;
-    Ok(if ctx.arguments().formal()? { title + " " + &ctx.object_value().await?.last_or_throw()? } else { title })
+    let title = ctx.query_value().await?.try_title()?;
+    Ok(if ctx.arguments().formal()? { title + " " + &ctx.object_value().await?.try_last()? } else { title })
 }
 async fn card_variables(ctx: VariablesContext<PersonCardArguments>) -> Result<Variables> {
     let who = if ctx.arguments().formal()? { "L." } else { "Luke" };

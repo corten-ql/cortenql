@@ -67,8 +67,8 @@ fn huge_pages_do_not_overflow() {
         let connection = connection.from_list(&arguments.build().unwrap(), vec!["a", "b", "c"], 20, film);
         let connection = connection.build().unwrap();
         let edges = connection.edges().unwrap().unwrap();
-        let title = |edge: Option<FilmEdge>| edge.unwrap().node().unwrap().unwrap().title_or_throw().unwrap();
-        let has_next = connection.page_info_or_throw().unwrap().has_next_page_or_throw().unwrap();
+        let title = |edge: Option<FilmEdge>| edge.unwrap().node().unwrap().unwrap().try_title().unwrap();
+        let has_next = connection.try_page_info().unwrap().try_has_next_page().unwrap();
         (edges.into_iter().map(title).collect::<String>(), has_next)
     };
     assert_eq!(("abc".to_owned(), false), titles(arguments().first(i32::MAX)));
@@ -84,7 +84,7 @@ fn slices_have_at_most_the_limit() {
     let limit = OffsetLimit { offset: 3, limit: 2 };
     let connection = FilmConnection::builder(&context()).from_slice_at(limit, ["a", "b", "c"], true, film);
     let connection = connection.build().unwrap();
-    let cursors = connection.edges().unwrap().unwrap().into_iter().map(|edge| edge.unwrap().cursor_or_throw().unwrap());
+    let cursors = connection.edges().unwrap().unwrap().into_iter().map(|edge| edge.unwrap().try_cursor().unwrap());
     assert_eq!([cursor(3), cursor(4)], cursors.collect::<Vec<_>>()[..]);
     let negative = OffsetLimit { offset: -2, limit: 2 };
     let connection = FilmConnection::builder(&context()).from_slice_at(negative, ["a"], true, film);
@@ -97,9 +97,9 @@ fn a_page_without_visible_items_leads_to_the_next_one() {
         let visible = |title: &str| if title == "hidden" { Ok(None) } else { film(title) };
         let connection = FilmConnection::builder(&context());
         let connection = connection.from_list(&arguments.build().unwrap(), items.to_vec(), 2, visible).build().unwrap();
-        let info = connection.page_info_or_throw().unwrap();
+        let info = connection.try_page_info().unwrap();
         let cursors = [info.start_cursor().unwrap(), info.end_cursor().unwrap()];
-        let more = (info.has_previous_page_or_throw().unwrap(), info.has_next_page_or_throw().unwrap());
+        let more = (info.try_has_previous_page().unwrap(), info.try_has_next_page().unwrap());
         (connection.edges().unwrap().unwrap().len(), cursors, more)
     };
     let items = ["a", "b", "hidden", "hidden", "c"];

@@ -85,8 +85,8 @@ async fn book_summary(ctx: FieldContext<book::Summary>) -> FieldResult<book::Sum
     let length = ctx.arguments().length()?;
     log(&ctx, format!("Book.summary {}", length.show()));
     let book = ctx.object_value().await?;
-    let name = book.author_or_throw()?.map(|it| it.display_name_or_throw()).transpose()?;
-    let text = format!("{} by {}", book.title_or_throw()?, name.show());
+    let name = book.try_author()?.map(|it| it.try_display_name()).transpose()?;
+    let text = format!("{} by {}", book.try_title()?, name.show());
     Ok(Some(match length {
         Some(length) if length < 0 => {
             return argument(format!("Requested character count {length} is less than zero."))
@@ -99,11 +99,11 @@ async fn book_summary(ctx: FieldContext<book::Summary>) -> FieldResult<book::Sum
 #[resolver(object = "id", query = "guarded(level: 1)")]
 async fn book_stock(contexts: BatchFieldContext<book::Stock>) -> BatchFieldResult<book::Stock> {
     one_by_one(contexts, |ctx| async move {
-        let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
+        let n = number(ctx.object_value().await?.try_id()?.internal_id());
         match n {
             2 => state("no stock for b2"),
             n if n % 4 == 0 => Ok(None),
-            n => Ok(Some(n + ctx.query_value().await?.guarded_or_throw()?.unwrap().len() as i32)),
+            n => Ok(Some(n + ctx.query_value().await?.try_guarded()?.unwrap().len() as i32)),
         }
     })
     .await
@@ -111,7 +111,7 @@ async fn book_stock(contexts: BatchFieldContext<book::Stock>) -> BatchFieldResul
 
 #[resolver(object = "id")]
 async fn book_reviews(ctx: FieldContext<book::Reviews>) -> FieldResult<book::Reviews> {
-    let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
+    let n = number(ctx.object_value().await?.try_id()?.internal_id());
     let min = ctx.arguments().min()?;
     log(&ctx, format!("Book.reviews b{n} {}", min.show()));
     (1..=n % 5).filter(|it| *it >= min.unwrap_or(0)).map(|it| review(&ctx, it)).collect()
@@ -119,7 +119,7 @@ async fn book_reviews(ctx: FieldContext<book::Reviews>) -> FieldResult<book::Rev
 
 #[resolver(object = "id")]
 async fn book_isbn(ctx: FieldContext<book::Isbn>) -> FieldResult<book::Isbn> {
-    let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
+    let n = number(ctx.object_value().await?.try_id()?.internal_id());
     if n % 5 == 0 {
         state(format!("no isbn for b{n}"))
     } else {
@@ -129,7 +129,7 @@ async fn book_isbn(ctx: FieldContext<book::Isbn>) -> FieldResult<book::Isbn> {
 
 #[resolver(object = "id")]
 async fn book_sequel(ctx: FieldContext<book::Sequel>) -> FieldResult<book::Sequel> {
-    let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
+    let n = number(ctx.object_value().await?.try_id()?.internal_id());
     if n % 2 == 0 {
         Ok(None)
     } else {
@@ -139,23 +139,23 @@ async fn book_sequel(ctx: FieldContext<book::Sequel>) -> FieldResult<book::Seque
 
 #[resolver(object = "id")]
 async fn book_co_author(ctx: FieldContext<book::CoAuthor>) -> FieldResult<book::CoAuthor> {
-    author_ref(&ctx, number(ctx.object_value().await?.id_or_throw()?.internal_id()) % 7 + 1)
+    author_ref(&ctx, number(ctx.object_value().await?.try_id()?.internal_id()) % 7 + 1)
 }
 
 #[resolver(object = "rating")]
 async fn review_score(ctx: FieldContext<review::Score>) -> FieldResult<review::Score> {
-    Ok(Some(ctx.object_value().await?.rating_or_throw()? as f64 * ctx.arguments().weight()?))
+    Ok(Some(ctx.object_value().await?.try_rating()? as f64 * ctx.arguments().weight()?))
 }
 
 #[resolver(object = "rating reviewer { name }")]
 async fn review_verdict(contexts: BatchFieldContext<review::Verdict>) -> BatchFieldResult<review::Verdict> {
     one_by_one(contexts, |ctx| async move {
         let review = ctx.object_value().await?;
-        let rating = review.rating_or_throw()?;
+        let rating = review.try_rating()?;
         if rating == 4 {
             return state("undecided");
         }
-        let name = review.reviewer_or_throw()?.map(|it| it.name_or_throw()).transpose()?.flatten();
+        let name = review.try_reviewer()?.map(|it| it.try_name()).transpose()?.flatten();
         Ok(format!("{rating} by {}", name.show()))
     })
     .await
@@ -220,7 +220,7 @@ async fn query_rate(ctx: FieldContext<query::Rate>) -> FieldResult<query::Rate> 
 
 #[resolver(object = "id")]
 async fn author_books(ctx: FieldContext<author::Books>) -> FieldResult<author::Books> {
-    let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
+    let n = number(ctx.object_value().await?.try_id()?.internal_id());
     let (wanted, limit) = (ctx.arguments().genre()?, ctx.arguments().limit()?);
     log(&ctx, format!("Author.books a{n} {} {limit}", wanted.show()));
     if limit < 0 {
@@ -235,12 +235,12 @@ async fn author_books(ctx: FieldContext<author::Books>) -> FieldResult<author::B
 async fn author_book_count(contexts: BatchFieldContext<author::BookCount>) -> BatchFieldResult<author::BookCount> {
     one_by_one(contexts, |ctx| async move {
         let author = ctx.object_value().await?;
-        let n = number(author.id_or_throw()?.internal_id());
+        let n = number(author.try_id()?.internal_id());
         log(&ctx, format!("Author.bookCount a{n}"));
         if n == 5 {
             state("cannot count a5")
         } else {
-            Ok(author.books_or_throw()?.unwrap().len() as i32)
+            Ok(author.try_books()?.unwrap().len() as i32)
         }
     })
     .await
@@ -248,21 +248,21 @@ async fn author_book_count(contexts: BatchFieldContext<author::BookCount>) -> Ba
 
 #[resolver(object = "books(limit: $n, genre: $g) { title }", variables(n = argument("n"), g = argument("genre")))]
 async fn author_book_titles(ctx: FieldContext<author::BookTitles>) -> FieldResult<author::BookTitles> {
-    let books = ctx.object_value().await?.books_or_throw()?;
-    let title = |book: Option<Book>| book.map(|book| book.title_or_throw()).transpose();
+    let books = ctx.object_value().await?.try_books()?;
+    let title = |book: Option<Book>| book.map(|book| book.try_title()).transpose();
     books.map(|books| books.into_iter().map(title).collect()).transpose()
 }
 
 #[resolver(object = "bookCount name")]
 async fn author_stats(ctx: FieldContext<author::Stats>) -> FieldResult<author::Stats> {
     let author = ctx.object_value().await?;
-    let word = author.name_or_throw()?.unwrap_or("-".into());
-    Ok(Some(BackingData::new(StatsData { books: author.book_count_or_throw()?, word })))
+    let word = author.try_name()?.unwrap_or("-".into());
+    Ok(Some(BackingData::new(StatsData { books: author.try_book_count()?, word })))
 }
 
 #[resolver(object = "stats")]
 async fn author_stat_line(ctx: FieldContext<author::StatLine>) -> FieldResult<author::StatLine> {
-    Ok(ctx.object_value().await?.stats_or_throw()?.map(|it| format!("{}: {}", it.word, it.books)))
+    Ok(ctx.object_value().await?.try_stats()?.map(|it| format!("{}: {}", it.word, it.books)))
 }
 
 #[resolver]

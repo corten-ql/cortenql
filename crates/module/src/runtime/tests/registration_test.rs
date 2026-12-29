@@ -82,7 +82,7 @@ mod summaries {
     #[resolver(object = "...Basics")]
     async fn summary(ctx: FieldContext<film::Summary>) -> FieldResult<film::Summary> {
         let film = ctx.object_value().await?;
-        Ok(Some(format!("{} {}", film.title_or_throw()?, film.type_or_throw()?.unwrap_or_default())))
+        Ok(Some(format!("{} {}", film.try_title()?, film.try_type()?.unwrap_or_default())))
     }
 }
 /// Uses a fragment of `summaries`, which it does not have.

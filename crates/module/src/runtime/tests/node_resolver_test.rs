@@ -40,7 +40,7 @@ async fn the_node_field_uses_the_resolver() {
 async fn a_reference_is_resolved_by_the_engine() {
     let module = with_film_nodes().field::<query::Film, _>(|ctx| async move {
         let film = ctx.node_ref(&ctx.arguments().id()?)?;
-        assert_eq!(ctx.arguments().id()?, film.id_or_throw()?);
+        assert_eq!(ctx.arguments().id()?, film.try_id()?);
         let error = film.title().unwrap_err();
         assert!(error.to_string().contains("only id can be accessed on an unresolved Node reference"), "{error}");
         Ok(Some(film))
