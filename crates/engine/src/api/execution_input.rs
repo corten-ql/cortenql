@@ -3,7 +3,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use serde_json::{Map, Value};
 
 /// A value that the service attaches to a request, available to resolvers through their context.
@@ -15,9 +15,7 @@ pub type RequestContext = Arc<dyn Any + Send + Sync>;
 pub struct ExecutionInput {
     operation_text: String,
     operation_name: Option<String>,
-    operation_id: String,
     variables: Map<String, Value>,
-    execution_id: String,
     request_context: Option<RequestContext>,
     partial_response: bool,
 }
@@ -25,18 +23,15 @@ pub struct ExecutionInput {
 impl ExecutionInput {
     /// The common case: an operation without variables, name or context.
     pub fn new(operation_text: impl Into<String>) -> Self {
-        let operation_text = operation_text.into();
         Self {
-            operation_id: generate_operation_id(&operation_text, None),
-            operation_text,
+            operation_text: operation_text.into(),
             operation_name: None,
             variables: Map::new(),
-            execution_id: generate_execution_id(),
             request_context: None,
             partial_response: false,
         }
     }
-    /// A builder, for inputs with variables, an operation name, ids or a request context.
+    /// A builder, for inputs with variables, an operation name or a request context.
     pub fn builder() -> Builder {
         Builder::default()
     }
@@ -48,17 +43,9 @@ impl ExecutionInput {
     pub fn operation_name(&self) -> Option<&str> {
         self.operation_name.as_deref()
     }
-    /// Identifies the operation in instrumentation.
-    pub fn operation_id(&self) -> &str {
-        &self.operation_id
-    }
     /// The values of the variables of the operation, before coercion.
     pub fn variables(&self) -> &Map<String, Value> {
         &self.variables
-    }
-    /// Identifies this execution.
-    pub fn execution_id(&self) -> &str {
-        &self.execution_id
     }
     /// The value that the service attached to the request, if any.
     pub fn request_context(&self) -> Option<&RequestContext> {
@@ -73,11 +60,7 @@ impl ExecutionInput {
 /// Leaves out the variables and the context, which may hold private data.
 impl fmt::Debug for ExecutionInput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ExecutionInput")
-            .field("operation_name", &self.operation_name)
-            .field("operation_id", &self.operation_id)
-            .field("execution_id", &self.execution_id)
-            .finish_non_exhaustive()
+        f.debug_struct("ExecutionInput").field("operation_name", &self.operation_name).finish_non_exhaustive()
     }
 }
 
@@ -86,9 +69,7 @@ impl fmt::Debug for ExecutionInput {
 pub struct Builder {
     operation_text: Option<String>,
     operation_name: Option<String>,
-    operation_id: Option<String>,
     variables: Map<String, Value>,
-    execution_id: Option<String>,
     request_context: Option<RequestContext>,
     partial_response: bool,
 }
@@ -103,19 +84,9 @@ impl Builder {
         self.operation_name = Some(operation_name.into());
         self
     }
-    /// Defaults to a hash of the text, plus the operation name if there is one.
-    pub fn operation_id(mut self, operation_id: impl Into<String>) -> Self {
-        self.operation_id = Some(operation_id.into());
-        self
-    }
     /// The values of the variables. Replaces any set earlier.
     pub fn variables(mut self, variables: Map<String, Value>) -> Self {
         self.variables = variables;
-        self
-    }
-    /// Defaults to a random UUID.
-    pub fn execution_id(mut self, execution_id: impl Into<String>) -> Self {
-        self.execution_id = Some(execution_id.into());
         self
     }
     /// A value for the request that resolvers can read from their context.
@@ -129,46 +100,17 @@ impl Builder {
         self.partial_response = partial_response;
         self
     }
-    /// Fails without an operation text, and with an
-    /// `IllegalArgumentException` if the operation id or the execution id is blank.
+    /// Fails without an operation text.
     pub fn build(self) -> Result<ExecutionInput, Throwable> {
         let Some(operation_text) = self.operation_text else {
             return Err(Throwable::message("operationText is required"));
         };
-        let operation_id =
-            self.operation_id.unwrap_or_else(|| generate_operation_id(&operation_text, self.operation_name.as_deref()));
-        let execution_id = self.execution_id.unwrap_or_else(generate_execution_id);
-        for (name, id) in [("operationId", &operation_id), ("executionId", &execution_id)] {
-            if id.trim().is_empty() {
-                return Err(IllegalArgumentException(format!("{name} cannot be blank")).into());
-            }
-        }
         Ok(ExecutionInput {
             operation_text,
             operation_name: self.operation_name,
-            operation_id,
             variables: self.variables,
-            execution_id,
             request_context: self.request_context,
             partial_response: self.partial_response,
         })
     }
-}
-
-/// The hash of the text in hexadecimal, followed by `-name` if there is an operation name.
-fn generate_operation_id(operation_text: &str, operation_name: Option<&str>) -> String {
-    // `String.hashCode()` in signed hexadecimal, so ids match those of the Kotlin version.
-    let hash =
-        operation_text.encode_utf16().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit)));
-    let sign = if hash < 0 { "-" } else { "" };
-    let hash = hash.unsigned_abs();
-    match operation_name {
-        Some(name) => format!("{sign}{hash:x}-{name}"),
-        None => format!("{sign}{hash:x}"),
-    }
-}
-
-/// A random UUID.
-fn generate_execution_id() -> String {
-    uuid::Uuid::new_v4().to_string()
 }

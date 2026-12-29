@@ -42,9 +42,7 @@ async fn the_engine_gets_the_input_as_it_is() {
     let input = ExecutionInput::builder()
         .operation_text("query Selected { test }")
         .operation_name("Selected")
-        .operation_id("operation-id")
         .variables(map(json!({"value": "value"})))
-        .execution_id("execution-id")
         .request_context(context.clone());
     let input = input.build().unwrap();
     let expected = data(json!({"test": "value"}));
@@ -58,8 +56,8 @@ async fn the_engine_gets_the_input_as_it_is() {
     assert_eq!([false, true], [inputs[0].1, inputs[1].1]);
     for (input, _) in &*inputs {
         assert_eq!("query Selected { test }", input.operation_text());
-        assert_eq!((Some("Selected"), "operation-id"), (input.operation_name(), input.operation_id()));
-        assert_eq!((&map(json!({"value": "value"})), "execution-id"), (input.variables(), input.execution_id()));
+        assert_eq!(Some("Selected"), input.operation_name());
+        assert_eq!(&map(json!({"value": "value"})), input.variables());
         assert!(Arc::ptr_eq(&context, input.request_context().unwrap()));
     }
 }
