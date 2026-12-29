@@ -1,4 +1,4 @@
-//! [`EngineRegistry`]: the engines of a service, one for each schema that clients can use.
+//! [`SchemaEngines`]: the engines of a service, one for each schema that clients can use.
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -13,15 +13,18 @@ use crate::schema_registry::{Lazy, SchemaNotFoundError, SchemaRegistry};
 /// Creates the engine for a schema.
 type CreateEngine = Box<dyn Fn(EngineSchema) -> Arc<dyn Engine> + Send + Sync>;
 
-/// One engine for each schema, created when it is first used.
-pub struct EngineRegistry {
+/// One engine for each schema that clients can use, created when it is first used.
+///
+/// An engine executes operations. It checks them against its own schema, so a client cannot use what this schema does
+/// not have.
+pub struct SchemaEngines {
     schemas: Arc<SchemaRegistry>,
     create_engine: CreateEngine,
     engines: IndexMap<SchemaId, Lazy<Arc<dyn Engine>>>,
     full_schema_engine: Lazy<Arc<dyn Engine>>,
 }
-impl EngineRegistry {
-    /// Creates a registry without engines. `create_engine` is called when the engine of a schema is first needed.
+impl SchemaEngines {
+    /// Starts without engines. `create_engine` is called when the engine of a schema is first needed.
     pub fn new(
         schemas: Arc<SchemaRegistry>,
         create_engine: impl Fn(EngineSchema) -> Arc<dyn Engine> + Send + Sync + 'static,
@@ -42,7 +45,7 @@ impl EngineRegistry {
     ///
     /// Fails with a [`SchemaNotFoundError`] if there is no such schema, and with the error of the schema if it
     /// can not be built. After a failure the next call tries again.
-    pub fn engine(&self, id: &SchemaId) -> Result<Arc<dyn Engine>, Error> {
+    pub fn for_schema(&self, id: &SchemaId) -> Result<Arc<dyn Engine>, Error> {
         let engine = self.engines.get(id).ok_or_else(|| SchemaNotFoundError(id.clone()))?;
         engine.get_or_create(|| {
             info!("Initializing engine for schema ID {id}");

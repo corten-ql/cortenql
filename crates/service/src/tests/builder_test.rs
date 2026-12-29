@@ -157,7 +157,7 @@ async fn each_engine_has_its_own_documents() {
     let builder =
         module.builder("extend type Query { visible: String @resolver  hidden: String @inaccessible @resolver }");
     let cortenql = builder.build().await.unwrap();
-    let engine = cortenql.engine_registry().full_schema_engine().unwrap();
+    let engine = cortenql.engines().full_schema_engine().unwrap();
     for _ in 0..2 {
         let result = engine.execute(ExecutionInput::new("{ hidden }"), false).await.unwrap();
         assert_eq!(data(json!({"hidden": "value"})), JsonValue::from(result.to_specification()));

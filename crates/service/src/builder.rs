@@ -21,8 +21,8 @@ use cortenql_engine::wiring::engine_factory::EngineFactory;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::cortenql::CortenQL;
-use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::{SchemaConfiguration, ScopeConfig};
+use crate::schema_engines::SchemaEngines;
 use crate::schema_registry::SchemaRegistry;
 
 /// Makes the resolvers of modules when the service is built, with what the app gives them.
@@ -276,7 +276,7 @@ impl CortenQLBuilder {
     /// The schema and the scopes that were set on this builder are not used, also not those of
     /// [`with_scopes`](Self::with_scopes). For other scopes, use [`build`](Self::build).
     pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Error> {
-        self.build_with(existing.engine_registry().schemas().clone()).await
+        self.build_with(existing.engines().schemas().clone()).await
     }
 
     /// Checks the modules against the full schema, and creates the service. Its engines are created when they are first
@@ -294,7 +294,7 @@ impl CortenQLBuilder {
         let dispatcher_registry = self.create_dispatcher_registry(&full_schema).map_err(to_build_error)?;
 
         let engine_factory = EngineFactory::new(full_schema, self.engine_configuration, dispatcher_registry);
-        let engines = EngineRegistry::new(schemas, move |schema| engine_factory.create(schema));
+        let engines = SchemaEngines::new(schemas, move |schema| engine_factory.create(schema));
         Ok(CortenQL::new(engines))
     }
 

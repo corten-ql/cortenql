@@ -17,9 +17,9 @@ use futures_util::stream::{self, BoxStream, StreamExt};
 
 use crate::api::execution_result::{ExecutionResult, OperationResult, StandardResult};
 use crate::builder::CortenQLBuilder;
-use crate::engine_registry::EngineRegistry;
 use crate::execution_result::{partial_result, standard_result};
 use crate::schema_configuration::scopes_of;
+use crate::schema_engines::SchemaEngines;
 use crate::schema_registry::SchemaNotFoundError;
 
 /// A service with its schemas and engines. Cheap to clone.
@@ -44,26 +44,26 @@ use crate::schema_registry::SchemaNotFoundError;
 /// ```
 #[derive(Clone)]
 pub struct CortenQL {
-    engine_registry: Arc<EngineRegistry>,
+    engines: Arc<SchemaEngines>,
 }
 impl CortenQL {
     /// A service over engines that already exist. Services normally use [`builder`](Self::builder) instead.
-    pub fn new(engine_registry: EngineRegistry) -> Self {
-        Self { engine_registry: Arc::new(engine_registry) }
+    pub fn new(engines: SchemaEngines) -> Self {
+        Self { engines: Arc::new(engines) }
     }
     /// Starts the settings of a new service. See [`CortenQLBuilder`].
     pub fn builder() -> CortenQLBuilder {
         CortenQLBuilder::default()
     }
     /// The engines and schemas of the service.
-    pub fn engine_registry(&self) -> &EngineRegistry {
-        &self.engine_registry
+    pub fn engines(&self) -> &SchemaEngines {
+        &self.engines
     }
     /// The schema that requests with this ID run against, as clients see it.
     ///
     /// Fails with a [`SchemaNotFoundError`] if there is no such schema.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
-        self.engine_registry.schemas().schema(id)
+        self.engines.schemas().schema(id)
     }
 
     /// Executes an operation against the schema `schema_id`.
@@ -106,7 +106,7 @@ impl CortenQL {
         execution_input: ExecutionInput,
         schema_id: &SchemaId,
     ) -> Result<OperationResult, Error> {
-        let engine = match self.engine_registry.engine(schema_id) {
+        let engine = match self.engines.for_schema(schema_id) {
             Ok(engine) => engine,
             Err(error) if error.is::<SchemaNotFoundError>() => {
                 return Ok(OperationResult::complete(schema_not_found(schema_id)));
@@ -161,7 +161,7 @@ impl CortenQL {
         id: &SchemaId,
     ) -> Result<BoxStream<'static, Result<ExecutionResult, Error>>, Error> {
         let only = |result| stream::once(ready(Ok(result))).boxed();
-        let engine = match self.engine_registry.engine(id) {
+        let engine = match self.engines.for_schema(id) {
             Ok(engine) => engine,
             Err(error) if error.is::<SchemaNotFoundError>() => {
                 return Ok(only(ExecutionResult::Standard(schema_not_found(id))));

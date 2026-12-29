@@ -105,15 +105,15 @@ fn each_schema_has_one_engine() {
     let schemas = Arc::new(schemas(&with_scopes(SCOPED, &["admin", "public"]).with_lazy_scopes()).unwrap());
     let created = Arc::new(AtomicUsize::new(0));
     let count = created.clone();
-    let engines = EngineRegistry::new(schemas.clone(), move |schema| {
+    let engines = SchemaEngines::new(schemas.clone(), move |schema| {
         count.fetch_add(1, SeqCst);
         Arc::new(FakeEngine { schema, execute: Arc::new(|_, _| unimplemented!()) })
     });
     assert_eq!(0, created.load(SeqCst));
     let ids = [SchemaId::Base, id("admin"), id("public")];
     for id in &ids {
-        let engine = engines.engine(id).unwrap();
-        assert!(Arc::ptr_eq(&engine, &engines.engine(id).unwrap()));
+        let engine = engines.for_schema(id).unwrap();
+        assert!(Arc::ptr_eq(&engine, &engines.for_schema(id).unwrap()));
         assert_eq!(&schemas.schema(id).unwrap(), engine.schema());
     }
     let full = engines.full_schema_engine().unwrap();
@@ -122,5 +122,5 @@ fn each_schema_has_one_engine() {
     assert_eq!(ids.len() + 1, created.load(SeqCst));
 
     let missing = SchemaId::scoped("nonexistent", ["test"]).unwrap();
-    assert!(engines.engine(&missing).err().unwrap().is::<SchemaNotFoundError>());
+    assert!(engines.for_schema(&missing).err().unwrap().is::<SchemaNotFoundError>());
 }

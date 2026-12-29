@@ -30,8 +30,8 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::builder::CortenQLBuilder;
 use crate::cortenql::CortenQL;
-use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::SchemaConfiguration;
+use crate::schema_engines::SchemaEngines;
 use crate::schema_registry::SchemaRegistry;
 
 type Outcome<T> = Result<T, Error>;
@@ -159,7 +159,7 @@ where
 {
     let execute: Execute = Arc::new(move |input, is_incremental| execute(input, is_incremental).boxed());
     let schemas = schemas(&SchemaConfiguration::from_sdl("extend type Query { test: String }")).unwrap();
-    CortenQL::new(EngineRegistry::new(Arc::new(schemas), move |schema| {
+    CortenQL::new(SchemaEngines::new(Arc::new(schemas), move |schema| {
         Arc::new(FakeEngine { schema, execute: execute.clone() })
     }))
 }

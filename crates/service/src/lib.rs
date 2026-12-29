@@ -37,10 +37,10 @@
 pub mod api;
 pub mod builder;
 pub mod cortenql;
-pub mod engine_registry;
 mod execution_result;
 pub mod graphiql_html;
 pub mod schema_configuration;
+pub mod schema_engines;
 pub mod schema_registry;
 
 #[cfg(test)]
