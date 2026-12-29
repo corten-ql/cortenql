@@ -15,7 +15,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{OperationType, Type};
 use apollo_compiler::schema::{EnumType, ExtendedType};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
-use cortenql_graphql::scalars::{java_string, scalar_type, CoercingException, CoercionStage};
+use cortenql_graphql::scalars::{java_string, scalar_type, CoercionError, CoercionStage};
 use serde_json::Value as JsonValue;
 
 use crate::api::engine_value::EngineValue;
@@ -520,7 +520,7 @@ fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outco
     };
     let Some(json) = value.to_json() else {
         let message = format!("Can't serialize value of type '{name}'");
-        return Err(CoercingException { stage: CoercionStage::Serialize, message }.into());
+        return Err(CoercionError { stage: CoercionStage::Serialize, message }.into());
     };
     let RequestState { scoped_schema, active_schema, .. } = &*parameters.request;
     match active_schema.schema().types.get(name) {
@@ -550,7 +550,7 @@ fn complete_enum(definition: &EnumType, value: JsonValue) -> Outcome<JsonValue> 
         other => {
             let (name, value) = (&definition.name, java_string(other));
             let message = format!("Invalid input for enum '{name}'. Unknown value '{value}'");
-            Err(CoercingException { stage: CoercionStage::Serialize, message }.into())
+            Err(CoercionError { stage: CoercionStage::Serialize, message }.into())
         }
     }
 }

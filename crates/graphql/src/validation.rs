@@ -22,7 +22,7 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::parser::SourceSpan;
 use apollo_compiler::schema::{ExtendedType, FieldDefinition, InputObjectType};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::Map;
 
 use crate::graphql_schema::GraphQLSchema;
@@ -1380,7 +1380,7 @@ fn is_valid_literal(schema: &GraphQLSchema, value: &Value, ty: &Type, failure: &
         return true;
     }
     let name = ty.inner_named_type();
-    let coerced: Result<_, Throwable> = match schema.types.get(name) {
+    let coerced: Result<_, Error> = match schema.types.get(name) {
         Some(ExtendedType::Scalar(_)) => scalar_type(name).parse_literal(value, &Map::new()),
         Some(ExtendedType::Enum(definition)) => parse_enum_literal(definition, value),
         Some(ExtendedType::InputObject(object)) => return is_valid_object(schema, value, object, failure),

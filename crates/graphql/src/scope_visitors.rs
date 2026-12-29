@@ -9,7 +9,7 @@ use std::rc::Rc;
 use apollo_compiler::ast::InputValueDefinition;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::graphql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
@@ -47,10 +47,10 @@ pub struct VisitedType<'a> {
 /// An `Err` from either method stops the walk.
 pub trait SchemaVisitor {
     /// Called the first time the walk reaches a type, before the types it refers to.
-    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable>;
+    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Error>;
 
     /// Called once everything first reached through this type has been visited.
-    fn leave(&mut self, _visited: &VisitedType, _result: &mut SchemaTransformations) -> Result<(), Throwable> {
+    fn leave(&mut self, _visited: &VisitedType, _result: &mut SchemaTransformations) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -65,7 +65,7 @@ pub fn traverse(
     schema: &GraphQLSchema,
     result: &mut SchemaTransformations,
     visitors: &mut [&mut dyn SchemaVisitor],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     enum Step<'a> {
         Enter(&'a Name, bool),
         Leave(&'a Name, bool),
@@ -132,7 +132,7 @@ fn referenced_types(ty: &ExtendedType) -> Vec<&Name> {
 }
 
 /// Looks up the scopes of a type. Normally [`ScopeDirectiveParser::metadata_for_type`].
-pub type MetadataLookup<'a> = dyn Fn(&str) -> Result<Option<Rc<ElementScopeMetadata>>, Throwable> + 'a;
+pub type MetadataLookup<'a> = dyn Fn(&str) -> Result<Option<Rc<ElementScopeMetadata>>, Error> + 'a;
 
 /// Keeps only the members that belong to one of the applied scopes.
 pub struct FilterChildrenVisitor<'a> {
@@ -143,7 +143,7 @@ pub struct FilterChildrenVisitor<'a> {
 }
 
 impl SchemaVisitor for FilterChildrenVisitor<'_> {
-    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable> {
+    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Error> {
         let Some(metadata) = (self.metadata)(visited.name)? else { return Ok(()) };
         let mut in_scope: HashSet<&ChildKey> = HashSet::new();
         for scope in self.applied_scopes {
@@ -159,7 +159,7 @@ impl SchemaVisitor for FilterChildrenVisitor<'_> {
 /// Drops inaccessible fields, whatever the scopes.
 pub struct FilterInaccessibleFieldsVisitor;
 impl SchemaVisitor for FilterInaccessibleFieldsVisitor {
-    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable> {
+    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Error> {
         let mut children = get_children_for_type(visited.ty).unwrap_or_default();
         children.retain(|child| !is_inaccessible_child(child));
         result.element_children.insert(visited.name.clone(), children);
@@ -170,12 +170,12 @@ impl SchemaVisitor for FilterInaccessibleFieldsVisitor {
 /// Marks types for removal once nothing useful is left in them.
 pub struct TypeRemovalVisitor;
 impl SchemaVisitor for TypeRemovalVisitor {
-    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable> {
+    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Error> {
         maybe_remove(visited.name, result);
         Ok(())
     }
     /// Checks again, because types further down may have been removed since.
-    fn leave(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable> {
+    fn leave(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Error> {
         maybe_remove(visited.name, result);
         Ok(())
     }
@@ -207,7 +207,7 @@ pub struct ValidateScopesVisitor<'a> {
     pub scope_directive_parser: &'a ScopeDirectiveParser<'a>,
 }
 impl SchemaVisitor for ValidateScopesVisitor<'_> {
-    fn enter(&mut self, visited: &VisitedType, _: &mut SchemaTransformations) -> Result<(), Throwable> {
+    fn enter(&mut self, visited: &VisitedType, _: &mut SchemaTransformations) -> Result<(), Error> {
         if !visited.retained_by_directive {
             return Ok(());
         }

@@ -11,7 +11,7 @@ use apollo_compiler::ast::{Definition, Document, FragmentDefinition, InlineFragm
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::parser::{SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::ast_node::AstNode;
 use crate::selections_parser::{find_entry_point_fragment, ENTRY_POINT_FRAGMENT_NAME};
@@ -106,14 +106,14 @@ impl ParsedSelections {
     /// The selections of the entry fragment of `document`, with all of its fragments.
     ///
     /// The entry fragment is the only fragment, or the one named `Main`. Fails with an
-    /// `IllegalArgumentException` when the document has a definition that is not a fragment, defines a fragment
+    /// `InvalidArgumentError` when the document has a definition that is not a fragment, defines a fragment
     /// name twice, has no entry fragment, or the entry fragment is not on `type_name`.
-    pub fn from_document(type_name: &str, document: &Document) -> Result<Self, Throwable> {
+    pub fn from_document(type_name: &str, document: &Document) -> Result<Self, Error> {
         let mut seen = IndexSet::default();
         let mut repeated = IndexSet::default();
         for definition in &document.definitions {
             let fragment = definition.as_fragment_definition().ok_or_else(|| {
-                IllegalArgumentException(format!(
+                InvalidArgumentError(format!(
                     "selections string may only contain fragment definitions. Found: {definition}"
                 ))
             })?;
@@ -123,7 +123,7 @@ impl ParsedSelections {
         }
         if !repeated.is_empty() {
             let names = repeated.into_iter().collect::<Vec<_>>().join(", ");
-            return Err(IllegalArgumentException(format!(
+            return Err(InvalidArgumentError(format!(
                 "Document contains repeated definitions for fragments with names: [{names}]"
             ))
             .into());
@@ -132,7 +132,7 @@ impl ParsedSelections {
         let entry = find_entry_point_fragment(fragments.iter())?;
         if entry.type_condition != type_name {
             let message = format!("Fragment {} must be on type {type_name}", entry.name);
-            return Err(IllegalArgumentException(message).into());
+            return Err(InvalidArgumentError(message).into());
         }
         let selections = entry.selection_set.clone();
         Ok(Self { type_name: type_name.to_owned(), selections, fragments })
@@ -173,7 +173,7 @@ impl ParsedSelections {
     /// by `[a2, b1]` gives `{a2 {b1}}`, and by `[a2]` gives `{a2 {b1, b2}}`.
     ///
     /// Fails if a fragment is missing or, unlike upstream which overflows the stack, if fragments are cyclic.
-    pub fn filter_to_path<S: AsRef<str>>(&self, path: &[S]) -> Result<Option<Self>, Throwable> {
+    pub fn filter_to_path<S: AsRef<str>>(&self, path: &[S]) -> Result<Option<Self>, Error> {
         let path: Vec<&str> = path.iter().map(AsRef::as_ref).collect();
         let mut filter = PathFilter { fragments: &self.fragments, active: Vec::new() };
         let Some(selections) = filter.selections(&self.selections, &path)? else { return Ok(None) };
@@ -191,9 +191,9 @@ impl ParsedSelections {
     }
 }
 
-/// `name` as a GraphQL name, or an `IllegalArgumentException` when it is not a valid one.
-pub(crate) fn type_name(name: &str) -> Result<Name, Throwable> {
-    Name::new(name).map_err(|_| IllegalArgumentException(format!("Invalid type name: '{name}'")).into())
+/// `name` as a GraphQL name, or an `InvalidArgumentError` when it is not a valid one.
+pub(crate) fn type_name(name: &str) -> Result<Name, Error> {
+    Name::new(name).map_err(|_| InvalidArgumentError(format!("Invalid type name: '{name}'")).into())
 }
 
 /// Compares the content, not the order of the fragments or where they were parsed from.
@@ -221,7 +221,7 @@ struct PathFilter<'a> {
 
 impl<'a> PathFilter<'a> {
     /// The selections that match `path`, or `None` when none of them does.
-    fn selections(&mut self, selections: &'a [Selection], path: &[&str]) -> Result<Option<Vec<Selection>>, Throwable> {
+    fn selections(&mut self, selections: &'a [Selection], path: &[&str]) -> Result<Option<Vec<Selection>>, Error> {
         let mut kept = Vec::new();
         for selection in selections {
             kept.extend(self.selection(selection, path)?);
@@ -231,7 +231,7 @@ impl<'a> PathFilter<'a> {
 
     /// One selection reduced to what matches `path`, or `None`. A field consumes the first segment of the path,
     /// fragments consume none. A spread becomes an inline fragment with the type condition of its fragment.
-    fn selection(&mut self, selection: &'a Selection, path: &[&str]) -> Result<Option<Selection>, Throwable> {
+    fn selection(&mut self, selection: &'a Selection, path: &[&str]) -> Result<Option<Selection>, Error> {
         Ok(match selection {
             Selection::Field(field) => {
                 if path.first().is_some_and(|segment| field.response_name() != segment) {
@@ -257,9 +257,9 @@ impl<'a> PathFilter<'a> {
                 let name = &spread.fragment_name;
                 let fragments = self.fragments;
                 let fragment =
-                    fragments.get(name).ok_or_else(|| IllegalStateException(format!("Missing fragment: {name}")))?;
+                    fragments.get(name).ok_or_else(|| Error::message(format!("Missing fragment: {name}")))?;
                 if self.active.contains(&name) {
-                    return Err(IllegalStateException(format!("Fragment spreads itself: {name}")).into());
+                    return Err(Error::message(format!("Fragment spreads itself: {name}")));
                 }
                 self.active.push(name);
                 let selections = self.selections(&fragment.selection_set, path)?;

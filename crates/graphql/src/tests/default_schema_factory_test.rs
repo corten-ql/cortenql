@@ -1,6 +1,6 @@
 use apollo_compiler::ast::{Definition, DirectiveList, FieldDefinition, ObjectTypeDefinition, Type};
 use apollo_compiler::Node;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::error::{Error, MessageError};
 
 use crate::default_schema_factory::{
     add_defaults, is_default_scalar, AddDefaults, DefaultDirective, IncludeNodeSchema, DEFAULT_SCALARS,
@@ -16,7 +16,7 @@ const STRICT: AddDefaults = AddDefaults {
 };
 const ALLOW_EXISTING: AddDefaults = AddDefaults { allow_existing: true, ..STRICT };
 
-fn try_defaults(sdl: &str, options: AddDefaults) -> Result<TypeDefinitionRegistry, Throwable> {
+fn try_defaults(sdl: &str, options: AddDefaults) -> Result<TypeDefinitionRegistry, Error> {
     let mut registry = registry(sdl);
     add_defaults(&mut registry, options)?;
     Ok(registry)
@@ -28,7 +28,7 @@ fn with_defaults(sdl: &str) -> TypeDefinitionRegistry {
 
 fn assert_rejected(sdl: &str, options: AddDefaults, message_parts: &[&str]) {
     let error = try_defaults(sdl, options).err().expect("should be rejected");
-    assert!(error.is::<IllegalStateException>());
+    assert!(error.is::<MessageError>());
     for part in message_parts {
         assert!(error.to_string().contains(part), "'{part}' should be in: {error}");
     }

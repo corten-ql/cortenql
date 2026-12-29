@@ -6,7 +6,7 @@
 use apollo_compiler::ast::{Argument, Directive, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::ast_node::AstNode;
 use crate::parsed_selections::FragmentDefinitions;
@@ -33,22 +33,21 @@ pub type VariableUsages = IndexMap<Name, IndexSet<VariableUsageInfo>>;
 /// All variables used in `node` and the fragments it spreads, with their usages.
 /// Selections that are not in a fragment are taken to be on `type_name`.
 ///
-/// Fails with an `IllegalStateException` when `type_name` is not an object, interface or union type, when a
-/// field, argument, directive or input field is not in the schema, and with an `IllegalArgumentException`
+/// Fails when `type_name` is not an object, interface or union type, when a
+/// field, argument, directive or input field is not in the schema, and with an `InvalidArgumentError`
 /// when a directive argument has a list where its type is not a list.
 pub fn collect_all_variable_usages<'a>(
     node: impl Into<AstNode<'a>>,
     schema: &'a Schema,
     type_name: &str,
     fragments: &'a FragmentDefinitions,
-) -> Result<VariableUsages, Throwable> {
+) -> Result<VariableUsages, Error> {
     let is_composite =
         |ty: &apollo_compiler::schema::ExtendedType| ty.is_object() || ty.is_interface() || ty.is_union();
     if !schema.types.get(type_name).is_some_and(is_composite) {
-        return Err(IllegalStateException(format!(
+        return Err(Error::message(format!(
             "Expected parameter typeName passed to collectAllVariableUsages to be a composite type, was {type_name}"
-        ))
-        .into());
+        )));
     }
     let mut visitor = VariableUsageInfoVisitor { schema, usages: Default::default() };
     traverse_query(schema, node, type_name, fragments, &mut visitor)?;
@@ -63,7 +62,7 @@ pub(crate) fn collect_variable_usages<'a>(
     variable_name: &str,
     type_name: &str,
     fragments: &'a FragmentDefinitions,
-) -> Result<IndexSet<VariableUsageInfo>, Throwable> {
+) -> Result<IndexSet<VariableUsageInfo>, Error> {
     let mut usages = collect_all_variable_usages(node, schema, type_name, fragments)?;
     Ok(usages.swap_remove(variable_name).unwrap_or_default())
 }
@@ -81,7 +80,7 @@ pub fn collect_variable_definitions<'a>(
     schema: &'a Schema,
     type_name: &str,
     fragments: &'a FragmentDefinitions,
-) -> Result<Vec<VariableDefinition>, Throwable> {
+) -> Result<Vec<VariableDefinition>, Error> {
     let usages = collect_all_variable_usages(node, schema, type_name, fragments)?;
     let define = |(name, usages): (Name, IndexSet<VariableUsageInfo>)| {
         let (free, typed): (Vec<_>, Vec<_>) = usages.into_iter().partition(|usage| usage.in_scalar);
@@ -98,7 +97,7 @@ pub fn collect_variable_definitions<'a>(
         });
         let first = types.next().expect("a variable is only recorded with a usage");
         let ty = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty));
-        let ty = ty.map_err(|failure| IllegalStateException(format!("The uses of ${name} do not fit: {failure}")))?;
+        let ty = ty.map_err(|failure| Error::message(format!("The uses of ${name} do not fit: {failure}")))?;
         Ok(VariableDefinition { name, ty: Node::new(ty), default_value: None, directives: Default::default() })
     };
     usages.into_iter().map(define).collect()
@@ -110,18 +109,16 @@ pub fn collect_variable_definitions<'a>(
 /// - `[String!]` and `[String]!` give `[String!]!`
 ///
 /// Fails when the two name different types, or when only one is a list: the value of a variable is not put into a list.
-pub fn combine_input_types(type1: &Type, type2: &Type) -> Result<Type, Throwable> {
+pub fn combine_input_types(type1: &Type, type2: &Type) -> Result<Type, Error> {
     let combined = match (type1.is_list(), type2.is_list()) {
         (true, true) => combine_input_types(type1.item_type(), type2.item_type())?.list(),
         (true, false) | (false, true) => {
             let message =
                 format!("{type1} and {type2} need two variables, because the value of one is not put into a list");
-            return Err(IllegalStateException(message).into());
+            return Err(Error::message(message));
         }
         (false, false) if type1.inner_named_type() == type2.inner_named_type() => type1.clone().nullable(),
-        (false, false) => {
-            return Err(IllegalStateException(format!("{type1} and {type2} are structurally incompatible")).into())
-        }
+        (false, false) => return Err(Error::message(format!("{type1} and {type2} are structurally incompatible"))),
     };
     Ok(if type1.is_non_null() || type2.is_non_null() { combined.non_null() } else { combined })
 }
@@ -134,23 +131,20 @@ struct VariableUsageInfoVisitor<'a> {
 }
 
 impl QueryVisitor for VariableUsageInfoVisitor<'_> {
-    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
         let definition = env.field_definition;
         self.arguments(&env.field.arguments, &definition.arguments, &format!("field '{}'", definition.name), false)
     }
 
-    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
         self.directives(&env.field.directives)
     }
 
-    fn leave_inline_fragment(
-        &mut self,
-        fragment: &Node<apollo_compiler::ast::InlineFragment>,
-    ) -> Result<(), Throwable> {
+    fn leave_inline_fragment(&mut self, fragment: &Node<apollo_compiler::ast::InlineFragment>) -> Result<(), Error> {
         self.directives(&fragment.directives)
     }
 
-    fn leave_fragment_spread(&mut self, spread: &Node<apollo_compiler::ast::FragmentSpread>) -> Result<(), Throwable> {
+    fn leave_fragment_spread(&mut self, spread: &Node<apollo_compiler::ast::FragmentSpread>) -> Result<(), Error> {
         self.directives(&spread.directives)
     }
 }
@@ -177,14 +171,14 @@ impl Target<'_> {
 
 impl VariableUsageInfoVisitor<'_> {
     /// Records the variables in the arguments of `directives`. Fails for a directive the schema does not define.
-    fn directives(&mut self, directives: &[Node<Directive>]) -> Result<(), Throwable> {
+    fn directives(&mut self, directives: &[Node<Directive>]) -> Result<(), Error> {
         let schema = self.schema;
         directives.iter().try_for_each(|directive| {
             let name = &directive.name;
             let definition = schema
                 .directive_definitions
                 .get(name)
-                .ok_or_else(|| IllegalStateException(format!("Directive {name} not found")))?;
+                .ok_or_else(|| Error::message(format!("Directive {name} not found")))?;
             self.arguments(&directive.arguments, &definition.arguments, &format!("directive '{name}'"), true)
         })
     }
@@ -197,13 +191,13 @@ impl VariableUsageInfoVisitor<'_> {
         definitions: &[Node<InputValueDefinition>],
         owner: &str,
         strict: bool,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         arguments.iter().try_for_each(|argument| {
             let name = &argument.name;
             let definition = definitions
                 .iter()
                 .find(|definition| definition.name == *name)
-                .ok_or_else(|| IllegalStateException(format!("Argument {name} not found on {owner}")))?;
+                .ok_or_else(|| Error::message(format!("Argument {name} not found on {owner}")))?;
             let target =
                 Target { definition, context: format!("{owner}, argument '{name}'"), strict, in_scalar: false };
             self.value(&argument.value, &target, &definition.ty, false)
@@ -211,7 +205,7 @@ impl VariableUsageInfoVisitor<'_> {
     }
 
     /// `ty` is the type expected for `value`, which is that of the target or of an element in it.
-    fn value(&mut self, value: &Value, target: &Target, ty: &Type, in_list: bool) -> Result<(), Throwable> {
+    fn value(&mut self, value: &Value, target: &Target, ty: &Type, in_list: bool) -> Result<(), Error> {
         match value {
             Value::Variable(name) => {
                 self.usages.entry(name.clone()).or_default().insert(VariableUsageInfo {
@@ -224,7 +218,7 @@ impl VariableUsageInfoVisitor<'_> {
             }
             Value::List(values) => {
                 if target.strict && !ty.is_list() {
-                    return Err(IllegalArgumentException(format!(
+                    return Err(InvalidArgumentError(format!(
                         "Expected ArrayValue to have corresponding GraphQLList type, but was {ty}"
                     ))
                     .into());
@@ -240,10 +234,9 @@ impl VariableUsageInfoVisitor<'_> {
                 let schema = self.schema;
                 let Some(input_object) = schema.get_input_object(type_name) else {
                     if target.strict {
-                        return Err(IllegalStateException(format!(
+                        return Err(Error::message(format!(
                             "Expected ObjectValue to have corresponding input object type, was {ty}"
-                        ))
-                        .into());
+                        )));
                     }
                     // An object for a scalar. Upstream reports the type of the whole target for what is in it.
                     let target = target.in_scalar();
@@ -252,9 +245,10 @@ impl VariableUsageInfoVisitor<'_> {
                         .try_for_each(|(_, value)| self.value(value, &target, &target.definition.ty, false));
                 };
                 fields.iter().try_for_each(|(name, value)| {
-                    let definition = input_object.fields.get(name).ok_or_else(|| {
-                        IllegalStateException(format!("Field '{name}' not found on input type {type_name}"))
-                    })?;
+                    let definition = input_object
+                        .fields
+                        .get(name)
+                        .ok_or_else(|| Error::message(format!("Field '{name}' not found on input type {type_name}")))?;
                     let context = format!("input field '{type_name}.{name}'");
                     let target = Target { definition, context, strict: target.strict, in_scalar: false };
                     self.value(value, &target, &definition.ty, false)

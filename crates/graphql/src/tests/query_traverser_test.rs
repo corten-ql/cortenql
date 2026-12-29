@@ -1,6 +1,6 @@
 use apollo_compiler::ast::{FragmentDefinition, FragmentSpread, InlineFragment};
 use apollo_compiler::Node;
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, MessageError};
 
 use crate::ast_node::{parse_document, AstNode};
 use crate::parsed_selections::FragmentDefinitions;
@@ -17,35 +17,35 @@ fn describe(env: &FieldEnvironment) -> String {
 }
 
 impl QueryVisitor for Log {
-    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
         self.0.push(describe(env));
         Ok(())
     }
-    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
         self.0.push(format!("/{}", env.field.name));
         Ok(())
     }
-    fn enter_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
+    fn enter_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Error> {
         self.0.push(format!("on {:?}", fragment.type_condition.as_deref().unwrap_or("")));
         Ok(())
     }
-    fn leave_inline_fragment(&mut self, _: &Node<InlineFragment>) -> Result<(), Throwable> {
+    fn leave_inline_fragment(&mut self, _: &Node<InlineFragment>) -> Result<(), Error> {
         self.0.push("/on".to_owned());
         Ok(())
     }
-    fn enter_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+    fn enter_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Error> {
         self.0.push(format!("...{}", spread.fragment_name));
         Ok(())
     }
-    fn leave_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+    fn leave_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Error> {
         self.0.push(format!("/...{}", spread.fragment_name));
         Ok(())
     }
-    fn enter_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+    fn enter_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Error> {
         self.0.push(format!("fragment {}", fragment.name));
         Ok(())
     }
-    fn leave_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+    fn leave_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Error> {
         self.0.push(format!("/fragment {}", fragment.name));
         Ok(())
     }
@@ -60,7 +60,7 @@ const SDL: &str = "
     union Either = Foo | Baz
 ";
 
-fn try_traverse(parent_type: &str, document: &str) -> Result<Vec<String>, Throwable> {
+fn try_traverse(parent_type: &str, document: &str) -> Result<Vec<String>, Error> {
     let document = parse_document(document).unwrap();
     let fragments = FragmentDefinitions::of_document(&document);
     // The first definition only, as when an operation is executed.
@@ -157,8 +157,8 @@ fn can_start_at_a_field() {
 
 #[test]
 fn fails_for_documents_that_do_not_fit_the_schema() {
-    assert!(try_traverse("Nope", "{ bar }").unwrap_err().is::<IllegalArgumentException>());
+    assert!(try_traverse("Nope", "{ bar }").unwrap_err().is::<InvalidArgumentError>());
     for document in ["{ nope }", "{ ...Missing }", "{ bar { deeper } }", "{ ... on Nope { x } }"] {
-        assert!(try_traverse("Query", document).unwrap_err().is::<IllegalStateException>(), "{document}");
+        assert!(try_traverse("Query", document).unwrap_err().is::<MessageError>(), "{document}");
     }
 }

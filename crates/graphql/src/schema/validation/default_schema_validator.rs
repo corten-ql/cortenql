@@ -1,7 +1,7 @@
 //! The rules that CortenQL checks schemas with.
 use std::sync::LazyLock;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use super::connection_rules::{
     ConnectionArgumentsRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule, ConnectionTypeStructureRule,
@@ -64,7 +64,7 @@ pub fn validate_schema_extensions(schema: &CortenQLSchema) -> Vec<SchemaValidati
 ///
 /// Code generation checks each module like this, and a service checks the schema of all modules when it starts. So the
 /// engine does not have to expect a schema that breaks a rule.
-pub fn check_schema(schema: &GraphQLSchema) -> Result<(), Throwable> {
+pub fn check_schema(schema: &GraphQLSchema) -> Result<(), Error> {
     let model = CortenQLSchema::from_type_definition_registry(schema.registry())?;
     let problems = validate_schema_extensions(&model);
     if problems.is_empty() {

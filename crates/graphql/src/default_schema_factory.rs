@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, OperationType, Type};
 use apollo_compiler::parser::SourceSpan;
 use apollo_compiler::{name, Name, Node};
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::error::Error;
 
 use crate::source_location::at;
 use crate::type_definition_registry::{TypeDefinitionRegistry, GRAPHQL_SPECIFICATION_SCALARS};
@@ -179,11 +179,11 @@ pub struct AddDefaults {
 
 /// Adds the default definitions to `registry`.
 ///
-/// Fails with an `IllegalStateException` when the registry already defines one of them and
+/// Fails when the registry already defines one of them and
 /// `allow_existing` is not set: a default directive or scalar, `Node`, the `node` or `nodes` field, or a
 /// root type. An existing `PageInfo` is accepted if it has the Relay fields. Root types are not added when
 /// the registry has a `schema` definition.
-pub fn add_defaults(registry: &mut TypeDefinitionRegistry, options: AddDefaults) -> Result<(), Throwable> {
+pub fn add_defaults(registry: &mut TypeDefinitionRegistry, options: AddDefaults) -> Result<(), Error> {
     RegistryBuilder { registry, options }.add_all()
 }
 
@@ -196,7 +196,7 @@ struct RegistryBuilder<'a> {
 impl RegistryBuilder<'_> {
     /// Adds each group of defaults in turn: directives, scalars, `PageInfo`, the node fields, `Node`, then
     /// the root types.
-    fn add_all(&mut self) -> Result<(), Throwable> {
+    fn add_all(&mut self) -> Result<(), Error> {
         self.registry.add_sources(DEFAULTS.sources());
         self.add_default_directives()?;
         self.add_standard_scalars()?;
@@ -218,21 +218,21 @@ impl RegistryBuilder<'_> {
     }
 
     /// Copies the default definition of the type `name` into the registry.
-    fn add_default_type(&mut self, name: &str) -> Result<(), Throwable> {
+    fn add_default_type(&mut self, name: &str) -> Result<(), Error> {
         self.registry.add(DEFAULTS.get_type(name).expect("the default schema defines it").clone())
     }
 
     /// An existing definition is only acceptable with `allow_existing`.
-    fn reject_unless_allowed(&self, message: impl FnOnce() -> String) -> Result<(), Throwable> {
+    fn reject_unless_allowed(&self, message: impl FnOnce() -> String) -> Result<(), Error> {
         if self.options.allow_existing {
             Ok(())
         } else {
-            Err(IllegalStateException(message()).into())
+            Err(Error::message(message()))
         }
     }
 
     /// Adds each default directive that the registry does not define. An existing one is an error unless allowed.
-    fn add_default_directives(&mut self) -> Result<(), Throwable> {
+    fn add_default_directives(&mut self) -> Result<(), Error> {
         for directive in DefaultDirective::VALUES {
             let name = directive.directive_name();
             if let Some(definition) = self.registry.directive_definition(name) {
@@ -256,7 +256,7 @@ impl RegistryBuilder<'_> {
     }
 
     /// Adds each default scalar that the registry does not define. An existing one is an error unless allowed.
-    fn add_standard_scalars(&mut self) -> Result<(), Throwable> {
+    fn add_standard_scalars(&mut self) -> Result<(), Error> {
         for name in DEFAULT_SCALARS {
             if let Some(existing) = self.registry.get_type(name) {
                 let place = self.place(existing.location());
@@ -274,16 +274,16 @@ impl RegistryBuilder<'_> {
     }
 
     /// Adds `PageInfo`, or checks the shape of the one that exists.
-    fn add_page_info_type(&mut self) -> Result<(), Throwable> {
+    fn add_page_info_type(&mut self) -> Result<(), Error> {
         match self.registry.get_type("PageInfo") {
             None => self.add_default_type("PageInfo"),
             Some(Definition::ObjectTypeDefinition(existing)) => validate_page_info_type(existing),
-            Some(_) => Err(IllegalStateException::new("PageInfo must be an object type").into()),
+            Some(_) => Err(Error::message("PageInfo must be an object type")),
         }
     }
 
     /// Adds the `Node` interface. An existing one is an error unless allowed.
-    fn add_node_interface(&mut self) -> Result<(), Throwable> {
+    fn add_node_interface(&mut self) -> Result<(), Error> {
         let Some(existing) = self.registry.get_type("Node") else { return self.add_default_type("Node") };
         let place = self.place(existing.location());
         self.reject_unless_allowed(|| {
@@ -296,7 +296,7 @@ impl RegistryBuilder<'_> {
 
     /// Extends the query type with `node` and `nodes`. An existing field of either name, in its definition or an
     /// extension, is an error unless allowed.
-    fn add_node_query_fields(&mut self) -> Result<(), Throwable> {
+    fn add_node_query_fields(&mut self) -> Result<(), Error> {
         // The schema can have a definition, or an extension of it, that calls the query type something else.
         let definitions = self.registry.schema_definition().into_iter().flat_map(|it| &it.root_operations);
         let extensions = self.registry.schema_extensions().iter().flat_map(|it| &it.root_operations);
@@ -328,7 +328,7 @@ impl RegistryBuilder<'_> {
     /// Adds `Query`, `Mutation` and `Subscription` and a `schema` definition that wires the ones added.
     /// Does nothing when the registry already has a `schema` definition. `Query` is always added;
     /// the other two only when they have extensions.
-    fn add_root_types(&mut self) -> Result<(), Throwable> {
+    fn add_root_types(&mut self) -> Result<(), Error> {
         if self.registry.schema_definition().is_some() {
             return Ok(());
         }
@@ -344,7 +344,7 @@ impl RegistryBuilder<'_> {
     }
 
     /// Returns whether the type was added. Its extensions provide the fields, if there are any.
-    fn add_root_type(&mut self, name: &str, if_needed: bool) -> Result<bool, Throwable> {
+    fn add_root_type(&mut self, name: &str, if_needed: bool) -> Result<bool, Error> {
         if let Some(existing) = self.registry.get_type(name) {
             let place = self.place(existing.location());
             self.reject_unless_allowed(|| {
@@ -371,8 +371,8 @@ impl RegistryBuilder<'_> {
 }
 
 /// Checks that `PageInfo` has the four Relay fields with their types, and no others. All problems are
-/// reported together in one `IllegalStateException`.
-fn validate_page_info_type(page_info: &ObjectTypeDefinition) -> Result<(), Throwable> {
+/// reported together in one error.
+fn validate_page_info_type(page_info: &ObjectTypeDefinition) -> Result<(), Error> {
     let mut errors = Vec::new();
     let expected = [
         ("hasNextPage", "Boolean", false),
@@ -412,7 +412,7 @@ fn validate_page_info_type(page_info: &ObjectTypeDefinition) -> Result<(), Throw
     for error in errors {
         message += &format!("\n  - {error}");
     }
-    Err(IllegalStateException(message).into())
+    Err(Error::message(message))
 }
 
 /// Whether any object or interface implements `Node` or has a field of that type.

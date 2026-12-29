@@ -9,7 +9,7 @@ use std::collections::{HashSet, VecDeque};
 use apollo_compiler::ast::{Definition, Document, FragmentDefinition, OperationDefinition, OperationType, Selection};
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{name, Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::parsed_selections::{add_sources, type_name as to_type_name, FragmentDefinitions, ParsedSelections};
 
@@ -113,8 +113,8 @@ pub fn normalize_to_fragment_document(
     selections: &str,
     form: SelectionsForm,
     type_name: &str,
-    parse: impl FnOnce(&str) -> Result<Document, Throwable>,
-) -> Result<Document, Throwable> {
+    parse: impl FnOnce(&str) -> Result<Document, Error>,
+) -> Result<Document, Error> {
     match form {
         SelectionsForm::Shorthand => parse(&wrap_shorthand_as_fragment(selections, type_name)),
         SelectionsForm::Fragments => parse(selections),
@@ -152,8 +152,8 @@ pub fn parse_operation_selections(
     operation_type: OperationType,
     operation_text: &str,
     known_fragments: &FragmentDefinitions,
-    parse: impl FnOnce(&str) -> Result<Document, Throwable>,
-) -> Result<OperationSelections, Throwable> {
+    parse: impl FnOnce(&str) -> Result<Document, Error>,
+) -> Result<OperationSelections, Error> {
     let mut own_operation = None;
     let normalized = normalize_to_fragment_document(operation_text, classify(operation_text), type_name, |text| {
         let document = parse(text)?;
@@ -165,7 +165,7 @@ pub fn parse_operation_selections(
     let document = inline_reachable_fragments(normalized, known_fragments);
     // Nothing validates these selections, and what walks them later would never end.
     if let Some(circle) = find_circular_spreads(&document) {
-        return Err(IllegalArgumentException(format!("A fragment cannot spread itself: {circle}")).into());
+        return Err(InvalidArgumentError(format!("A fragment cannot spread itself: {circle}")).into());
     }
     let selections = ParsedSelections { fragments: FragmentDefinitions::of_document(&document), ..own_selections };
     let is_operation = own_operation.is_some();
@@ -227,10 +227,10 @@ fn find_circular_spreads(document: &Document) -> Option<String> {
 
 /// Replaces the single operation of `document` with a `fragment Main on <type_name>` that has its selections.
 /// The fragment comes first, and everything that is not a fragment definition is dropped.
-fn operation_document_as_fragment_document(mut document: Document, type_name: &str) -> Result<Document, Throwable> {
+fn operation_document_as_fragment_document(mut document: Document, type_name: &str) -> Result<Document, Error> {
     let operations: Vec<_> = document.definitions.iter().filter_map(Definition::as_operation_definition).collect();
     let [operation] = operations[..] else {
-        return Err(IllegalArgumentException(format!(
+        return Err(InvalidArgumentError(format!(
             "a @GraphQLOperation document must contain exactly one operation, found {}",
             operations.len()
         ))
@@ -242,7 +242,7 @@ fn operation_document_as_fragment_document(mut document: Document, type_name: &s
         .any(|it| it.as_fragment_definition().is_some() && it.name() == Some(&ENTRY_POINT_FRAGMENT_NAME))
     {
         let message = "a fragment next to an operation cannot be called Main, which is the name of the operation's own selections";
-        return Err(IllegalArgumentException(message.into()).into());
+        return Err(InvalidArgumentError(message.into()).into());
     }
     let entry = operation.same_location(FragmentDefinition {
         name: ENTRY_POINT_FRAGMENT_NAME,
@@ -298,14 +298,14 @@ fn for_each_spread(selections: &[Selection], on_spread: &mut impl FnMut(&Name)) 
 /// The only fragment, or among several the one named [`ENTRY_POINT_FRAGMENT_NAME`].
 pub fn find_entry_point_fragment<'a>(
     fragments: impl IntoIterator<Item = &'a Node<FragmentDefinition>>,
-) -> Result<&'a Node<FragmentDefinition>, Throwable> {
+) -> Result<&'a Node<FragmentDefinition>, Error> {
     let fragments: Vec<_> = fragments.into_iter().collect();
     let entry = match fragments[..] {
         [only] => Some(only),
         _ => fragments.into_iter().find(|fragment| fragment.name == ENTRY_POINT_FRAGMENT_NAME),
     };
     entry.ok_or_else(|| {
-        IllegalArgumentException(format!(
+        InvalidArgumentError(format!(
             "selections must contain only 1 fragment or have 1 fragment definition named {ENTRY_POINT_FRAGMENT_NAME}"
         ))
         .into()

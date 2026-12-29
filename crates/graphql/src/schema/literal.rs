@@ -3,7 +3,7 @@ use std::fmt;
 
 use apollo_compiler::ast::Value;
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 
 /// Numbers keep their text, so that no precision is lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,11 +60,11 @@ fn after_number(text: &str) -> Option<&str> {
 
 impl IntLiteral {
     /// Checks that `text` is an integer: an optional `-`, then `0` or digits without a leading zero. Fails
-    /// with an `IllegalArgumentException` otherwise.
-    pub fn new(text: &str) -> Result<Self, IllegalArgumentException> {
+    /// with an `InvalidArgumentError` otherwise.
+    pub fn new(text: &str) -> Result<Self, InvalidArgumentError> {
         match after_integer(text) {
             Some("") => Ok(Self(text.into())),
-            _ => Err(IllegalArgumentException::new(format!("Invalid GraphQL IntValue literal: '{text}'"))),
+            _ => Err(InvalidArgumentError::new(format!("Invalid GraphQL IntValue literal: '{text}'"))),
         }
     }
     /// The number as written.
@@ -74,14 +74,14 @@ impl IntLiteral {
 }
 impl FloatLiteral {
     /// Checks that `text` is a number with a fraction, an exponent or both. Fails with an
-    /// `IllegalArgumentException` otherwise, also for a plain integer.
-    pub fn new(text: &str) -> Result<Self, IllegalArgumentException> {
+    /// `InvalidArgumentError` otherwise, also for a plain integer.
+    pub fn new(text: &str) -> Result<Self, InvalidArgumentError> {
         if after_number(text) != Some("") {
-            return Err(IllegalArgumentException::new(format!("Invalid GraphQL FloatValue literal: '{text}'")));
+            return Err(InvalidArgumentError::new(format!("Invalid GraphQL FloatValue literal: '{text}'")));
         }
         if !text.contains(['.', 'e', 'E']) {
             let message = format!("GraphQL FloatValue must have fractional or exponent part: '{text}'");
-            return Err(IllegalArgumentException::new(message));
+            return Err(InvalidArgumentError::new(message));
         }
         Ok(Self(text.into()))
     }
@@ -92,11 +92,11 @@ impl FloatLiteral {
 }
 impl EnumLiteral {
     /// Checks that `text` is a valid name other than `true`, `false` and `null`. Fails with an
-    /// `IllegalArgumentException` otherwise.
-    pub fn new(text: &str) -> Result<Self, IllegalArgumentException> {
+    /// `InvalidArgumentError` otherwise.
+    pub fn new(text: &str) -> Result<Self, InvalidArgumentError> {
         let invalid = |why| {
             let message = format!("Invalid GraphQL EnumValue literal: '{text}' ({why})");
-            Err(IllegalArgumentException::new(message))
+            Err(InvalidArgumentError::new(message))
         };
         if !apollo_compiler::Name::is_valid_syntax(text) {
             return invalid("must be a valid Name");
@@ -138,8 +138,8 @@ impl Literal {
 
 /// Fails for a variable, which a constant cannot have.
 impl TryFrom<&Value> for Literal {
-    type Error = IllegalArgumentException;
-    fn try_from(value: &Value) -> Result<Self, IllegalArgumentException> {
+    type Error = InvalidArgumentError;
+    fn try_from(value: &Value) -> Result<Self, InvalidArgumentError> {
         Ok(match value {
             Value::Null => Self::Null,
             Value::Boolean(value) => Self::Boolean(*value),
@@ -152,10 +152,10 @@ impl TryFrom<&Value> for Literal {
             }
             Value::Object(fields) => {
                 let fields = fields.iter().map(|(name, value)| Ok((name.to_string(), Self::try_from(&**value)?)));
-                Self::Object(fields.collect::<Result<_, IllegalArgumentException>>()?)
+                Self::Object(fields.collect::<Result<_, InvalidArgumentError>>()?)
             }
             Value::Variable(name) => {
-                return Err(IllegalArgumentException::new(format!("Unknown Value type: variable ${name}")))
+                return Err(InvalidArgumentError::new(format!("Unknown Value type: variable ${name}")))
             }
         })
     }

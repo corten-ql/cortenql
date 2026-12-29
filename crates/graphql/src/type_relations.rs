@@ -6,7 +6,7 @@
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::{ComponentName, ExtendedType};
 use apollo_compiler::{Name, Schema};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::masked_set::MaskedSet;
 
@@ -30,7 +30,7 @@ pub enum GraphQLTypeRelation {
 /// The relations between all composite types of one schema, looked up by type name.
 ///
 /// Everything is computed up front, which takes less time than doing it per request
-/// but might use a lot of memory for large schemas. Lookups fail with an `IllegalArgumentException`
+/// but might use a lot of memory for large schemas. Lookups fail with an `InvalidArgumentError`
 /// for a name that is not an object, interface or union type of the schema.
 #[derive(Debug, Clone)]
 pub struct GraphQLTypeRelations {
@@ -105,7 +105,7 @@ impl GraphQLTypeRelations {
     }
 
     /// The types that can be a type condition within a selection set of `parent_type`.
-    pub fn spreadable_types(&self, parent_type: &str) -> Result<&IndexSet<Name>, Throwable> {
+    pub fn spreadable_types(&self, parent_type: &str) -> Result<&IndexSet<Name>, Error> {
         lookup(&self.spreadable_types, parent_type)
     }
 
@@ -114,13 +114,13 @@ impl GraphQLTypeRelations {
     ///
     /// This works in both directions between: a union and its members, an interface and the types that
     /// implement it, a type and itself, and two abstract types that share at least one object.
-    pub fn is_spreadable(&self, parent_type: &str, fragment_type: &str) -> Result<bool, Throwable> {
+    pub fn is_spreadable(&self, parent_type: &str, fragment_type: &str) -> Result<bool, Error> {
         lookup(&self.spreadable_types, fragment_type)?;
         Ok(self.spreadable_types(parent_type)?.contains(fragment_type))
     }
 
     /// How `a` is related to `b`. Both must be composite types.
-    pub fn relation_unwrapped(&self, a: &str, b: &str) -> Result<GraphQLTypeRelation, Throwable> {
+    pub fn relation_unwrapped(&self, a: &str, b: &str) -> Result<GraphQLTypeRelation, Error> {
         Ok(if a == b {
             GraphQLTypeRelation::Same
         } else if lookup(&self.possible_types, a)?.contains(b) {
@@ -137,7 +137,7 @@ impl GraphQLTypeRelations {
 
     /// Like [`Self::relation_unwrapped`], for any types. Scalars, enums and inputs only relate to themselves.
     /// Pass the innermost named types: upstream ignores list and non-null wrappers.
-    pub fn relation(&self, a: &str, b: &str) -> Result<GraphQLTypeRelation, Throwable> {
+    pub fn relation(&self, a: &str, b: &str) -> Result<GraphQLTypeRelation, Error> {
         let is_composite = |name| self.possible_types.contains_key(name);
         if a == b {
             Ok(GraphQLTypeRelation::Same)
@@ -149,12 +149,12 @@ impl GraphQLTypeRelations {
     }
 
     /// The object types that an instance of this composite type may have.
-    pub fn possible_object_types(&self, type_name: &str) -> Result<&MaskedSet<Name>, Throwable> {
+    pub fn possible_object_types(&self, type_name: &str) -> Result<&MaskedSet<Name>, Error> {
         lookup(&self.possible_object_types, type_name)
     }
 }
 
-/// The entry of `type_name`, or an `IllegalArgumentException` when the map has none.
-fn lookup<'a, T>(map: &'a IndexMap<Name, T>, type_name: &str) -> Result<&'a T, Throwable> {
-    map.get(type_name).ok_or_else(|| IllegalArgumentException(format!("Unknown type: {type_name}")).into())
+/// The entry of `type_name`, or an `InvalidArgumentError` when the map has none.
+fn lookup<'a, T>(map: &'a IndexMap<Name, T>, type_name: &str) -> Result<&'a T, Error> {
+    map.get(type_name).ok_or_else(|| InvalidArgumentError(format!("Unknown type: {type_name}")).into())
 }

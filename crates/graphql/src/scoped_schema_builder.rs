@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use apollo_compiler::ast::InputValueDefinition;
 use apollo_compiler::Node;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
@@ -43,8 +43,8 @@ pub enum SchemaScopingMode {
 impl SchemaScopingMode {
     /// A scope-aware mode with the given valid scopes.
     ///
-    /// Fails with an `IllegalArgumentException` when there are none or `*` is among them.
-    pub fn scope_aware<S: Into<String>>(valid_scopes: impl IntoIterator<Item = S>) -> Result<Self, Throwable> {
+    /// Fails with an `InvalidArgumentError` when there are none or `*` is among them.
+    pub fn scope_aware<S: Into<String>>(valid_scopes: impl IntoIterator<Item = S>) -> Result<Self, Error> {
         let scopes: BTreeSet<String> = valid_scopes.into_iter().map(Into::into).collect();
         require(!scopes.is_empty(), "Scope-aware schemas must declare at least one valid scope.")?;
         require(!scopes.contains("*"), "'*' is a wildcard in schema directives, not a valid scope ID.")?;
@@ -64,8 +64,8 @@ pub enum SchemaView {
 impl SchemaView {
     /// A view of the given scopes.
     ///
-    /// Fails with an `IllegalArgumentException` when there are none or `*` is among them.
-    pub fn scoped<S: Into<String>>(scopes: impl IntoIterator<Item = S>) -> Result<Self, Throwable> {
+    /// Fails with an `InvalidArgumentError` when there are none or `*` is among them.
+    pub fn scoped<S: Into<String>>(scopes: impl IntoIterator<Item = S>) -> Result<Self, Error> {
         let scopes: BTreeSet<String> = scopes.into_iter().map(Into::into).collect();
         require(!scopes.is_empty(), "A scoped schema view must select at least one scope.")?;
         require(!scopes.contains("*"), "'*' is a schema directive wildcard, not a selectable scope ID.")?;
@@ -73,12 +73,12 @@ impl SchemaView {
     }
 }
 
-/// An `IllegalArgumentException` with `message` unless `condition` holds.
-fn require(condition: bool, message: &str) -> Result<(), Throwable> {
+/// An `InvalidArgumentError` with `message` unless `condition` holds.
+fn require(condition: bool, message: &str) -> Result<(), Error> {
     if condition {
         Ok(())
     } else {
-        Err(IllegalArgumentException::new(message).into())
+        Err(InvalidArgumentError::new(message).into())
     }
 }
 
@@ -99,11 +99,11 @@ impl ScopedSchemaBuilder {
     /// The base view drops inaccessible fields and the types that are left with nothing useful.
     /// A scoped view keeps only the members in the selected scopes, again without inaccessible fields.
     ///
-    /// Fails with an `IllegalArgumentException` for a scoped view of an unscoped schema or of scopes that are
+    /// Fails with an `InvalidArgumentError` for a scoped view of an unscoped schema or of scopes that are
     /// not valid, with a `SchemaScopeValidationError` when `@scope` is used incorrectly or the view hides an input
     /// that is required, and with a
     /// `SchemaProblem` when what is left is not a valid schema.
-    pub fn build(&self, view: &SchemaView) -> Result<GraphQLSchema, Throwable> {
+    pub fn build(&self, view: &SchemaView) -> Result<GraphQLSchema, Error> {
         let schema = &self.input_schema;
         let mut changes = SchemaTransformations::unchanged(schema);
         match view {
@@ -128,10 +128,10 @@ impl ScopedSchemaBuilder {
     }
 
     /// The valid scopes, if the schema has any and they include all of `scopes`.
-    fn require_scope_aware(&self, scopes: &ScopeSet) -> Result<&BTreeSet<String>, Throwable> {
+    fn require_scope_aware(&self, scopes: &ScopeSet) -> Result<&BTreeSet<String>, Error> {
         let SchemaScopingMode::ScopeAware(valid) = &self.scoping_mode else {
             let message = "Cannot build a scoped schema view from an unscoped schema.";
-            return Err(IllegalArgumentException::new(message).into());
+            return Err(InvalidArgumentError::new(message).into());
         };
         let unknown: Vec<&str> = scopes.get().difference(valid.get()).map(String::as_str).collect();
         require(unknown.is_empty(), &format!("Scoped schema view contains unknown scopes: [{}].", unknown.join(", ")))?;
@@ -141,8 +141,8 @@ impl ScopedSchemaBuilder {
 
 /// Fails if the view hides an argument or an input field that is required. Nobody who has the view could use the field or
 /// the input object, and the error for a request would give away what is hidden.
-fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &SchemaView) -> Result<(), Throwable> {
-    let error = |input: &Node<InputValueDefinition>, owner: String, what: &str| -> Throwable {
+fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &SchemaView) -> Result<(), Error> {
+    let error = |input: &Node<InputValueDefinition>, owner: String, what: &str| -> Error {
         let clients = match view {
             SchemaView::Scoped(scopes) => {
                 let scopes: Vec<_> = scopes.get().iter().map(|scope| format!("'{scope}'")).collect();

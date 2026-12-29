@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use apollo_compiler::ast::{Field, FieldDefinition, FragmentDefinition, FragmentSpread, InlineFragment};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::ast_node::AstNode;
 use crate::parsed_selections::FragmentDefinitions;
@@ -33,35 +33,35 @@ pub struct FieldEnvironment<'a> {
 #[allow(unused_variables)]
 pub trait QueryVisitor {
     /// Called for a field before its selections are visited.
-    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
         Ok(())
     }
     /// Called for a field after its selections have been visited.
-    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
         Ok(())
     }
     /// Called for an inline fragment before its selections.
-    fn enter_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
+    fn enter_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Error> {
         Ok(())
     }
     /// Called for an inline fragment after its selections.
-    fn leave_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
+    fn leave_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Error> {
         Ok(())
     }
     /// Called for every spread, before the fragment it names. The fragment itself is only entered the first time.
-    fn enter_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+    fn enter_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Error> {
         Ok(())
     }
     /// Called for every spread, after the fragment it names.
-    fn leave_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+    fn leave_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Error> {
         Ok(())
     }
     /// Called the first time a fragment is reached, before its selections.
-    fn enter_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+    fn enter_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Error> {
         Ok(())
     }
     /// Called after the selections of a fragment, once per fragment.
-    fn leave_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+    fn leave_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -69,8 +69,8 @@ pub trait QueryVisitor {
 /// Visits the selections in `root`, a document, operation, fragment definition, selection set or selection.
 /// Unless a fragment says otherwise, they are selected on `parent_type`.
 ///
-/// Fails with an `IllegalArgumentException` when `parent_type` is not in the schema, and with an
-/// `IllegalStateException` when a field is not defined on its type or a spread names a fragment that is not
+/// Fails with an `InvalidArgumentError` when `parent_type` is not in the schema, and with a
+/// message when a field is not defined on its type or a spread names a fragment that is not
 /// in `fragments`.
 pub fn traverse_query<'a>(
     schema: &'a Schema,
@@ -78,11 +78,11 @@ pub fn traverse_query<'a>(
     parent_type: &str,
     fragments: &'a FragmentDefinitions,
     visitor: &mut dyn QueryVisitor,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let (parent_type, _) = schema
         .types
         .get_key_value(parent_type)
-        .ok_or_else(|| IllegalArgumentException(format!("Unknown type: {parent_type}")))?;
+        .ok_or_else(|| InvalidArgumentError(format!("Unknown type: {parent_type}")))?;
     let mut traverser = Traverser { schema, fragments, visited_fragments: HashSet::new(), visitor };
     traverser.visit(root.into(), parent_type, None)
 }
@@ -103,15 +103,16 @@ impl<'a> Traverser<'a, '_> {
         node: AstNode<'a>,
         parent_type: &'a Name,
         parent: Option<&FieldEnvironment>,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         match node {
             AstNode::Document(_) | AstNode::Operation(_) | AstNode::SelectionSet(_) => {
                 self.visit_children(node, parent_type, parent)
             }
             AstNode::Field(field) => {
-                let definition = self.schema.type_field(parent_type, &field.name).map_err(|_| {
-                    IllegalStateException(format!("Unknown field '{}' for type {parent_type}", field.name))
-                })?;
+                let definition = self
+                    .schema
+                    .type_field(parent_type, &field.name)
+                    .map_err(|_| Error::message(format!("Unknown field '{}' for type {parent_type}", field.name)))?;
                 let env = FieldEnvironment { field, field_definition: definition, parent_type, parent };
                 self.visitor.enter_field(&env)?;
                 self.visit_children(node, definition.ty.inner_named_type(), Some(&env))?;
@@ -125,10 +126,8 @@ impl<'a> Traverser<'a, '_> {
             }
             AstNode::FragmentSpread(spread) => {
                 let name = &spread.fragment_name;
-                let fragment = self
-                    .fragments
-                    .get(name)
-                    .ok_or_else(|| IllegalStateException(format!("Missing fragment: {name}")))?;
+                let fragment =
+                    self.fragments.get(name).ok_or_else(|| Error::message(format!("Missing fragment: {name}")))?;
                 self.visitor.enter_fragment_spread(spread)?;
                 self.visit(AstNode::Fragment(fragment), parent_type, parent)?;
                 self.visitor.leave_fragment_spread(spread)
@@ -152,7 +151,7 @@ impl<'a> Traverser<'a, '_> {
         node: AstNode<'a>,
         parent_type: &'a Name,
         parent: Option<&FieldEnvironment>,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         node.children().into_iter().try_for_each(|child| self.visit(child, parent_type, parent))
     }
 }

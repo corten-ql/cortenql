@@ -5,14 +5,14 @@
 //!
 //! Each scalar is a [`ScalarType`] static, found by name with [`scalar_type`]. `values_resolver` calls the
 //! conversions when it coerces arguments and variables, and `temporal` parses the date and time formats.
-//! Failures are [`CoercingException`]s whose messages follow graphql-java.
+//! Failures are [`CoercionError`]s whose messages follow graphql-java.
 use std::fmt;
 
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
 use apollo_compiler::schema::EnumType;
 use apollo_compiler::{Name, Node};
+use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::Throwable;
 use serde_json::{Map, Number, Value as JsonValue};
 
 use crate::temporal::{format_date_time, parse_date_time, Date, OffsetTime};
@@ -21,34 +21,31 @@ use crate::temporal::{format_date_time, parse_date_time, Date, OffsetTime};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoercionStage {
     /// Converting an internal value for a response, or to a literal.
-    /// graphql-java: `CoercingSerializeException`.
     Serialize,
     /// Converting a value from outside the document, such as that of a variable.
-    /// graphql-java: `CoercingParseValueException`.
     ParseValue,
     /// Converting a literal written in a document.
-    /// graphql-java: `CoercingParseLiteralException`.
     ParseLiteral,
 }
 
 /// A value that does not fit its scalar or enum type.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoercingException {
+pub struct CoercionError {
     /// Which conversion failed.
     pub stage: CoercionStage,
     /// The message, worded as graphql-java words it.
     pub message: String,
 }
-impl fmt::Display for CoercingException {
+impl fmt::Display for CoercionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
-errors_for_clients!(CoercingException);
+errors_for_clients!(CoercionError);
 
-/// An `Err` holding a [`CoercingException`].
-fn fail<T>(stage: CoercionStage, message: String) -> Result<T, Throwable> {
-    Err(CoercingException { stage, message }.into())
+/// An `Err` holding a [`CoercionError`].
+fn fail<T>(stage: CoercionStage, message: String) -> Result<T, Error> {
+    Err(CoercionError { stage, message }.into())
 }
 
 /// The conversion rules a [`ScalarType`] follows.
@@ -139,9 +136,9 @@ pub fn scalar_type(name: &str) -> &'static ScalarType {
 
 /// The internal value of an enum literal, which is the name of the enum value as a string.
 ///
-/// Fails with a [`CoercingException`] at the `ParseLiteral` stage when `input` is not an enum literal or
+/// Fails with a [`CoercionError`] at the `ParseLiteral` stage when `input` is not an enum literal or
 /// names a value the enum does not have. graphql-java: `GraphQLEnumType.parseLiteral`.
-pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonValue, Throwable> {
+pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonValue, Error> {
     let stage = CoercionStage::ParseLiteral;
     let Value::Enum(value) = input else {
         let actual = ast_type_name(input);
@@ -160,9 +157,9 @@ pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonVa
 /// The internal value of an enum value from outside, such as that of a variable. Not for null.
 ///
 /// The input is taken as text, so a number or boolean is looked up by how it prints. Fails with a
-/// [`CoercingException`] at the `ParseValue` stage when the enum has no value of that name.
+/// [`CoercionError`] at the `ParseValue` stage when the enum has no value of that name.
 /// graphql-java: `GraphQLEnumType.parseValue`.
-pub fn parse_enum_value(definition: &EnumType, input: &JsonValue) -> Result<JsonValue, Throwable> {
+pub fn parse_enum_value(definition: &EnumType, input: &JsonValue) -> Result<JsonValue, Error> {
     let value = java_string(input);
     if !definition.values.contains_key(value.as_str()) {
         let message = format!("Invalid input for enum '{}'. No value found for name '{value}'", definition.name);
@@ -176,9 +173,9 @@ impl ScalarType {
     ///
     /// `String` and `ID` print whatever they get. Numbers and booleans are converted leniently, also from
     /// strings, and `Long` becomes a string. Dates and times are checked and written in their standard form.
-    /// Fails with a [`CoercingException`] at the `Serialize` stage when the value does not fit, and always
+    /// Fails with a [`CoercionError`] at the `Serialize` stage when the value does not fit, and always
     /// for `BackingData`.
-    pub fn serialize(&self, input: &JsonValue) -> Result<JsonValue, Throwable> {
+    pub fn serialize(&self, input: &JsonValue) -> Result<JsonValue, Error> {
         let stage = CoercionStage::Serialize;
         match self.kind {
             Kind::String | Kind::Id => Ok(java_string(input).into()),
@@ -194,9 +191,9 @@ impl ScalarType {
     /// Converts the value of a variable to its internal form. Not for null.
     ///
     /// The built-in scalars are strict about the JSON type: `Int` and `Float` need a number, `String` a string
-    /// and `Boolean` a boolean. `ID` takes anything and makes it text. Fails with a [`CoercingException`] at
+    /// and `Boolean` a boolean. `ID` takes anything and makes it text. Fails with a [`CoercionError`] at
     /// the `ParseValue` stage when the value does not fit, and always for `BackingData`.
-    pub fn parse_value(&self, input: &JsonValue) -> Result<JsonValue, Throwable> {
+    pub fn parse_value(&self, input: &JsonValue) -> Result<JsonValue, Error> {
         let stage = CoercionStage::ParseValue;
         let expected =
             |what: &str| fail(stage, format!("Expected a {what} input, but it was a '{}'", type_name(input)));
@@ -226,9 +223,9 @@ impl ScalarType {
     /// Converts a literal in a document to its internal form. Only `JSON` may contain variables.
     ///
     /// `variables` is used for the variables inside a `JSON` literal, where an unset one becomes null. Fails
-    /// with a [`CoercingException`] at the `ParseLiteral` stage when the literal is of the wrong kind or out
+    /// with a [`CoercionError`] at the `ParseLiteral` stage when the literal is of the wrong kind or out
     /// of range, and always for `BackingData`.
-    pub fn parse_literal(&self, input: &Value, variables: &Map<String, JsonValue>) -> Result<JsonValue, Throwable> {
+    pub fn parse_literal(&self, input: &Value, variables: &Map<String, JsonValue>) -> Result<JsonValue, Error> {
         let stage = CoercionStage::ParseLiteral;
         let actual = ast_type_name(input);
         let expected = |what: &str| fail(stage, format!("Expected AST type {what} but was '{actual}'."));
@@ -305,9 +302,9 @@ impl ScalarType {
 
     /// Converts an internal value to a literal. Not for null, except for `JSON`.
     ///
-    /// Fails with a [`CoercingException`] at the `Serialize` stage when the value does not fit, and always
+    /// Fails with a [`CoercionError`] at the `Serialize` stage when the value does not fit, and always
     /// for `BackingData`.
-    pub fn value_to_literal(&self, input: &JsonValue) -> Result<Node<Value>, Throwable> {
+    pub fn value_to_literal(&self, input: &JsonValue) -> Result<Node<Value>, Error> {
         let stage = CoercionStage::Serialize;
         Ok(Node::new(match self.kind {
             // Upstream does not check the text of a DateTime here.
@@ -332,7 +329,7 @@ impl ScalarType {
     }
 
     /// The lenient conversion of numbers and booleans, which also accepts strings.
-    fn convert(&self, input: &JsonValue, stage: CoercionStage) -> Result<JsonValue, Throwable> {
+    fn convert(&self, input: &JsonValue, stage: CoercionStage) -> Result<JsonValue, Error> {
         let text = number_text(input);
         let converted: Option<JsonValue> = match self.kind {
             Kind::Boolean => match input {
@@ -371,7 +368,7 @@ impl ScalarType {
     }
 
     /// The error for an input of the wrong type, worded differently for built-in and CortenQL scalars.
-    fn mismatch<T>(&self, input: &JsonValue, stage: CoercionStage) -> Result<T, Throwable> {
+    fn mismatch<T>(&self, input: &JsonValue, stage: CoercionStage) -> Result<T, Error> {
         let (name, actual) = (self.name, type_name(input));
         fail(
             stage,
@@ -384,7 +381,7 @@ impl ScalarType {
     }
 
     /// The error for a conversion that `BackingData` does not have.
-    fn unsupported<T>(&self, operation: &str, stage: CoercionStage) -> Result<T, Throwable> {
+    fn unsupported<T>(&self, operation: &str, stage: CoercionStage) -> Result<T, Error> {
         let name = self.name;
         fail(stage, format!("{operation} should not be called for {name} scalar type. This is a no-op."))
     }
@@ -534,20 +531,20 @@ fn exact_integer(text: &str) -> Option<String> {
 // ---- Dates and times ----
 
 /// The date in a string value, or the error of the `Date` scalar.
-fn date(input: &JsonValue, stage: CoercionStage) -> Result<Date, Throwable> {
+fn date(input: &JsonValue, stage: CoercionStage) -> Result<Date, Error> {
     let Some(text) = input.as_str() else { return not_temporal(input, stage) };
     Date::parse(text).or_else(|detail| invalid("RFC3339 full date", text, &detail, stage))
 }
 
 /// The time in a string value, or the error of the `Time` scalar.
-fn time(input: &JsonValue, stage: CoercionStage) -> Result<OffsetTime, Throwable> {
+fn time(input: &JsonValue, stage: CoercionStage) -> Result<OffsetTime, Error> {
     let Some(text) = input.as_str() else { return not_temporal(input, stage) };
     OffsetTime::parse(text).or_else(|detail| invalid("RFC3339 full time", text, &detail, stage))
 }
 
 /// The date and time in a string value, or the error of the `DateTime` scalar. An offset of `-00:00` is
 /// rejected.
-fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<(Date, OffsetTime), Throwable> {
+fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<(Date, OffsetTime), Error> {
     let Some(text) = input.as_str() else {
         let actual = type_name(input);
         return fail(
@@ -569,13 +566,13 @@ fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<(Date, OffsetTim
 }
 
 /// The error for a `Date` or `Time` value that is not a string.
-fn not_temporal<T>(input: &JsonValue, stage: CoercionStage) -> Result<T, Throwable> {
+fn not_temporal<T>(input: &JsonValue, stage: CoercionStage) -> Result<T, Error> {
     let actual = type_name(input);
     fail(stage, format!("Expected a 'String' or 'java.time.temporal.TemporalAccessor' but was '{actual}'."))
 }
 
 /// The error for text that is not in the expected date or time format. `detail` says where it is wrong.
-fn invalid<T>(what: &str, text: &str, detail: &str, stage: CoercionStage) -> Result<T, Throwable> {
+fn invalid<T>(what: &str, text: &str, detail: &str, stage: CoercionStage) -> Result<T, Error> {
     fail(stage, format!("Invalid {what} value : '{text}'. because of : 'Text '{text}' could not be parsed{detail}'"))
 }
 

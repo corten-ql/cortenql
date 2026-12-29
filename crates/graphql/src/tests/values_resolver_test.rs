@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 use super::schema;
 use crate::ast_node::parse_document;
 use crate::values_resolver::{
-    argument_values, coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException,
-    NonNullableValueCoercedAsNullException, OneOfException,
+    argument_values, coerce_variable_values, InputMapDefinesTooManyFieldsError, InvalidVariableError,
+    NonNullableValueCoercedAsNullError, OneOfError,
 };
 
 const SDL: &str = r#"
@@ -19,7 +19,7 @@ const SDL: &str = r#"
     }
 "#;
 
-fn coerce(arguments: &str, variables: Value) -> Result<Value, cortenql_errors::throwable::Throwable> {
+fn coerce(arguments: &str, variables: Value) -> Result<Value, cortenql_errors::error::Error> {
     let schema = schema(SDL);
     let document = parse_document(&format!("{{ f({arguments}) }}")).unwrap();
     let operation = document.definitions[0].as_operation_definition().unwrap();
@@ -59,7 +59,7 @@ fn missing_values() {
         ("required: $v", json!({ "v": null })),
     ] {
         let error = coerce(argument, variables).unwrap_err();
-        assert!(error.is::<NonNullableValueCoercedAsNullException>());
+        assert!(error.is::<NonNullableValueCoercedAsNullError>());
         assert_eq!(expected, error.to_string());
     }
     assert!(coerce("required: 1, withDefault: null", json!({})).is_err());
@@ -67,7 +67,7 @@ fn missing_values() {
     assert_eq!("List item has coerced Null value for NonNull type 'Int!'", error.to_string());
     for (point, variables) in [("{}", json!({})), ("{x: $v}", json!({ "v": null }))] {
         let error = coerce(&format!("required: 1, point: {point}"), variables).unwrap_err();
-        assert!(error.is::<NonNullableValueCoercedAsNullException>());
+        assert!(error.is::<NonNullableValueCoercedAsNullError>());
         assert_eq!("Field 'x' has coerced Null value for NonNull type 'Int!'", error.to_string());
     }
 }
@@ -102,12 +102,12 @@ fn one_of() {
         ("choice: $v", json!({ "v": { "a": 1, "b": "x" } }), exactly_one),
     ] {
         let error = coerce(&format!("required: 1, {argument}"), variables).unwrap_err();
-        assert!(error.is::<OneOfException>());
+        assert!(error.is::<OneOfError>());
         assert_eq!(expected, error.to_string());
     }
 }
 
-fn coerce_variables(definitions: &str, raw: Value) -> Result<Value, cortenql_errors::throwable::Throwable> {
+fn coerce_variables(definitions: &str, raw: Value) -> Result<Value, cortenql_errors::error::Error> {
     let schema = schema(SDL);
     let document = parse_document(&format!("query({definitions}) {{ __typename }}")).unwrap();
     let operation = document.definitions[0].as_operation_definition().unwrap();
@@ -159,12 +159,12 @@ fn invalid_variables() {
         ("$v: Float", json!({ "v": "1.2" }), "Expected a Number input, but it was a 'String'"),
     ] {
         let error = coerce_variables(definitions, raw).unwrap_err();
-        assert!(error.is::<InvalidVariableException>(), "{definitions}");
+        assert!(error.is::<InvalidVariableError>(), "{definitions}");
         assert_eq!(format!("Variable 'v' has an invalid value: {expected}"), error.to_string());
     }
     // These do not name the variable.
     let error = coerce_variables("$v: Point", json!({ "v": { "x": 1, "z": 1 } })).unwrap_err();
-    assert!(error.is::<InputMapDefinesTooManyFieldsException>());
+    assert!(error.is::<InputMapDefinesTooManyFieldsError>());
     let expected = "The variables input contains a field name 'z' that is not defined for input object type 'Point' ";
     assert_eq!(expected, error.to_string());
     for (value, expected) in [
@@ -174,7 +174,7 @@ fn invalid_variables() {
     ] {
         for (definitions, value) in [("$v: Choice!", value.clone()), ("$v: [Choice]", json!([value]))] {
             let error = coerce_variables(definitions, json!({ "v": value })).unwrap_err();
-            assert!(error.is::<OneOfException>());
+            assert!(error.is::<OneOfError>());
             assert_eq!(expected, error.to_string());
         }
     }

@@ -1,5 +1,5 @@
 use apollo_compiler::ast::Definition;
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 
 use crate::schema::schema_definition_reconciler::parse_sources;
 use crate::type_definition_registry::TypeDefinitionRegistry;
@@ -24,7 +24,7 @@ fn extension_fields(registry: &TypeDefinitionRegistry, name: &str) -> Vec<String
 fn conflict(sources: &[(&str, &str)]) -> String {
     let error = parse_sources(sources.iter().copied()).err();
     let error = error.unwrap_or_else(|| panic!("no conflict in {sources:?}"));
-    assert!(error.is::<IllegalArgumentException>());
+    assert!(error.is::<InvalidArgumentError>());
     error.to_string()
 }
 

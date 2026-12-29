@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use apollo_compiler::ast::{Definition, FieldDefinition};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::default_schema_factory::DefaultDirective;
 use crate::graphql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};
@@ -75,7 +75,7 @@ impl<'a> ScopeDirectiveParser<'a> {
     /// directive is malformed, names an unknown scope or repeats one, when an extension uses a scope its type
     /// does not declare, or when the type shares no scope with a type it refers to. References from
     /// inaccessible fields and to scalars are not checked.
-    pub fn metadata_for_type(&self, name: &str) -> Result<Option<Rc<ElementScopeMetadata>>, Throwable> {
+    pub fn metadata_for_type(&self, name: &str) -> Result<Option<Rc<ElementScopeMetadata>>, Error> {
         let Some(children) = self.schema.types.get(name).and_then(get_children_for_type) else {
             return Ok(None);
         };
@@ -102,7 +102,7 @@ impl<'a> ScopeDirectiveParser<'a> {
     }
 
     /// The memoized scopes of a type, without the check against the types it refers to.
-    fn metadata_without_validation(&self, name: &str) -> Result<Rc<ElementScopeMetadata>, Throwable> {
+    fn metadata_without_validation(&self, name: &str) -> Result<Rc<ElementScopeMetadata>, Error> {
         if let Some(metadata) = self.memoized_metadata.borrow().get(name) {
             return Ok(metadata.clone());
         }
@@ -113,7 +113,7 @@ impl<'a> ScopeDirectiveParser<'a> {
 
     /// Reads the scopes of a type from its definition and extensions. An extension with neither `@scope` nor
     /// accessible members is ignored. The type must have a definition in the registry.
-    fn read_metadata(&self, name: &str) -> Result<ElementScopeMetadata, Throwable> {
+    fn read_metadata(&self, name: &str) -> Result<ElementScopeMetadata, Error> {
         let registry = self.schema.registry();
         let definition = registry.get_type(name).expect("schema types have a definition");
         let extensions = registry.type_extensions(name);
@@ -151,7 +151,7 @@ impl<'a> ScopeDirectiveParser<'a> {
     }
 
     /// The scopes named by the single `@scope` directive on `node`, with `*` expanded to all valid scopes.
-    fn scopes_from_directive(&self, node: &Definition) -> Result<BTreeSet<String>, Throwable> {
+    fn scopes_from_directive(&self, node: &Definition) -> Result<BTreeSet<String>, Error> {
         let fail = |message: String| Err(self.error(message, Some(node)));
         let mut directives = node.directives().get_all(SCOPE);
         let Some(directive) = directives.next() else {
@@ -196,7 +196,7 @@ impl<'a> ScopeDirectiveParser<'a> {
     }
 
     /// A `SchemaScopeValidationError` located at `node`.
-    fn error(&self, message: String, node: Option<&Definition>) -> Throwable {
+    fn error(&self, message: String, node: Option<&Definition>) -> Error {
         let location = self.schema.registry().source_location(node.and_then(Definition::location));
         SchemaScopeValidationError::new(message, location).into()
     }

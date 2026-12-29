@@ -5,11 +5,11 @@ use std::fmt;
 use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::schema::{ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node, Schema};
+use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use serde_json::{Map, Value as JsonValue};
 
-use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage};
+use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercionError, CoercionStage};
 
 /// A JSON object: argument or variable names to their values.
 type JsonMap = Map<String, JsonValue>;
@@ -18,62 +18,62 @@ type JsonMap = Map<String, JsonValue>;
 ///
 /// The string is the message, which names the argument, variable or field.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NonNullableValueCoercedAsNullException(pub String);
-impl fmt::Display for NonNullableValueCoercedAsNullException {
+pub struct NonNullableValueCoercedAsNullError(pub String);
+impl fmt::Display for NonNullableValueCoercedAsNullError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
-errors_for_clients!(NonNullableValueCoercedAsNullException);
+errors_for_clients!(NonNullableValueCoercedAsNullError);
 
 /// The value of a `@oneOf` input does not have exactly one field, or that field is null.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OneOfException(pub String);
-impl fmt::Display for OneOfException {
+pub struct OneOfError(pub String);
+impl fmt::Display for OneOfError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
-errors_for_clients!(OneOfException);
+errors_for_clients!(OneOfError);
 
 /// The value of an input object has a field that its type does not define.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InputMapDefinesTooManyFieldsException(pub String);
-impl fmt::Display for InputMapDefinesTooManyFieldsException {
+pub struct InputMapDefinesTooManyFieldsError(pub String);
+impl fmt::Display for InputMapDefinesTooManyFieldsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
-errors_for_clients!(InputMapDefinesTooManyFieldsException);
+errors_for_clients!(InputMapDefinesTooManyFieldsError);
 
 /// The value of a variable does not fit its type, or it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidVariableException {
+pub struct InvalidVariableError {
     /// The name of the variable, without the `$`.
     pub variable: Name,
     /// The message of the underlying coercion failure.
     pub message: String,
 }
-impl fmt::Display for InvalidVariableException {
+impl fmt::Display for InvalidVariableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Variable '{}' has an invalid value: {}", self.variable, self.message)
     }
 }
-errors_for_clients!(InvalidVariableException);
+errors_for_clients!(InvalidVariableError);
 
 /// The values of the defined arguments. An argument that has neither a value nor a default is left out.
 /// `variables` must be coerced already, and the document should be valid.
 ///
 /// Arguments that are passed but not defined are ignored. Fails with a
-/// [`NonNullableValueCoercedAsNullException`] when a non-null argument ends up null or missing, with a
-/// [`OneOfException`] for a bad `@oneOf` input, and with a `CoercingException` when a literal does not fit
+/// [`NonNullableValueCoercedAsNullError`] when a non-null argument ends up null or missing, with a
+/// [`OneOfError`] for a bad `@oneOf` input, and with a `CoercionError` when a literal does not fit
 /// its scalar or enum type.
 pub fn argument_values(
     schema: &Schema,
     definitions: &[Node<InputValueDefinition>],
     arguments: &[Node<Argument>],
     variables: &JsonMap,
-) -> Result<JsonMap, Throwable> {
+) -> Result<JsonMap, Error> {
     let mut coerced = JsonMap::new();
     for definition in definitions {
         // As graphql-java, the last one wins.
@@ -82,7 +82,7 @@ pub fn argument_values(
         if value.as_ref().is_none_or(JsonValue::is_null) && definition.ty.is_non_null() {
             let InputValueDefinition { name, ty, .. } = &**definition;
             let message = format!("Argument '{name}' has coerced Null value for NonNull type '{ty}'");
-            return Err(NonNullableValueCoercedAsNullException(message).into());
+            return Err(NonNullableValueCoercedAsNullError(message).into());
         }
         let Some(value) = value else { continue };
         if has_value(literal, variables) {
@@ -108,7 +108,7 @@ fn input_value(
     definition: &InputValueDefinition,
     literal: Option<&Value>,
     variables: &JsonMap,
-) -> Result<Option<JsonValue>, Throwable> {
+) -> Result<Option<JsonValue>, Error> {
     let ty = &definition.ty;
     match literal.filter(|_| has_value(literal, variables)) {
         Some(literal) => literal_to_internal_value(schema, ty, literal, variables).map(Some),
@@ -122,16 +122,16 @@ fn input_value(
 /// The internal value of a literal of the given type. Variables that are not set become null.
 ///
 /// A single value for a list type becomes a list of one. A named type that is not a scalar, enum or input
-/// object in the schema gives null. Fails with a `CoercingException` when a scalar or enum literal does not
-/// fit, with an `IllegalStateException` when an input object type gets a literal that is not an object, and
-/// with a [`NonNullableValueCoercedAsNullException`] when a non-null field of it or a non-null item of a list
+/// object in the schema gives null. Fails with a `CoercionError` when a scalar or enum literal does not
+/// fit, with a message when an input object type gets a literal that is not an object, and
+/// with a [`NonNullableValueCoercedAsNullError`] when a non-null field of it or a non-null item of a list
 /// ends up null.
 pub fn literal_to_internal_value(
     schema: &Schema,
     ty: &Type,
     literal: &Value,
     variables: &JsonMap,
-) -> Result<JsonValue, Throwable> {
+) -> Result<JsonValue, Error> {
     match literal {
         Value::Variable(name) => return Ok(variables.get(name.as_str()).cloned().unwrap_or_default()),
         Value::Null => return Ok(JsonValue::Null),
@@ -144,7 +144,7 @@ pub fn literal_to_internal_value(
                 // A variable that is not set stays null, as in upstream. Only a subquery can have one here.
                 if value.is_null() && item.is_non_null() && has_value(Some(literal), variables) {
                     let message = format!("List item has coerced Null value for NonNull type '{item}'");
-                    return Err(NonNullableValueCoercedAsNullException(message).into());
+                    return Err(NonNullableValueCoercedAsNullError(message).into());
                 }
                 Ok(value)
             };
@@ -170,10 +170,10 @@ fn input_object(
     definition: &InputObjectType,
     literal: &Value,
     variables: &JsonMap,
-) -> Result<JsonValue, Throwable> {
+) -> Result<JsonValue, Error> {
     let Value::Object(literal) = literal else {
         let message = format!("The literal {literal} is not an object of type '{}'", definition.name);
-        return Err(IllegalStateException(message).into());
+        return Err(Error::message(message));
     };
     let mut coerced = JsonMap::new();
     for field in definition.fields.values() {
@@ -182,7 +182,7 @@ fn input_object(
         if value.as_ref().is_none_or(JsonValue::is_null) && field.ty.is_non_null() {
             // Validation allows a nullable variable here if it or the field has a default. It can still be null.
             let message = format!("Field '{}' has coerced Null value for NonNull type '{}'", field.name, field.ty);
-            return Err(NonNullableValueCoercedAsNullException(message).into());
+            return Err(NonNullableValueCoercedAsNullError(message).into());
         }
         if let Some(value) = value {
             coerced.insert(field.name.to_string(), value);
@@ -192,7 +192,7 @@ fn input_object(
 }
 
 /// Checks the `@oneOf` inputs in a coerced value. `literal` is what it was made from.
-fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Option<&Value>) -> Result<(), Throwable> {
+fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Option<&Value>) -> Result<(), Error> {
     if let (Type::List(item) | Type::NonNullList(item), JsonValue::Array(values)) = (ty, value) {
         for (index, value) in values.iter().enumerate() {
             let literal = match literal {
@@ -215,10 +215,10 @@ fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Optio
         };
         let [field] = names[..] else {
             let message = format!("Exactly one key must be specified for OneOf type '{name}'.");
-            return Err(OneOfException(message).into());
+            return Err(OneOfError(message).into());
         };
         if values.get(field).is_none_or(JsonValue::is_null) {
-            return Err(OneOfException(format!("OneOf type field '{name}.{field}' must be non-null.")).into());
+            return Err(OneOfError(format!("OneOf type field '{name}.{field}' must be non-null.")).into());
         }
     }
     for field in definition.fields.values() {
@@ -242,14 +242,14 @@ fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Optio
 /// `raw` holds the values as the request gave them. An explicit null is kept for a nullable variable, also
 /// when it has a default.
 ///
-/// Fails with an [`InvalidVariableException`] when a value does not fit its type or a non-null variable is
-/// null or missing. Other failures, such as a [`OneOfException`] or an
-/// [`InputMapDefinesTooManyFieldsException`], are returned as they are.
+/// Fails with an [`InvalidVariableError`] when a value does not fit its type or a non-null variable is
+/// null or missing. Other failures, such as a [`OneOfError`] or an
+/// [`InputMapDefinesTooManyFieldsError`], are returned as they are.
 pub fn coerce_variable_values<'a>(
     schema: &Schema,
     definitions: impl IntoIterator<Item = &'a VariableDefinition>,
     raw: &JsonMap,
-) -> Result<JsonMap, Throwable> {
+) -> Result<JsonMap, Error> {
     variable_values(schema, definitions, raw, Defaults::FillIn)
 }
 
@@ -261,7 +261,7 @@ pub fn check_variable_values<'a>(
     schema: &Schema,
     definitions: impl IntoIterator<Item = &'a VariableDefinition>,
     raw: &JsonMap,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     variable_values(schema, definitions, raw, Defaults::LeaveOut).map(drop)
 }
 
@@ -277,7 +277,7 @@ fn variable_values<'a>(
     definitions: impl IntoIterator<Item = &'a VariableDefinition>,
     raw: &JsonMap,
     defaults: Defaults,
-) -> Result<JsonMap, Throwable> {
+) -> Result<JsonMap, Error> {
     let mut coerced = JsonMap::new();
     for VariableDefinition { name, ty, default_value, .. } in definitions {
         let value = match (raw.get(name.as_str()), default_value) {
@@ -285,30 +285,29 @@ fn variable_values<'a>(
             (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new()),
             (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
                 let message = format!("Variable '{name}' has coerced Null value for NonNull type '{ty}'");
-                Err(NonNullableValueCoercedAsNullException(message).into())
+                Err(NonNullableValueCoercedAsNullError(message).into())
             }
             (None, None) => continue,
             (Some(value), _) => external_value(schema, ty, value, defaults),
         };
         let value = value.map_err(|failure| {
             let is_parse_failure =
-                failure.downcast_ref::<CoercingException>().is_some_and(|e| e.stage == CoercionStage::ParseValue);
-            if !is_parse_failure && !failure.is::<NonNullableValueCoercedAsNullException>() {
+                failure.downcast_ref::<CoercionError>().is_some_and(|e| e.stage == CoercionStage::ParseValue);
+            if !is_parse_failure && !failure.is::<NonNullableValueCoercedAsNullError>() {
                 return failure;
             }
-            InvalidVariableException { variable: name.clone(), message: failure.to_string() }.into()
+            InvalidVariableError { variable: name.clone(), message: failure.to_string() }.into()
         })?;
         coerced.insert(name.to_string(), value);
     }
     Ok(coerced)
 }
 
-fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defaults) -> Result<JsonValue, Throwable> {
+fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defaults) -> Result<JsonValue, Error> {
     if value.is_null() {
         if ty.is_non_null() {
-            // graphql-java: `NonNullableValueCoercedAsNullException(GraphQLType)`
             let message = format!("Coerced Null value for NonNull type '{ty}'");
-            return Err(NonNullableValueCoercedAsNullException(message).into());
+            return Err(NonNullableValueCoercedAsNullError(message).into());
         }
         return Ok(JsonValue::Null);
     }
@@ -331,13 +330,13 @@ fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defau
                     "Expected type 'Map' but was '{}'. Variables for input objects must be an instance of type 'Map'.",
                     type_name(value)
                 );
-                return Err(CoercingException { stage: CoercionStage::ParseValue, message }.into());
+                return Err(CoercionError { stage: CoercionStage::ParseValue, message }.into());
             };
             let value = external_input_object(schema, definition, fields, defaults)?.into();
             validate_one_of(schema, ty, &value, None)?;
             Ok(value)
         }
-        _ => Err(IllegalStateException(format!("'{name}' is not an input type")).into()),
+        _ => Err(Error::message(format!("'{name}' is not an input type"))),
     }
 }
 
@@ -348,14 +347,14 @@ fn external_input_object(
     definition: &InputObjectType,
     values: &JsonMap,
     defaults: Defaults,
-) -> Result<JsonMap, Throwable> {
+) -> Result<JsonMap, Error> {
     if let Some(unknown) = values.keys().find(|name| !definition.fields.contains_key(name.as_str())) {
         // graphql-java has this space at the end.
         let message = format!(
             "The variables input contains a field name '{unknown}' that is not defined for input object type '{}' ",
             definition.name
         );
-        return Err(InputMapDefinesTooManyFieldsException(message).into());
+        return Err(InputMapDefinesTooManyFieldsError(message).into());
     }
     let mut coerced = JsonMap::new();
     for field in definition.fields.values() {
@@ -365,7 +364,7 @@ fn external_input_object(
             (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new())?,
             (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
                 let message = format!("Field '{name}' has coerced Null value for NonNull type '{ty}'");
-                return Err(NonNullableValueCoercedAsNullException(message).into());
+                return Err(NonNullableValueCoercedAsNullError(message).into());
             }
             (None, None) => continue,
             (Some(value), _) => external_value(schema, ty, value, defaults)?,

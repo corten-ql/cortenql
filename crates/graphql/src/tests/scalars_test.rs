@@ -1,4 +1,4 @@
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::{json, Map, Value as JsonValue};
 
 use crate::default_schema_factory::DEFAULT_SCALARS;
@@ -9,7 +9,7 @@ fn number(text: &str) -> JsonValue {
     serde_json::from_str(text).unwrap()
 }
 
-fn parse_literal(scalar: &ScalarType, text: &str) -> Result<JsonValue, Throwable> {
+fn parse_literal(scalar: &ScalarType, text: &str) -> Result<JsonValue, Error> {
     scalar.parse_literal(&literal(text), &Map::new())
 }
 
@@ -18,11 +18,11 @@ fn to_literal(scalar: &ScalarType, input: JsonValue) -> String {
 }
 
 #[track_caller]
-fn assert_fails(result: Result<JsonValue, Throwable>, stage: CoercionStage, message: &str) {
+fn assert_fails(result: Result<JsonValue, Error>, stage: CoercionStage, message: &str) {
     let error = result.expect_err("should be rejected");
-    let exception = error.downcast_ref::<CoercingException>().unwrap();
-    assert_eq!(exception.stage, stage);
-    assert!(exception.message.contains(message), "'{message}' should be in: {error}");
+    let coercion = error.downcast_ref::<CoercionError>().unwrap();
+    assert_eq!(coercion.stage, stage);
+    assert!(coercion.message.contains(message), "'{message}' should be in: {error}");
 }
 
 #[test]

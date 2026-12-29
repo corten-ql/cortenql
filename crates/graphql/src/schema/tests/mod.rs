@@ -11,12 +11,12 @@ mod type_rules_test;
 mod validation_test;
 
 use crate::type_definition_registry::TypeDefinitionRegistry;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::schema::cortenql_schema::{CortenQLSchema, Definition, TypeDef};
 use crate::schema::validation::{self, SchemaValidationError, ValidationRule};
 
-fn try_schema(sdl: &str) -> Result<CortenQLSchema, Throwable> {
+fn try_schema(sdl: &str) -> Result<CortenQLSchema, Error> {
     CortenQLSchema::from_type_definition_registry(&TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)
 }
 fn schema(sdl: &str) -> CortenQLSchema {

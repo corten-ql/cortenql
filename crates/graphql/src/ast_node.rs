@@ -11,19 +11,19 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::validation::DiagnosticList;
 use apollo_compiler::Node;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 /// Parses `text` as a GraphQL document, without validating it against a schema.
 ///
 /// The source is named `document.graphql` in locations. Fails with a [`syntax_error`] when the text does not parse.
-pub fn parse_document(text: &str) -> Result<Document, Throwable> {
+pub fn parse_document(text: &str) -> Result<Document, Error> {
     Document::parse(text, "document.graphql").map_err(|failure| syntax_error(&failure.errors))
 }
 /// An error with the first error. Each one shows the text around it, so all errors of a text of
 /// 20 KB together can have hundreds of megabytes.
-pub fn syntax_error(errors: &DiagnosticList) -> Throwable {
+pub fn syntax_error(errors: &DiagnosticList) -> Error {
     let first = errors.iter().next().map(|error| error.to_string());
-    IllegalArgumentException(first.unwrap_or_default()).into()
+    InvalidArgumentError(first.unwrap_or_default()).into()
 }
 
 /// A borrowed node of an executable document, of any kind.

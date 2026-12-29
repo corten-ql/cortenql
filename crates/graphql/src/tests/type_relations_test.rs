@@ -1,4 +1,4 @@
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 
 use crate::tests::schema;
 use crate::type_relations::{GraphQLTypeRelation, GraphQLTypeRelations};
@@ -138,7 +138,7 @@ fn fails_for_types_that_are_not_in_the_schema() {
         relations.is_spreadable("Foo", "Other").unwrap_err(),
         relations.spreadable_types("Other").unwrap_err(),
     ];
-    assert!(errors.iter().all(|error| error.is::<IllegalArgumentException>()));
+    assert!(errors.iter().all(|error| error.is::<InvalidArgumentError>()));
     assert_eq!(relations.relation("Int", "Foo").unwrap(), GraphQLTypeRelation::None);
     assert_eq!(relations.relation("Int", "Int").unwrap(), GraphQLTypeRelation::Same);
 }
