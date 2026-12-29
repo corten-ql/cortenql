@@ -3,6 +3,7 @@ use std::future::ready;
 use std::sync::{Arc, Mutex};
 
 use cortenql_errors::error::Error;
+use cortenql_errors::unset_field::UnsetFieldError;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
@@ -13,7 +14,7 @@ use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObje
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::{ErrorReporter, Metadata};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
+use crate::api::resolved_engine_object_data::{ResolvedEngineObjectData, TypeInfo};
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::from_selection_set_variables;
@@ -185,7 +186,7 @@ async fn a_resolver_gets_its_required_selections_and_arguments() {
                 let object = (selector.sync_object_value_getter)().await?;
                 let query = (selector.sync_query_value_getter)().await?;
                 let text = |value: EngineValue| value.to_json().unwrap().as_str().unwrap().to_owned();
-                let (greeting, first) = (text(query.get_or_null("greeting")?), text(object.get_or_null("first")?));
+                let (greeting, first) = (text(query.get("greeting")?), text(object.get("first")?));
                 Ok(json!(format!("{greeting} {first}{}", selector.arguments["end"].as_str().unwrap())).into())
             })
             .on_object("User", "first")
@@ -197,9 +198,7 @@ async fn a_resolver_gets_its_required_selections_and_arguments() {
 #[tokio::test]
 async fn a_failed_required_field_fails_the_resolver_that_reads_it() {
     let resolver =
-        TestResolver::new(
-            |selector, _| async move { (selector.sync_object_value_getter)().await?.get_or_null("broken") },
-        );
+        TestResolver::new(|selector, _| async move { (selector.sync_object_value_getter)().await?.get("broken") });
     let setup = Setup::new("type Query { field: String broken: String }")
         .fetch("Query.broken", |_| Err(error("it broke")))
         .resolver("Query.field", resolver.on_object("Query", "broken"));
@@ -272,7 +271,7 @@ async fn references_to_nodes_are_resolved_as_one_batch() {
 #[tokio::test]
 async fn type_checks_can_hide_objects() {
     let checker = TestChecker::new(|_, data| {
-        let name = data["key"].get_or_null("name")?.to_json();
+        let name = data["key"].get("name")?.to_json();
         Ok(match name == Some(json!("secret")) {
             true => denied(&error("no access")),
             false => CheckerResult::Success,
@@ -340,15 +339,15 @@ async fn parent_fields_lead_to_the_object_around() {
         type Profile { parent: User @parent companyName: String }";
     let text = |data: EngineValue| async move {
         let EngineValue::Object(data) = data else { panic!("not an object") };
-        data.fetch_or_null("name").await
+        data.fetch("name").await
     };
     let of_user = TestResolver::new(move |selector, _| async move {
-        text((selector.sync_object_value_getter)().await?.get_or_null("parent")?).await
+        text((selector.sync_object_value_getter)().await?.get("parent")?).await
     });
     let of_profile = TestResolver::new(move |selector, _| async move {
-        let user = (selector.sync_object_value_getter)().await?.get_or_null("parent")?;
+        let user = (selector.sync_object_value_getter)().await?.get("parent")?;
         let EngineValue::Object(user) = user else { panic!("not an object") };
-        text(user.fetch_or_null("parent").await?).await
+        text(user.fetch("parent").await?).await
     });
     let mut setup = Setup::new(sdl)
         .resolver("User.companyName", of_user.on_object("User", "parent { name }"))
@@ -425,7 +424,7 @@ async fn a_field_check_is_kept_if_the_actual_type_has_no_check() {
 #[tokio::test]
 async fn data_for_a_checker_is_not_checked_itself() {
     let checker = TestChecker::new(|_, data| {
-        assert_eq!(Some(json!("hidden")), data["key"].get_or_null("secret")?.to_json());
+        assert_eq!(Some(json!("hidden")), data["key"].get("secret")?.to_json());
         Ok(CheckerResult::Success)
     });
     let setup = Setup::new("type Query { field: String secret: String }")
@@ -566,7 +565,7 @@ async fn fields_with_their_own_resolver_are_not_missing() {
 async fn failures_of_fields_that_nobody_selected_are_not_in_the_response() {
     let resolver = TestResolver::new(|selector, _| async move {
         // Does not read the field that failed.
-        (selector.sync_object_value_getter)().await?.get_or_null("fine")
+        (selector.sync_object_value_getter)().await?.get("fine")
     });
     let mut setup = Setup::new("type Query { field: Int fine: Int broken: Int! }")
         .fetch("Query.broken", |_| Err(error("it broke")))
@@ -579,7 +578,7 @@ async fn failures_of_fields_that_nobody_selected_are_not_in_the_response() {
 async fn required_selections_can_require_more_themselves() {
     let add_one = |field: &'static str| {
         TestResolver::new(move |selector, _| async move {
-            let value = (selector.sync_object_value_getter)().await?.get_or_null(field)?.to_json().unwrap();
+            let value = (selector.sync_object_value_getter)().await?.get(field)?.to_json().unwrap();
             Ok(json!(value.as_i64().unwrap() + 1).into())
         })
         .on_object("Foo", field)
@@ -599,9 +598,7 @@ async fn variables_can_come_from_fields() {
     let resolvers = from_selection_set_variables(None, Some(&query_selections), &variables, false, None).unwrap();
     let selections = parse_selections("Foo", "twice(value: $v)").unwrap();
     let mut resolver =
-        TestResolver::new(
-            |selector, _| async move { (selector.sync_object_value_getter)().await?.get_or_null("twice") },
-        );
+        TestResolver::new(|selector, _| async move { (selector.sync_object_value_getter)().await?.get("twice") });
     resolver.object_selections = Some(Arc::new(RequiredSelectionSet::new(selections, resolvers, false).unwrap()));
     let mut setup = Setup::new("type Query { foo: Foo number: Int } type Foo { field: Int twice(value: Int): Int }")
         .fetch("Foo.twice", |environment| {
@@ -638,11 +635,12 @@ impl EngineObject for LazyData {
 }
 impl EngineObjectData for LazyData {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        self.fetch_or_null(selection)
-    }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        let value = if selection == "value" { json!(1) } else { json!(null) };
-        ready(Ok(value.into())).boxed()
+        let value = match selection {
+            "value" => Ok(json!(1).into()),
+            "empty" => Ok(EngineValue::Null),
+            _ => Err(UnsetFieldError::new(selection, &TypeInfo(&self.0), None).into()),
+        };
+        ready(value).boxed()
     }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         ready(Ok(vec!["value".into(), "empty".into()])).boxed()

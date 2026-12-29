@@ -266,12 +266,11 @@ fn put_page<C: Connection>(builder: &mut ObjectBuilder<C>, page: Result<Page<C>,
 
 /// The cursor of an edge that was built. Fails if the edge has none.
 fn cursor(edge: &ObjectBase) -> Result<String, Error> {
-    let cursor = match edge.engine_object() {
-        EngineObjectRef::Data(data) => data.as_sync().map(|data| data.get_or_null("cursor")).transpose()?,
-        _ => None,
-    };
-    let cursor = cursor.and_then(|cursor| cursor.to_json()?.as_str().map(str::to_owned));
-    cursor.ok_or_else(|| invalid("Cursor not found in edge".into()))
+    let missing = || invalid("Cursor not found in edge".into());
+    let EngineObjectRef::Data(data) = edge.engine_object() else { return Err(missing()) };
+    let Some(data) = data.as_sync().filter(|data| data.is_present("cursor")) else { return Err(missing()) };
+    let cursor = data.get("cursor")?.to_json();
+    cursor.as_ref().and_then(serde_json::Value::as_str).map(str::to_owned).ok_or_else(missing)
 }
 
 /// `PageInfo` is a type of the schema, so there is no Rust type for it here.

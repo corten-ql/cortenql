@@ -74,9 +74,6 @@ impl EngineObjectData for ResolvedEngineObjectData {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         ready(self.get(selection)).boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        ready(self.get_or_null(selection)).boxed()
-    }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         ready(self.get_selections()).boxed()
     }
@@ -90,9 +87,6 @@ impl SyncEngineObjectData for ResolvedEngineObjectData {
             let details = format!("Please set a value for {selection} using the builder for {}", self.object_type.name);
             UnsetFieldError::new(selection, &TypeInfo(&self.object_type), Some(&details)).into()
         })
-    }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
-        Ok(self.data.get(selection).cloned().unwrap_or_default())
     }
     fn is_present(&self, selection: &str) -> bool {
         self.data.contains_key(selection)

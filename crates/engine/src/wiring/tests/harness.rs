@@ -194,9 +194,6 @@ impl EngineObjectData for SharedSync {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         self.0.fetch(selection)
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        self.0.fetch_or_null(selection)
-    }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         self.0.fetch_selections()
     }
@@ -207,9 +204,6 @@ impl EngineObjectData for SharedSync {
 impl SyncEngineObjectData for SharedSync {
     fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.sync().get(selection)
-    }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
-        self.sync().get_or_null(selection)
     }
     fn is_present(&self, selection: &str) -> bool {
         self.sync().is_present(selection)

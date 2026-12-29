@@ -562,14 +562,6 @@ impl EngineObjectData for Object {
         }
         .boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        async move {
-            let Some((value, timing)) = self.read(selection) else { return Ok(EngineValue::Null) };
-            wait(timing).await;
-            value
-        }
-        .boxed()
-    }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         std::future::ready(Ok(self.fields())).boxed()
     }
@@ -582,9 +574,6 @@ impl EngineObjectData for Object {
 impl SyncEngineObjectData for Object {
     fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.read(selection).ok_or_else(|| self.unset(selection))?.0
-    }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
-        self.read(selection).map_or(Ok(EngineValue::Null), |(value, _)| value)
     }
     fn is_present(&self, selection: &str) -> bool {
         self.is_plain(selection)

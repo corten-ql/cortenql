@@ -55,9 +55,6 @@ impl EngineObjectData for OverlayEngineObjectData {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         ready(self.get(selection)).boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        ready(self.get_or_null(selection)).boxed()
-    }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         ready(self.get_selections()).boxed()
     }
@@ -68,9 +65,6 @@ impl EngineObjectData for OverlayEngineObjectData {
 impl SyncEngineObjectData for OverlayEngineObjectData {
     fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.source(selection).get(selection)
-    }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
-        self.source(selection).get_or_null(selection)
     }
     fn is_present(&self, selection: &str) -> bool {
         self.source(selection).is_present(selection)

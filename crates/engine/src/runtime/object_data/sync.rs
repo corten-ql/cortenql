@@ -76,9 +76,6 @@ impl EngineObjectData for SyncProxyEngineObjectData {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         ready(self.get(selection)).boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        ready(self.get_or_null(selection)).boxed()
-    }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         ready(self.get_selections()).boxed()
     }
@@ -90,13 +87,11 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
     /// The value of a selection, or the failure of its field. A selection that was not read fails
     /// with an `UnsetFieldError`; one that was excluded by a condition is null.
     fn get(&self, selection: &str) -> Result<EngineValue, Error> {
-        if self.is_present(selection) {
-            return self.get_or_null(selection);
+        match self.data.get(selection) {
+            Some(value) => value.clone(),
+            None if self.conditionally_excluded.contains(selection) => Ok(EngineValue::Null),
+            None => Err(self.unset(selection)),
         }
-        Err(self.unset(selection))
-    }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
-        self.data.get(selection).cloned().unwrap_or(Ok(EngineValue::Null))
     }
     fn is_present(&self, selection: &str) -> bool {
         self.data.contains_key(selection) || self.conditionally_excluded.contains(selection)

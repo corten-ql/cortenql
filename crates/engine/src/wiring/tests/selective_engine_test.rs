@@ -96,12 +96,9 @@ impl EngineObject for BrokenBar {
 }
 impl EngineObjectData for BrokenBar {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
-        self.0.fetch(selection)
-    }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
         match selection {
             "bar" => std::future::ready(Err(failure("broken bar"))).boxed(),
-            _ => self.0.fetch_or_null(selection),
+            _ => self.0.fetch(selection),
         }
     }
     fn fetch_selections(&self) -> BoxFuture<'_, Outcome<Vec<String>>> {
@@ -434,7 +431,7 @@ async fn selected_field_that_is_omitted() {
         let calls = Count::default();
         let count = calls.clone();
         let x = Resolver::new(|call| async move {
-            call.object.get_or_null("y")?;
+            call.object.get("y")?;
             Ok(json!(6))
         });
         let engine = source

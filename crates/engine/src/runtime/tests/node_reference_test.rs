@@ -119,7 +119,6 @@ async fn reads_what_was_resolved() {
     let (name, age) = reads.await;
     assert_eq!(json!("testName"), name.unwrap());
     failure::<UnsetFieldError>(age);
-    assert!(node.data.fetch_or_null("age").await.unwrap().is_null());
 
     // Later resolutions add fields, and one that fails takes none away.
     node.resolve("age").await.unwrap();

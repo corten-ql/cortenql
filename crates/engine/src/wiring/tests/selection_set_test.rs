@@ -15,7 +15,7 @@ async fn resolved_selections_are_read_without_waiting() {
         type Container { scalars: String selections: String nested: String mutation: String }";
     let scalars = Resolver::new(|call| async move {
         let data = call.run_query("name age", json!({})).await?;
-        assert!(data.get_or_null("name")?.to_json().is_some());
+        assert!(data.get("name")?.to_json().is_some());
         Ok(json!(format!("name={}, age={}", data.text("name")?, data.int("age")?)))
     });
     let selections = Resolver::new(|call| async move {
