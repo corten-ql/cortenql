@@ -104,7 +104,7 @@ impl Scoping {
     }
 
     /// Whether a type that has something for these scopes is not in the view, and refers to itself through others.
-    /// Upstream removes types in one pass, so whether it notices in time depends on the names.
+    /// The engine still shows such types if they only lead to each other.
     pub fn loses_circle(&self, schema: &SchemaSpec, selected: &Scopes) -> bool {
         let view = self.view(schema, selected);
         let lost =

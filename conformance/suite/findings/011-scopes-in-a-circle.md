@@ -22,10 +22,6 @@ type Query @scope(to: ["*"]) { q: Int }
 
 `TypeRemovalVisitor` in `core/shared/graphql/src/main/kotlin/viaduct/graphql/scopes/visitors/` looks at each type once when it enters and once when it leaves, in one traversal that `SchemaScopeTransformer` starts. `U` is left before `A` is removed. The port says that it follows the order of graphql-java's `Traverser`. So upstream most likely has the same problem, but this was only read and not run.
 
-## Probable cause
+## Fixed
 
-`TypeRemovalVisitor` in `crates/graphql/src/scope_visitors.rs` would have to repeat until nothing changes.
-
-## Effect on generation
-
-Nothing is left out. If such a circle is lost, `scopes` accepts that there is no view. If there is one, it is checked as always.
+`VisibleSchema::new` in `crates/graphql/src/scope_filter.rs` looks at all types again until none is removed. So the order does not matter, and there is always a view here. A circle in which no type is hidden, such as `type A { b: B } type B { a: A }`, stays as it was.

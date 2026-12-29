@@ -29,6 +29,7 @@
 - Texts, whole numbers and Booleans that already have the type of their field are not converted and copied again on their way into the response.
 
 ### Fixed
+- What clients with some scopes see does not depend on the names of the types any more. If types refer to each other in a circle and one of them is hidden, the service could fail with `U has no member types`, or show a type that has nothing left.
 - An object that was read from JSON can be written as JSON again if its type has a field of the type `BackingData!`. Before, this failed with `Got null value for non-null type BackingData!`.
 - An `Instrumentation` gets the whole path of a resolver that the access check of a type requires, also in a list of lists: `/products[2][3]/owner`. Before, it was `/products[3]/owner`.
 - `put` on the `EngineObjectDataBuilder` of the engine replaces what `put_selection` set for the same name. Before, the value still counted as that of the other field.

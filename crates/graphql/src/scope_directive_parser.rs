@@ -2,7 +2,7 @@
 //!
 //! [`ScopeDirectiveParser`] works on the registry of a [`GraphQLSchema`], because only there are extensions
 //! still separate from the type they extend. Its [`ElementScopeMetadata`] says which members of a type are in
-//! which scope; the visitors in `scope_visitors` filter and validate with it.
+//! which scope; the functions of `scope_filter` filter and validate with it.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;

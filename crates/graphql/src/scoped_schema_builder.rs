@@ -1,11 +1,7 @@
 //! Derives the schema a caller may see from the full one.
 //!
-//! [`ScopedSchemaBuilder`] is the entry point for `@scope`: given a [`SchemaView`] it runs the visitors of
-//! `scope_visitors` over the schema, applies their result with `transformations_visitor`, and returns the
-//! filtered schema.
-//!
-//! Upstream also accepts additional graphql-java visitors. Every caller passes an empty list,
-//! so that parameter does not exist here.
+//! [`ScopedSchemaBuilder`] is the entry point for `@scope`: given a [`SchemaView`] it decides with
+//! `scope_filter` what clients see, applies that with `transformations_visitor`, and returns the filtered schema.
 use std::collections::BTreeSet;
 
 use apollo_compiler::ast::InputValueDefinition;
@@ -15,10 +11,7 @@ use cortenql_errors::error::{Error, InvalidArgumentError};
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::{is_inaccessible_child, ScopeDirectiveParser};
-use crate::scope_visitors::{
-    traverse, FilterChildrenVisitor, FilterInaccessibleFieldsVisitor, SchemaTransformations, TypeRemovalVisitor,
-    ValidateScopesVisitor,
-};
+use crate::scope_filter::{check_types_of_directives, members_for_everybody, members_in_scopes, VisibleSchema};
 use crate::transformations_visitor::transform_registry;
 
 /// A non-empty set of scope IDs without the `*` wildcard.
@@ -105,24 +98,18 @@ impl ScopedSchemaBuilder {
     /// `SchemaProblem` when what is left is not a valid schema.
     pub fn build(&self, view: &SchemaView) -> Result<GraphQLSchema, Error> {
         let schema = &self.input_schema;
-        let mut changes = SchemaTransformations::unchanged(schema);
-        match view {
+        let members = match view {
             SchemaView::Base if !has_inaccessible_fields(schema) => return Ok(schema.clone()),
-            SchemaView::Base => {
-                traverse(schema, &mut changes, &mut [&mut FilterInaccessibleFieldsVisitor, &mut TypeRemovalVisitor])?;
-            }
+            SchemaView::Base => members_for_everybody(schema),
             SchemaView::Scoped(scopes) => {
                 let valid_scopes = self.require_scope_aware(scopes)?;
-                let parser = ScopeDirectiveParser::new(schema, valid_scopes);
-                let mut validate = ValidateScopesVisitor { schema, valid_scopes, scope_directive_parser: &parser };
-                let mut filter = FilterChildrenVisitor {
-                    applied_scopes: scopes.get(),
-                    metadata: &|name| parser.metadata_for_type(name),
-                };
-                traverse(schema, &mut changes, &mut [&mut validate, &mut filter, &mut TypeRemovalVisitor])?;
+                let scopes_of = ScopeDirectiveParser::new(schema, valid_scopes);
+                check_types_of_directives(schema, valid_scopes, &scopes_of)?;
+                members_in_scopes(schema, scopes.get(), &scopes_of)?
             }
-        }
-        let filtered = GraphQLSchema::make_view(transform_registry(schema.registry(), &changes))?;
+        };
+        let visible = VisibleSchema::new(members);
+        let filtered = GraphQLSchema::make_view(transform_registry(schema.registry(), &visible))?;
         check_required_inputs(schema, &filtered, view)?;
         Ok(filtered)
     }

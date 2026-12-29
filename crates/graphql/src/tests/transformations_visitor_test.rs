@@ -1,27 +1,17 @@
 use apollo_compiler::ast::Definition;
 use apollo_compiler::Name;
-use cortenql_errors::error::Error;
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::scope_directive_parser::members;
-use crate::scope_visitors::{traverse, SchemaTransformations, SchemaVisitor, TypeRemovalVisitor, VisitedType};
+use crate::scope_filter::{all_members, VisibleSchema};
 use crate::tests::{interfaces, member_names, names, schema};
 use crate::transformations_visitor::transform_schema;
 
 /// Replaces the members of each type with whatever the function returns.
-struct Replace<F>(F);
-impl<F: Fn(&Name, Vec<SchemaChild>) -> Vec<SchemaChild>> SchemaVisitor for Replace<F> {
-    fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Error> {
-        let children = result.element_children.remove(visited.name).unwrap_or_default();
-        result.element_children.insert(visited.name.clone(), self.0(visited.name, children));
-        Ok(())
-    }
-}
-
 fn transform(schema: &GraphQLSchema, f: impl Fn(&Name, Vec<SchemaChild>) -> Vec<SchemaChild>) -> GraphQLSchema {
-    let mut changes = SchemaTransformations::unchanged(schema);
-    traverse(schema, &mut changes, &mut [&mut Replace(f), &mut TypeRemovalVisitor]).unwrap();
-    transform_schema(schema, &changes).unwrap()
+    let members = all_members(schema).into_iter();
+    let visible = VisibleSchema::new(members.map(|(name, members)| (name.clone(), f(&name, members))).collect());
+    transform_schema(schema, &visible).unwrap()
 }
 
 fn without(children: Vec<SchemaChild>, name: &str) -> Vec<SchemaChild> {
@@ -273,4 +263,18 @@ fn prunes_union_types() {
     assert_eq!(member_names(&pruned, "UnionTwo"), ["Foo", "Bar"]);
     assert!(!pruned.types.contains_key("UnionOne"));
     assert!(!pruned.types.contains_key("Baz"));
+}
+
+/// `A` and `U` lead to each other, and `B` between them has nothing left. The one that is looked at first still has a
+/// member that seems useful.
+#[test]
+fn prunes_circles_whatever_the_names_are() {
+    for [a, b, u] in [["A", "B", "U"], ["U", "B", "A"], ["B", "A", "U"], ["U", "A", "B"]] {
+        let sdl = format!("type Query {{ q: Int a: {a} }} type {a} {{ b: {b} }} type {b} {{ u: {u} }} union {u} = {a}");
+        let pruned = transform(&schema(&sdl), |name, children| if name == b { Vec::new() } else { children });
+        assert_eq!(member_names(&pruned, "Query"), ["q"], "{sdl}");
+        for removed in [a, b, u] {
+            assert!(!pruned.types.contains_key(removed), "{removed} of {sdl}");
+        }
+    }
 }
