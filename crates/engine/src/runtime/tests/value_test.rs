@@ -4,12 +4,12 @@ use cortenql_errors::types::InternalError;
 use futures_util::future::FutureExt;
 use tokio::sync::oneshot;
 
-use super::{failure, TestException};
+use super::{failure, TestError};
 use crate::runtime::value::Value::{self, Failed, Pending, Ready};
 use crate::runtime::value::{cancellation, Outcome};
 
 fn test_failure() -> Error {
-    TestException.into()
+    TestError.into()
 }
 /// A pending value, and what completes it.
 fn pending() -> (oneshot::Sender<Outcome<i32>>, Value<i32>) {
@@ -33,12 +33,12 @@ fn ready_values() {
 /// The failure of a callback goes to the caller, not into the value.
 #[test]
 fn callback_failures_of_ready_values() {
-    failure::<TestException>(Ready(2).map(|_| Err::<i32, _>(test_failure())));
-    failure::<TestException>(Ready(2).and_then(|_| Err::<Value<i32>, _>(test_failure())));
-    failure::<TestException>(Ready(2).then(|_| Err::<Value<i32>, _>(test_failure())));
+    failure::<TestError>(Ready(2).map(|_| Err::<i32, _>(test_failure())));
+    failure::<TestError>(Ready(2).and_then(|_| Err::<Value<i32>, _>(test_failure())));
+    failure::<TestError>(Ready(2).then(|_| Err::<Value<i32>, _>(test_failure())));
     let failed = || Failed::<i32>(Error::message("original"));
-    failure::<TestException>(failed().or_else(|_| Err(test_failure())));
-    failure::<TestException>(failed().then(|_| Err::<Value<i32>, _>(test_failure())));
+    failure::<TestError>(failed().or_else(|_| Err(test_failure())));
+    failure::<TestError>(failed().then(|_| Err::<Value<i32>, _>(test_failure())));
 }
 
 #[test]
@@ -46,12 +46,12 @@ fn failed_values() {
     let error = test_failure();
     let failed = Failed::<i32>(error.clone());
     assert_eq!(failed, Value::from_outcome(Err(error)));
-    failure::<TestException>(failed.get_completed());
+    failure::<TestError>(failed.get_completed());
     assert_eq!(failed, failed.clone().map(|_| -> Outcome<i32> { panic!("failed") }).unwrap());
     assert_eq!(failed, failed.clone().and_then(|_| -> Outcome<Value<i32>> { panic!("failed") }).unwrap());
     assert_eq!(Ready(2), failed.clone().or_else(|_| Ok(Ready(2))).unwrap());
     let continued = failed.then(|outcome| {
-        assert!(outcome.unwrap_err().is::<TestException>());
+        assert!(outcome.unwrap_err().is::<TestError>());
         Ok(Ready(3))
     });
     assert_eq!(Ready(3), continued.unwrap());
@@ -79,7 +79,7 @@ async fn pending_values() {
         assert_eq!(6, value.wait().await.unwrap());
     }
     for value in failing {
-        failure::<TestException>(value.wait().await);
+        failure::<TestError>(value.wait().await);
     }
     assert_eq!(2, not_failed.wait().await.unwrap());
     // What is derived from a value that is done is ready at once.
@@ -91,11 +91,11 @@ async fn pending_values() {
 async fn pending_failures() {
     let (complete, value) = pending();
     let recovered = value.clone().or_else(|failure| {
-        assert!(failure.is::<TestException>());
+        assert!(failure.is::<TestError>());
         Ok(Ready(3))
     });
     let continued = value.clone().then(|outcome| {
-        assert!(outcome.unwrap_err().is::<TestException>());
+        assert!(outcome.unwrap_err().is::<TestError>());
         Ok(Ready(3))
     });
     let skipped = value.and_then(|_| -> Outcome<Value<i32>> { panic!("failed") }).unwrap();
@@ -103,7 +103,7 @@ async fn pending_failures() {
     for value in [recovered, continued] {
         assert_eq!(3, value.unwrap().wait().await.unwrap());
     }
-    failure::<TestException>(skipped.wait().await);
+    failure::<TestError>(skipped.wait().await);
 }
 
 /// There is nothing to go on for.
@@ -130,5 +130,5 @@ async fn wait_all() {
     assert!(first.send(Err(test_failure())).is_ok());
     assert!(all.clone().wait().now_or_never().is_none());
     second.send(Ok(2)).unwrap();
-    failure::<TestException>(all.wait().await);
+    failure::<TestError>(all.wait().await);
 }

@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::{compact, failure, map};
 use crate::api::document_parser::parse_document;
-use crate::api::fragment::{Fragment, FragmentException, FragmentSource};
+use crate::api::fragment::{Fragment, FragmentError, FragmentSource};
 use crate::api::JsonMap;
 
 const FOO: &str = "# some comment\nfragment Foo on SomeType {\n  field1\n  field2\n}";
@@ -35,7 +35,7 @@ fn unbound_variables() {
         ... on SomeType { foo: field1(arg3: $var3) }
     }";
     let fragment = Fragment::new(text, map(json!({ "var1": "some value" })));
-    let error = failure::<FragmentException>(fragment.definition());
+    let error = failure::<FragmentError>(fragment.definition());
     let cause = error.cause().unwrap();
     assert!(cause.is::<MessageError>());
     assert_eq!(
@@ -48,13 +48,13 @@ fn unbound_variables() {
 #[test]
 fn invalid_fragments() {
     let cause = |text: &str| {
-        let error = failure::<FragmentException>(Fragment::new(text, JsonMap::new()).definition());
+        let error = failure::<FragmentError>(Fragment::new(text, JsonMap::new()).definition());
         error.cause().unwrap().clone()
     };
     assert!(cause("fragment Foo on").is::<InvalidArgumentError>());
     assert!(cause("{ x }").is::<InvalidArgumentError>());
     assert!(cause("fragment A on T { x } fragment B on T { x }").is::<InvalidArgumentError>());
-    failure::<FragmentException>(Fragment::default().definition());
+    failure::<FragmentError>(Fragment::default().definition());
 }
 
 #[test]

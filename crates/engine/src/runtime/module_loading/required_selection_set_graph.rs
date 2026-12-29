@@ -16,7 +16,7 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use cortenql_errors::error::Error;
 
 use super::TypeOrFieldCoordinate;
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 
 /// The coordinates that a node selects.
 type Coordinates = IndexSet<TypeOrFieldCoordinate>;

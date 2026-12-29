@@ -13,26 +13,26 @@ use crate::api::engine_schema::EngineSchema;
 
 /// The schema could not be loaded. A schema that loads but is not valid is a [`SchemaProblem`].
 #[derive(Debug, Clone)]
-pub struct CortenQLSchemaLoadException {
+pub struct CortenQLSchemaLoadError {
     /// What went wrong, with the names of the files where that helps.
     pub message: String,
     /// The failure of the parser, if there was one.
     pub cause: Option<Error>,
 }
-impl fmt::Display for CortenQLSchemaLoadException {
+impl fmt::Display for CortenQLSchemaLoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl From<CortenQLSchemaLoadException> for Error {
-    fn from(error: CortenQLSchemaLoadException) -> Self {
+impl From<CortenQLSchemaLoadError> for Error {
+    fn from(error: CortenQLSchemaLoadError) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)
     }
 }
-/// A [`CortenQLSchemaLoadException`] as an `Error`.
+/// A [`CortenQLSchemaLoadError`] as an `Error`.
 fn load_error(message: String, cause: Option<Error>) -> Error {
-    CortenQLSchemaLoadException { message, cause }.into()
+    CortenQLSchemaLoadError { message, cause }.into()
 }
 
 /// Adds CortenQL's own definitions, such as the root types, which the SDL only extends.

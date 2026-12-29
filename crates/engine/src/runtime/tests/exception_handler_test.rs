@@ -10,12 +10,12 @@ use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{error, Setup};
 use crate::api::error_reporter::{ErrorReporter, Metadata};
-use crate::api::exceptions::SubqueryExecutionException;
+use crate::api::errors::SubqueryExecutionError;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
-use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
+use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
 use crate::runtime::value::Outcome;
@@ -28,7 +28,7 @@ impl ErrorReporter for Reports {
     }
 }
 
-/// Passes on this exception itself. A failure of a data fetcher would be wrapped in a `FieldFetchingException`.
+/// Passes on this exception itself. A failure of a data fetcher would be wrapped in a `FieldFetchingError`.
 struct Unwrapped(Error, CortenQLDataFetcherExceptionHandler);
 impl DataFetcherExceptionHandler for Unwrapped {
     fn handle(&self, _: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
@@ -128,10 +128,10 @@ async fn mistakes_of_the_engine_do_not_tell_the_client_what_happened() {
     for exception in [
         internal.clone(),
         ResolverError::new(internal.clone(), "Test.field").into(),
-        FieldFetchingException::wrap(internal.clone(), place(), None),
-        InternalEngineException::wrap(internal.clone(), place(), None),
+        FieldFetchingError::wrap(internal.clone(), place(), None),
+        InternalEngineError::wrap(internal.clone(), place(), None),
         FrameworkError::new(format!("Reading failed: {internal}"), Some(internal.clone())).into(),
-        SubqueryExecutionException::field_resolution_failed(internal.clone()).into(),
+        SubqueryExecutionError::field_resolution_failed(internal.clone()).into(),
     ] {
         let (errors, ..) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
         let response = format!("{:?}", errors.iter().map(GraphQLError::to_specification).collect::<Vec<_>>());
@@ -148,7 +148,7 @@ async fn nested_failures() {
     let actual = error("actual");
     let resolver = ResolverError::new(actual.clone(), "Test.field").into();
     let place = || ResultPath::root().segment("elsewhere");
-    let fetching = FieldFetchingException::wrap(resolver, place(), None);
+    let fetching = FieldFetchingError::wrap(resolver, place(), None);
     let (errors, reported, _, metadata) = fail(&fetching, Arc::new(NoopResolverErrorBuilder)).await;
     assert!(actual.same(&reported));
     assert_eq!("actual", errors[0].message);
@@ -178,7 +178,7 @@ async fn built_errors() {
     /// Gives these errors for failures with the message `known`.
     struct Builder(Vec<BuiltError>);
     impl ResolverErrorBuilder for Builder {
-        fn exception_to_graph_ql_error(&self, exception: &Error, metadata: &Metadata) -> Option<Vec<BuiltError>> {
+        fn to_graphql_errors(&self, exception: &Error, metadata: &Metadata) -> Option<Vec<BuiltError>> {
             assert_eq!(Some("field"), metadata.field_name.as_deref());
             (exception.to_string().contains("known")).then(|| self.0.clone())
         }
@@ -199,14 +199,14 @@ async fn built_errors() {
 fn exceptions_are_not_wrapped_twice() {
     let place = || ResultPath::root().segment("a");
     let is_mistake = |exception: Error| exception.is::<InternalError>();
-    let fetching = FieldFetchingException::wrap(error("x"), place(), None);
-    assert!(fetching.is::<FieldFetchingException>() && fetching.is_attributed());
-    let twice = FieldFetchingException::wrap(fetching.clone(), place(), None);
-    assert!(twice.cause().is_some_and(|cause| !cause.is::<FieldFetchingException>()));
+    let fetching = FieldFetchingError::wrap(error("x"), place(), None);
+    assert!(fetching.is::<FieldFetchingError>() && fetching.is_attributed());
+    let twice = FieldFetchingError::wrap(fetching.clone(), place(), None);
+    assert!(twice.cause().is_some_and(|cause| !cause.is::<FieldFetchingError>()));
     // Another field can fail because of this one.
-    assert!(FieldFetchingException::wrap(fetching, ResultPath::root(), None).is::<FieldFetchingException>());
+    assert!(FieldFetchingError::wrap(fetching, ResultPath::root(), None).is::<FieldFetchingError>());
 
-    let internal = InternalEngineException::wrap(error("x"), place(), None);
-    assert!(internal.is::<InternalEngineException>());
-    assert!(is_mistake(InternalEngineException::wrap(internal, ResultPath::root(), None)));
+    let internal = InternalEngineError::wrap(error("x"), place(), None);
+    assert!(internal.is::<InternalEngineError>());
+    assert!(is_mistake(InternalEngineError::wrap(internal, ResultPath::root(), None)));
 }

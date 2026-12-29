@@ -7,7 +7,7 @@ use cortenql_errors::error::Error;
 use super::{has_mutation_fields, query_type_name};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 
 /// Object selections must be on the type of the field, and query selections on the query type.

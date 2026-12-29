@@ -7,9 +7,9 @@ use cortenql_errors::error::{Error, InvalidArgumentError};
 use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::{GraphQLBuildError, ModuleException};
+use crate::api::errors::{GraphQLBuildError, ModuleError};
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use crate::runtime::module_loading::missing_resolver_validator::MissingResolversException;
+use crate::runtime::module_loading::missing_resolver_validator::MissingResolversError;
 use crate::runtime::module_loading::module_resolvers::ModuleResolvers;
 use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
@@ -24,8 +24,8 @@ impl Executors {
     fn find(&self, id: &str) -> Result<Arc<TestResolver>, Error> {
         match self.0.get(id) {
             Some(resolver) => Ok(Arc::new(resolver.clone())),
-            None if id == BROKEN => Err(InvalidArgumentError("Test exception".into()).into()),
-            None => Err(ModuleException::new("Test exception", None).into()),
+            None if id == BROKEN => Err(InvalidArgumentError("Test error".into()).into()),
+            None => Err(ModuleError::new("Test error", None).into()),
         }
     }
 }
@@ -242,6 +242,6 @@ fn missing_resolvers() {
     let schema = schema("type Foo { a: Int @resolver }");
     DispatcherRegistryFactory::default().create(&schema, &[], &[]).unwrap();
     let factory = DispatcherRegistryFactory { allows_missing_resolvers: false, ..Default::default() };
-    failure::<MissingResolversException>(factory.create(&schema, &[], &[]));
+    failure::<MissingResolversError>(factory.create(&schema, &[], &[]));
     factory.create(&schema, &[module("test", resolvers(&["Foo.a"]))], &[]).unwrap();
 }

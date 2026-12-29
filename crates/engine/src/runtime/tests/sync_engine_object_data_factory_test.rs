@@ -8,13 +8,13 @@ use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::error;
 use super::object_engine_result_test::Denied;
-use super::{failure, key, key_with, object_type, schema, select, TestException};
+use super::{failure, key, key_with, object_type, schema, select, TestError};
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::FieldErrorsException;
+use crate::api::errors::FieldErrors;
 use crate::api::graphql_error::GraphQLError;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue};
@@ -145,10 +145,10 @@ async fn failures_are_kept_for_the_one_who_reads_the_field() {
     let raw = Value::Failed(failed.clone());
     assert!(failed.same(&read_x(&READER, raw.clone(), allowed()).await.unwrap_err()));
     // The failure of the check hides that of the field.
-    failure::<TestException>(read_x(&READER, raw.clone(), denied()).await);
+    failure::<TestError>(read_x(&READER, raw.clone(), denied()).await);
     let of_check = super::execution_test_helpers::error("checker failed");
     assert!(of_check.same(&read_x(&READER, raw.clone(), Value::Failed(of_check.clone())).await.unwrap_err()));
-    failure::<TestException>(read_x(&READER, leaf(json!(1)), denied()).await);
+    failure::<TestError>(read_x(&READER, leaf(json!(1)), denied()).await);
 
     let schema = schema(SDL);
     let bad = Value::Ready(SlotValue::Raw(Arc::new(FieldResolutionResult::from_errors(vec![error()]))));
@@ -159,8 +159,8 @@ async fn failures_are_kept_for_the_one_who_reads_the_field() {
     let data = read(&READER, &object, &schema, "list x y").await;
     assert_eq!(json!(1), json_of(data.get("x")));
     assert!(data.get("y").is_err() && data.is_present("y"));
-    let failure = failure::<FieldErrorsException>(data.get("list"));
-    assert_eq!(vec![error()], failure.downcast_ref::<FieldErrorsException>().unwrap().errors);
+    let failure = failure::<FieldErrors>(data.get("list"));
+    assert_eq!(vec![error()], failure.downcast_ref::<FieldErrors>().unwrap().errors);
 }
 
 #[tokio::test]
@@ -174,8 +174,8 @@ async fn a_directive_of_the_field_can_allow_what_was_denied() {
     let data = read(&READER, &object, &schema, "x @bypassPolicyCheck list @bypassPolicyCheck").await;
     assert_eq!((json!(1), json!([2])), (json_of(data.get("x")), json_of(data.get("list"))));
     let data = read(&READER, &object, &schema, "x list").await;
-    failure::<TestException>(data.get("x"));
-    failure::<TestException>(data.get("list"));
+    failure::<TestError>(data.get("x"));
+    failure::<TestError>(data.get("list"));
 }
 
 #[tokio::test]

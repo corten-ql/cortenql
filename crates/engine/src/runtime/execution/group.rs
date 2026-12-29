@@ -16,7 +16,7 @@ use serde_json::Value as JsonValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNullException};
+use crate::runtime::errors::{FieldCompletionError, NonNullableFieldWasNullError};
 use crate::runtime::execution::collect_fields::CollectedFields;
 use crate::runtime::execution::field_completer::{complete_group, CompletedValue};
 use crate::runtime::execution::field_helpers::internal_error;
@@ -120,7 +120,7 @@ pub(crate) fn to_result(
     errors: Vec<GraphQLError>,
 ) -> Outcome<ExecutionGroupResult> {
     let is_reported =
-        |failure: &Error| failure.is::<NonNullableFieldWasNullException>() || failure.is::<FieldCompletionException>();
+        |failure: &Error| failure.is::<NonNullableFieldWasNullError>() || failure.is::<FieldCompletionError>();
     match completed {
         Ok(CompletedValue { json: JsonValue::Object(data), work }) => {
             Ok(ExecutionGroupResult::new(Some(data), errors, work))

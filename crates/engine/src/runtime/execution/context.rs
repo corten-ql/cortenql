@@ -24,7 +24,7 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEn
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::error_reporter::ErrorReporter;
-use crate::api::exceptions::SubqueryExecutionException;
+use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
@@ -395,9 +395,9 @@ impl EngineExecutionContextImpl {
         self.execution.as_ref()?.constants.operation.operation_name.as_deref()
     }
 
-    /// The parameters of the execution. Fails with a `SubqueryExecutionException` before execution starts.
+    /// The parameters of the execution. Fails with a `SubqueryExecutionError` before execution starts.
     pub fn require_execution(&self) -> Result<&Arc<ExecutionParameters>, Error> {
-        self.execution.as_ref().ok_or_else(|| SubqueryExecutionException::invalid_execution_handle().into())
+        self.execution.as_ref().ok_or_else(|| SubqueryExecutionError::invalid_execution_handle().into())
     }
     /// The same parameters for what the resolver itself executes, which is for its call.
     fn own_execution(&self) -> Result<Arc<ExecutionParameters>, Error> {

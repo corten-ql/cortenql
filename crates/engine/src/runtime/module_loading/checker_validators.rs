@@ -14,7 +14,7 @@ use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections}
 use super::{query_type_name, TypeOrFieldCoordinate};
 use crate::api::checker_executor::CheckerExecutor;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::required_selection_set::RequiredSelectionSet;
 
 /// Names the checker in error messages, like `Field checker for Type.field`.

@@ -93,13 +93,13 @@ fn type_fields(selections: &dyn EngineSelectionSet) -> Vec<String> {
 }
 
 #[derive(Debug)]
-struct TestException;
-impl fmt::Display for TestException {
+struct TestError;
+impl fmt::Display for TestError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("test")
     }
 }
-impl std::error::Error for TestException {}
+impl std::error::Error for TestError {}
 
 /// The failure, which must be of type `E`.
 #[track_caller]

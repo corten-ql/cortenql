@@ -14,7 +14,7 @@
 //!
 //! `default_id_validator` checks the default values in the schema that are global IDs.
 //!
-//! The first failure stops the build of the service. Only a module that fails with a `ModuleException`
+//! The first failure stops the build of the service. Only a module that fails with a `ModuleError`
 //! is skipped with a warning.
 use std::fmt;
 

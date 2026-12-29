@@ -28,7 +28,7 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::resolver_error::PathSegment;
-use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
+use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
@@ -453,7 +453,7 @@ fn slot(
         Err(failure) => {
             parameters.request.note_failure();
             let location = field_location(parameters, field);
-            Value::Failed(InternalEngineException::wrap_unless_located(failure, parameters.path(), location))
+            Value::Failed(InternalEngineError::wrap_unless_located(failure, parameters.path(), location))
         }
     }
 }
@@ -619,7 +619,7 @@ fn fetch_field(
 ) -> Option<Fetch> {
     try_fetch_field(parameters, after, field, environment, cell).unwrap_or_else(|failure| {
         let location = field_location(parameters, field);
-        let failure = InternalEngineException::wrap(failure, parameters.path().clone(), location);
+        let failure = InternalEngineError::wrap(failure, parameters.path().clone(), location);
         cell.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
         cell.set(ACCESS_CHECK_SLOT, Value::Failed(failure));
         None
@@ -735,7 +735,7 @@ fn to_fetched(
 ) -> Outcome<FetchedValue> {
     fetched.map(to_fetched_value).map_err(|failure| {
         let location = field_location(parameters, field);
-        FieldFetchingException::wrap(failure, parameters.path().clone(), location)
+        FieldFetchingError::wrap(failure, parameters.path().clone(), location)
     })
 }
 
@@ -1085,10 +1085,10 @@ fn resolve_lazy_object(
         let resolved = match data {
             Ok(Some(data)) => pending.resolve_to_data(data),
             Ok(None) => pending.resolve_to_null(),
-            Err(failure) => pending.resolve_exceptionally(failure),
+            Err(failure) => pending.resolve_to_error(failure),
         };
         if let Err(failure) = resolved {
-            log::error!("Uncaught exception in request scope: {failure:?}");
+            log::error!("Uncaught error in request scope: {failure:?}");
         }
     });
     result

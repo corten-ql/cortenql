@@ -3,10 +3,10 @@ use std::sync::Mutex;
 
 use cortenql_engine::api::error_builder::ErrorBuilder;
 use cortenql_engine::api::error_reporter::Metadata;
-use cortenql_engine::api::exceptions::GraphQLBuildError;
+use cortenql_engine::api::errors::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
-use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
+use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversError;
 use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::graphql_schema::SchemaProblem;
 use metrics_util::debugging::DebuggingRecorder;
@@ -33,7 +33,7 @@ async fn resolvers_must_not_be_missing() {
         let sdl = format!("extend type Query {{ visible: String  {field} }}");
         let (message, cause) = build_error(build(&sdl).await);
         assert!(message.contains("Query.missing"), "{message}");
-        assert!(cause.unwrap().is::<MissingResolversException>());
+        assert!(cause.unwrap().is::<MissingResolversError>());
         let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
         assert!(builder.with_lenient_resolver_validation(true).build().await.is_ok());
     }

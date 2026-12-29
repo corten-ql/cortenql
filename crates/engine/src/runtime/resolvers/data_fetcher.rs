@@ -3,7 +3,7 @@
 //! [`DataFetcher`] is what execution calls for one field, with a [`DataFetchingEnvironment`] that describes it.
 //! [`data_fetcher_for`] picks the fetcher: the resolver of the field, introspection, or a fetcher that reads the
 //! field from the value of the parent. The fetchers that read from the parent also notice when a resolver returned
-//! an object without a selected field, and report it as a [`ResolverOutputMissingFieldException`].
+//! an object without a selected field, and report it as a [`ResolverOutputMissingFieldError`].
 use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -31,7 +31,7 @@ use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
-use crate::runtime::object_data::sync::UnreadableException;
+use crate::runtime::object_data::sync::UnreadableError;
 use crate::runtime::resolvers::exception_handler::report;
 use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
@@ -243,22 +243,22 @@ impl DataFetcher for PropertyDataFetcher {
 
 /// A resolver returned an object without a field that was selected.
 #[derive(Debug)]
-pub struct ResolverOutputMissingFieldException {
+pub struct ResolverOutputMissingFieldError {
     /// The type of the object that the resolver returned.
     object_type: String,
     /// The selected field that the object did not have.
     field_name: String,
 }
-impl ResolverOutputMissingFieldException {
+impl ResolverOutputMissingFieldError {
     /// The `code` extension of the error that the client sees.
     pub const GRAPHQL_ERROR_CODE: &'static str = "CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD";
 }
-impl fmt::Display for ResolverOutputMissingFieldException {
+impl fmt::Display for ResolverOutputMissingFieldError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Resolver output did not contain requested field `{}.{}`", self.object_type, self.field_name)
     }
 }
-errors_for_clients!(ResolverOutputMissingFieldException);
+errors_for_clients!(ResolverOutputMissingFieldError);
 
 /// The value that was read from an object, or what stands for a missing one.
 fn value_or_missing(
@@ -268,8 +268,8 @@ fn value_or_missing(
     match value {
         Ok(value) => Ok(value.unwrap_or_else(|| missing_field(environment))),
         // The resolver returned an object that it had read itself, where the field was missing already.
-        Err(failure) => match failure.downcast_ref::<UnreadableException>() {
-            Some(UnreadableException { reason }) if reason.is::<ResolverOutputMissingFieldException>() => {
+        Err(failure) => match failure.downcast_ref::<UnreadableError>() {
+            Some(UnreadableError { reason }) if reason.is::<ResolverOutputMissingFieldError>() => {
                 Ok(missing_result(environment, reason.clone()))
             }
             _ => Err(failure),
@@ -283,7 +283,7 @@ fn missing_field(environment: &DataFetchingEnvironment) -> EngineValue {
     let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
     let field_name = environment.field.field_name().to_string();
     let exception: Error =
-        ResolverOutputMissingFieldException { object_type: object_type.clone(), field_name: field_name.clone() }.into();
+        ResolverOutputMissingFieldError { object_type: object_type.clone(), field_name: field_name.clone() }.into();
     if environment.parameters.is_from_resolver {
         let metadata = Metadata {
             field_name: Some(field_name),
@@ -302,7 +302,7 @@ fn missing_result(environment: &DataFetchingEnvironment, missing: Error) -> Engi
     let is_error =
         environment.parameters.request.missing_field_errors_enabled && environment.parameters.is_from_resolver;
     let error = is_error.then(|| {
-        let code = JsonValue::from(ResolverOutputMissingFieldException::GRAPHQL_ERROR_CODE);
+        let code = JsonValue::from(ResolverOutputMissingFieldError::GRAPHQL_ERROR_CODE);
         let extensions = Some(JsonMap::from_iter([("code".to_owned(), code)]));
         GraphQLError { extensions, ..environment.error(missing.to_string()) }
     });

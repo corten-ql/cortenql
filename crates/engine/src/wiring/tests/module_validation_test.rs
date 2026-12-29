@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::any::Any;
 
 use super::harness::*;
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 

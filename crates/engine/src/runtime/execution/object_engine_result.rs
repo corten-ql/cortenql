@@ -18,7 +18,7 @@ use tokio::sync::SetOnce;
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_selection_set::FieldDirectives;
-use crate::api::exceptions::FieldErrorsException;
+use crate::api::errors::FieldErrors;
 use crate::api::JsonMap;
 use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
@@ -173,7 +173,7 @@ impl ObjectEngineResult {
     }
 
     /// An object that is yet to be resolved. One of `resolve_to_value`, `resolve_to_data`,
-    /// `resolve_to_null` and `resolve_exceptionally` has to be called for it.
+    /// `resolve_to_null` and `resolve_to_error` has to be called for it.
     pub fn new_pending(object_type: GraphQLObjectType) -> Self {
         Self::with_state(object_type, SetOnce::new())
     }
@@ -313,7 +313,7 @@ impl ObjectEngineResult {
     }
 
     /// Waits until this object is resolved and gives its failure, if any.
-    pub async fn resolved_exception(&self) -> Option<Error> {
+    pub async fn resolved_error(&self) -> Option<Error> {
         self.0.lazy_resolution_state.wait().await.clone().err()
     }
 
@@ -327,7 +327,7 @@ impl ObjectEngineResult {
     }
 
     /// Fails if this object is resolved, unless it is with the same failure.
-    pub fn resolve_exceptionally(&self, failure: Error) -> Outcome<()> {
+    pub fn resolve_to_error(&self, failure: Error) -> Outcome<()> {
         if self.set_resolution(Err(failure.clone())) {
             return Ok(());
         }
@@ -385,7 +385,7 @@ impl ObjectEngineResult {
             return Err(internal_error(message));
         };
         if !result.errors.is_empty() {
-            return Err(FieldErrorsException { errors: result.errors.clone() }.into());
+            return Err(FieldErrors { errors: result.errors.clone() }.into());
         }
         Ok(result)
     }

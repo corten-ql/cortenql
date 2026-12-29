@@ -23,13 +23,13 @@ const WORKERS: usize = 4;
 
 /// The request is for a schema that the service does not have.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SchemaNotFoundException(pub SchemaId);
-impl fmt::Display for SchemaNotFoundException {
+pub struct SchemaNotFoundError(pub SchemaId);
+impl fmt::Display for SchemaNotFoundError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "No schema registered for schema ID: {}", self.0)
     }
 }
-errors_for_clients!(SchemaNotFoundException);
+errors_for_clients!(SchemaNotFoundError);
 
 /// A value that is created when it is first needed. If that fails, the next one tries again.
 pub(crate) struct Lazy<T>(Mutex<Option<T>>);
@@ -126,9 +126,9 @@ impl SchemaRegistry {
 
     /// The schema with this ID, built at the first call if it is lazy.
     ///
-    /// Fails with a [`SchemaNotFoundException`] if there is no such schema, and with the error of building it.
+    /// Fails with a [`SchemaNotFoundError`] if there is no such schema, and with the error of building it.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
-        let ClientSchema { scope, schema } = self.schemas.get(id).ok_or_else(|| SchemaNotFoundException(id.clone()))?;
+        let ClientSchema { scope, schema } = self.schemas.get(id).ok_or_else(|| SchemaNotFoundError(id.clone()))?;
         schema.get_or_create(|| {
             let start = Instant::now();
             let schema = self.build(scope)?;

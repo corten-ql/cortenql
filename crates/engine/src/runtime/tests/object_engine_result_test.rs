@@ -10,14 +10,14 @@ use cortenql_errors::error::Error;
 use cortenql_errors::types::InternalError;
 use serde_json::json;
 
-use super::{failure, key, key_with, object_type, plain_schema, TestException};
+use super::{failure, key, key_with, object_type, plain_schema, TestError};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::FieldErrorsException;
+use crate::api::errors::FieldErrors;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
-use crate::runtime::cell::CellComputeException;
+use crate::runtime::cell::CellComputeError;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
     Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -84,9 +84,9 @@ async fn keys() {
 #[tokio::test]
 async fn failures() {
     let (object, test) = (object(false), key("test"));
-    let failed = object.compute_if_absent(&test, || Err(TestException.into()));
-    failure::<TestException>(failed);
-    failure::<CellComputeException>(object.fetch(&test, RAW_VALUE_SLOT).await);
+    let failed = object.compute_if_absent(&test, || Err(TestError.into()));
+    failure::<TestError>(failed);
+    failure::<CellComputeError>(object.fetch(&test, RAW_VALUE_SLOT).await);
     // The field stays claimed.
     object.compute_if_absent(&test, || unreachable!()).unwrap();
 }
@@ -120,24 +120,24 @@ async fn pending_objects() {
     write(&failed, &test, &value, SlotValue::Checker(CheckerResult::Success));
     assert_raw(&value, &failed.fetch(&test, RAW_VALUE_SLOT).await.unwrap());
 
-    let cause = Error::new(TestException);
-    failed.resolve_exceptionally(cause.clone()).unwrap();
-    failed.resolve_exceptionally(cause.clone()).unwrap();
+    let cause = Error::new(TestError);
+    failed.resolve_to_error(cause.clone()).unwrap();
+    failed.resolve_to_error(cause.clone()).unwrap();
     for slot in [RAW_VALUE_SLOT, ACCESS_CHECK_SLOT] {
         assert_eq!(cause, failed.fetch(&test, slot).await.unwrap_err());
     }
     assert_raw(&value, &failed.cell_optimistically(&test).fetch(RAW_VALUE_SLOT).await.unwrap());
-    assert_eq!(Some(cause), failed.resolved_exception().await);
+    assert_eq!(Some(cause), failed.resolved_error().await);
 
     let null = object(true);
     write(&null, &test, &value, SlotValue::Null);
     null.resolve_to_null().unwrap();
-    assert!(null.is_resolved_to_null().unwrap() && null.resolved_exception().await.is_none());
+    assert!(null.is_resolved_to_null().unwrap() && null.resolved_error().await.is_none());
     assert!(matches!(null.fetch(&test, RAW_VALUE_SLOT).await.unwrap(), SlotValue::Null));
 
     let resolved = object(true);
-    let (exception, ()) = tokio::join!(resolved.resolved_exception(), async { resolved.resolve_to_value().unwrap() });
-    assert!(exception.is_none() && !resolved.is_resolved_to_null().unwrap());
+    let (error, ()) = tokio::join!(resolved.resolved_error(), async { resolved.resolve_to_value().unwrap() });
+    assert!(error.is_none() && !resolved.is_resolved_to_null().unwrap());
     assert!(!object(false).is_resolved_to_null().unwrap());
 }
 
@@ -146,14 +146,14 @@ fn objects_are_resolved_once() {
     let resolve = [
         |object: &ObjectEngineResult| object.resolve_to_value(),
         |object: &ObjectEngineResult| object.resolve_to_null(),
-        |object: &ObjectEngineResult| object.resolve_exceptionally(TestException.into()),
+        |object: &ObjectEngineResult| object.resolve_to_error(TestError.into()),
     ];
     for (first, resolve_first) in resolve.iter().enumerate() {
         for (second, resolve_again) in resolve.iter().enumerate() {
             let object = object(true);
             resolve_first(&object).unwrap();
             let again = resolve_again(&object);
-            // The third one gives a new exception each time.
+            // The third one gives a new error each time.
             match first == second && first < 2 {
                 true => again.unwrap(),
                 false => assert!(failure::<InternalError>(again).is_attributed()),
@@ -165,7 +165,7 @@ fn objects_are_resolved_once() {
 pub(super) struct Denied;
 impl CheckerError for Denied {
     fn error(&self) -> Error {
-        TestException.into()
+        TestError.into()
     }
     fn is_error_for_resolver(&self, context: &CheckerResultContext) -> bool {
         let directives = context.field_directives.as_ref();
@@ -196,17 +196,17 @@ async fn fetch_for_resolver() {
         let result = with(&value, check).fetch_for_resolver(&test, None).await.unwrap();
         assert!(Arc::ptr_eq(&value, &result));
     }
-    failure::<TestException>(with(&value, denied()).fetch_for_resolver(&test, None).await);
+    failure::<TestError>(with(&value, denied()).fetch_for_resolver(&test, None).await);
     let bypassed = with(&value, denied()).fetch_for_resolver(&test, Some(Arc::new(Bypass))).await;
     assert!(Arc::ptr_eq(&value, &bypassed.unwrap()));
 
     // Without access, nobody sees the errors of the field.
     let errors = vec![GraphQLError::new("field error")];
     let result = Arc::new(FieldResolutionResult::from_errors(errors.clone()));
-    failure::<TestException>(with(&result, denied()).fetch_for_resolver(&test, None).await);
+    failure::<TestError>(with(&result, denied()).fetch_for_resolver(&test, None).await);
     let allowed = SlotValue::Checker(CheckerResult::Success);
-    let error = failure::<FieldErrorsException>(with(&result, allowed).fetch_for_resolver(&test, None).await);
-    assert_eq!(errors, error.downcast_ref::<FieldErrorsException>().unwrap().errors);
+    let error = failure::<FieldErrors>(with(&result, allowed).fetch_for_resolver(&test, None).await);
+    assert_eq!(errors, error.downcast_ref::<FieldErrors>().unwrap().errors);
 
     let swapped = with(&value, SlotValue::Raw(value.clone())).fetch_for_resolver(&test, None).await;
     failure::<InternalError>(swapped);

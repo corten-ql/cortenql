@@ -16,7 +16,7 @@ use futures_util::future::{ready, BoxFuture, FutureExt};
 use crate::api::engine_data_reader::EngineDataReader;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::input_value_reader::InputValueReader;
 use crate::api::print::print_selections;

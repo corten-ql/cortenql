@@ -1,4 +1,4 @@
-//! Not ported: the tests of incremental delivery, and those of how JVM exceptions are wrapped.
+//! Not ported: the tests of incremental delivery, and those of how JVM errors are wrapped.
 use cortenql_errors::error::Kind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

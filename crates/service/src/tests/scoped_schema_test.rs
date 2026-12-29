@@ -1,7 +1,7 @@
 // Ported from ViaductScopedSchemaIntegrationTest.kt, ScopeFilteringIntrospectionTest.kt and ViaductOSSEndToEndTest.kt
 use super::*;
 use crate::schema_configuration::ScopeConfig;
-use crate::schema_registry::SchemaNotFoundException;
+use crate::schema_registry::SchemaNotFoundError;
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use cortenql_graphql::schema_scope_validation_error::SchemaScopeValidationError;
 
@@ -177,7 +177,7 @@ async fn unknown_schemas_give_an_error() {
         assert_eq!([format!("Schema not found for schemaId={id}")], messages(&cortenql, &id, "{ both }").await[..]);
         let result = cortenql.execute(ExecutionInput::new("{ both }"), &id).await.unwrap();
         assert!(!result.is_data_present());
-        assert!(cortenql.get_applied_scopes(&id).unwrap_err().is::<SchemaNotFoundException>());
+        assert!(cortenql.get_applied_scopes(&id).unwrap_err().is::<SchemaNotFoundError>());
     }
 }
 

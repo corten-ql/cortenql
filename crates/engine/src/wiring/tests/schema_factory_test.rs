@@ -4,7 +4,7 @@ use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::wiring::schema_factory::{
-    from_files, from_prebuilt_type_definition_registry, from_sdl, from_sources, CortenQLSchemaLoadException,
+    from_files, from_prebuilt_type_definition_registry, from_sdl, from_sources, CortenQLSchemaLoadError,
 };
 
 const FILMS: &str = "modules/films/schema/types.graphqls";
@@ -16,7 +16,7 @@ fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Error> {
 /// The message of a load error and, if there is one, of its cause.
 fn load_error(result: Result<EngineSchema, Error>) -> (String, String) {
     let error = result.expect_err("the schema is invalid");
-    let error = error.downcast_ref::<CortenQLSchemaLoadException>().unwrap_or_else(|| panic!("{error}"));
+    let error = error.downcast_ref::<CortenQLSchemaLoadError>().unwrap_or_else(|| panic!("{error}"));
     let cause = error.cause.as_ref().map(|cause| cause.to_string());
     (error.message.clone(), cause.unwrap_or_default())
 }

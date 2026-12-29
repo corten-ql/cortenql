@@ -5,7 +5,7 @@ use std::time::Duration;
 use cortenql_engine::api::checker_executor::CheckerExecutorFactory;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::error_reporter::ErrorReporter;
-use cortenql_engine::api::exceptions::GraphQLBuildError;
+use cortenql_engine::api::errors::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use cortenql_engine::api::services::Services;

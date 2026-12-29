@@ -2,8 +2,8 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
-use super::{failure, TestException};
-use crate::runtime::cell::{Cell, CellComputeException};
+use super::{failure, TestError};
+use crate::runtime::cell::{Cell, CellComputeError};
 use crate::runtime::value::Value::{self, Failed, Ready};
 
 #[tokio::test]
@@ -12,8 +12,8 @@ async fn write_then_read() {
         tokio::time::sleep(Duration::from_millis(5)).await;
         Ok("b")
     });
-    let cell = Cell::from([Failed(TestException.into()), later]);
-    failure::<TestException>(cell.fetch(0).await);
+    let cell = Cell::from([Failed(TestError.into()), later]);
+    failure::<TestError>(cell.fetch(0).await);
     assert_eq!("b", cell.fetch(1).await.unwrap());
     cell.compute_if_absent(|| panic!("already written")).unwrap();
 }
@@ -47,12 +47,12 @@ fn only_the_first_writer_writes() {
 async fn failing_block() {
     let cell = Cell::<i32>::default();
     let early = cell.get_value(0);
-    failure::<TestException>(cell.compute_if_absent(|| Err(TestException.into())));
-    let first = failure::<CellComputeException>(cell.fetch(0).await);
+    failure::<TestError>(cell.compute_if_absent(|| Err(TestError.into())));
+    let first = failure::<CellComputeError>(cell.fetch(0).await);
     assert!(first.same(&cell.fetch(1).await.unwrap_err()));
     assert!(first.same(&early.wait().await.unwrap_err()));
     assert_eq!("Cell.compute block failed", first.to_string());
-    assert!(first.cause().unwrap().is::<TestException>());
+    assert!(first.cause().unwrap().is::<TestError>());
 }
 
 /// Otherwise its readers would wait forever.
@@ -61,5 +61,5 @@ async fn panicking_block() {
     let cell = Cell::<i32>::default();
     let block = || cell.compute_if_absent(|| panic!("broken"));
     assert!(catch_unwind(AssertUnwindSafe(block)).is_err());
-    failure::<CellComputeException>(cell.fetch(0).await);
+    failure::<CellComputeError>(cell.fetch(0).await);
 }

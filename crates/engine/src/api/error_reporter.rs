@@ -15,14 +15,14 @@ use crate::api::resolver_error::PathSegment;
 /// Receives errors that occur while resolvers run. Closures with this signature implement it.
 pub trait ErrorReporter: Send + Sync {
     /// Called with the failure, a message that describes it, and where it occurred.
-    fn report_resolver_error(&self, exception: &Error, error_message: &str, metadata: &Metadata);
+    fn report_resolver_error(&self, error: &Error, error_message: &str, metadata: &Metadata);
 }
 impl<F> ErrorReporter for F
 where
     F: Fn(&Error, &str, &Metadata) + Send + Sync,
 {
-    fn report_resolver_error(&self, exception: &Error, error_message: &str, metadata: &Metadata) {
-        self(exception, error_message, metadata)
+    fn report_resolver_error(&self, error: &Error, error_message: &str, metadata: &Metadata) {
+        self(error, error_message, metadata)
     }
 }
 

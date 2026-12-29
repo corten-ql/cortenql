@@ -21,7 +21,7 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
-use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNullException};
+use crate::runtime::errors::{FieldCompletionError, NonNullableFieldWasNullError};
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
 use crate::runtime::execution::context::RequestState;
 use crate::runtime::execution::field_helpers::{
@@ -76,7 +76,7 @@ fn completed_null() -> Completed {
 ///
 /// It waits until the object is resolved, and normally also until all its fields are fetched (see
 /// `waits_for_all_fields`). The value is a JSON object, or null if the object resolved to null. It is
-/// `Failed` with a `FieldCompletionException` if the object failed to resolve, if a non-null field
+/// `Failed` with a `FieldCompletionError` if the object failed to resolve, if a non-null field
 /// of it is null, or if a subscription uses an enabled `@defer`; the errors are then in the accumulator.
 /// An `Err` is a mistake in the engine.
 pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Completed> {
@@ -98,7 +98,7 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
             Err(failure) => {
                 let errors = handle_failure(&failure, &parameters)?;
                 parameters.plan.error_accumulator.add_all(errors.clone());
-                return Ok(Value::Failed(FieldCompletionException { errors, cause: Some(failure) }.into()));
+                return Ok(Value::Failed(FieldCompletionError { errors, cause: Some(failure) }.into()));
             }
             Ok(LazyResolutionResult::Null) => return Ok(completed_null()),
             Ok(LazyResolutionResult::Value) => {}
@@ -112,7 +112,7 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
                 ..GraphQLError::new(SUBSCRIPTION_DEFER_MESSAGE)
             };
             parameters.plan.error_accumulator.add(error.clone());
-            let failure: Error = FieldCompletionException { errors: vec![error], cause: None }.into();
+            let failure: Error = FieldCompletionError { errors: vec![error], cause: None }.into();
             return Ok(Value::Failed(failure));
         }
 
@@ -316,7 +316,7 @@ fn complete_field(
 
 /// The result, or the failure of the access check.
 ///
-/// A client without access only learns that. If the field failed as well, its failure goes to the exception handler,
+/// A client without access only learns that. If the field failed as well, its failure goes to the error handler,
 /// which can report it, but not into the response.
 fn checked_result(
     raw: Value<SlotValue>,
@@ -361,7 +361,7 @@ fn handle_failures(
     })
 }
 
-/// The errors that the exception handler of the operation makes of a failure. If that handler fails or panics,
+/// The errors that the error handler of the operation makes of a failure. If that handler fails or panics,
 /// the simple one handles its failure instead.
 fn handle_failure(failure: &Error, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
     let environment = DataFetchingEnvironment::of_failure(parameters)?;
@@ -373,9 +373,9 @@ fn handle_failure(failure: &Error, parameters: &Arc<ExecutionParameters>) -> Out
 }
 
 /// Adds the failure to the errors of the response, with the path and location of the field. Gives it
-/// back as a `FieldCompletionException`.
+/// back as a `FieldCompletionError`.
 fn record_failure(failure: Error, parameters: &ExecutionParameters, field: &CollectedField) -> Error {
-    let failure = FieldCompletionException::at(failure, field_location(parameters, field), parameters);
+    let failure = FieldCompletionError::at(failure, field_location(parameters, field), parameters);
     parameters.plan.error_accumulator.add_all(failure.errors.clone());
     failure.into()
 }
@@ -427,8 +427,8 @@ fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed
         if !value.json.is_null() {
             return Ok(Value::Ready(value));
         }
-        let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
-        parameters.plan.error_accumulator.add(failure.to_graph_ql_error());
+        let failure = NonNullableFieldWasNullError { step_info: parameters.step_info.clone() };
+        parameters.plan.error_accumulator.add(failure.to_graphql_error());
         Ok(match propagates_nulls {
             true => Value::Failed(failure.into()),
             false => Value::Ready(value),

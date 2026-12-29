@@ -5,7 +5,7 @@ use cortenql_graphql::validation::ValidationErrorType::{self, *};
 use serde_json::json;
 
 use super::{assert_contains, at, schema, Variables};
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables};

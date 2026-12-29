@@ -36,7 +36,7 @@ pub(crate) fn parse_and_validate(schema: &EngineSchema, limits: &QueryLimits, te
         Some(error) => vec![error],
         None => mistakes(schema, &document),
     };
-    let errors: Vec<_> = errors.into_iter().map(to_graph_ql_error).collect();
+    let errors: Vec<_> = errors.into_iter().map(to_graphql_error).collect();
     CheckedDocument { errors: errors.into(), document: Some(document) }
 }
 
@@ -59,7 +59,7 @@ fn parse(text: &str) -> Result<Arc<Document>, GraphQLError> {
     match parser.parse_ast(text, "document.graphql") {
         Ok(document) if !document.definitions.is_empty() => Ok(Arc::new(document)),
         Ok(_) => Err(invalid_syntax("Invalid syntax : the document is empty".into(), Vec::new())),
-        Err(_) if parser.recursion_reached() > MAX_DEPTH => Err(to_graph_ql_error(ValidationError::too_deep())),
+        Err(_) if parser.recursion_reached() > MAX_DEPTH => Err(to_graphql_error(ValidationError::too_deep())),
         Err(failure) => {
             let first = failure.errors.iter().next().expect("a failure has an error");
             let span = first.error.location();
@@ -80,7 +80,7 @@ fn invalid_syntax(message: String, locations: Vec<SourceLocation>) -> GraphQLErr
 }
 
 /// An error with the classification `ValidationError`.
-fn to_graph_ql_error(error: ValidationError) -> GraphQLError {
+fn to_graphql_error(error: ValidationError) -> GraphQLError {
     GraphQLError {
         locations: Some(error.locations),
         error_type: ErrorClassification::VALIDATION_ERROR,
@@ -146,5 +146,5 @@ pub(crate) fn check_introspections(document: &Document, operation_name: Option<&
         other => format!("{} operations cannot introspect the schema.", other.name().to_uppercase()),
     };
     let error = ValidationError::new(ValidationErrorType::SubselectionNotAllowed, message);
-    (true, Some(to_graph_ql_error(error)))
+    (true, Some(to_graphql_error(error)))
 }
