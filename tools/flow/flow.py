@@ -141,9 +141,11 @@ def record(sources):
         played, addresses = steps(map(str.split, lines.read_text().splitlines()), sources)
         if not played:
             sys.exit(f"{name}: no line of CortenQL was recorded")
-        lines.write_text("".join(f"{place} {address}\n" for place, address in addresses.items()))
+        # The callers are only needed where a step begins.
+        begins = {f"{function.file}:{ran[0]}" for function, ran in played}
+        lines.write_text("".join(f"{place} {address} {int(place in begins)}\n" for place, address in addresses.items()))
         values = lines.with_suffix(".json")
-        command = ["rust-gdb", "-batch", "-ex", f"py LINES, OUT = {str(lines)!r}, {str(values)!r}", "-x", HERE / "values.py"]
+        command = ["rust-gdb", "-batch", "-ex", f"py ROOT, LINES, OUT = {str(ROOT) + os.sep!r}, {str(lines)!r}, {str(values)!r}", "-x", HERE / "values.py"]
         subprocess.run([*command, "--args", programs / "app", name], check=True, stdout=subprocess.DEVNULL, timeout=300)
         # Paths of this computer mean nothing to a reader.
         seen = json.loads(values.read_text().replace(f"{ROOT}/", ""))
@@ -155,10 +157,21 @@ def record(sources):
 
 def variables(function, lines, values):
     """Return the variables that each line sees. The first line of a function gets the arguments from the next one."""
-    seen = [values[f"{function.file}:{line}"] for line in lines]
+    seen = [values[f"{function.file}:{line}"][0] for line in lines]
     if lines[0] == function.first and len(lines) > 1:
         seen[0] = seen[1]
     return seen
+
+
+def waiting(function, places, sources):
+    """Return the functions that wait for this one, the nearest first. A closure belongs to the function around it."""
+    found = []
+    for place in places:
+        file, line = place.rsplit(":", 1)
+        caller = function_at(file, int(line), sources)
+        if caller and caller is not function and caller not in found and not file.startswith(LEFT_OUT):
+            found.append(caller)
+    return found
 
 
 def number_of(seen, texts, sets):
@@ -239,7 +252,8 @@ def main():
             text = sources[function.file][0]
             ran.setdefault(function.key, []).extend(text[line - 1].strip() for line in lines)
             seen = [number_of(seen, texts, sets) for seen in variables(function, lines, values)]
-            shown_steps.append([show(function), lines, seen])
+            callers = waiting(function, values[f"{function.file}:{lines[0]}"][1], sources)
+            shown_steps.append([show(function), lines, seen, [show(caller) for caller in callers]])
         requests.append({"name": name, "title": title, "query": query, "answer": answer, "steps": shown_steps})
 
     changes = compare(flow, json.loads(before.read_text())) if before and before.exists() else None

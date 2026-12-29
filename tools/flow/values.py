@@ -1,8 +1,8 @@
-"""Runs in gdb, with the printers of Rust. Writes what the variables hold when each line runs for the first time.
+"""Runs in gdb, with the printers of Rust. Writes what the variables hold when each line runs for the first time, and who called.
 
-  rust-gdb -batch -ex "py LINES, OUT = 'lines.txt', 'values.json'" -x values.py --args app query
+  rust-gdb -batch -ex "py ROOT, LINES, OUT = '/repository/', 'lines.txt', 'values.json'" -x values.py --args app query
 
-LINES has a place and its address on each line.
+LINES has a place, its address and whether to find the callers on each line.
 """
 import json
 import os
@@ -16,6 +16,8 @@ SIMPLE = (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_BOOL, gdb.TYPE_CODE_FLT, gdb.TYPE_COD
 COMPLETE = 0  # what `OnceLock` has when it is set
 PARTS = 50  # parts of a variable
 DEPTH = 4
+FRAMES = 80  # that are searched for callers
+CALLERS = 12
 # These only hold another value, which is what matters.
 WRAPPERS = {"Arc", "Rc", "Box", "Cell", "RefCell", "UnsafeCell", "SyncUnsafeCell", "NonNull", "Unique", "Pin", "Mutex", "RwLock",
             "ManuallyDrop", "MaybeDangling", "OnceCell", "Node", "AssertUnwindSafe", "Ref", "RefMut"}
@@ -307,6 +309,20 @@ def variables(frame):
     return found
 
 
+def callers(frame):
+    """Return the lines of this repository that wait for the current function, the nearest first."""
+    found, frame = [], frame.older()
+    for _ in range(FRAMES):
+        if not frame or not frame.is_valid() or len(found) == CALLERS:
+            break
+        place = frame.find_sal()
+        file = place.symtab.fullname() if place.symtab else ""
+        if file.startswith(ROOT):
+            found.append(f"{file[len(ROOT):]}:{place.line}")
+        frame = frame.older()
+    return found
+
+
 gdb.execute("set pagination off")
 gdb.execute("set print frame-arguments none")
 gdb.execute("set confirm off")
@@ -315,7 +331,7 @@ before = mark.locations[0].address
 gdb.execute("run", to_string=True)
 start = mark.locations[0].address - before
 mark.delete()
-places = {int(address) + start: place for place, address in map(str.split, open(LINES))}
+places = {int(address) + start: (place, is_first == "1") for place, address, is_first in map(str.split, open(LINES))}
 program = gdb.selected_inferior()
 replaced = {}
 for address in places:
@@ -333,6 +349,7 @@ while True:
     program.write_memory(address, replaced[address])
     gdb.execute(f"set $pc = {address}")
     frame = gdb.newest_frame()
-    values[places[address]] = variables(frame)
+    place, is_first = places[address]
+    values[place] = variables(frame), callers(frame) if is_first else []
 with open(OUT, "w") as out:
     json.dump(values, out, ensure_ascii=False)
