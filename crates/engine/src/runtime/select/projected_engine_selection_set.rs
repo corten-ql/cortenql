@@ -8,7 +8,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use super::field_selection_directives::FieldSelectionDirectives;
 use super::selection_set::{no_selection, EngineSelectionSetImpl, FieldSelection};
@@ -68,54 +68,54 @@ impl EngineSelectionSet for ProjectedEngineSelectionSet {
     fn traversable_selections(&self) -> Vec<EngineSelection> {
         self.source.traversable_selections()
     }
-    fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+    fn to_selection_set(&self) -> Result<Vec<Selection>, Error> {
         self.source.to_selection_set()
     }
-    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Error> {
         self.source.to_executable_selection_set()
     }
-    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         Ok(Arc::new(Self::new(self.source.with_variables(variables)?)))
     }
-    fn to_fragment(&self) -> Result<Fragment, Throwable> {
+    fn to_fragment(&self) -> Result<Fragment, Error> {
         self.source.to_fragment()
     }
-    fn print_as_field_set(&self) -> Result<String, Throwable> {
+    fn print_as_field_set(&self) -> Result<String, Error> {
         self.source.print_as_field_set()
     }
-    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable> {
+    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Error> {
         if self.is_own_type(type_name) {
             return Ok(self.field_names.contains(field));
         }
         self.source.contains_field(type_name, field)
     }
-    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Throwable> {
+    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Error> {
         if self.is_own_type(type_name) {
             return Ok(self.find(selection_name).is_some());
         }
         self.source.contains_selection(type_name, selection_name)
     }
-    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Throwable> {
+    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Error> {
         if self.is_own_type(type_name) {
             let selection = self.find(selection_name).ok_or_else(|| no_selection(selection_name))?;
             return Ok(selection.to_engine_selection());
         }
         self.source.resolve_selection(type_name, selection_name)
     }
-    fn requests_type(&self, type_name: &str) -> Result<bool, Throwable> {
+    fn requests_type(&self, type_name: &str) -> Result<bool, Error> {
         self.source.requests_type(type_name)
     }
-    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         self.source.selection_set_for_field(type_name, field)
     }
     fn selection_set_for_selection(
         &self,
         type_name: &str,
         selection_name: &str,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         self.source.selection_set_for_selection(type_name, selection_name)
     }
-    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         if self.is_own_type(type_name) {
             return Ok(Arc::new(self.clone()));
         }
@@ -124,17 +124,17 @@ impl EngineSelectionSet for ProjectedEngineSelectionSet {
     fn is_empty(&self) -> bool {
         self.source.is_empty()
     }
-    fn is_transitively_empty(&self) -> Result<bool, Throwable> {
+    fn is_transitively_empty(&self) -> Result<bool, Error> {
         self.source.is_transitively_empty()
     }
-    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Throwable> {
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Error> {
         self.source.arguments_of_selection(type_name, selection_name)
     }
     fn field_directives_of_selection(
         &self,
         type_name: &str,
         selection_name: &str,
-    ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
+    ) -> Result<Option<Arc<dyn FieldDirectives>>, Error> {
         if self.is_own_type(type_name) {
             let selection = self.find(selection_name);
             return Ok(selection.map(|selection| FieldSelectionDirectives::of(&selection.field, self.source.ctx())));

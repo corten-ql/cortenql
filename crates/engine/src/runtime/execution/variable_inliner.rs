@@ -7,7 +7,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{Argument, Directive, Field, InputValueDefinition, Type, Value};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::scalars::scalar_type;
 use cortenql_graphql::value_extensions::collect_variable_references;
@@ -56,7 +56,7 @@ impl VariableInliner {
             } else if uses_variables(directive) {
                 let definition = self.schema.schema().directive_definitions.get(&directive.name);
                 let definition = definition
-                    .ok_or_else(|| IllegalArgumentException(format!("Directive @{} is not defined", directive.name)))?;
+                    .ok_or_else(|| InvalidArgumentError(format!("Directive @{} is not defined", directive.name)))?;
                 let arguments = self.arguments(&directive.arguments, &definition.arguments)?;
                 directive.make_mut().arguments = arguments;
             }
@@ -92,8 +92,8 @@ impl VariableInliner {
             }
             let Some(value) = values.get(argument.name.as_str()) else { continue };
             let definition = definitions.iter().find(|definition| definition.name == argument.name);
-            let definition = definition
-                .ok_or_else(|| IllegalArgumentException(format!("Argument {} is not defined", argument.name)))?;
+            let definition =
+                definition.ok_or_else(|| InvalidArgumentError(format!("Argument {} is not defined", argument.name)))?;
             let mut argument = argument.clone();
             argument.make_mut().value = self.literal(value, &definition.ty)?;
             inlined.push(argument);

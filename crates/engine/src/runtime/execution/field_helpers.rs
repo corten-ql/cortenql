@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::InternalError;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -345,7 +345,7 @@ impl VariableSource {
         if request.caches.copied_argument_bytes.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes) <= maximum {
             return Ok(());
         }
-        Err(Throwable::message(format!(
+        Err(Error::message(format!(
             "The variables of required selections copy more than {maximum} bytes of arguments, because others of them \
              come from a field and each object gets its own"
         )))
@@ -404,7 +404,7 @@ impl VariableSource {
 
 /// An [`InternalError`], for what cannot happen if the engine is right. Logs `detail`, and the client does not see it.
 #[track_caller]
-pub(crate) fn internal_error(detail: impl Into<String>) -> Throwable {
+pub(crate) fn internal_error(detail: impl Into<String>) -> Error {
     InternalError::new(detail).into()
 }
 

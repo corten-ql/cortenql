@@ -6,9 +6,9 @@
 use std::fmt;
 use std::sync::Arc;
 
+use cortenql_errors::error::{Error, Kind};
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::exceptions::{InternalError, ResolverException};
-use cortenql_errors::throwable::{Kind, Throwable};
+use cortenql_errors::types::{InternalError, ResolverError};
 use cortenql_graphql::scalars::{CoercionError, CoercionStage};
 use cortenql_graphql::source_location::SourceLocation;
 
@@ -17,7 +17,7 @@ use crate::api::result_path::ResultPath;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 
-/// `$wrap` is the function of `Throwable` that holds it: `attributed` if it says whose failure it is, or `of_kind`.
+/// `$wrap` is the function of `Error` that holds it: `attributed` if it says whose failure it is, or `of_kind`.
 macro_rules! exception_at_path {
     ($(#[$doc:meta])* $name:ident, $classification:literal, $wrap:ident) => {
         $(#[$doc])*
@@ -28,7 +28,7 @@ macro_rules! exception_at_path {
             /// Where the field is in the document, if known.
             pub location: Option<SourceLocation>,
             /// What went wrong.
-            pub cause: Throwable,
+            pub cause: Error,
         }
         impl $name {
             /// The error for the response: the message of the cause, with the path, the location and the
@@ -47,7 +47,7 @@ macro_rules! exception_at_path {
                 self.cause.client_message().fmt(f)
             }
         }
-        impl From<$name> for Throwable {
+        impl From<$name> for Error {
             fn from(error: $name) -> Self {
                 let cause = error.cause.clone();
                 Self::$wrap(Kind::Resolver, error, cause)
@@ -67,14 +67,14 @@ exception_at_path! {
 
 impl InternalEngineException {
     /// The wrapped exception. Wrapping it twice is a mistake, and gives an `InternalError`.
-    pub fn wrap(cause: Throwable, path: ResultPath, location: Option<SourceLocation>) -> Throwable {
+    pub fn wrap(cause: Error, path: ResultPath, location: Option<SourceLocation>) -> Error {
         if cause.is::<Self>() {
             return InternalError::new("InternalEngineException should not be recursively applied").into();
         }
         Self { path, location, cause }.into()
     }
     /// Wraps everything but exceptions that already know where they occurred.
-    pub fn wrap_unless_located(cause: Throwable, path: &ResultPath, location: Option<SourceLocation>) -> Throwable {
+    pub fn wrap_unless_located(cause: Error, path: &ResultPath, location: Option<SourceLocation>) -> Error {
         if cause.is::<FieldFetchingException>() || cause.is::<Self>() {
             return cause;
         }
@@ -84,7 +84,7 @@ impl InternalEngineException {
 impl FieldFetchingException {
     /// The wrapped exception. One that is wrapped for this path already stays as it is: a resolver can pass on the
     /// failure of its own `ctx.query`, where a field can have the same path.
-    pub fn wrap(cause: Throwable, path: ResultPath, location: Option<SourceLocation>) -> Throwable {
+    pub fn wrap(cause: Error, path: ResultPath, location: Option<SourceLocation>) -> Error {
         if cause.downcast_ref::<Self>().is_some_and(|inner| inner.path == path) {
             return cause;
         }
@@ -93,7 +93,7 @@ impl FieldFetchingException {
 }
 /// What the client reads of a failure of the field at `path`. If that leaves something out, the log has it, and the
 /// response too if the service wants that.
-pub fn message_for_client(failure: &Throwable, path: &ResultPath, parameters: &ExecutionParameters) -> String {
+pub fn message_for_client(failure: &Error, path: &ResultPath, parameters: &ExecutionParameters) -> String {
     let show_details = parameters.request.error_details_enabled;
     if let Some(internal) = failure.downcast_ref::<InternalError>().filter(|_| show_details) {
         return format!("{internal}: {}", internal.detail());
@@ -109,18 +109,18 @@ pub fn message_for_client(failure: &Throwable, path: &ResultPath, parameters: &E
 }
 /// The exception below all those that only say that something was cancelled. A cancellation without a cause is
 /// returned as it is.
-pub fn unwrap_concurrency_wrappers(exception: &Throwable) -> &Throwable {
+pub fn unwrap_concurrency_wrappers(exception: &Error) -> &Error {
     unwrap_exception(exception, &|e| e.kind() == Kind::Cancelled)
 }
 /// The exception that a resolver actually failed with: the cause below cancellations and the wrappers
-/// `ResolverException` and `FieldFetchingException`.
-pub fn unwrap_exception_for_error(exception: &Throwable) -> &Throwable {
+/// `ResolverError` and `FieldFetchingException`.
+pub fn unwrap_exception_for_error(exception: &Error) -> &Error {
     unwrap_exception(exception, &|e| {
-        e.kind() == Kind::Cancelled || e.is::<ResolverException>() || e.is::<FieldFetchingException>()
+        e.kind() == Kind::Cancelled || e.is::<ResolverError>() || e.is::<FieldFetchingException>()
     })
 }
 /// Follows the causes while `is_wrapper` holds. Stops at a wrapper that has no cause.
-fn unwrap_exception<'a>(exception: &'a Throwable, is_wrapper: &dyn Fn(&Throwable) -> bool) -> &'a Throwable {
+fn unwrap_exception<'a>(exception: &'a Error, is_wrapper: &dyn Fn(&Error) -> bool) -> &'a Error {
     let mut current = exception;
     while is_wrapper(current) {
         let Some(cause) = current.cause() else { break };
@@ -135,7 +135,7 @@ pub struct FieldCompletionException {
     /// The errors for the response.
     pub errors: Vec<GraphQLError>,
     /// What went wrong. Its message is the message of this exception.
-    pub cause: Option<Throwable>,
+    pub cause: Option<Error>,
 }
 impl FieldCompletionException {
     /// Turns the cause into an error for the field of `parameters`.
@@ -143,7 +143,7 @@ impl FieldCompletionException {
     /// An `InternalEngineException` keeps its own path and location. A scalar that cannot be serialized gives
     /// a "Can't serialize value" error without locations. Everything else is reported as an internal engine
     /// failure there.
-    pub fn at(cause: Throwable, location: Option<SourceLocation>, parameters: &ExecutionParameters) -> Self {
+    pub fn at(cause: Error, location: Option<SourceLocation>, parameters: &ExecutionParameters) -> Self {
         let path = parameters.path();
         let error = if let Some(internal) = cause.downcast_ref::<InternalEngineException>() {
             internal.to_graph_ql_error(parameters)
@@ -160,7 +160,7 @@ impl FieldCompletionException {
     }
 }
 /// The cause as a failure to serialize a scalar, if it is one.
-fn serialize_failure(cause: &Throwable) -> Option<&CoercionError> {
+fn serialize_failure(cause: &Error) -> Option<&CoercionError> {
     cause.downcast_ref().filter(|coercing: &&CoercionError| coercing.stage == CoercionStage::Serialize)
 }
 impl fmt::Display for FieldCompletionException {
@@ -168,7 +168,7 @@ impl fmt::Display for FieldCompletionException {
         self.cause.iter().try_for_each(|cause| cause.client_message().fmt(f))
     }
 }
-impl From<FieldCompletionException> for Throwable {
+impl From<FieldCompletionException> for Error {
     fn from(error: FieldCompletionException) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)

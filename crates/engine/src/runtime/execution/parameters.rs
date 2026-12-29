@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::OperationType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::FieldExecutionScope;
@@ -232,7 +232,7 @@ impl ExecutionParameters {
         Arc::new(Self { plan: Arc::new(plan), ..self.clone() })
     }
     /// The same place, for an operation that a resolver executes here. Fails if there are too many within each other.
-    pub fn for_operation(&self) -> Result<Arc<Self>, Throwable> {
+    pub fn for_operation(&self) -> Result<Arc<Self>, Error> {
         let operation_depth = self.plan.operation_depth + 1;
         let nested = &self.request.caches.nested_operations;
         let is_nested = operation_depth > FREE_OPERATION_DEPTH;
@@ -254,7 +254,7 @@ impl ExecutionParameters {
         self.with_plan(PlanParameters { query_engine_result, ..PlanParameters::clone(&self.plan) })
     }
     /// The field that is executed. Fails at the root of a plan.
-    pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
+    pub fn field(&self) -> Result<&Arc<CollectedField>, Error> {
         self.field.as_ref().ok_or_else(|| internal_error("Expected parameters.field to be non-null."))
     }
     /// The context for the module code that runs at this place.
@@ -315,7 +315,7 @@ impl ExecutionParameters {
 
     /// The parameters of the object that contains the current one, for `@parent` fields. `None` at the
     /// root. Fails if the chain of origins is not the one that the engine builds.
-    pub fn nearest_object_ancestor(&self) -> Result<Option<Arc<Self>>, Throwable> {
+    pub fn nearest_object_ancestor(&self) -> Result<Option<Arc<Self>>, Error> {
         let owner_of_field = |parameters: &Self, what: &str| match &parameters.origin {
             ExecutionOrigin::Field(owner) => Ok(Some(owner.clone())),
             _ => Err(internal_error(format!("Expected {what} to start from field execution parameters"))),
@@ -338,7 +338,7 @@ impl ExecutionParameters {
         self: &Arc<Self>,
         object_type: &GraphQLObjectType,
         field: &Arc<CollectedField>,
-    ) -> Result<Arc<Self>, Throwable> {
+    ) -> Result<Arc<Self>, Error> {
         Ok(Arc::new(Self {
             step_info: ExecutionStepInfo::for_field(self, object_type, field)?,
             field: Some(field.clone()),
@@ -348,7 +348,7 @@ impl ExecutionParameters {
     }
 
     /// Goes to an item of the list that the current field resolved to. Fails if the type is not a list.
-    pub fn for_list_item(&self, index: usize) -> Result<Arc<Self>, Throwable> {
+    pub fn for_list_item(&self, index: usize) -> Result<Arc<Self>, Error> {
         Ok(Arc::new(Self { step_info: self.step_info.for_list_item(index)?, ..self.clone() }))
     }
 
@@ -361,7 +361,7 @@ impl ExecutionParameters {
         field: &CollectedField,
         engine_result: &ObjectEngineResult,
         source: &EngineValue,
-    ) -> Result<Arc<Self>, Throwable> {
+    ) -> Result<Arc<Self>, Error> {
         if !matches!(self.origin, ExecutionOrigin::Field(_)) {
             return Err(internal_error("Expected object traversal to start from field execution parameters"));
         }
@@ -376,7 +376,7 @@ impl ExecutionParameters {
         }))
     }
     /// Whether the value of the field was returned by a field or node resolver.
-    fn is_resolver_output(&self, field: &CollectedField, source: &EngineValue) -> Result<bool, Throwable> {
+    fn is_resolver_output(&self, field: &CollectedField, source: &EngineValue) -> Result<bool, Error> {
         let registry = &self.request.dispatcher_registry;
         Ok(match as_node(source) {
             Some(node) => registry.node_resolver(&node.object_type().name).is_some(),
@@ -386,7 +386,7 @@ impl ExecutionParameters {
 
     /// Goes from a `@parent` field to the object that contains the current one. `parent` are the
     /// parameters of that object; its results, source and origin are used with the selections of `field`.
-    pub fn for_parent_field_traversal(&self, field: &CollectedField, parent: &Self) -> Result<Arc<Self>, Throwable> {
+    pub fn for_parent_field_traversal(&self, field: &CollectedField, parent: &Self) -> Result<Arc<Self>, Error> {
         let engine_result = parent.current_object_engine_result.clone();
         Ok(Arc::new(Self {
             step_info: self.step_info.with_object_type(&engine_result.object_type().name),
@@ -450,7 +450,7 @@ impl ExecutionParameters {
         plan: &Arc<QueryPlan>,
         variables: Arc<JsonMap>,
         target: ChildQueryPlanTarget,
-    ) -> Result<Arc<Self>, Throwable> {
+    ) -> Result<Arc<Self>, Error> {
         let ChildPlanResults { is_query_plan, current, query } = self.child_plan_results(plan, &target);
         let step_info = match is_query_plan {
             true => ExecutionStepInfo::root(plan.parent_type()),
@@ -505,7 +505,7 @@ impl ExecutionParameters {
         &self,
         object_type: &Name,
         target: &ChildQueryPlanTarget,
-    ) -> Result<Arc<ExecutionStepInfo>, Throwable> {
+    ) -> Result<Arc<ExecutionStepInfo>, Error> {
         let is_at_object = matches!(target, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
             || matches!(self.origin, ExecutionOrigin::ObjectTraversal(_));
         let object = if is_at_object { Some(&self.step_info) } else { self.step_info.parent.as_ref() };
@@ -519,7 +519,7 @@ impl ExecutionParameters {
 }
 
 /// The selections on a field. Fails if it has none.
-fn selection_set(field: &CollectedField) -> Result<Arc<SelectionSet>, Throwable> {
+fn selection_set(field: &CollectedField) -> Result<Arc<SelectionSet>, Error> {
     let selection_set = field.selection_set()?;
     selection_set.cloned().ok_or_else(|| internal_error("Expected selection set to be non-null."))
 }

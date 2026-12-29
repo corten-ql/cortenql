@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Field;
 use apollo_compiler::Node;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::values_resolver::argument_values;
 
 use super::selection_set::Context;
@@ -32,7 +32,7 @@ impl FieldSelectionDirectives {
 }
 
 impl FieldDirectives for FieldSelectionDirectives {
-    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Throwable> {
+    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Error> {
         let mut directives = self.field.directives.iter().filter(|directive| directive.name == name);
         let Some(accepts) = args else { return Ok(directives.next().is_some()) };
         let schema = self.ctx.schema.schema();

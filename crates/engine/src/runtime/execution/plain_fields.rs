@@ -20,7 +20,7 @@ use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::scalars::scalar_type;
@@ -67,7 +67,7 @@ impl Shape {
         object_type: &GraphQLObjectType,
         field: &CollectedField,
         levels: usize,
-    ) -> Result<Option<Self>, Throwable> {
+    ) -> Result<Option<Self>, Error> {
         let name = field.field_name();
         if name == "__typename" {
             return Ok(Some(Self::TypeName(object_type.name.clone())));
@@ -92,7 +92,7 @@ impl Shape {
         ty: &Type,
         field: &CollectedField,
         levels: usize,
-    ) -> Result<Option<Self>, Throwable> {
+    ) -> Result<Option<Self>, Error> {
         let registry = &parameters.request.dispatcher_registry;
         let schema = parameters.schema().schema();
         let nested = match schema.types.get(ty.inner_named_type()) {
@@ -272,7 +272,7 @@ impl<'a> PlainObject<'a> {
 pub(crate) fn required_in_memory(
     parameters: &ExecutionParameters,
     plan: &QueryPlan,
-) -> Result<Option<Arc<dyn SyncEngineObjectData>>, Throwable> {
+) -> Result<Option<Arc<dyn SyncEngineObjectData>>, Error> {
     let is_simple = plan.child_plan_ids.is_empty() && plan.variables_resolvers.is_empty() && plan.has_fixed_fields();
     if !is_simple || every_field_has_a_result(parameters) {
         return Ok(None);
@@ -332,7 +332,7 @@ fn resolved_object(value: &EngineValue) -> Option<&Arc<dyn EngineObjectData>> {
 }
 
 /// The value of a plain field, which has no arguments. `None` if the object does not have it.
-fn read_field(data: &dyn SyncEngineObjectData, name: &str, key: &str) -> Result<Option<EngineValue>, Throwable> {
+fn read_field(data: &dyn SyncEngineObjectData, name: &str, key: &str) -> Result<Option<EngineValue>, Error> {
     data.get_field(name, &JsonMap::new(), key)
 }
 
