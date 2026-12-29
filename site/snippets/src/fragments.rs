@@ -19,13 +19,13 @@ const BOOK_CREDITS: &str = "fragment BookCredits on Book { title author { name }
 #[resolver(object = "...BookCredits")]
 async fn label(ctx: FieldContext<book::Label>) -> FieldResult<book::Label> {
     let book = ctx.object_value().await?;
-    Ok(format!("{} by {}", book.title_or_throw()?, book.author_or_throw()?.name_or_throw()?))
+    Ok(format!("{} by {}", book.try_title()?, book.try_author()?.try_name()?))
 }
 
 #[resolver(object = "...BookCredits")]
 async fn shelf_mark(ctx: FieldContext<book::ShelfMark>) -> FieldResult<book::ShelfMark> {
     let book = ctx.object_value().await?;
-    Ok(format!("{:.3}-{:.1}", book.author_or_throw()?.name_or_throw()?, book.title_or_throw()?))
+    Ok(format!("{:.3}-{:.1}", book.try_author()?.try_name()?, book.try_title()?))
 }
 // ANCHOR_END: fragment
 

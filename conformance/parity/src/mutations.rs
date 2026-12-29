@@ -51,11 +51,10 @@ async fn mutation_pipeline(ctx: FieldContext<mutation::Pipeline>) -> FieldResult
     let variables = Variables::new().with("n", ctx.arguments().n()?).with("id", GlobalID::<Author>::new("a2"));
     let result: Mutation = ctx.mutation(operation, variables).await?;
     let names: Query = ctx.query("{ authors(limit: 2) { name } }", Variables::new()).await?;
-    let names =
-        names.authors_or_throw()?.iter().map(|it| Ok(it.name_or_throw()?.show())).collect::<Result<Vec<_>>>()?;
-    let bump = |alias: &str| result.base().read_or_throw::<i32>("bump", Some(alias));
+    let names = names.try_authors()?.iter().map(|it| Ok(it.try_name()?.show())).collect::<Result<Vec<_>>>()?;
+    let bump = |alias: &str| result.base().try_read::<i32>("bump", Some(alias));
     let (a, b) = (bump("a")?, bump("b")?);
-    let renamed = result.rename_or_throw()?.map(|it| it.display_name_or_throw()).transpose()?;
+    let renamed = result.try_rename()?.map(|it| it.try_display_name()).transpose()?;
     Ok(Some(format!("{} {} {} {}", a, b, renamed.show(), list(names))))
 }
 
@@ -75,7 +74,7 @@ async fn library_bump_twice(
     ctx: FieldContext<library_mutations::BumpTwice>,
 ) -> FieldResult<library_mutations::BumpTwice> {
     let query: Query = ctx.query("{ viewer }", Variables::new()).await?;
-    query.viewer_or_throw()?;
+    query.try_viewer()?;
     let by = ctx.arguments().by()? * 2;
     Ok(Some(req(&ctx).counter.fetch_add(by, Ordering::SeqCst) + by))
 }

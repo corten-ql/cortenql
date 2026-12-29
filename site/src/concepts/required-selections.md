@@ -30,7 +30,7 @@ The client did not ask for the title or the author, and does not get them.
 - **Nothing runs twice.** If the client also selects `title`, or three resolvers require it, each object resolves it once.
 - **Mistakes are found early.** A selection that does not fit the schema, or a circle of resolvers that wait for each other, stops the service when it starts.
 
-Only fields that are required can be read. Reading another one is an error, also if the client happens to select it, so a resolver cannot work by accident. That is why there are two ways to read a field: `title_or_throw()` fails if the field failed, and `title()` gives `None` in its place.
+Only fields that are required can be read. Reading another one is an error, also if the client happens to select it, so a resolver cannot work by accident. That is why there are two ways to read a field: `try_title()` fails if the field failed, and `title()` gives `None` in its place.
 
 ## Variables
 

@@ -5,7 +5,7 @@ use crate::support::*;
 
 #[resolver(object = "id")]
 async fn author_books_connection(ctx: FieldContext<author::BooksConnection>) -> FieldResult<author::BooksConnection> {
-    let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
+    let n = number(ctx.object_value().await?.try_id()?.internal_id());
     let all: Vec<_> = (1..=n * 2).collect();
     BookConnection::builder(&ctx)
         .total(all.len() as i32)

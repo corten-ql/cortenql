@@ -56,7 +56,7 @@ fn types_whose_rust_names_are_the_same_get_different_ones() {
 
 #[test]
 fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
-    let fields = ["fooBar(a: Int): Int @resolver", "foo_bar(b: Int): Int @resolver", "film: Int", "filmOrThrow: Int"];
+    let fields = ["fooBar(a: Int): Int @resolver", "foo_bar(b: Int): Int @resolver", "film: Int", "tryFilm: Int"];
     let types = ["type Film_Set { a: Int }", "type FilmSet { a: Int }", "enum E { NEW_HOPE NewHope }"];
     let lines = |fields: &[&str], types: &[&str]| {
         let code = generate(&format!("extend type Query {{ {} }} {}", fields.join(" "), types.join(" ")));
@@ -80,7 +80,7 @@ fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
         code.contains(&format!("{function}(&self) -> ::cortenql_module::api::Result<Option<i32>> {{\n        self.0.read(\"{field}\", None)"))
     };
     assert!(getter("fn foo_bar", "foo_bar") && getter("fn foo_bar_", "fooBar"), "{code}");
-    assert!(getter("fn film_or_throw", "filmOrThrow") && code.contains("fn film_or_throw_("), "{code}");
+    assert!(getter("fn try_film", "tryFilm") && code.contains("fn try_film_("), "{code}");
 }
 
 #[test]

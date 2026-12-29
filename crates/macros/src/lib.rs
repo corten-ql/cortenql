@@ -119,7 +119,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// #[resolver(object = "firstname lastname")]
 /// async fn full_name(ctx: FieldContext<user::FullName>) -> FieldResult<user::FullName> {
 ///     let user = ctx.object_value().await?;
-///     Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
+///     Ok(format!("{} {}", user.try_firstname()?, user.try_lastname()?))
 /// }
 ///
 /// // Needs a service:
@@ -160,7 +160,7 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// #[resolver(object = "fragment _ on User { ...UserNames }")]
 /// async fn full_name(ctx: FieldContext<user::FullName>) -> FieldResult<user::FullName> {
 ///     let user = ctx.object_value().await?;
-///     Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
+///     Ok(format!("{} {}", user.try_firstname()?, user.try_lastname()?))
 /// }
 /// # fn main() {}
 /// ```

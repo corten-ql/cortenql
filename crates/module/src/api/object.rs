@@ -75,7 +75,7 @@ pub(crate) fn null_if_the_field_failed<T>(failure: Error) -> Result<Option<T>, E
 /// What every generated object type consists of.
 ///
 /// There are two ways to read a field. The soft one gives `None` if the field is null or failed to
-/// resolve. The strict one, whose methods end in `_or_throw`, gives that failure. Both fail for a
+/// resolve. The strict one, whose methods begin with `try_`, gives that failure. Both fail for a
 /// mistake in the module's code, such as reading a field that was not selected.
 #[derive(Clone)]
 pub struct ObjectBase {
@@ -110,14 +110,14 @@ impl ObjectBase {
     /// Still fails for a mistake of the module's code, such as a field that was not set or selected, and for
     /// cancellation.
     pub fn read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<Option<T>, Error> {
-        self.read_or_throw::<Option<T>>(field_name, alias).or_else(null_if_the_field_failed)
+        self.try_read::<Option<T>>(field_name, alias).or_else(null_if_the_field_failed)
     }
     /// Reads a field strictly: the value, or the failure of the field. With an `alias`, reads the selection with
     /// that name.
     ///
     /// Fails with an `UnsetFieldError` if the field was not set or selected, or if the object is a reference
     /// (only the `id` of a node reference can be read), and with the errors of a field that failed to resolve.
-    pub fn read_or_throw<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Error> {
+    pub fn try_read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Error> {
         handle_accessor_errors(&format!("{}.{field_name}", self.type_name()), || self.get(field_name, alias))
     }
 
@@ -180,8 +180,8 @@ pub trait Object: CompositeOutput + OutputValue + Clone + Sync {
         self.base().read(F::NAME, None)
     }
     /// Reads a field strictly, by its marker: the value, or the failure of the field.
-    fn get_or_throw<F: OutputField<Parent = Self>>(&self, _field: F) -> Result<F::Value, Error> {
-        self.base().read_or_throw(F::NAME, None)
+    fn try_get<F: OutputField<Parent = Self>>(&self, _field: F) -> Result<F::Value, Error> {
+        self.base().try_read(F::NAME, None)
     }
     /// Reads a field that was selected with an alias.
     fn get_alias<F: OutputField<Parent = Self>>(
@@ -192,8 +192,8 @@ pub trait Object: CompositeOutput + OutputValue + Clone + Sync {
         self.base().read(F::NAME, Some(alias))
     }
     /// Like [`get_alias`](Self::get_alias), but gives the failure of the field.
-    fn get_alias_or_throw<F: OutputField<Parent = Self>>(&self, _field: F, alias: &str) -> Result<F::Value, Error> {
-        self.base().read_or_throw(F::NAME, Some(alias))
+    fn try_get_alias<F: OutputField<Parent = Self>>(&self, _field: F, alias: &str) -> Result<F::Value, Error> {
+        self.base().try_read(F::NAME, Some(alias))
     }
 }
 

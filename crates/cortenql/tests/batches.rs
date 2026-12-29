@@ -25,7 +25,7 @@ async fn copies(contexts: BatchFieldContext<book::Copies>) -> BatchFieldResult<b
     if books.len() == 1 {
         books.clear();
     }
-    contexts.resolve_with(books, |_, book| match book.id_or_throw()?.internal_id() {
+    contexts.resolve_with(books, |_, book| match book.try_id()?.internal_id() {
         "2" => Err(Error::message("Lost")),
         id => Ok(id.parse().ok()),
     })

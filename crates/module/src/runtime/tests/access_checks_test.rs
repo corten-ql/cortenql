@@ -13,7 +13,7 @@ async fn all_checks_of_a_field_must_allow_access() {
         })
         .field_with::<film::Summary, _>(
             || Requirements::object("type"),
-            |ctx| async move { ctx.object_value().await?.type_or_throw() },
+            |ctx| async move { ctx.object_value().await?.try_type() },
         );
     let is_role = |role: &'static str, error: &'static str| {
         move |ctx: &Context| match ctx.request_context::<Vec<&str>>() {

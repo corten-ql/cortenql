@@ -56,7 +56,7 @@ There are two ways, and both go through the engine and never directly to the oth
 #[resolver(object = "title author { name }")]
 async fn byline(ctx: FieldContext<post::Byline>) -> FieldResult<post::Byline> {
     let post = ctx.object_value().await?;
-    Ok(format!("{}, by {}", post.title_or_throw()?, post.author_or_throw()?.name_or_throw()?))
+    Ok(format!("{}, by {}", post.try_title()?, post.try_author()?.try_name()?))
 }
 ```
 

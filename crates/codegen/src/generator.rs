@@ -349,9 +349,9 @@ impl<'a> Generator<'a> {
         let fields: Vec<_> = fields.into_iter().collect();
         let mut scope = Scope::default();
         let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
-        // After all fields, since one can be called `filmOrThrow`.
-        let or_throw = |name: &str| snake_case(name) + "_or_throw";
-        let strict_functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), or_throw);
+        // After all fields, since one can be called `tryFilm`.
+        let strict = |name: &str| format!("try_{}", snake_case(name));
+        let strict_functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), strict);
 
         let mut accessors = vec![];
         for ((field, function), strict_function) in fields.into_iter().zip(functions).zip(strict_functions) {
@@ -450,7 +450,7 @@ impl<'a> Generator<'a> {
             emit!(self, "        {base}.read(\"{name}\", {none})\n    }}");
             emit!(self, "    /// Like [`{function}`](Self::{function}), but gives the failure if there was one.");
             emit!(self, "    pub fn {strict_function}(&self) -> {api}::Result<{strict}> {{");
-            emit!(self, "        {base}.read_or_throw(\"{name}\", {none})\n    }}");
+            emit!(self, "        {base}.try_read(\"{name}\", {none})\n    }}");
         }
         emit!(self, "}}");
     }

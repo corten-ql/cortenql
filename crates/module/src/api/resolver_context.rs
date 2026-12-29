@@ -85,7 +85,7 @@ impl ResolverContext {
     /// }";
     /// let variables = Variables::new().with("name", ctx.arguments().name()?);
     /// let result: Query = ctx.query(query, variables).await?;
-    /// let character = result.search_character_or_throw()?;
+    /// let character = result.try_search_character()?;
     /// # Ok(())
     /// # }
     /// # fn main() {}
@@ -281,9 +281,9 @@ fn coerce_variables<'a>(
 ///     let user = ctx.object_value().await?;
 ///     let mut reviews = vec![];
 ///     if ctx.arguments().anonymous()? {
-///         reviews = user.anonymous_reviews_or_throw()?;
+///         reviews = user.try_anonymous_reviews()?;
 ///     }
-///     reviews.extend(user.verified_reviews_or_throw()?);
+///     reviews.extend(user.try_verified_reviews()?);
 ///     Ok(reviews)
 /// }
 /// # fn main() {}

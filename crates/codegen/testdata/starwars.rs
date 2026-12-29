@@ -13,8 +13,8 @@ impl Statistics {
         self.0.read("latestFilm", None)
     }
     /// Like [`latest_film`](Self::latest_film), but gives the failure if there was one.
-    pub fn latest_film_or_throw(&self) -> ::cortenql_module::api::Result<Option<Film>> {
-        self.0.read_or_throw("latestFilm", None)
+    pub fn try_latest_film(&self) -> ::cortenql_module::api::Result<Option<Film>> {
+        self.0.try_read("latestFilm", None)
     }
     /// The field `filmCount`.
     ///
@@ -24,8 +24,8 @@ impl Statistics {
         self.0.read("filmCount", None)
     }
     /// Like [`film_count`](Self::film_count), but gives the failure if there was one.
-    pub fn film_count_or_throw(&self) -> ::cortenql_module::api::Result<i32> {
-        self.0.read_or_throw("filmCount", None)
+    pub fn try_film_count(&self) -> ::cortenql_module::api::Result<i32> {
+        self.0.try_read("filmCount", None)
     }
 }
 impl StatisticsBuilder {
@@ -110,8 +110,8 @@ impl Film {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Film>> {
-        self.0.read_or_throw("id", None)
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Film>> {
+        self.0.try_read("id", None)
     }
     #[cfg_attr(not(doctest), doc = "Never empty.")]
     ///
@@ -121,8 +121,8 @@ impl Film {
         self.0.read("title", None)
     }
     /// Like [`title`](Self::title), but gives the failure if there was one.
-    pub fn title_or_throw(&self) -> ::cortenql_module::api::Result<::std::string::String> {
-        self.0.read_or_throw("title", None)
+    pub fn try_title(&self) -> ::cortenql_module::api::Result<::std::string::String> {
+        self.0.try_read("title", None)
     }
     /// The field `episode`.
     ///
@@ -132,8 +132,8 @@ impl Film {
         self.0.read("episode", None)
     }
     /// Like [`episode`](Self::episode), but gives the failure if there was one.
-    pub fn episode_or_throw(&self) -> ::cortenql_module::api::Result<Option<Episode>> {
-        self.0.read_or_throw("episode", None)
+    pub fn try_episode(&self) -> ::cortenql_module::api::Result<Option<Episode>> {
+        self.0.try_read("episode", None)
     }
     /// The field `directorId`.
     ///
@@ -143,8 +143,8 @@ impl Film {
         self.0.read("directorId", None)
     }
     /// Like [`director_id`](Self::director_id), but gives the failure if there was one.
-    pub fn director_id_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Human>>> {
-        self.0.read_or_throw("directorId", None)
+    pub fn try_director_id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Human>>> {
+        self.0.try_read("directorId", None)
     }
     /// The field `director`.
     ///
@@ -154,8 +154,8 @@ impl Film {
         self.0.read("director", None)
     }
     /// Like [`director`](Self::director), but gives the failure if there was one.
-    pub fn director_or_throw(&self) -> ::cortenql_module::api::Result<Option<Human>> {
-        self.0.read_or_throw("director", None)
+    pub fn try_director(&self) -> ::cortenql_module::api::Result<Option<Human>> {
+        self.0.try_read("director", None)
     }
     /// The field `characters`.
     ///
@@ -165,8 +165,8 @@ impl Film {
         self.0.read("characters", None)
     }
     /// Like [`characters`](Self::characters), but gives the failure if there was one.
-    pub fn characters_or_throw(&self) -> ::cortenql_module::api::Result<Option<Vec<Character>>> {
-        self.0.read_or_throw("characters", None)
+    pub fn try_characters(&self) -> ::cortenql_module::api::Result<Option<Vec<Character>>> {
+        self.0.try_read("characters", None)
     }
     #[cfg_attr(not(doctest), doc = "The type of the characters.")]
     ///
@@ -176,8 +176,8 @@ impl Film {
         self.0.read("type", None)
     }
     /// Like [`type_`](Self::type_), but gives the failure if there was one.
-    pub fn type_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("type", None)
+    pub fn try_type(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("type", None)
     }
     /// The field `summary`.
     ///
@@ -187,8 +187,8 @@ impl Film {
         self.0.read("summary", None)
     }
     /// Like [`summary`](Self::summary), but gives the failure if there was one.
-    pub fn summary_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("summary", None)
+    pub fn try_summary(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("summary", None)
     }
     /// The field `rating`.
     ///
@@ -198,8 +198,8 @@ impl Film {
         self.0.read("rating", None)
     }
     /// Like [`rating`](Self::rating), but gives the failure if there was one.
-    pub fn rating_or_throw(&self) -> ::cortenql_module::api::Result<Option<f64>> {
-        self.0.read_or_throw("rating", None)
+    pub fn try_rating(&self) -> ::cortenql_module::api::Result<Option<f64>> {
+        self.0.try_read("rating", None)
     }
     /// The field `notes`.
     ///
@@ -209,8 +209,8 @@ impl Film {
         self.0.read("notes", None)
     }
     /// Like [`notes`](Self::notes), but gives the failure if there was one.
-    pub fn notes_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>>> {
-        self.0.read_or_throw("notes", None)
+    pub fn try_notes(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>>> {
+        self.0.try_read("notes", None)
     }
     /// The field `sources`.
     ///
@@ -220,8 +220,8 @@ impl Film {
         self.0.read("sources", None)
     }
     /// Like [`sources`](Self::sources), but gives the failure if there was one.
-    pub fn sources_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>> {
-        self.0.read_or_throw("sources", None)
+    pub fn try_sources(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::scalars::BackingData<crate::tests::Notes>> {
+        self.0.try_read("sources", None)
     }
 }
 impl FilmBuilder {
@@ -378,8 +378,8 @@ impl Character {
         self.base().read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Character>> {
-        self.base().read_or_throw("id", None)
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Character>> {
+        self.base().try_read("id", None)
     }
     /// The field `name`.
     ///
@@ -389,8 +389,8 @@ impl Character {
         self.base().read("name", None)
     }
     /// Like [`name`](Self::name), but gives the failure if there was one.
-    pub fn name_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.base().read_or_throw("name", None)
+    pub fn try_name(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.base().try_read("name", None)
     }
 }
 /// Markers for the fields of [`Character`], which name a field in resolvers and selections.
@@ -418,8 +418,8 @@ impl Human {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Human>> {
-        self.0.read_or_throw("id", None)
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Human>> {
+        self.0.try_read("id", None)
     }
     /// The field `name`.
     ///
@@ -429,8 +429,8 @@ impl Human {
         self.0.read("name", None)
     }
     /// Like [`name`](Self::name), but gives the failure if there was one.
-    pub fn name_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("name", None)
+    pub fn try_name(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("name", None)
     }
     /// The field `friends`.
     ///
@@ -440,8 +440,8 @@ impl Human {
         self.0.read("friends", None)
     }
     /// Like [`friends`](Self::friends), but gives the failure if there was one.
-    pub fn friends_or_throw(&self) -> ::cortenql_module::api::Result<Option<Vec<Character>>> {
-        self.0.read_or_throw("friends", None)
+    pub fn try_friends(&self) -> ::cortenql_module::api::Result<Option<Vec<Character>>> {
+        self.0.try_read("friends", None)
     }
     /// The field `homeworld`.
     ///
@@ -451,8 +451,8 @@ impl Human {
         self.0.read("homeworld", None)
     }
     /// Like [`homeworld`](Self::homeworld), but gives the failure if there was one.
-    pub fn homeworld_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("homeworld", None)
+    pub fn try_homeworld(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("homeworld", None)
     }
     /// The field `scores`.
     ///
@@ -462,8 +462,8 @@ impl Human {
         self.0.read("scores", None)
     }
     /// Like [`scores`](Self::scores), but gives the failure if there was one.
-    pub fn scores_or_throw(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<Vec<i32>>>>> {
-        self.0.read_or_throw("scores", None)
+    pub fn try_scores(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<Vec<i32>>>>> {
+        self.0.try_read("scores", None)
     }
 }
 impl HumanBuilder {
@@ -531,8 +531,8 @@ impl Droid {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Droid>> {
-        self.0.read_or_throw("id", None)
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Droid>> {
+        self.0.try_read("id", None)
     }
     /// The field `name`.
     ///
@@ -542,8 +542,8 @@ impl Droid {
         self.0.read("name", None)
     }
     /// Like [`name`](Self::name), but gives the failure if there was one.
-    pub fn name_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("name", None)
+    pub fn try_name(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("name", None)
     }
     /// The field `function`.
     ///
@@ -553,8 +553,8 @@ impl Droid {
         self.0.read("function", None)
     }
     /// Like [`function`](Self::function), but gives the failure if there was one.
-    pub fn function_or_throw(&self) -> ::cortenql_module::api::Result<::std::string::String> {
-        self.0.read_or_throw("function", None)
+    pub fn try_function(&self) -> ::cortenql_module::api::Result<::std::string::String> {
+        self.0.try_read("function", None)
     }
 }
 impl DroidBuilder {
@@ -761,8 +761,8 @@ impl FilmConnection {
         self.0.read("edges", None)
     }
     /// Like [`edges`](Self::edges), but gives the failure if there was one.
-    pub fn edges_or_throw(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<FilmEdge>>>> {
-        self.0.read_or_throw("edges", None)
+    pub fn try_edges(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<FilmEdge>>>> {
+        self.0.try_read("edges", None)
     }
     /// The field `pageInfo`.
     ///
@@ -772,8 +772,8 @@ impl FilmConnection {
         self.0.read("pageInfo", None)
     }
     /// Like [`page_info`](Self::page_info), but gives the failure if there was one.
-    pub fn page_info_or_throw(&self) -> ::cortenql_module::api::Result<PageInfo> {
-        self.0.read_or_throw("pageInfo", None)
+    pub fn try_page_info(&self) -> ::cortenql_module::api::Result<PageInfo> {
+        self.0.try_read("pageInfo", None)
     }
 }
 impl FilmConnectionBuilder {
@@ -822,8 +822,8 @@ impl FilmEdge {
         self.0.read("node", None)
     }
     /// Like [`node`](Self::node), but gives the failure if there was one.
-    pub fn node_or_throw(&self) -> ::cortenql_module::api::Result<Option<Film>> {
-        self.0.read_or_throw("node", None)
+    pub fn try_node(&self) -> ::cortenql_module::api::Result<Option<Film>> {
+        self.0.try_read("node", None)
     }
     /// The field `cursor`.
     ///
@@ -833,8 +833,8 @@ impl FilmEdge {
         self.0.read("cursor", None)
     }
     /// Like [`cursor`](Self::cursor), but gives the failure if there was one.
-    pub fn cursor_or_throw(&self) -> ::cortenql_module::api::Result<::std::string::String> {
-        self.0.read_or_throw("cursor", None)
+    pub fn try_cursor(&self) -> ::cortenql_module::api::Result<::std::string::String> {
+        self.0.try_read("cursor", None)
     }
 }
 impl FilmEdgeBuilder {
@@ -877,8 +877,8 @@ impl Scalars {
         self.0.read("int", None)
     }
     /// Like [`int`](Self::int), but gives the failure if there was one.
-    pub fn int_or_throw(&self) -> ::cortenql_module::api::Result<Option<i32>> {
-        self.0.read_or_throw("int", None)
+    pub fn try_int(&self) -> ::cortenql_module::api::Result<Option<i32>> {
+        self.0.try_read("int", None)
     }
     /// The field `short`.
     ///
@@ -888,8 +888,8 @@ impl Scalars {
         self.0.read("short", None)
     }
     /// Like [`short`](Self::short), but gives the failure if there was one.
-    pub fn short_or_throw(&self) -> ::cortenql_module::api::Result<Option<i16>> {
-        self.0.read_or_throw("short", None)
+    pub fn try_short(&self) -> ::cortenql_module::api::Result<Option<i16>> {
+        self.0.try_read("short", None)
     }
     /// The field `byte`.
     ///
@@ -899,8 +899,8 @@ impl Scalars {
         self.0.read("byte", None)
     }
     /// Like [`byte`](Self::byte), but gives the failure if there was one.
-    pub fn byte_or_throw(&self) -> ::cortenql_module::api::Result<Option<i8>> {
-        self.0.read_or_throw("byte", None)
+    pub fn try_byte(&self) -> ::cortenql_module::api::Result<Option<i8>> {
+        self.0.try_read("byte", None)
     }
     /// The field `long`.
     ///
@@ -910,8 +910,8 @@ impl Scalars {
         self.0.read("long", None)
     }
     /// Like [`long`](Self::long), but gives the failure if there was one.
-    pub fn long_or_throw(&self) -> ::cortenql_module::api::Result<Option<i64>> {
-        self.0.read_or_throw("long", None)
+    pub fn try_long(&self) -> ::cortenql_module::api::Result<Option<i64>> {
+        self.0.try_read("long", None)
     }
     /// The field `float`.
     ///
@@ -921,8 +921,8 @@ impl Scalars {
         self.0.read("float", None)
     }
     /// Like [`float`](Self::float), but gives the failure if there was one.
-    pub fn float_or_throw(&self) -> ::cortenql_module::api::Result<Option<f64>> {
-        self.0.read_or_throw("float", None)
+    pub fn try_float(&self) -> ::cortenql_module::api::Result<Option<f64>> {
+        self.0.try_read("float", None)
     }
     /// The field `boolean`.
     ///
@@ -932,8 +932,8 @@ impl Scalars {
         self.0.read("boolean", None)
     }
     /// Like [`boolean`](Self::boolean), but gives the failure if there was one.
-    pub fn boolean_or_throw(&self) -> ::cortenql_module::api::Result<Option<bool>> {
-        self.0.read_or_throw("boolean", None)
+    pub fn try_boolean(&self) -> ::cortenql_module::api::Result<Option<bool>> {
+        self.0.try_read("boolean", None)
     }
     /// The field `string`.
     ///
@@ -943,8 +943,8 @@ impl Scalars {
         self.0.read("string", None)
     }
     /// Like [`string`](Self::string), but gives the failure if there was one.
-    pub fn string_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("string", None)
+    pub fn try_string(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("string", None)
     }
     /// The field `id`.
     ///
@@ -954,8 +954,8 @@ impl Scalars {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("id", None)
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("id", None)
     }
     /// The field `date`.
     ///
@@ -965,8 +965,8 @@ impl Scalars {
         self.0.read("date", None)
     }
     /// Like [`date`](Self::date), but gives the failure if there was one.
-    pub fn date_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::NaiveDate>> {
-        self.0.read_or_throw("date", None)
+    pub fn try_date(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::NaiveDate>> {
+        self.0.try_read("date", None)
     }
     /// The field `dateTime`.
     ///
@@ -976,8 +976,8 @@ impl Scalars {
         self.0.read("dateTime", None)
     }
     /// Like [`date_time`](Self::date_time), but gives the failure if there was one.
-    pub fn date_time_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::UtcDateTime>> {
-        self.0.read_or_throw("dateTime", None)
+    pub fn try_date_time(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::UtcDateTime>> {
+        self.0.try_read("dateTime", None)
     }
     /// The field `time`.
     ///
@@ -987,8 +987,8 @@ impl Scalars {
         self.0.read("time", None)
     }
     /// Like [`time`](Self::time), but gives the failure if there was one.
-    pub fn time_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::OffsetTime>> {
-        self.0.read_or_throw("time", None)
+    pub fn try_time(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::OffsetTime>> {
+        self.0.try_read("time", None)
     }
     /// The field `bigInteger`.
     ///
@@ -998,8 +998,8 @@ impl Scalars {
         self.0.read("bigInteger", None)
     }
     /// Like [`big_integer`](Self::big_integer), but gives the failure if there was one.
-    pub fn big_integer_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BigInteger>> {
-        self.0.read_or_throw("bigInteger", None)
+    pub fn try_big_integer(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BigInteger>> {
+        self.0.try_read("bigInteger", None)
     }
     /// The field `bigDecimal`.
     ///
@@ -1009,8 +1009,8 @@ impl Scalars {
         self.0.read("bigDecimal", None)
     }
     /// Like [`big_decimal`](Self::big_decimal), but gives the failure if there was one.
-    pub fn big_decimal_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BigDecimal>> {
-        self.0.read_or_throw("bigDecimal", None)
+    pub fn try_big_decimal(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::BigDecimal>> {
+        self.0.try_read("bigDecimal", None)
     }
     /// The field `json`.
     ///
@@ -1020,8 +1020,8 @@ impl Scalars {
         self.0.read("json", None)
     }
     /// Like [`json`](Self::json), but gives the failure if there was one.
-    pub fn json_or_throw(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::JsonValue>> {
-        self.0.read_or_throw("json", None)
+    pub fn try_json(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::scalars::JsonValue>> {
+        self.0.try_read("json", None)
     }
 }
 impl ScalarsBuilder {
@@ -1314,8 +1314,8 @@ impl PageInfo {
         self.0.read("hasNextPage", None)
     }
     /// Like [`has_next_page`](Self::has_next_page), but gives the failure if there was one.
-    pub fn has_next_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
-        self.0.read_or_throw("hasNextPage", None)
+    pub fn try_has_next_page(&self) -> ::cortenql_module::api::Result<bool> {
+        self.0.try_read("hasNextPage", None)
     }
     #[cfg_attr(not(doctest), doc = "When paginating backwards, are there more items?")]
     ///
@@ -1325,8 +1325,8 @@ impl PageInfo {
         self.0.read("hasPreviousPage", None)
     }
     /// Like [`has_previous_page`](Self::has_previous_page), but gives the failure if there was one.
-    pub fn has_previous_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
-        self.0.read_or_throw("hasPreviousPage", None)
+    pub fn try_has_previous_page(&self) -> ::cortenql_module::api::Result<bool> {
+        self.0.try_read("hasPreviousPage", None)
     }
     #[cfg_attr(not(doctest), doc = "When paginating backwards, the cursor to continue.")]
     ///
@@ -1336,8 +1336,8 @@ impl PageInfo {
         self.0.read("startCursor", None)
     }
     /// Like [`start_cursor`](Self::start_cursor), but gives the failure if there was one.
-    pub fn start_cursor_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("startCursor", None)
+    pub fn try_start_cursor(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("startCursor", None)
     }
     #[cfg_attr(not(doctest), doc = "When paginating forwards, the cursor to continue.")]
     ///
@@ -1347,8 +1347,8 @@ impl PageInfo {
         self.0.read("endCursor", None)
     }
     /// Like [`end_cursor`](Self::end_cursor), but gives the failure if there was one.
-    pub fn end_cursor_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
-        self.0.read_or_throw("endCursor", None)
+    pub fn try_end_cursor(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
+        self.0.try_read("endCursor", None)
     }
 }
 impl PageInfoBuilder {
@@ -1403,8 +1403,8 @@ impl Node {
         self.base().read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Node>> {
-        self.base().read_or_throw("id", None)
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Node>> {
+        self.base().try_read("id", None)
     }
 }
 /// Markers for the fields of [`Node`], which name a field in resolvers and selections.
@@ -1430,8 +1430,8 @@ impl Query {
         self.0.read("film", None)
     }
     /// Like [`film`](Self::film), but gives the failure if there was one.
-    pub fn film_or_throw(&self) -> ::cortenql_module::api::Result<Option<Film>> {
-        self.0.read_or_throw("film", None)
+    pub fn try_film(&self) -> ::cortenql_module::api::Result<Option<Film>> {
+        self.0.try_read("film", None)
     }
     /// The field `films`.
     ///
@@ -1441,8 +1441,8 @@ impl Query {
         self.0.read("films", None)
     }
     /// Like [`films`](Self::films), but gives the failure if there was one.
-    pub fn films_or_throw(&self) -> ::cortenql_module::api::Result<Option<FilmConnection>> {
-        self.0.read_or_throw("films", None)
+    pub fn try_films(&self) -> ::cortenql_module::api::Result<Option<FilmConnection>> {
+        self.0.try_read("films", None)
     }
     /// The field `search`.
     ///
@@ -1452,8 +1452,8 @@ impl Query {
         self.0.read("search", None)
     }
     /// Like [`search`](Self::search), but gives the failure if there was one.
-    pub fn search_or_throw(&self) -> ::cortenql_module::api::Result<Vec<SearchResult>> {
-        self.0.read_or_throw("search", None)
+    pub fn try_search(&self) -> ::cortenql_module::api::Result<Vec<SearchResult>> {
+        self.0.try_read("search", None)
     }
     /// The field `heroes`.
     ///
@@ -1463,8 +1463,8 @@ impl Query {
         self.0.read("heroes", None)
     }
     /// Like [`heroes`](Self::heroes), but gives the failure if there was one.
-    pub fn heroes_or_throw(&self) -> ::cortenql_module::api::Result<Vec<Option<Character>>> {
-        self.0.read_or_throw("heroes", None)
+    pub fn try_heroes(&self) -> ::cortenql_module::api::Result<Vec<Option<Character>>> {
+        self.0.try_read("heroes", None)
     }
     /// The field `statistics`.
     ///
@@ -1474,8 +1474,8 @@ impl Query {
         self.0.read("statistics", None)
     }
     /// Like [`statistics`](Self::statistics), but gives the failure if there was one.
-    pub fn statistics_or_throw(&self) -> ::cortenql_module::api::Result<Option<Statistics>> {
-        self.0.read_or_throw("statistics", None)
+    pub fn try_statistics(&self) -> ::cortenql_module::api::Result<Option<Statistics>> {
+        self.0.try_read("statistics", None)
     }
     /// The field `echo`.
     ///
@@ -1485,8 +1485,8 @@ impl Query {
         self.0.read("echo", None)
     }
     /// Like [`echo`](Self::echo), but gives the failure if there was one.
-    pub fn echo_or_throw(&self) -> ::cortenql_module::api::Result<Option<Scalars>> {
-        self.0.read_or_throw("echo", None)
+    pub fn try_echo(&self) -> ::cortenql_module::api::Result<Option<Scalars>> {
+        self.0.try_read("echo", None)
     }
     #[cfg_attr(not(doctest), doc = "Fetches an object given its ID")]
     ///
@@ -1496,8 +1496,8 @@ impl Query {
         self.0.read("node", None)
     }
     /// Like [`node`](Self::node), but gives the failure if there was one.
-    pub fn node_or_throw(&self) -> ::cortenql_module::api::Result<Option<Node>> {
-        self.0.read_or_throw("node", None)
+    pub fn try_node(&self) -> ::cortenql_module::api::Result<Option<Node>> {
+        self.0.try_read("node", None)
     }
     #[cfg_attr(not(doctest), doc = "Fetches objects given their IDs")]
     ///
@@ -1507,8 +1507,8 @@ impl Query {
         self.0.read("nodes", None)
     }
     /// Like [`nodes`](Self::nodes), but gives the failure if there was one.
-    pub fn nodes_or_throw(&self) -> ::cortenql_module::api::Result<Vec<Option<Node>>> {
-        self.0.read_or_throw("nodes", None)
+    pub fn try_nodes(&self) -> ::cortenql_module::api::Result<Vec<Option<Node>>> {
+        self.0.try_read("nodes", None)
     }
 }
 impl QueryBuilder {
@@ -1860,8 +1860,8 @@ impl Mutation {
         self.0.read("renameFilm", None)
     }
     /// Like [`rename_film`](Self::rename_film), but gives the failure if there was one.
-    pub fn rename_film_or_throw(&self) -> ::cortenql_module::api::Result<Option<Film>> {
-        self.0.read_or_throw("renameFilm", None)
+    pub fn try_rename_film(&self) -> ::cortenql_module::api::Result<Option<Film>> {
+        self.0.try_read("renameFilm", None)
     }
 }
 impl MutationBuilder {

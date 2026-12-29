@@ -162,7 +162,7 @@ async fn clients_do_not_read_errors_that_are_not_for_them() {
         .field::<query::Echo, _>(|ctx| async move {
             let id = global_id("Film", "1");
             let query: Query = ctx.query(&format!("{{ film(id: \"{id}\") {{ summary }} }}"), Variables::new()).await?;
-            let summary = query.film_or_throw()?.unwrap().summary_or_throw()?;
+            let summary = query.try_film()?.unwrap().try_summary()?;
             Scalars::builder(&ctx).put("string", summary).build().map(Some)
         });
     let id = global_id("Film", "1");
@@ -266,8 +266,8 @@ async fn an_object_can_be_copied_with_changes() {
     let module = module().field::<query::Film, _>(|ctx| async move {
         let film = Film::builder(&ctx).title("A").type_("film").build()?;
         let copy = film.to_builder().title("B").build()?;
-        assert_eq!("A", film.title_or_throw()?);
-        assert_eq!("film", copy.get_or_throw(film::Type)?.unwrap());
+        assert_eq!("A", film.try_title()?);
+        assert_eq!("film", copy.try_get(film::Type)?.unwrap());
         Ok(Some(copy))
     });
     let query = format!("{{ film(id: \"{}\") {{ title type }} }}", global_id("Film", "1"));

@@ -63,14 +63,14 @@ async fn author_node(ctx: NodeContext<Author>) -> NodeResult<Author> {
 async fn author_tag(ctx: FieldContext<author::Tag>) -> FieldResult<author::Tag> {
     let prefix = ctx.arguments().prefix()?.show();
     log(&ctx, format!("Author.tag {prefix}"));
-    Ok(ctx.object_value().await?.name_or_throw()?.map(|name| format!("{prefix}{name}")))
+    Ok(ctx.object_value().await?.try_name()?.map(|name| format!("{prefix}{name}")))
 }
 
 #[resolver(object = "fragment _ on Author { name }")]
 async fn author_display_name(ctx: FieldContext<author::DisplayName>) -> FieldResult<author::DisplayName> {
     let (upper, title) = (ctx.arguments().upper()?, ctx.arguments().title()?);
     log(&ctx, format!("Author.displayName {} {}", upper.show(), title.show()));
-    let name = ctx.object_value().await?.name_or_throw()?.unwrap_or("anonymous".into());
+    let name = ctx.object_value().await?.try_name()?.unwrap_or("anonymous".into());
     let text = title.map_or(name.clone(), |title| format!("{title} {name}"));
     Ok(if upper == Some(true) { text.to_uppercase() } else { text })
 }
@@ -83,22 +83,22 @@ async fn author_label(ctx: FieldContext<author::Label>) -> FieldResult<author::L
     let author = ctx.object_value().await?;
     let name = author.name()?.show();
     Ok(Some(if ctx.arguments().long()? {
-        format!("{name} {}", author.born_or_throw()?.map(|it| it.to_string()).show())
+        format!("{name} {}", author.try_born()?.map(|it| it.to_string()).show())
     } else {
-        format!("{name} {}", author.genres_or_throw()?.iter().map(Show::show).collect::<Vec<_>>().join("+"))
+        format!("{name} {}", author.try_genres()?.iter().map(Show::show).collect::<Vec<_>>().join("+"))
     }))
 }
 
 #[resolver(object = "secret")]
 async fn author_secret_length(ctx: FieldContext<author::SecretLength>) -> FieldResult<author::SecretLength> {
-    Ok(ctx.object_value().await?.secret_or_throw()?.map(|it| it.len() as i32))
+    Ok(ctx.object_value().await?.try_secret()?.map(|it| it.len() as i32))
 }
 
 #[resolver(object = "email name")]
 async fn author_contact(ctx: FieldContext<author::Contact>) -> FieldResult<author::Contact> {
     log(&ctx, "Author.contact".into());
     let author = ctx.object_value().await?;
-    Ok(Some(format!("{} <{}>", author.name_or_throw()?.show(), author.email_or_throw()?.show())))
+    Ok(Some(format!("{} <{}>", author.try_name()?.show(), author.try_email()?.show())))
 }
 
 #[resolver(object = "email name")]
@@ -110,21 +110,21 @@ async fn author_contact_soft(ctx: FieldContext<author::ContactSoft>) -> FieldRes
 #[resolver(object = "rivalId rival { name }")]
 async fn author_rival_name(ctx: FieldContext<author::RivalName>) -> FieldResult<author::RivalName> {
     let author = ctx.object_value().await?;
-    let name = author.rival_or_throw()?.map(|it| it.name_or_throw()).transpose()?.flatten();
-    Ok(Some(format!("{} {}", author.rival_id_or_throw()?.show(), name.show())))
+    let name = author.try_rival()?.map(|it| it.try_name()).transpose()?.flatten();
+    Ok(Some(format!("{} {}", author.try_rival_id()?.show(), name.show())))
 }
 
 #[resolver(object = "first: tag(prefix: \"1\") second: tag(prefix: \"2\") n: name")]
 async fn author_aliased(ctx: FieldContext<author::Aliased>) -> FieldResult<author::Aliased> {
     let author = ctx.object_value().await?;
-    let read = |alias: &str| author.base().read_or_throw::<Option<String>>("tag", Some(alias));
+    let read = |alias: &str| author.base().try_read::<Option<String>>("tag", Some(alias));
     let name = author.base().read::<String>("name", Some("n"))?;
     Ok(Some(format!("{} {} {}", read("first")?.show(), read("second")?.show(), name.show())))
 }
 
 #[resolver(object = "id")]
 async fn author_profile(ctx: FieldContext<author::Profile>) -> FieldResult<author::Profile> {
-    let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
+    let n = number(ctx.object_value().await?.try_id()?.internal_id());
     if n == 3 {
         Ok(None)
     } else {
@@ -134,8 +134,8 @@ async fn author_profile(ctx: FieldContext<author::Profile>) -> FieldResult<autho
 
 #[resolver(object = "owner { name displayName(title: \"Dr\") }")]
 async fn profile_owner_name(ctx: FieldContext<profile::OwnerName>) -> FieldResult<profile::OwnerName> {
-    let owner = ctx.object_value().await?.owner_or_throw()?;
-    owner.map(|it| Ok(format!("{} / {}", it.name_or_throw()?.show(), it.display_name_or_throw()?))).transpose()
+    let owner = ctx.object_value().await?.try_owner()?;
+    owner.map(|it| Ok(format!("{} / {}", it.try_name()?.show(), it.try_display_name()?))).transpose()
 }
 
 #[resolver]
@@ -146,9 +146,9 @@ async fn profile_badges(ctx: FieldContext<profile::Badges>) -> FieldResult<profi
 #[resolver(object = "level holder { bio owner { name } }")]
 async fn badge_line(ctx: FieldContext<badge::Line>) -> FieldResult<badge::Line> {
     let badge = ctx.object_value().await?;
-    let holder = badge.holder_or_throw()?.unwrap();
-    let name = holder.owner_or_throw()?.map(|it| it.name_or_throw()).transpose()?.flatten();
-    Ok(Some(format!("{} {} {}", badge.level_or_throw()?, holder.bio_or_throw()?.show(), name.show())))
+    let holder = badge.try_holder()?.unwrap();
+    let name = holder.try_owner()?.map(|it| it.try_name()).transpose()?.flatten();
+    Ok(Some(format!("{} {} {}", badge.try_level()?, holder.try_bio()?.show(), name.show())))
 }
 
 #[resolver]

@@ -13,8 +13,8 @@ impl CustomQuery {
         self.0.read("greeting", None)
     }
     /// Like [`greeting`](Self::greeting), but gives the failure if there was one.
-    pub fn greeting_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("greeting", None)
+    pub fn try_greeting(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("greeting", None)
     }
     /// The field `selectedGreeting`.
     ///
@@ -24,8 +24,8 @@ impl CustomQuery {
         self.0.read("selectedGreeting", None)
     }
     /// Like [`selected_greeting`](Self::selected_greeting), but gives the failure if there was one.
-    pub fn selected_greeting_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("selectedGreeting", None)
+    pub fn try_selected_greeting(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("selectedGreeting", None)
     }
     /// The field `queriedGreeting`.
     ///
@@ -35,8 +35,8 @@ impl CustomQuery {
         self.0.read("queriedGreeting", None)
     }
     /// Like [`queried_greeting`](Self::queried_greeting), but gives the failure if there was one.
-    pub fn queried_greeting_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("queriedGreeting", None)
+    pub fn try_queried_greeting(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("queriedGreeting", None)
     }
     /// The field `inner`.
     ///
@@ -46,8 +46,8 @@ impl CustomQuery {
         self.0.read("inner", None)
     }
     /// Like [`inner`](Self::inner), but gives the failure if there was one.
-    pub fn inner_or_throw(&self) -> ::cortenql_module::api::Result<i32> {
-        self.0.read_or_throw("inner", None)
+    pub fn try_inner(&self) -> ::cortenql_module::api::Result<i32> {
+        self.0.try_read("inner", None)
     }
     /// The field `outer`.
     ///
@@ -57,8 +57,8 @@ impl CustomQuery {
         self.0.read("outer", None)
     }
     /// Like [`outer`](Self::outer), but gives the failure if there was one.
-    pub fn outer_or_throw(&self) -> ::cortenql_module::api::Result<i32> {
-        self.0.read_or_throw("outer", None)
+    pub fn try_outer(&self) -> ::cortenql_module::api::Result<i32> {
+        self.0.try_read("outer", None)
     }
     /// The field `choose`.
     ///
@@ -68,8 +68,8 @@ impl CustomQuery {
         self.0.read("choose", None)
     }
     /// Like [`choose`](Self::choose), but gives the failure if there was one.
-    pub fn choose_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("choose", None)
+    pub fn try_choose(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("choose", None)
     }
     /// The field `chosen`.
     ///
@@ -79,8 +79,8 @@ impl CustomQuery {
         self.0.read("chosen", None)
     }
     /// Like [`chosen`](Self::chosen), but gives the failure if there was one.
-    pub fn chosen_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("chosen", None)
+    pub fn try_chosen(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("chosen", None)
     }
     /// The field `parents`.
     ///
@@ -90,8 +90,8 @@ impl CustomQuery {
         self.0.read("parents", None)
     }
     /// Like [`parents`](Self::parents), but gives the failure if there was one.
-    pub fn parents_or_throw(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<Parent>>>> {
-        self.0.read_or_throw("parents", None)
+    pub fn try_parents(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<Parent>>>> {
+        self.0.try_read("parents", None)
     }
     /// The field `items`.
     ///
@@ -101,8 +101,8 @@ impl CustomQuery {
         self.0.read("items", None)
     }
     /// Like [`items`](Self::items), but gives the failure if there was one.
-    pub fn items_or_throw(&self) -> ::cortenql_module::api::Result<Option<Vec<Item>>> {
-        self.0.read_or_throw("items", None)
+    pub fn try_items(&self) -> ::cortenql_module::api::Result<Option<Vec<Item>>> {
+        self.0.try_read("items", None)
     }
 }
 impl CustomQueryBuilder {
@@ -416,8 +416,8 @@ impl CustomMutation {
         self.0.read("save", None)
     }
     /// Like [`save`](Self::save), but gives the failure if there was one.
-    pub fn save_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("save", None)
+    pub fn try_save(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("save", None)
     }
     /// The field `relay`.
     ///
@@ -427,8 +427,8 @@ impl CustomMutation {
         self.0.read("relay", None)
     }
     /// Like [`relay`](Self::relay), but gives the failure if there was one.
-    pub fn relay_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("relay", None)
+    pub fn try_relay(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("relay", None)
     }
 }
 impl CustomMutationBuilder {
@@ -594,8 +594,8 @@ impl Parent {
         self.0.read("name", None)
     }
     /// Like [`name`](Self::name), but gives the failure if there was one.
-    pub fn name_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("name", None)
+    pub fn try_name(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("name", None)
     }
     /// The field `firstChild`.
     ///
@@ -605,8 +605,8 @@ impl Parent {
         self.0.read("firstChild", None)
     }
     /// Like [`first_child`](Self::first_child), but gives the failure if there was one.
-    pub fn first_child_or_throw(&self) -> ::cortenql_module::api::Result<Option<Child>> {
-        self.0.read_or_throw("firstChild", None)
+    pub fn try_first_child(&self) -> ::cortenql_module::api::Result<Option<Child>> {
+        self.0.try_read("firstChild", None)
     }
     /// The field `secondChild`.
     ///
@@ -616,8 +616,8 @@ impl Parent {
         self.0.read("secondChild", None)
     }
     /// Like [`second_child`](Self::second_child), but gives the failure if there was one.
-    pub fn second_child_or_throw(&self) -> ::cortenql_module::api::Result<Option<Child>> {
-        self.0.read_or_throw("secondChild", None)
+    pub fn try_second_child(&self) -> ::cortenql_module::api::Result<Option<Child>> {
+        self.0.try_read("secondChild", None)
     }
 }
 impl ParentBuilder {
@@ -678,8 +678,8 @@ impl Child {
         self.0.read("parent", None)
     }
     /// Like [`parent`](Self::parent), but gives the failure if there was one.
-    pub fn parent_or_throw(&self) -> ::cortenql_module::api::Result<Option<Parent>> {
-        self.0.read_or_throw("parent", None)
+    pub fn try_parent(&self) -> ::cortenql_module::api::Result<Option<Parent>> {
+        self.0.try_read("parent", None)
     }
     /// The field `parentName`.
     ///
@@ -689,8 +689,8 @@ impl Child {
         self.0.read("parentName", None)
     }
     /// Like [`parent_name`](Self::parent_name), but gives the failure if there was one.
-    pub fn parent_name_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("parentName", None)
+    pub fn try_parent_name(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("parentName", None)
     }
 }
 impl ChildBuilder {
@@ -737,8 +737,8 @@ impl Item {
         self.0.read("mode", None)
     }
     /// Like [`mode`](Self::mode), but gives the failure if there was one.
-    pub fn mode_or_throw(&self) -> ::cortenql_module::api::Result<String> {
-        self.0.read_or_throw("mode", None)
+    pub fn try_mode(&self) -> ::cortenql_module::api::Result<String> {
+        self.0.try_read("mode", None)
     }
     /// The field `value`.
     ///
@@ -748,8 +748,8 @@ impl Item {
         self.0.read("value", None)
     }
     /// Like [`value`](Self::value), but gives the failure if there was one.
-    pub fn value_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("value", None)
+    pub fn try_value(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("value", None)
     }
 }
 impl ItemBuilder {
@@ -797,8 +797,8 @@ impl PageInfo {
         self.0.read("hasNextPage", None)
     }
     /// Like [`has_next_page`](Self::has_next_page), but gives the failure if there was one.
-    pub fn has_next_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
-        self.0.read_or_throw("hasNextPage", None)
+    pub fn try_has_next_page(&self) -> ::cortenql_module::api::Result<bool> {
+        self.0.try_read("hasNextPage", None)
     }
     #[cfg_attr(not(doctest), doc = "When paginating backwards, are there more items?")]
     ///
@@ -808,8 +808,8 @@ impl PageInfo {
         self.0.read("hasPreviousPage", None)
     }
     /// Like [`has_previous_page`](Self::has_previous_page), but gives the failure if there was one.
-    pub fn has_previous_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
-        self.0.read_or_throw("hasPreviousPage", None)
+    pub fn try_has_previous_page(&self) -> ::cortenql_module::api::Result<bool> {
+        self.0.try_read("hasPreviousPage", None)
     }
     #[cfg_attr(not(doctest), doc = "When paginating backwards, the cursor to continue.")]
     ///
@@ -819,8 +819,8 @@ impl PageInfo {
         self.0.read("startCursor", None)
     }
     /// Like [`start_cursor`](Self::start_cursor), but gives the failure if there was one.
-    pub fn start_cursor_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("startCursor", None)
+    pub fn try_start_cursor(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("startCursor", None)
     }
     #[cfg_attr(not(doctest), doc = "When paginating forwards, the cursor to continue.")]
     ///
@@ -830,8 +830,8 @@ impl PageInfo {
         self.0.read("endCursor", None)
     }
     /// Like [`end_cursor`](Self::end_cursor), but gives the failure if there was one.
-    pub fn end_cursor_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
-        self.0.read_or_throw("endCursor", None)
+    pub fn try_end_cursor(&self) -> ::cortenql_module::api::Result<Option<String>> {
+        self.0.try_read("endCursor", None)
     }
 }
 impl PageInfoBuilder {

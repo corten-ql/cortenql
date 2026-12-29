@@ -38,13 +38,13 @@ fn values_can_be_read_back() {
         .notes(BackingData::new(Notes(vec!["a".into()])))
         .build()
         .unwrap();
-    assert_eq!("GlobalID(Film:4)", format!("{:?}", film.id_or_throw().unwrap()));
+    assert_eq!("GlobalID(Film:4)", format!("{:?}", film.try_id().unwrap()));
     assert_eq!(Some("A New Hope".to_owned()), film.title().unwrap());
     assert_eq!(Some(Episode::NewHope), film.episode().unwrap());
     assert_eq!("5", film.director_id().unwrap().unwrap().internal_id());
     assert_eq!("Luke", film.director().unwrap().unwrap().name().unwrap().unwrap());
     assert_eq!(Some(8.5), film.rating().unwrap());
-    assert_eq!(None, film.summary_or_throw().unwrap());
+    assert_eq!(None, film.try_summary().unwrap());
     assert_eq!("a", film.notes().unwrap().unwrap().0[0]);
     let characters = film.characters().unwrap().unwrap();
     let [character] = &characters[..] else { panic!("one character") };
@@ -80,7 +80,7 @@ fn failed_fields() {
 fn fields_that_were_not_set() {
     let film = Film::builder(&context()).title("A").build().unwrap();
     assert_error("episode", film.episode());
-    assert_error("episode", film.episode_or_throw());
+    assert_error("episode", film.try_episode());
     assert_error("episode", film.get(film::Episode));
 }
 
@@ -90,8 +90,8 @@ fn aliases() {
     builder.put("title", "A".to_owned());
     builder.put_alias("title", "other", "B".to_owned());
     let film = builder.build().unwrap();
-    assert_eq!("A", film.get_or_throw(film::Title).unwrap());
-    assert_eq!("B", film.get_alias_or_throw(film::Title, "other").unwrap());
+    assert_eq!("A", film.try_get(film::Title).unwrap());
+    assert_eq!("B", film.try_get_alias(film::Title, "other").unwrap());
     assert_eq!(Some("B".to_owned()), film.get_alias(film::Title, "other").unwrap());
     assert_error("missing", film.get_alias(film::Title, "missing"));
     // A client that asks for the type would get the title.
@@ -106,7 +106,7 @@ fn both_kinds_of_getters_fail_for_values_of_a_wrong_type() {
         film.put("title", EngineValue::Null).put("type", json!(5)).put("episode", json!("PREQUEL"));
         film.put("characters", json!([null])).put("directorId", json!("nonsense"));
     });
-    assert_usage_error("Got null value for non-null type String!", film.title_or_throw());
+    assert_usage_error("Got null value for non-null type String!", film.try_title());
     assert_error("Film.type (Expected a string, but it was a number)", film.type_());
     assert_error("PREQUEL", film.episode());
     assert_usage_error("Got null value for non-null type Character!", film.characters());
@@ -180,7 +180,7 @@ fn copies_keep_the_other_fields() {
     let film = Film::builder(&context()).title("A").type_("film").build().unwrap();
     let copy = film.to_builder().title("B").episode(Episode::Jedi).build().unwrap();
     let second = copy.to_builder().title("C").build().unwrap();
-    let read = |film: &Film| (film.title_or_throw().unwrap(), film.type_().unwrap().unwrap());
+    let read = |film: &Film| (film.try_title().unwrap(), film.type_().unwrap().unwrap());
     let expected = [("A", "film"), ("B", "film"), ("C", "film")].map(|(a, b)| (a.to_owned(), b.to_owned()));
     assert_eq!(expected, [&film, &copy, &second].map(read));
     assert_eq!(Some(Episode::Jedi), second.episode().unwrap());
@@ -194,5 +194,5 @@ fn null_is_a_mistake_for_required_fields_in_both_kinds_of_getters() {
         film.put("title", EngineValue::Null);
     });
     assert_usage_error("Got null value for non-null type String!", film.title());
-    assert_usage_error("Got null value for non-null type String!", film.title_or_throw());
+    assert_usage_error("Got null value for non-null type String!", film.try_title());
 }

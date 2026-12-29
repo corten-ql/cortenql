@@ -44,7 +44,7 @@ fn ids(contexts: &Contexts) -> String {
 fn shown(results: &NodeResults<Human>) -> Vec<String> {
     let result = |(ctx, result): (&NodeContext<Human>, &Result<Human>)| {
         let result = match result {
-            Ok(human) => human.name_or_throw().unwrap().unwrap(),
+            Ok(human) => human.try_name().unwrap().unwrap(),
             Err(error) => error.to_string(),
         };
         format!("{}: {result}", ctx.id().internal_id())

@@ -20,13 +20,13 @@ async fn log_one(ctx: FieldContext<query::LogOne>) -> FieldResult<query::LogOne>
 #[resolver]
 async fn in_list(ctx: FieldContext<query::InList>) -> FieldResult<query::InList> {
     let variables = Variables::new().with("kind", "a".to_owned());
-    ctx.query::<Query>("log(events: [{ kind: $kind }])", variables).await?.log_or_throw()
+    ctx.query::<Query>("log(events: [{ kind: $kind }])", variables).await?.try_log()
 }
 
 #[resolver]
 async fn null_inside(ctx: FieldContext<query::NullInside>) -> FieldResult<query::NullInside> {
     let variables = Variables::new().with("note", None::<String>);
-    ctx.query::<Query>("logOne(event: { note: $note })", variables).await?.log_one_or_throw()
+    ctx.query::<Query>("logOne(event: { note: $note })", variables).await?.try_log_one()
 }
 
 /// The type of the whole argument is not the one of a value inside of it.

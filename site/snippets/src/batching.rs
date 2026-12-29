@@ -56,7 +56,7 @@ async fn copies_in_stock(
 ) -> BatchFieldResult<book::CopiesInStock> {
     let mut isbns = vec![];
     for book in contexts.object_values().await? {
-        isbns.push(book.id_or_throw()?.internal_id().to_owned());
+        isbns.push(book.try_id()?.internal_id().to_owned());
     }
     // The numbers have the order of the contexts.
     contexts.resolve_with(database.stock(&isbns), |_, copies| Ok(copies))
