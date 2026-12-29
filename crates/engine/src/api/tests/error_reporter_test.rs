@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::json;
 
 use super::{location, map, response_path};
@@ -72,7 +72,7 @@ fn metadata_equality() {
 
 #[test]
 fn noop_reporter_accepts_errors() {
-    NoopErrorReporter.report_resolver_error(&Throwable::message("test"), "test", &Metadata::default());
+    NoopErrorReporter.report_resolver_error(&Error::message("test"), "test", &Metadata::default());
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn closures_are_reporters() {
     let captured = Arc::new(Mutex::new(String::new()));
     let sink = captured.clone();
     let reporter: Arc<dyn ErrorReporter> =
-        Arc::new(move |_: &Throwable, message: &str, _: &Metadata| *sink.lock().unwrap() = message.to_owned());
-    reporter.report_resolver_error(&Throwable::message("error"), "captured message", &Metadata::default());
+        Arc::new(move |_: &Error, message: &str, _: &Metadata| *sink.lock().unwrap() = message.to_owned());
+    reporter.report_resolver_error(&Error::message("error"), "captured message", &Metadata::default());
     assert_eq!("captured message", *captured.lock().unwrap());
 }

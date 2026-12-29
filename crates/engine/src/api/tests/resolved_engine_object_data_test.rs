@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::unset_field_exception::UnsetFieldException;
+use cortenql_errors::unset_field::UnsetFieldError;
 use serde_json::{json, Value};
 
 use super::{failure, query_type};
@@ -25,8 +25,8 @@ async fn properties() {
     assert_eq!(Ok(json!(1).into()), data.fetch("x").await);
     assert_eq!(Ok(EngineValue::Null), data.fetch_or_null("unset").await);
     assert_eq!(data.get_selections(), data.fetch_selections().await);
-    failure::<UnsetFieldException>(data.fetch("unset").await);
-    let error = failure::<UnsetFieldException>(data.get("unset"));
+    failure::<UnsetFieldError>(data.fetch("unset").await);
+    let error = failure::<UnsetFieldError>(data.get("unset"));
     assert!(error.to_string().contains("Please set a value for unset using the builder for Query"), "{error}");
 }
 #[test]
@@ -52,7 +52,7 @@ fn a_value_is_for_what_was_put_last() {
 #[test]
 fn unset_field_messages() {
     let query = query_type("x: Int");
-    let message = |field, details| UnsetFieldException::new(field, &TypeInfo(&query), details).to_string();
+    let message = |field, details| UnsetFieldError::new(field, &TypeInfo(&query), details).to_string();
     assert!(message("x", None).contains("field Query.x"));
     assert!(message("y", None).contains("aliased field y"));
     assert!(message("x", Some("DETAILS")).contains("DETAILS"));

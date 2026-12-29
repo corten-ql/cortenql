@@ -1,5 +1,5 @@
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException};
+use cortenql_errors::error::{InvalidArgumentError, MessageError};
 
 use super::failure;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -59,9 +59,9 @@ fn invalid_variables() {
         })
     };
     build(Vec::new()).unwrap();
-    let error = failure::<IllegalArgumentException>(build(vec![SelectionSetVariable::from_argument("b", "x")]));
+    let error = failure::<InvalidArgumentError>(build(vec![SelectionSetVariable::from_argument("b", "x")]));
     assert!(error.to_string().ends_with("found declarations for unused variables: b"));
-    failure::<MessageException>(build(vec![SelectionSetVariable::from_argument("a", "x")]));
+    failure::<MessageError>(build(vec![SelectionSetVariable::from_argument("a", "x")]));
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn parses_variable_types() {
         (": Int!", "variable name is empty"),
         ("a: ", "variable type is empty"),
     ] {
-        let error = failure::<IllegalArgumentException>(parse_variable_type_entries(&[entry]));
+        let error = failure::<InvalidArgumentError>(parse_variable_type_entries(&[entry]));
         assert!(error.to_string().ends_with(problem), "{error}");
     }
 }

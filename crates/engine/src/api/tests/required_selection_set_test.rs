@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::json;
 
 use super::{failure, map};
@@ -10,7 +10,7 @@ use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelection
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::constant;
 
-fn required(selections: &str, variable: Option<&str>) -> Result<RequiredSelectionSet, Throwable> {
+fn required(selections: &str, variable: Option<&str>) -> Result<RequiredSelectionSet, Error> {
     let resolvers = variable.map(|name| constant(map(json!({ name: 1 }))));
     RequiredSelectionSet::new(parse_selections("Query", selections).unwrap(), resolvers.into_iter().collect(), false)
 }

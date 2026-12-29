@@ -3,7 +3,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::{Map, Value};
 
 /// A value that the service attaches to a request, available to resolvers through their context.
@@ -101,9 +101,9 @@ impl Builder {
         self
     }
     /// Fails without an operation text.
-    pub fn build(self) -> Result<ExecutionInput, Throwable> {
+    pub fn build(self) -> Result<ExecutionInput, Error> {
         let Some(operation_text) = self.operation_text else {
-            return Err(Throwable::message("operationText is required"));
+            return Err(Error::message("operationText is required"));
         };
         Ok(ExecutionInput {
             operation_text,

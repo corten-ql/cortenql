@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -29,7 +29,7 @@ pub struct AssemblyInput {
 ///
 /// Fails if a variable is unused, is provided twice or has no value. Without any selections the
 /// result is empty, and the variables are not checked.
-pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSelectionSets, Throwable> {
+pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSelectionSets, Error> {
     let AssemblyInput { object_selections, query_selections, variables, provider_resolvers, attribution } = input;
     let selections = || object_selections.iter().chain(&query_selections);
     if selections().next().is_none() {
@@ -41,7 +41,7 @@ pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSel
     declared.extend(provider_resolvers.iter().flat_map(|resolver| resolver.variable_names()));
     let unused: Vec<_> = declared.difference(&used).map(String::as_str).collect();
     if !unused.is_empty() {
-        return Err(IllegalArgumentException(format!(
+        return Err(InvalidArgumentError(format!(
             "Cannot build required selection sets: found declarations for unused variables: {}",
             unused.join(", ")
         ))
@@ -56,7 +56,7 @@ pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSel
         attribution.as_ref(),
     )?);
     check_disjoint(&resolvers)?;
-    let build = |selections: ParsedSelections| -> Result<_, Throwable> {
+    let build = |selections: ParsedSelections| -> Result<_, Error> {
         let required = RequiredSelectionSet::new(selections, resolvers.clone(), false)?;
         Ok(Arc::new(required.with_attribution(attribution.clone())))
     };
@@ -69,11 +69,11 @@ pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSel
 /// Parses entries such as `"name: Type"` into types by name. Blank entries are ignored.
 pub fn parse_variable_type_entries<S: AsRef<str>>(
     entries: &[S],
-) -> Result<IndexMap<String, String>, IllegalArgumentException> {
+) -> Result<IndexMap<String, String>, InvalidArgumentError> {
     let entries = entries.iter().map(|entry| entry.as_ref().trim()).filter(|entry| !entry.is_empty());
     entries
         .map(|entry| {
-            let invalid = |problem| IllegalArgumentException(format!("Invalid @Variables entry '{entry}' — {problem}"));
+            let invalid = |problem| InvalidArgumentError(format!("Invalid @Variables entry '{entry}' — {problem}"));
             let parts: Vec<_> = entry.split(':').map(str::trim).collect();
             match parts[..] {
                 ["", _] => Err(invalid("variable name is empty")),

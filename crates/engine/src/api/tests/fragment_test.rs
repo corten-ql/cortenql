@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException};
+use cortenql_errors::error::{InvalidArgumentError, MessageError};
 use serde_json::json;
 
 use super::{compact, failure, map};
@@ -37,7 +37,7 @@ fn unbound_variables() {
     let fragment = Fragment::new(text, map(json!({ "var1": "some value" })));
     let error = failure::<FragmentException>(fragment.definition());
     let cause = error.cause().unwrap();
-    assert!(cause.is::<MessageException>());
+    assert!(cause.is::<MessageError>());
     assert_eq!(
         "Fragment 'Foo' has unbound variables:\n* var2\n* var3\n\
          Ensure they are passed in the `vars` argument when creating this fragment.",
@@ -51,9 +51,9 @@ fn invalid_fragments() {
         let error = failure::<FragmentException>(Fragment::new(text, JsonMap::new()).definition());
         error.cause().unwrap().clone()
     };
-    assert!(cause("fragment Foo on").is::<IllegalArgumentException>());
-    assert!(cause("{ x }").is::<IllegalArgumentException>());
-    assert!(cause("fragment A on T { x } fragment B on T { x }").is::<IllegalArgumentException>());
+    assert!(cause("fragment Foo on").is::<InvalidArgumentError>());
+    assert!(cause("{ x }").is::<InvalidArgumentError>());
+    assert!(cause("fragment A on T { x } fragment B on T { x }").is::<InvalidArgumentError>());
     failure::<FragmentException>(Fragment::default().definition());
 }
 

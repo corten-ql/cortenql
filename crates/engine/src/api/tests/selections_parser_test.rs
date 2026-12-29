@@ -1,10 +1,10 @@
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use super::{compact, failure};
 use crate::api::selections_parser::parse_selections;
 
-fn foo(text: &str) -> Result<ParsedSelections, Throwable> {
+fn foo(text: &str) -> Result<ParsedSelections, Error> {
     parse_selections("Foo", text)
 }
 fn fragments(parsed: &ParsedSelections) -> Vec<String> {
@@ -15,12 +15,12 @@ fn fragments(parsed: &ParsedSelections) -> Vec<String> {
 
 #[test]
 fn rejects_empty_input() {
-    failure::<IllegalArgumentException>(foo(""));
-    failure::<IllegalArgumentException>(parse_selections("", "id"));
+    failure::<InvalidArgumentError>(foo(""));
+    failure::<InvalidArgumentError>(parse_selections("", "id"));
 }
 #[test]
 fn reports_syntax_errors() {
-    let error = failure::<IllegalArgumentException>(foo("id {"));
+    let error = failure::<InvalidArgumentError>(foo("id {"));
     assert!(error.to_string().contains("Could not parse selections id {: "), "{error}");
 }
 #[test]
@@ -39,5 +39,5 @@ fn documents() {
     let parsed = foo("fragment X on Foo { x }").unwrap();
     assert_eq!("x", compact(&parsed.selections));
     assert_eq!(["X"], *fragments(&parsed));
-    failure::<IllegalArgumentException>(foo("fragment X on Foo { x } fragment Y on Foo { x }"));
+    failure::<InvalidArgumentError>(foo("fragment X on Foo { x } fragment Y on Foo { x }"));
 }

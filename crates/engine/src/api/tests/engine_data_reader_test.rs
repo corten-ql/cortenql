@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, MessageError};
 use serde_json::{json, Value};
 
 use super::{failure, object_data, query_type};
@@ -14,7 +14,7 @@ const FIELDS: &str = "int: Int ints: [Int] query: Query";
 fn data(values: Value) -> Arc<dyn SyncEngineObjectData> {
     object_data(&query_type(FIELDS), values)
 }
-fn read(path: &[&str], data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Throwable> {
+fn read(path: &[&str], data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Error> {
     EngineDataReader::new(path.iter().map(|step| step.to_string()).collect()).unwrap().read(data)
 }
 
@@ -25,7 +25,7 @@ fn empty_path_gives_the_root() {
 }
 #[test]
 fn paths_cannot_have_empty_steps() {
-    failure::<IllegalArgumentException>(EngineDataReader::new(vec![String::new()]));
+    failure::<InvalidArgumentError>(EngineDataReader::new(vec![String::new()]));
 }
 #[test]
 fn reads_fields() {
@@ -48,7 +48,7 @@ fn reads_through_objects() {
 #[test]
 fn does_not_read_through_other_values() {
     let data = data(json!({ "int": 1, "ints": [1] }));
-    let error = failure::<MessageException>(read(&["int", "x"], &data));
+    let error = failure::<MessageError>(read(&["int", "x"], &data));
     assert!(error.to_string().ends_with("at step 1 of path int.x, but found 1"), "{error}");
-    failure::<MessageException>(read(&["ints", "x"], &data));
+    failure::<MessageError>(read(&["ints", "x"], &data));
 }

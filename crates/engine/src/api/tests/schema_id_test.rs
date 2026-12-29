@@ -1,4 +1,4 @@
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 
 use crate::api::schema_id::SchemaId;
 
@@ -15,7 +15,7 @@ fn scoped_schema_keeps_its_name_and_scopes() {
 #[test]
 fn scoped_schema_requires_at_least_one_scope() {
     let error = SchemaId::scoped("host", Vec::<String>::new()).unwrap_err();
-    assert!(error.is::<IllegalArgumentException>());
+    assert!(error.is::<InvalidArgumentError>());
 }
 
 #[test]

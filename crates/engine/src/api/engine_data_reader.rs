@@ -4,7 +4,7 @@
 //! arguments is `input_value_reader`.
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_value::EngineValue;
@@ -17,9 +17,9 @@ pub struct EngineDataReader {
 }
 impl EngineDataReader {
     /// Fails if an element of the path is empty. An empty path is allowed and reads the object itself.
-    pub fn new(path: Vec<String>) -> Result<Self, IllegalArgumentException> {
+    pub fn new(path: Vec<String>) -> Result<Self, InvalidArgumentError> {
         if path.iter().any(String::is_empty) {
-            return Err(IllegalArgumentException(format!("Path contains empty elements: {}", path.join(", "))));
+            return Err(InvalidArgumentError(format!("Path contains empty elements: {}", path.join(", "))));
         }
         Ok(Self { path })
     }
@@ -32,7 +32,7 @@ impl EngineDataReader {
     ///
     /// Fails if a step before the end is neither null nor a resolved
     /// object, and with the error of a selection that is unset or failed.
-    pub fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Throwable> {
+    pub fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Error> {
         let mut value = EngineValue::from(data.clone());
         for (step, selection) in self.path.iter().enumerate() {
             let object = match &value {
@@ -42,7 +42,7 @@ impl EngineDataReader {
             };
             let object = object.ok_or_else(|| {
                 let path = self.path.join(".");
-                Throwable::message(format!(
+                Error::message(format!(
                     "Expected an EngineObjectData.Sync at step {step} of path {path}, but found {value:?}"
                 ))
             })?;

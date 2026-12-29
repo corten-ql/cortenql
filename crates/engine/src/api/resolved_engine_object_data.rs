@@ -5,8 +5,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
-use cortenql_errors::unset_field_exception::{ObjectTypeInfo, UnsetFieldException};
+use cortenql_errors::error::Error;
+use cortenql_errors::unset_field::{ObjectTypeInfo, UnsetFieldError};
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
@@ -71,13 +71,13 @@ impl EngineObject for ResolvedEngineObjectData {
     }
 }
 impl EngineObjectData for ResolvedEngineObjectData {
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         ready(self.get(selection)).boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         ready(self.get_or_null(selection)).boxed()
     }
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         ready(self.get_selections()).boxed()
     }
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
@@ -85,13 +85,13 @@ impl EngineObjectData for ResolvedEngineObjectData {
     }
 }
 impl SyncEngineObjectData for ResolvedEngineObjectData {
-    fn get(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.data.get(selection).cloned().ok_or_else(|| {
             let details = format!("Please set a value for {selection} using the builder for {}", self.object_type.name);
-            UnsetFieldException::new(selection, &TypeInfo(&self.object_type), Some(&details)).into()
+            UnsetFieldError::new(selection, &TypeInfo(&self.object_type), Some(&details)).into()
         })
     }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
         Ok(self.data.get(selection).cloned().unwrap_or_default())
     }
     fn is_present(&self, selection: &str) -> bool {
@@ -104,13 +104,13 @@ impl SyncEngineObjectData for ResolvedEngineObjectData {
     fn is_other_field(&self, selection: &str, field_name: &str) -> bool {
         self.renamed.get(selection).is_some_and(|it| it.field_name != field_name)
     }
-    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
+    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Error> {
         // A client that names one field like another one must not get past the access check of that one.
         let is_plain = self.data.contains_key(field_name) && !self.renamed.contains_key(field_name);
         let selection = find_selection(&self.renamed, (field_name, arguments), key, is_plain);
         Ok(selection.and_then(|selection| self.data.get(selection)).cloned())
     }
-    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+    fn get_selections(&self) -> Result<Vec<String>, Error> {
         Ok(self.data.keys().cloned().collect())
     }
 }
@@ -120,7 +120,7 @@ impl fmt::Debug for ResolvedEngineObjectData {
     }
 }
 
-/// Lets an [`UnsetFieldException`] describe an object type.
+/// Lets an [`UnsetFieldError`] describe an object type.
 pub struct TypeInfo<'a>(pub &'a GraphQLObjectType);
 impl ObjectTypeInfo for TypeInfo<'_> {
     fn name(&self) -> &str {

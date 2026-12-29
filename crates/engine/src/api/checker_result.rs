@@ -3,7 +3,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::api::engine_selection_set::FieldDirectives;
 
@@ -21,8 +21,8 @@ pub enum CheckerResult {
 
 /// A failed access check. Implemented by module APIs.
 pub trait CheckerError: Any + Send + Sync {
-    /// The failure as a [`Throwable`]. This is what the field fails with.
-    fn error(&self) -> Throwable;
+    /// The failure as an [`Error`]. This is what the field fails with.
+    fn error(&self) -> Error;
     /// Whether this counts as an error for a resolver that reads the field.
     fn is_error_for_resolver(&self, context: &CheckerResultContext) -> bool;
     /// Called on the error of a field's type when the check of the field itself failed too.

@@ -4,7 +4,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{MessageException, Throwable};
+use cortenql_errors::error::{Error, MessageError};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use futures_util::future::BoxFuture;
 
@@ -51,7 +51,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         &'a self,
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
+    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Error>>;
 
     /// The part of the selections that the current resolver is responsible for. It stops at fields
     /// and nodes that have their own resolvers.
@@ -59,9 +59,9 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         &self,
         _selection_set: &Arc<dyn EngineSelectionSet>,
         _resolver_type: ResolverType,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         let message = "Owned selection projection is not available in this engine context";
-        Err(MessageException(message.into()).into())
+        Err(MessageError(message.into()).into())
     }
 
     /// A reference to the node with this serialized global ID. Its fields are resolved by the node
@@ -80,10 +80,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
     /// The context that this input of a batch came from, or `None` if this is not the context of a batch. Fails for an
     /// input that is not in the batch. Resolvers use
     /// [`invocation_context_for`](crate::api::batch_execution_context::invocation_context_for).
-    fn context_of_input(
-        &self,
-        _selector: BatchSelector<'_>,
-    ) -> Result<Option<Arc<dyn EngineExecutionContext>>, Throwable> {
+    fn context_of_input(&self, _selector: BatchSelector<'_>) -> Result<Option<Arc<dyn EngineExecutionContext>>, Error> {
         Ok(None)
     }
 }

@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use apollo_compiler::ast::Document;
 use apollo_compiler::parser::Parser;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::ast_node::syntax_error;
 
 /// How deeply selections and values can be nested.
@@ -18,7 +18,7 @@ use cortenql_graphql::ast_node::syntax_error;
 pub const MAX_DEPTH: usize = 250;
 
 /// Parses a document of any length. Use [`parse_document_cached`] for text that is parsed repeatedly.
-pub fn parse_document(text: &str) -> Result<Document, Throwable> {
+pub fn parse_document(text: &str) -> Result<Document, Error> {
     Parser::new()
         .recursion_limit(MAX_DEPTH)
         .parse_ast(text, "document.graphql")
@@ -71,7 +71,7 @@ fn with_cache<R>(block: impl FnOnce(&mut Cache) -> R) -> R {
 
 /// Like [`parse_document`], but returns the same document again for text it has seen recently.
 /// Failures are not cached.
-pub fn parse_document_cached(text: &str) -> Result<Arc<Document>, Throwable> {
+pub fn parse_document_cached(text: &str) -> Result<Arc<Document>, Error> {
     if let Some(document) = with_cache(|cache| cache.get(text)) {
         return Ok(document);
     }

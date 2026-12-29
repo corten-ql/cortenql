@@ -4,7 +4,7 @@
 //! [`invocation_context_for`], so that nested work is attributed to the right field.
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::field_resolver_executor::FieldSelector;
@@ -34,6 +34,6 @@ impl<'a> From<&'a NodeSelector> for BatchSelector<'a> {
 pub fn invocation_context_for<'a>(
     context: &Arc<dyn EngineExecutionContext>,
     selector: impl Into<BatchSelector<'a>>,
-) -> Result<Arc<dyn EngineExecutionContext>, Throwable> {
+) -> Result<Arc<dyn EngineExecutionContext>, Error> {
     Ok(context.context_of_input(selector.into())?.unwrap_or_else(|| context.clone()))
 }

@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use apollo_compiler::ast::{Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Kind, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, Kind};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::add_type_name;
 
@@ -19,7 +19,7 @@ use crate::api::JsonMap;
 pub struct Fragment {
     source: FragmentSource,
     variables: JsonMap,
-    definition: OnceLock<Result<Node<FragmentDefinition>, Throwable>>,
+    definition: OnceLock<Result<Node<FragmentDefinition>, Error>>,
 }
 impl Fragment {
     /// Does not parse or check anything yet. See [`definition`](Self::definition).
@@ -31,7 +31,7 @@ impl Fragment {
         self.source.document_string()
     }
     /// The whole document. Text is parsed here, through the document cache. Fails if it is not valid syntax.
-    pub fn parsed_document(&self) -> Result<Arc<Document>, Throwable> {
+    pub fn parsed_document(&self) -> Result<Arc<Document>, Error> {
         self.source.document()
     }
     /// The values of the variables that the fragment uses.
@@ -40,7 +40,7 @@ impl Fragment {
     }
     /// The fragment, with `__typename` added to its selections. Fails if the text is not one
     /// fragment, or if it uses a variable that has no value.
-    pub fn definition(&self) -> Result<&Node<FragmentDefinition>, Throwable> {
+    pub fn definition(&self) -> Result<&Node<FragmentDefinition>, Error> {
         let result = self.definition.get_or_init(|| {
             self.find_definition().map_err(|cause| {
                 let text = self.document();
@@ -52,16 +52,16 @@ impl Fragment {
     }
 
     /// Finds the single fragment of the document, checks its variables and adds `__typename`.
-    fn find_definition(&self) -> Result<Node<FragmentDefinition>, Throwable> {
+    fn find_definition(&self) -> Result<Node<FragmentDefinition>, Error> {
         let document = self.parsed_document()?;
         let mut fragments = document.definitions.iter().filter_map(|definition| definition.as_fragment_definition());
         let (Some(fragment), None) = (fragments.next(), fragments.next()) else {
-            return Err(IllegalArgumentException("Invalid fragment definition".into()).into());
+            return Err(InvalidArgumentError("Invalid fragment definition".into()).into());
         };
         let references = argument_variable_references(fragment);
         let unbound: Vec<_> = references.iter().filter(|name| !self.variables.contains_key(name.as_str())).collect();
         if !unbound.is_empty() {
-            return Err(Throwable::message(format!(
+            return Err(Error::message(format!(
                 "Fragment '{}' has unbound variables:\n{}\n\
                  Ensure they are passed in the `vars` argument when creating this fragment.",
                 fragment.name,
@@ -109,7 +109,7 @@ impl FragmentSource {
         }
     }
     /// The parsed document. Fails for text that is not valid syntax.
-    pub fn document(&self) -> Result<Arc<Document>, Throwable> {
+    pub fn document(&self) -> Result<Arc<Document>, Error> {
         match self {
             Self::Text(text) => parse_document_cached(text),
             Self::Document(document) => Ok(document.clone()),
@@ -136,14 +136,14 @@ impl From<Document> for FragmentSource {
 #[derive(Debug, Clone)]
 pub struct FragmentException {
     message: String,
-    cause: Throwable,
+    cause: Error,
 }
 impl std::fmt::Display for FragmentException {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl From<FragmentException> for Throwable {
+impl From<FragmentException> for Error {
     fn from(error: FragmentException) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -50,7 +50,7 @@ pub trait VariablesResolver: Any + Send + Sync {
         &'a self,
         resolve_context: &'a ResolveContext,
         context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>>;
+    ) -> BoxFuture<'a, Result<JsonMap, Error>>;
 }
 
 /// The inputs for one use of a [`VariablesResolver`].
@@ -73,7 +73,7 @@ impl VariablesResolver for Empty {
         &'a self,
         _: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+    ) -> BoxFuture<'a, Result<JsonMap, Error>> {
         ready(Ok(JsonMap::new())).boxed()
     }
 }
@@ -91,7 +91,7 @@ impl VariablesResolver for Const {
         &'a self,
         _: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+    ) -> BoxFuture<'a, Result<JsonMap, Error>> {
         ready(Ok(self.0.clone())).boxed()
     }
 }
@@ -114,10 +114,10 @@ pub struct FromArgument {
 }
 impl FromArgument {
     /// Fails for an empty path.
-    pub fn new(name: impl Into<String>, path: Vec<String>) -> Result<Self, IllegalArgumentException> {
+    pub fn new(name: impl Into<String>, path: Vec<String>) -> Result<Self, InvalidArgumentError> {
         let name = name.into();
         if path.is_empty() {
-            return Err(IllegalArgumentException(format!("Argument path for variable `{name}` is empty")));
+            return Err(InvalidArgumentError(format!("Argument path for variable `{name}` is empty")));
         }
         Ok(Self { name, reader: InputValueReader::new(path)? })
     }
@@ -131,7 +131,7 @@ impl FromArgument {
     }
 }
 impl FromArgument {
-    fn read(&self, arguments: &JsonMap) -> Result<JsonMap, Throwable> {
+    fn read(&self, arguments: &JsonMap) -> Result<JsonMap, Error> {
         Ok(self.reader.read(arguments)?.into_iter().map(|value| (self.name.clone(), value)).collect())
     }
 }
@@ -146,7 +146,7 @@ impl VariablesResolver for FromArgument {
         &'a self,
         resolve_context: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+    ) -> BoxFuture<'a, Result<JsonMap, Error>> {
         ready(self.read(&resolve_context.arguments)).boxed()
     }
 }
@@ -164,7 +164,7 @@ impl FromField {
         name: impl Into<String>,
         path: Vec<String>,
         required_selection_set: Arc<RequiredSelectionSet>,
-    ) -> Result<Self, IllegalArgumentException> {
+    ) -> Result<Self, InvalidArgumentError> {
         let name = name.into();
         if path.is_empty() {
             return Err(empty_path(&name));
@@ -184,11 +184,11 @@ impl FromField {
         self.required_selection_set.selections()
     }
     /// Reads the value. Fails if it is not an input value, such as an object.
-    fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<JsonMap, Throwable> {
+    fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<JsonMap, Error> {
         let value = self.reader.read(data)?;
         // Upstream passes an object on, and it fails later when the argument is coerced.
         let json = value.to_json().ok_or_else(|| {
-            Throwable::message(format!("The value of variable `{}` is not an input value: {value:?}", self.name))
+            Error::message(format!("The value of variable `{}` is not an input value: {value:?}", self.name))
         })?;
         Ok(JsonMap::from_iter([(self.name.clone(), json)]))
     }
@@ -204,14 +204,14 @@ impl VariablesResolver for FromField {
         &'a self,
         resolve_context: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+    ) -> BoxFuture<'a, Result<JsonMap, Error>> {
         ready(self.read(&resolve_context.object_data)).boxed()
     }
 }
 
 /// The error for a variable from a field whose path is empty.
-fn empty_path(name: &str) -> IllegalArgumentException {
-    IllegalArgumentException(format!("Path for variable `{name}` is empty"))
+fn empty_path(name: &str) -> InvalidArgumentError {
+    InvalidArgumentError(format!("Path for variable `{name}` is empty"))
 }
 
 /// Creates one resolver per variable. A variable from a field gets a required selection set with
@@ -222,12 +222,12 @@ pub fn from_selection_set_variables(
     variables: &[SelectionSetVariable],
     for_checker: bool,
     attribution: Option<&ExecutionAttribution>,
-) -> Result<Vec<Arc<dyn VariablesResolver>>, Throwable> {
+) -> Result<Vec<Arc<dyn VariablesResolver>>, Error> {
     let mut by_name = HashMap::new();
     for variable in variables {
         if by_name.insert(variable.name(), variable).is_some() {
             let message = format!("Found duplicate bindings for variable `{}`", variable.name());
-            return Err(Throwable::message(message));
+            return Err(Error::message(message));
         }
     }
     let mut builder = Builder {
@@ -267,14 +267,14 @@ struct Builder<'a> {
 }
 impl<'a> Builder<'a> {
     /// The resolver for a variable. Each variable is built once.
-    fn build(&mut self, variable: &'a SelectionSetVariable) -> Result<Arc<dyn VariablesResolver>, Throwable> {
+    fn build(&mut self, variable: &'a SelectionSetVariable) -> Result<Arc<dyn VariablesResolver>, Error> {
         let name = variable.name();
         if let Some(resolver) = self.bindings.get(name) {
             return Ok(resolver.clone());
         }
         let path = variable.value_from_path();
         let missing = |selections, source| {
-            Throwable::message(format!(
+            Error::message(format!(
                 "No {selections} selections provided, can't resolve variable `{name}` from {source} field `{path}`"
             ))
         };
@@ -295,13 +295,13 @@ impl<'a> Builder<'a> {
 
     /// A resolver for a variable from a field. Its required selection set is the part of `selections` on
     /// the path, and the variables used there are built first. Fails for a cycle.
-    fn from_field(&mut self, name: &'a str, path: &str, selections: &ParsedSelections) -> Result<FromField, Throwable> {
+    fn from_field(&mut self, name: &'a str, path: &str, selections: &ParsedSelections) -> Result<FromField, Error> {
         if path.trim().is_empty() {
             return Err(empty_path(name).into());
         }
         let path = split(path);
         let view = selections.filter_to_path(&path)?.ok_or_else(|| {
-            IllegalArgumentException(format!(
+            InvalidArgumentError(format!(
                 "No selections found for path `[{}]` in selection set:\n{}",
                 path.join(", "),
                 print_selections(&selections.selections)
@@ -318,7 +318,7 @@ impl<'a> Builder<'a> {
         let mut nested = Vec::new();
         for reference in view.collect_variable_references() {
             let variable = self.by_name.get(reference.as_str()).copied();
-            let variable = variable.ok_or_else(|| Throwable::message(format!("Unknown variable {reference}")))?;
+            let variable = variable.ok_or_else(|| Error::message(format!("Unknown variable {reference}")))?;
             nested.push(self.build(variable)?);
         }
         self.building.pop();
@@ -344,7 +344,7 @@ pub(crate) async fn resolve_all(
     resolvers: &[Arc<dyn VariablesResolver>],
     resolve_context: &ResolveContext,
     context: &Arc<dyn EngineExecutionContext>,
-) -> Result<JsonMap, Throwable> {
+) -> Result<JsonMap, Error> {
     let mut variables = JsonMap::new();
     for resolver in resolvers {
         variables.extend(resolver.resolve(resolve_context, context).await?);
@@ -353,12 +353,12 @@ pub(crate) async fn resolve_all(
 }
 
 /// Fails if more than one resolver provides the same variable.
-pub fn check_disjoint(resolvers: &[Arc<dyn VariablesResolver>]) -> Result<(), Throwable> {
+pub fn check_disjoint(resolvers: &[Arc<dyn VariablesResolver>]) -> Result<(), Error> {
     let mut seen = HashSet::new();
     for name in resolvers.iter().flat_map(|resolver| resolver.variable_names()) {
         if seen.contains(&name) {
             let message = format!("Multiple VariablesResolver's provide a value for variable `{name}`");
-            return Err(Throwable::message(message));
+            return Err(Error::message(message));
         }
         seen.insert(name);
     }

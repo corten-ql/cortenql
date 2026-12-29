@@ -1,7 +1,7 @@
 //! How the resolver of a subscription field hands its events to the engine.
 use std::sync::{Arc, Mutex, PoisonError};
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::stream::BoxStream;
 
 use crate::api::engine_value::EngineValue;
@@ -10,7 +10,7 @@ use crate::api::engine_value::EngineValue;
 ///
 /// The engine asks for the next event when the client took the result of the one before it. It drops the stream when
 /// the client leaves.
-pub type Events = BoxStream<'static, Result<EngineValue, Throwable>>;
+pub type Events = BoxStream<'static, Result<EngineValue, Error>>;
 
 /// What the resolver of a subscription field returns to the engine, as an opaque value. The engine takes the events
 /// out of it once.

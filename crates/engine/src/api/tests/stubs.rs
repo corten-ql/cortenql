@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::BoxFuture;
 
 use crate::api::batch_execution_context::BatchSelector;
@@ -16,7 +16,7 @@ use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::JsonMap;
 
-type Batch = Box<dyn Fn(&str) -> Result<Arc<dyn EngineExecutionContext>, Throwable> + Send + Sync>;
+type Batch = Box<dyn Fn(&str) -> Result<Arc<dyn EngineExecutionContext>, Error> + Send + Sync>;
 
 #[derive(Default)]
 pub struct StubContext {
@@ -51,7 +51,7 @@ impl EngineExecutionContext for StubContext {
         &'a self,
         _: &'a Arc<dyn EngineSelectionSet>,
         _: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Error>> {
         unimplemented!()
     }
     fn create_node_reference(&self, _: &str, _: &GraphQLObjectType) -> Arc<NodeReference> {
@@ -65,10 +65,7 @@ impl EngineExecutionContext for StubContext {
     ) -> Arc<RootFieldReference> {
         unimplemented!()
     }
-    fn context_of_input(
-        &self,
-        selector: BatchSelector<'_>,
-    ) -> Result<Option<Arc<dyn EngineExecutionContext>>, Throwable> {
+    fn context_of_input(&self, selector: BatchSelector<'_>) -> Result<Option<Arc<dyn EngineExecutionContext>>, Error> {
         match (&self.batch, selector) {
             (None, _) => Ok(None),
             (Some(batch), BatchSelector::Node(node)) => batch(&node.id).map(Some),
@@ -83,7 +80,7 @@ pub fn selections(text: &'static str) -> Arc<dyn EngineSelectionSet> {
     Arc::new(StubSelections(text))
 }
 
-type SelectionSetResult = Result<Arc<dyn EngineSelectionSet>, Throwable>;
+type SelectionSetResult = Result<Arc<dyn EngineSelectionSet>, Error>;
 impl EngineSelectionSet for StubSelections {
     fn type_name(&self) -> &str {
         unimplemented!()
@@ -97,31 +94,31 @@ impl EngineSelectionSet for StubSelections {
     fn traversable_selections(&self) -> Vec<EngineSelection> {
         unimplemented!()
     }
-    fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+    fn to_selection_set(&self) -> Result<Vec<Selection>, Error> {
         unimplemented!()
     }
-    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Error> {
         unimplemented!()
     }
     fn add_variables(&self, _: &JsonMap) -> SelectionSetResult {
         unimplemented!()
     }
-    fn to_fragment(&self) -> Result<Fragment, Throwable> {
+    fn to_fragment(&self) -> Result<Fragment, Error> {
         unimplemented!()
     }
-    fn print_as_field_set(&self) -> Result<String, Throwable> {
+    fn print_as_field_set(&self) -> Result<String, Error> {
         unimplemented!()
     }
-    fn contains_field(&self, _: &str, _: &str) -> Result<bool, Throwable> {
+    fn contains_field(&self, _: &str, _: &str) -> Result<bool, Error> {
         unimplemented!()
     }
-    fn contains_selection(&self, _: &str, _: &str) -> Result<bool, Throwable> {
+    fn contains_selection(&self, _: &str, _: &str) -> Result<bool, Error> {
         unimplemented!()
     }
-    fn resolve_selection(&self, _: &str, _: &str) -> Result<EngineSelection, Throwable> {
+    fn resolve_selection(&self, _: &str, _: &str) -> Result<EngineSelection, Error> {
         unimplemented!()
     }
-    fn requests_type(&self, _: &str) -> Result<bool, Throwable> {
+    fn requests_type(&self, _: &str) -> Result<bool, Error> {
         unimplemented!()
     }
     fn selection_set_for_field(&self, _: &str, _: &str) -> SelectionSetResult {
@@ -136,10 +133,10 @@ impl EngineSelectionSet for StubSelections {
     fn is_empty(&self) -> bool {
         unimplemented!()
     }
-    fn is_transitively_empty(&self) -> Result<bool, Throwable> {
+    fn is_transitively_empty(&self) -> Result<bool, Error> {
         unimplemented!()
     }
-    fn arguments_of_selection(&self, _: &str, _: &str) -> Result<Option<Arc<JsonMap>>, Throwable> {
+    fn arguments_of_selection(&self, _: &str, _: &str) -> Result<Option<Arc<JsonMap>>, Error> {
         unimplemented!()
     }
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {

@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::BoxFuture;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -35,7 +35,7 @@ impl Hash for NodeSelector {
 }
 
 /// The result of a batch: one entry for every selector.
-pub type NodeResults = IndexMap<NodeSelector, Result<Arc<dyn EngineObjectData>, Throwable>>;
+pub type NodeResults = IndexMap<NodeSelector, Result<Arc<dyn EngineObjectData>, Error>>;
 
 /// Runs a node resolver function written by a module.
 pub trait NodeResolverExecutor: Send + Sync {
@@ -54,5 +54,5 @@ pub trait NodeResolverExecutor: Send + Sync {
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<NodeResults, Throwable>>;
+    ) -> BoxFuture<'a, Result<NodeResults, Error>>;
 }

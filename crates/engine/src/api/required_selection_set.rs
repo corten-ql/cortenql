@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::exceptions::GraphQLBuildError;
@@ -33,7 +33,7 @@ impl RequiredSelectionSet {
         selections: ParsedSelections,
         variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
         for_checker: bool,
-    ) -> Result<Self, Throwable> {
+    ) -> Result<Self, Error> {
         let provided: HashSet<String> = variables_resolvers.iter().flat_map(|r| r.variable_names()).collect();
         let references = selections.collect_variable_references();
         let missing: Vec<_> = references.iter().map(|n| n.as_str()).filter(|n| !provided.contains(*n)).collect();

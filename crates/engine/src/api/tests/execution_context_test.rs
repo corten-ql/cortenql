@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{MessageException, Throwable};
+use cortenql_errors::error::{Error, MessageError};
 
 use super::failure;
 use super::stubs::{context, selections, StubContext};
@@ -21,7 +21,7 @@ fn outside_a_batch_the_context_is_its_own_invocation_context() {
 #[test]
 fn a_batch_selects_the_invocation_context() {
     let (first, second) = (context(), context());
-    let missing = Throwable::message("Selector was never captured");
+    let missing = Error::message("Selector was never captured");
     let find = {
         let (first, second, missing) = (first.clone(), second.clone(), missing.clone());
         move |id: &str| match id {
@@ -39,5 +39,5 @@ fn a_batch_selects_the_invocation_context() {
 #[test]
 fn owned_selections_are_not_available_by_default() {
     let result = context().project_owned_selections(&selections("id"), ResolverType::Node);
-    failure::<MessageException>(result);
+    failure::<MessageError>(result);
 }

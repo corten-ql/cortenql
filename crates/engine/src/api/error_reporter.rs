@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::{Map, Value};
 
@@ -15,13 +15,13 @@ use crate::api::resolver_error::PathSegment;
 /// Receives errors that occur while resolvers run. Closures with this signature implement it.
 pub trait ErrorReporter: Send + Sync {
     /// Called with the failure, a message that describes it, and where it occurred.
-    fn report_resolver_error(&self, exception: &Throwable, error_message: &str, metadata: &Metadata);
+    fn report_resolver_error(&self, exception: &Error, error_message: &str, metadata: &Metadata);
 }
 impl<F> ErrorReporter for F
 where
-    F: Fn(&Throwable, &str, &Metadata) + Send + Sync,
+    F: Fn(&Error, &str, &Metadata) + Send + Sync,
 {
-    fn report_resolver_error(&self, exception: &Throwable, error_message: &str, metadata: &Metadata) {
+    fn report_resolver_error(&self, exception: &Error, error_message: &str, metadata: &Metadata) {
         self(exception, error_message, metadata)
     }
 }
@@ -30,7 +30,7 @@ where
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoopErrorReporter;
 impl ErrorReporter for NoopErrorReporter {
-    fn report_resolver_error(&self, _: &Throwable, _: &str, _: &Metadata) {}
+    fn report_resolver_error(&self, _: &Error, _: &str, _: &Metadata) {}
 }
 
 /// Where and how a resolver error occurred.
