@@ -26,7 +26,7 @@ async fn add_review(ctx: FieldContext<mutation::AddReview>, reviews: &Reviews) -
     let input = ctx.arguments().input()?;
     let (isbn, stars) = (input.isbn()?, input.stars()?);
     if !(1..=5).contains(&stars) {
-        return Err(Throwable::message("A review has 1 to 5 stars"));
+        return Err(Error::message("A review has 1 to 5 stars"));
     }
     reviews.0.lock().unwrap().push((isbn.clone(), stars));
     Review::builder(&ctx).isbn(isbn).stars(stars).build().map(Some)

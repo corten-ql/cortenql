@@ -411,7 +411,7 @@ fn our_name(text: &str) -> String {
     text.replace("VIADUCT", "CORTENQL")
         .replace("viaduct", "cortenql")
         .replace("Viaduct", "CortenQL")
-        .replace("TenantUsageException", "UsageException")
+        .replace("TenantUsageException", "UsageError")
 }
 fn our_text(text: &str) -> String {
     let is_package =

@@ -28,10 +28,8 @@ use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, 
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 use cortenql_engine::api::variables_resolver::VariablesResolver;
-use cortenql_errors::exceptions::{
-    handle_module_errors_async, ErroneousFieldException, ResolverException, UsageException,
-};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::{handle_module_errors_async, ErroneousFieldError, ResolverError, UsageError};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::selections_parser::{
     classify_requirement, find_entry_point_fragment, inline_reachable_fragments, normalize_to_fragment_document,
@@ -54,7 +52,7 @@ pub(crate) trait FieldInvoker<F: ResolverField>: Send + Sync + 'static {
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-    ) -> impl Future<Output = Result<FieldResults, Throwable>> + Send
+    ) -> impl Future<Output = Result<FieldResults, Error>> + Send
     where
         Self: Sized;
 }
@@ -83,7 +81,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         variables_provider: Option<VariablesProvider<F::Arguments>>,
         fragments: Arc<FragmentDefinitions>,
         module: ModuleMetadata,
-    ) -> Result<Self, Throwable> {
+    ) -> Result<Self, Error> {
         let name = invoker.resolver_name();
         let parent_type = <F::Parent as GraphQLType>::NAME;
         let query_type = <F::Query as GraphQLType>::NAME;
@@ -134,7 +132,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         &self,
         engine: &Arc<dyn EngineExecutionContext>,
         selector: &FieldSelector,
-    ) -> Result<FieldContext<F>, Throwable> {
+    ) -> Result<FieldContext<F>, Error> {
         FieldContext::new(ResolverContext::new(engine.clone(), self.fragments.clone()), selector)
     }
 }
@@ -145,7 +143,7 @@ fn parse_requirement(
     is_query: bool,
     selections: Option<&str>,
     fragments: &FragmentDefinitions,
-) -> Result<Option<ParsedSelections>, Throwable> {
+) -> Result<Option<ParsedSelections>, Error> {
     let Some(selections) = selections else { return Ok(None) };
     let form = classify_requirement(selections, is_query);
     let mut document = normalize_to_fragment_document(selections, form, type_name, |text| {
@@ -162,7 +160,7 @@ fn parse_requirement(
 ///
 /// Among several fragments, the one called `Main` counts. The fragments of the module come later, so the own one gets
 /// this name. Upstream does it when it assembles the config of the module.
-fn rename_entry_point_to_main(document: &mut Document) -> Result<(), Throwable> {
+fn rename_entry_point_to_main(document: &mut Document) -> Result<(), Error> {
     let fragments = document.definitions.iter().filter_map(Definition::as_fragment_definition);
     let entry_point = find_entry_point_fragment(fragments)?.name.clone();
     for definition in &mut document.definitions {
@@ -177,7 +175,7 @@ fn rename_entry_point_to_main(document: &mut Document) -> Result<(), Throwable> 
 
 /// Fails if an operation declares a default value for a variable. The variables of required selections get their values
 /// from the resolver, so it would be ignored.
-fn check_no_default_values(document: &Document) -> Result<(), Throwable> {
+fn check_no_default_values(document: &Document) -> Result<(), Error> {
     for operation in document.definitions.iter().filter_map(Definition::as_operation_definition) {
         for variable in &operation.variables {
             if variable.default_value.is_some() {
@@ -186,7 +184,7 @@ fn check_no_default_values(document: &Document) -> Result<(), Throwable> {
                      value comes from, or compute the value",
                     variable.name
                 );
-                return Err(IllegalArgumentException(message).into());
+                return Err(InvalidArgumentError(message).into());
             }
         }
     }
@@ -225,7 +223,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecut
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<FieldResults, Error>> {
         self.invoker.invoke(self, selectors, context).boxed()
     }
 }
@@ -252,7 +250,7 @@ where
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<FieldResults, Throwable> {
+    ) -> Result<FieldResults, Error> {
         let selector = single(selectors)?;
         let result = self.resolve_field(executor, selector, context).await;
         Ok(FieldResults::from_iter([(selector.clone(), result)]))
@@ -266,7 +264,7 @@ impl<R> Unbatched<R> {
         executor: &FieldExecutor<F, Self>,
         selector: &FieldSelector,
         engine: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<EngineValue, Throwable>
+    ) -> Result<EngineValue, Error>
     where
         R: Fn(FieldContext<F>) -> O + Send + Sync + 'static,
         O: Future<Output = FieldResult<F>> + Send,
@@ -304,7 +302,7 @@ where
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<FieldResults, Throwable> {
+    ) -> Result<FieldResults, Error> {
         let selector = single(selectors)?;
         let result = self.subscribe(executor, selector, context).await;
         Ok(FieldResults::from_iter([(selector.clone(), result)]))
@@ -318,7 +316,7 @@ impl<R> Subscribing<R> {
         executor: &FieldExecutor<F, Self>,
         selector: &FieldSelector,
         engine: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<EngineValue, Throwable>
+    ) -> Result<EngineValue, Error>
     where
         R: Fn(SubscriptionContext<F>) -> O + Send + Sync + 'static,
         O: Future<Output = SubscriptionResult<F>> + Send,
@@ -342,7 +340,7 @@ async fn next_event<F: SubscriptionField>(
     resolver_name: &str,
     events: &mut BoxStream<'static, FieldResult<F>>,
     context: &SubscriptionContext<F>,
-) -> Result<Option<EngineValue>, Throwable> {
+) -> Result<Option<EngineValue>, Error> {
     // The stream is code of the module too, and it can panic.
     let next = handle_module_errors_async(resolver_name, async { events.next().await.transpose() }).await?;
     let Some(event) = next else { return Ok(None) };
@@ -355,12 +353,12 @@ impl<R> Clone for Subscribing<R> {
     }
 }
 
-/// The only selector. Fails with an `IllegalArgumentException` if there is not exactly one.
-pub(crate) fn single<T>(selectors: &[T]) -> Result<&T, Throwable> {
+/// The only selector. Fails with an `InvalidArgumentError` if there is not exactly one.
+pub(crate) fn single<T>(selectors: &[T]) -> Result<&T, Error> {
     let [selector] = selectors else {
         let count = selectors.len();
         let message = format!("Unbatched resolver should only receive single selector, got {count}");
-        return Err(IllegalArgumentException(message).into());
+        return Err(InvalidArgumentError(message).into());
     };
     Ok(selector)
 }
@@ -386,7 +384,7 @@ where
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<FieldResults, Throwable> {
+    ) -> Result<FieldResults, Error> {
         let mut contexts = Vec::with_capacity(selectors.len());
         for selector in selectors {
             let engine = invocation_context_for(context, &**selector)?;
@@ -412,7 +410,7 @@ impl<R> Clone for Batched<R> {
 }
 
 /// Fails if a batch resolver did not return one value for each object that it was given.
-fn check_batch_size(resolver: &str, given: usize, returned: usize) -> Result<(), Throwable> {
+fn check_batch_size(resolver: &str, given: usize, returned: usize) -> Result<(), Error> {
     if given == returned {
         return Ok(());
     }
@@ -420,15 +418,15 @@ fn check_batch_size(resolver: &str, given: usize, returned: usize) -> Result<(),
         "The batchResolve function in the field resolver for {resolver} was given a batch of size {given} but \
          returned {returned} elements"
     );
-    Err(ResolverException::new(UsageException::new(message, None).into(), resolver).into())
+    Err(ResolverError::new(UsageError::new(message, None).into(), resolver).into())
 }
 
 /// Wraps the failure of one item of a batch as a failure of the resolver, unless it is already classified or
 /// carries the errors of a field.
-pub(crate) fn attributed_to_resolver(error: Throwable, resolver: &str) -> Throwable {
-    if error.is_attributed() || error.is::<ErroneousFieldException>() {
+pub(crate) fn attributed_to_resolver(error: Error, resolver: &str) -> Error {
+    if error.is_attributed() || error.is::<ErroneousFieldError>() {
         error
     } else {
-        ResolverException::new(error, resolver).into()
+        ResolverError::new(error, resolver).into()
     }
 }

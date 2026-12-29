@@ -15,7 +15,7 @@ use cortenql::engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql::engine::api::selections_parser::parse_selections;
 use cortenql::engine::api::variables_resolver::from_selection_set_variables;
 use cortenql::engine::api::JsonMap;
-use cortenql::errors::throwable::Throwable;
+use cortenql::errors::error::Error;
 use cortenql::GlobalIDCodec;
 use cortenql::GlobalIDCodecDefault;
 use futures_util::future::BoxFuture;
@@ -30,10 +30,10 @@ async fn query_guarded(ctx: FieldContext<query::Guarded>) -> FieldResult<query::
     Ok(Some(format!("level {level}")))
 }
 
-struct Denied(Throwable, bool);
+struct Denied(Error, bool);
 
 impl CheckerError for Denied {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0.clone()
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
@@ -70,7 +70,7 @@ impl CheckerExecutor for Check {
             if !denied {
                 return CheckerResult::Success;
             }
-            let error = Throwable::message(format!("denied {}", self.name));
+            let error = Error::message(format!("denied {}", self.name));
             CheckerResult::Error(Arc::new(Denied(error, self.for_resolver)))
         }))
         .boxed()

@@ -168,8 +168,7 @@ async fn query_book(ctx: FieldContext<query::Book>) -> FieldResult<query::Book> 
 
 pub(crate) fn describe(filter: &BookFilter) -> Result<String> {
     let any = filter.any()?.map(|any| any.iter().map(describe).collect::<Result<Vec<_>>>()).transpose()?;
-    let range =
-        filter.range()?.map(|it| Ok::<_, Throwable>(format!("{}..{}", it.from()?, it.to()?.show()))).transpose()?;
+    let range = filter.range()?.map(|it| Ok::<_, Error>(format!("{}..{}", it.from()?, it.to()?.show()))).transpose()?;
     Ok([
         filter.genre()?.show(),
         filter.min_pages()?.show(),

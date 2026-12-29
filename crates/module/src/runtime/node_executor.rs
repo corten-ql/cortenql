@@ -14,17 +14,15 @@ use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::{
-    handle_module_errors_async, is_module_error, FrameworkException, ResolverException, UsageException,
-};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::{handle_module_errors_async, is_module_error, FrameworkError, ResolverError, UsageError};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::runtime::field_executor::{attributed_to_resolver, single, Batched, Unbatched};
 
 /// The data of a node, or why it could not be resolved.
-type NodeResult = Result<Arc<dyn EngineObjectData>, Throwable>;
+type NodeResult = Result<Arc<dyn EngineObjectData>, Error>;
 
 /// How to call a node resolver: one node at a time or as a batch.
 pub(crate) trait NodeInvoker<T: ResolverNode>: Send + Sync + 'static {
@@ -38,7 +36,7 @@ pub(crate) trait NodeInvoker<T: ResolverNode>: Send + Sync + 'static {
         executor: &NodeExecutor<T, Self>,
         selectors: &[NodeSelector],
         context: &Arc<dyn EngineExecutionContext>,
-    ) -> impl Future<Output = Result<Vec<NodeResult>, Throwable>> + Send
+    ) -> impl Future<Output = Result<Vec<NodeResult>, Error>> + Send
     where
         Self: Sized;
 }
@@ -61,7 +59,7 @@ impl<T: ResolverNode, I: NodeInvoker<T>> NodeExecutor<T, I> {
         &self,
         engine: &Arc<dyn EngineExecutionContext>,
         selector: &NodeSelector,
-    ) -> Result<NodeContext<T>, Throwable> {
+    ) -> Result<NodeContext<T>, Error> {
         NodeContext::new(ResolverContext::new(engine.clone(), self.fragments.clone()), selector)
     }
 }
@@ -82,7 +80,7 @@ impl<T: ResolverNode, I: NodeInvoker<T>> NodeResolverExecutor for NodeExecutor<T
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<NodeResults, Error>> {
         async move {
             let results = self.invoker.invoke(self, selectors, context).await?;
             let codec = context.global_id_codec();
@@ -107,7 +105,7 @@ fn check_requested_id(
     requested: &str,
     type_name: &str,
     codec: &dyn GlobalIDCodec,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     // Without an ID, there is nothing to compare.
     let Some(id) = id_of(node) else { return Ok(()) };
     if is_same_id(&id, requested, codec) {
@@ -115,7 +113,7 @@ fn check_requested_id(
     }
     let message =
         format!("The node resolver for {type_name} was asked for the ID {requested} and gave the object {id}");
-    Err(ResolverException::new(UsageException::new(message, None).into(), type_name).into())
+    Err(ResolverError::new(UsageError::new(message, None).into(), type_name).into())
 }
 
 /// The ID that the resolver set, if it set one.
@@ -142,10 +140,10 @@ fn data_of_built_node<T: Object>(node: T) -> NodeResult {
         EngineObjectRef::Node(_) => {
             let message = "NodeReference returned from node resolver. Use a GRT builder instead of Context.node_ref \
                            to construct your node object.";
-            Err(UsageException::new(message, None).into())
+            Err(UsageError::new(message, None).into())
         }
         EngineObjectRef::RootField(_) => {
-            Err(FrameworkException::new("RootFieldReference returned from node resolver", None).into())
+            Err(FrameworkError::new("RootFieldReference returned from node resolver", None).into())
         }
     }
 }
@@ -153,7 +151,7 @@ fn data_of_built_node<T: Object>(node: T) -> NodeResult {
 impl<T: UnbatchedNode, R, O> NodeInvoker<T> for Unbatched<R>
 where
     R: Fn(NodeContext<T>) -> O + Send + Sync + 'static,
-    O: Future<Output = Result<T, Throwable>> + Send,
+    O: Future<Output = Result<T, Error>> + Send,
 {
     const IS_BATCHING: bool = false;
 
@@ -165,7 +163,7 @@ where
         executor: &NodeExecutor<T, Self>,
         selectors: &[NodeSelector],
         context: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<Vec<NodeResult>, Throwable> {
+    ) -> Result<Vec<NodeResult>, Error> {
         let selector = single(selectors)?;
         Ok(vec![self.resolve_node(executor, selector, context).await])
     }
@@ -181,12 +179,12 @@ impl<R> Unbatched<R> {
     ) -> NodeResult
     where
         R: Fn(NodeContext<T>) -> O + Send + Sync + 'static,
-        O: Future<Output = Result<T, Throwable>> + Send,
+        O: Future<Output = Result<T, Error>> + Send,
     {
         let context = executor.context(engine, selector)?;
         let node = handle_module_errors_async(T::NAME, async { (self.function)(context).await }).await?;
         match data_of_built_node(node) {
-            Err(error) if is_module_error(&error) => Err(ResolverException::new(error, T::NAME).into()),
+            Err(error) if is_module_error(&error) => Err(ResolverError::new(error, T::NAME).into()),
             result => result,
         }
     }
@@ -207,7 +205,7 @@ where
         executor: &NodeExecutor<T, Self>,
         selectors: &[NodeSelector],
         context: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<Vec<NodeResult>, Throwable> {
+    ) -> Result<Vec<NodeResult>, Error> {
         let mut inputs = Vec::with_capacity(selectors.len());
         for selector in selectors {
             let engine = invocation_context_for(context, selector)?;
@@ -215,7 +213,7 @@ where
             inputs.push(NodeBatchContext { internal_id: context.id().internal_id().to_owned(), context });
         }
         let invoke = |contexts: Vec<NodeContext<T>>| (self.function)(contexts);
-        let to_engine = |node: Result<T, Throwable>| {
+        let to_engine = |node: Result<T, Error>| {
             node.and_then(data_of_built_node).map_err(|error| attributed_to_resolver(error, T::NAME))
         };
         Ok(execute_node_batch(inputs, T::NAME, invoke, to_engine).await)

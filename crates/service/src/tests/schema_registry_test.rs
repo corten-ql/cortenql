@@ -1,7 +1,7 @@
 // Ported from EngineRegistryTest.kt and SchemaConfigurationDeclaredScopesTest.kt
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::scoped_schema_builder::SchemaScopingMode;
 
 use super::*;
@@ -56,7 +56,7 @@ fn only_configured_schemas_exist() {
 fn a_schema_without_scopes_has_no_scoped_schemas() {
     for sdl in ["extend type Query { hello: String }", WILDCARD] {
         let error = schemas(&with_scopes(sdl, &["public"])).err().unwrap();
-        assert!(error.is::<IllegalArgumentException>());
+        assert!(error.is::<InvalidArgumentError>());
         assert!(error.to_string().contains("Cannot build a scoped schema view from an unscoped schema."), "{error}");
         // The error of a lazy schema comes when it is used, and each time.
         let lazy = schemas(&with_scopes(sdl, &["public"]).with_lazy_scopes()).unwrap();
@@ -64,7 +64,7 @@ fn a_schema_without_scopes_has_no_scoped_schemas() {
         assert!(lazy.schema(&SchemaId::Base).is_ok());
     }
     let error = ScopeConfig::scoped("id", Vec::<String>::new()).unwrap_err();
-    assert!(error.is::<IllegalArgumentException>());
+    assert!(error.is::<InvalidArgumentError>());
 }
 
 #[test]

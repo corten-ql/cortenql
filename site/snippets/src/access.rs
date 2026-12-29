@@ -24,7 +24,7 @@ pub struct Caller {
 async fn close_shop(ctx: FieldContext<mutation::CloseShop>) -> FieldResult<mutation::CloseShop> {
     match ctx.request_context::<Caller>() {
         Some(Caller { is_staff: true }) => Ok(Some(true)),
-        _ => Err(Throwable::message("Only staff can close the shop")),
+        _ => Err(Error::message("Only staff can close the shop")),
     }
 }
 // ANCHOR_END: in_resolver
@@ -41,7 +41,7 @@ pub fn request(query: &str, caller: Caller) -> Result<ExecutionInput> {
 fn staff_only(ctx: &Context) -> Result<()> {
     match ctx.request_context::<Caller>() {
         Some(Caller { is_staff: true }) => Ok(()),
-        _ => Err(Throwable::message("Only for staff")),
+        _ => Err(Error::message("Only for staff")),
     }
 }
 

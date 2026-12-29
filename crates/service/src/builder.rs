@@ -19,7 +19,7 @@ use cortenql_engine::runtime::resolvers::exception_handler::CortenQLDataFetcherE
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::access_checks::CombinedCheckers;
 use crate::cortenql::CortenQL;
@@ -29,10 +29,10 @@ use crate::schema_registry::SchemaRegistry;
 
 /// Creates the factory of access checks once the full schema is known.
 type CheckerExecutorFactoryCreator =
-    Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync>;
+    Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Error> + Send + Sync>;
 
 /// Makes the resolvers of modules when the service is built, with what the app gives them.
-type ModuleSource = Arc<dyn Fn(&Services) -> Result<Vec<ModuleResolvers>, Throwable> + Send + Sync>;
+type ModuleSource = Arc<dyn Fn(&Services) -> Result<Vec<ModuleResolvers>, Error> + Send + Sync>;
 
 /// The settings of a service. Create one with `CortenQL::builder()`.
 ///
@@ -138,7 +138,7 @@ impl CortenQLBuilder {
     #[doc(hidden)]
     pub fn with_module_source(
         mut self,
-        create: impl Fn(&Services) -> Result<Vec<ModuleResolvers>, Throwable> + Send + Sync + 'static,
+        create: impl Fn(&Services) -> Result<Vec<ModuleResolvers>, Error> + Send + Sync + 'static,
     ) -> Self {
         self.module_source = Some(Arc::new(create));
         self
@@ -168,7 +168,7 @@ impl CortenQLBuilder {
     /// full schema. `create` is called once in `build`, and its failure fails the build.
     pub fn with_checker_executor_factory_creator(
         mut self,
-        create: impl Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync + 'static,
+        create: impl Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Error> + Send + Sync + 'static,
     ) -> Self {
         self.checker_executor_factory_creators.push(Arc::new(create));
         self
@@ -270,14 +270,14 @@ impl CortenQLBuilder {
 
     /// Loads the schema and the modules, and validates them.
     ///
-    /// Fails with an `IllegalArgumentException` if there is no schema configuration, with the error of the schema
+    /// Fails with an `InvalidArgumentError` if there is no schema configuration, with the error of the schema
     /// if it is invalid or breaks a rule, such as that a field with arguments has `@resolver`, and with a
     /// `GraphQLBuildError` if the modules do not fit the schema: a field or type with `@resolver` has no resolver
     /// (unless validation is lenient), or a required selection is invalid.
-    pub async fn build(mut self) -> Result<CortenQL, Throwable> {
+    pub async fn build(mut self) -> Result<CortenQL, Error> {
         let Some(mut schema_configuration) = self.schema_configuration.take() else {
             let message = "A service needs a schema: call with_schema_configuration";
-            return Err(IllegalArgumentException(message.into()).into());
+            return Err(InvalidArgumentError(message.into()).into());
         };
         if let Some(scopes) = self.scopes.take() {
             schema_configuration = schema_configuration.with_scopes(scopes);
@@ -290,13 +290,13 @@ impl CortenQLBuilder {
     ///
     /// The schema and the scopes that were set on this builder are not used, also not those of
     /// [`with_scopes`](Self::with_scopes). For other scopes, use [`build`](Self::build).
-    pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Throwable> {
+    pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Error> {
         self.build_with(existing.engine_registry().schemas().clone()).await
     }
 
     /// Checks the modules against the full schema, and creates the service. Its engines are created when they are first
     /// used.
-    async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
+    async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Error> {
         if self.module_source.is_none() {
             check_nothing_provided(&self.services)?;
         }
@@ -320,7 +320,7 @@ impl CortenQLBuilder {
     }
 
     /// The access checks of all factories that were added, in their order.
-    fn create_checkers(&self, full_schema: &EngineSchema) -> Result<CombinedCheckers, Throwable> {
+    fn create_checkers(&self, full_schema: &EngineSchema) -> Result<CombinedCheckers, Error> {
         let mut factories = Vec::new();
         for create_factory in &self.checker_executor_factory_creators {
             factories.push(create_factory(full_schema)?);
@@ -333,7 +333,7 @@ impl CortenQLBuilder {
         &self,
         checkers: CombinedCheckers,
         full_schema: &EngineSchema,
-    ) -> Result<Arc<DispatcherRegistry>, Throwable> {
+    ) -> Result<Arc<DispatcherRegistry>, Error> {
         let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(checkers),
             allows_missing_resolvers: self.lenient_resolver_validation,
@@ -344,14 +344,14 @@ impl CortenQLBuilder {
 }
 
 /// Fails if the app gave a service although no module can take it.
-fn check_nothing_provided(services: &Services) -> Result<(), Throwable> {
+fn check_nothing_provided(services: &Services) -> Result<(), Error> {
     let Some((_, name)) = services.types().next() else { return Ok(()) };
     let message = format!("Nothing takes the {name} given with provide: only the modules of compose do");
-    Err(IllegalArgumentException(message).into())
+    Err(InvalidArgumentError(message).into())
 }
 
 /// Every failure of loading the modules is a `GraphQLBuildError` with its message.
-fn to_build_error(cause: Throwable) -> Throwable {
+fn to_build_error(cause: Error) -> Error {
     if cause.is::<GraphQLBuildError>() {
         return cause;
     }

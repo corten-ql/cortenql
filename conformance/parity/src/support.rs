@@ -5,7 +5,7 @@ use cortenql::module::api::reflect::CompositeOutput;
 use cortenql::module::api::resolver::ResolverField;
 use cortenql::module::api::selection_set::SelectionSet;
 pub(crate) use cortenql::prelude::*;
-use cortenql::IllegalArgumentException;
+use cortenql::InvalidArgumentError;
 
 pub(crate) use crate::schema::*;
 use crate::Request;
@@ -20,10 +20,10 @@ pub(crate) fn number(id: &str) -> i32 {
     id.get(1..).and_then(|n| n.parse().ok()).unwrap_or(-1)
 }
 pub(crate) fn state<T>(text: impl Into<String>) -> Result<T> {
-    Err(Throwable::message(text))
+    Err(Error::message(text))
 }
 pub(crate) fn argument<T>(text: impl Into<String>) -> Result<T> {
-    Err(IllegalArgumentException(text.into()).into())
+    Err(InvalidArgumentError(text.into()).into())
 }
 
 /// Shows a value as Kotlin does.

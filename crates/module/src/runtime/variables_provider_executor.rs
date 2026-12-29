@@ -12,8 +12,8 @@ use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::required_selection_set_support::parse_variable_type_entries;
 use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::handle_module_errors_async;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::handle_module_errors_async;
 use cortenql_graphql::values_resolver::check_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
 
@@ -28,7 +28,7 @@ pub(crate) struct VariablesProviderExecutor<A> {
 }
 impl<A: Arguments> VariablesProviderExecutor<A> {
     /// Fails if a declared type, such as `"first: Int"`, does not parse. Whether it fits is checked with the schema.
-    pub fn new(provider: VariablesProvider<A>) -> Result<Self, Throwable> {
+    pub fn new(provider: VariablesProvider<A>) -> Result<Self, Error> {
         let mut types = IndexMap::default();
         for (name, text) in parse_variable_type_entries(provider.types())? {
             let ty = parse_variable_type(&name, &text)?;
@@ -47,7 +47,7 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
         &self,
         arguments: Arc<JsonMap>,
         engine_context: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<JsonMap, Throwable> {
+    ) -> Result<JsonMap, Error> {
         let context = Context::from_engine(&**engine_context);
         let provider_context = VariablesContext::new(context.clone(), arguments)?;
         let provided =
@@ -61,7 +61,7 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
     }
 
     /// Fails if the provider returned a variable that it does not declare, or left one out.
-    fn check_names(&self, variables: &JsonMap) -> Result<(), Throwable> {
+    fn check_names(&self, variables: &JsonMap) -> Result<(), Error> {
         let is_extra = |name: &&String| !self.types.contains_key(*name);
         let is_missing = |name: &&String| !variables.contains_key(*name);
         let extra: Vec<_> = variables.keys().filter(is_extra).map(String::as_str).collect();
@@ -72,13 +72,13 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
         let (extra, missing) = (extra.join(","), missing.join(","));
         let message =
             format!("VariablesProvider returned invalid variables. Extra keys: {extra}. Missing keys: {missing}.");
-        Err(Throwable::message(message))
+        Err(Error::message(message))
     }
 }
 
 /// The type that a provider declares for a variable, such as `[Int!]`.
-fn parse_variable_type(name: &str, text: &str) -> Result<Type, IllegalArgumentException> {
-    let invalid = || IllegalArgumentException(format!("The variable '{name}' has the invalid type '{text}'"));
+fn parse_variable_type(name: &str, text: &str) -> Result<Type, InvalidArgumentError> {
+    let invalid = || InvalidArgumentError(format!("The variable '{name}' has the invalid type '{text}'"));
     let ty = Type::parse(text, "type").map_err(|_| invalid())?;
     // The parser ignores what follows the type.
     if ty.to_string() != text.replace(' ', "") {
@@ -88,8 +88,8 @@ fn parse_variable_type(name: &str, text: &str) -> Result<Type, IllegalArgumentEx
 }
 
 /// The definition of a variable without a default value. Fails if the name is not one that GraphQL allows.
-fn define_variable(name: &str, ty: &Type) -> Result<VariableDefinition, IllegalArgumentException> {
-    let name = Name::new(name).map_err(|error| IllegalArgumentException(error.to_string()))?;
+fn define_variable(name: &str, ty: &Type) -> Result<VariableDefinition, InvalidArgumentError> {
+    let name = Name::new(name).map_err(|error| InvalidArgumentError(error.to_string()))?;
     Ok(VariableDefinition { name, ty: Node::new(ty.clone()), default_value: None, directives: Default::default() })
 }
 impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
@@ -103,7 +103,7 @@ impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
         &'a self,
         resolve_context: &'a ResolveContext,
         context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+    ) -> BoxFuture<'a, Result<JsonMap, Error>> {
         self.provide(resolve_context.arguments.clone(), context).boxed()
     }
 }

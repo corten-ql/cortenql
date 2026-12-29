@@ -24,7 +24,7 @@ use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::api::JsonMap;
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
@@ -34,11 +34,11 @@ use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::SchemaConfiguration;
 use crate::schema_registry::SchemaRegistry;
 
-type Outcome<T> = Result<T, Throwable>;
+type Outcome<T> = Result<T, Error>;
 type Context = Arc<dyn EngineExecutionContext>;
 
-fn failure(message: &str) -> Throwable {
-    Throwable::message(message)
+fn failure(message: &str) -> Error {
+    Error::message(message)
 }
 
 /// What a resolver gets: its arguments and the context.

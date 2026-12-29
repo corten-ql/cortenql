@@ -42,7 +42,7 @@ async fn book_node(contexts: BatchNodeContext<Book>, database: &Database) -> Bat
     let titles = database.titles(&isbns);
     // One result for each context, so one missing book does not fail the others.
     contexts.resolve_with(titles, |ctx, title| {
-        let title = title.ok_or_else(|| Throwable::message("No such book"))?;
+        let title = title.ok_or_else(|| Error::message("No such book"))?;
         Book::builder(ctx).id(ctx.id().clone()).title(title).build()
     })
 }

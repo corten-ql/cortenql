@@ -62,9 +62,9 @@ impl CheckerExecutor for MustBeTrue {
         .boxed()
     }
 }
-struct Denied(Throwable);
+struct Denied(Error);
 impl CheckerError for Denied {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0.clone()
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
@@ -143,7 +143,7 @@ impl CheckerExecutor for Denying {
     }
 }
 impl CheckerError for Denying {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         failure(&format!("{self:?}"))
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {

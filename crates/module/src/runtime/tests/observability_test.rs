@@ -3,7 +3,7 @@ use crate::api::context::Context;
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
-use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
+use cortenql_errors::types::{ErroneousFieldError, FrameworkError, ResolverError, UsageError};
 
 use super::starwars::*;
 use super::*;
@@ -11,7 +11,7 @@ use super::*;
 /// Records the errors of resolvers.
 #[derive(Default)]
 struct Recorder {
-    errors: Log<Throwable>,
+    errors: Log<Error>,
 }
 impl Instrumentation for Recorder {
     fn around_resolver<'a>(&'a self, _: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
@@ -23,12 +23,12 @@ struct Observed {
     /// The resolvers of each error, whether the framework is at fault, and the error.
     reports: Vec<String>,
     /// As the resolvers gave them, before the engine adds where they occurred.
-    errors: Vec<Throwable>,
+    errors: Vec<Error>,
 }
 async fn observe(module: Resolvers, query: &str) -> Observed {
     let reports = Log::default();
     let seen = reports.clone();
-    let reporter = move |error: &Throwable, _: &str, metadata: &Metadata| {
+    let reporter = move |error: &Error, _: &str, metadata: &Metadata| {
         let resolvers = metadata.resolvers.clone().unwrap_or_default().join(" > ");
         seen.add(format!("[{resolvers}] {:?} {}", metadata.is_framework_error, error));
     };
@@ -83,8 +83,8 @@ async fn a_reference_is_no_result_of_a_node_resolver() {
 }
 
 /// What becomes of an error that is the result for one item of a batch.
-async fn error_of_item(error: impl Into<Throwable>) -> Throwable {
-    let error: Throwable = error.into();
+async fn error_of_item(error: impl Into<Error>) -> Error {
+    let error: Error = error.into();
     let module = with_ratings(move |_| {
         let error = error.clone();
         async move { Ok(vec![Ok(None), Err(error)]) }
@@ -95,18 +95,18 @@ async fn error_of_item(error: impl Into<Throwable>) -> Throwable {
 }
 #[tokio::test]
 async fn errors_of_items_are_attributed_to_the_resolver() {
-    for error in [failure("broken"), UsageException::new("broken", None).into()] {
+    for error in [failure("broken"), UsageError::new("broken", None).into()] {
         let error = error_of_item(error).await;
-        assert_eq!(["Film.rating"], error.downcast_ref::<ResolverException>().unwrap().resolvers()[..]);
+        assert_eq!(["Film.rating"], error.downcast_ref::<ResolverError>().unwrap().resolvers()[..]);
         assert_eq!("broken", error.cause().unwrap().to_string());
     }
 }
 #[tokio::test]
 async fn errors_that_are_already_attributed_stay_as_they_are() {
-    assert!(error_of_item(FrameworkException::new("broken", None)).await.is::<FrameworkException>());
-    assert!(error_of_item(ErroneousFieldException::new(vec![])).await.is::<ErroneousFieldException>());
-    let error = error_of_item(ResolverException::new(failure("broken"), "Other.field")).await;
-    assert_eq!(["Other.field"], error.downcast_ref::<ResolverException>().unwrap().resolvers()[..]);
+    assert!(error_of_item(FrameworkError::new("broken", None)).await.is::<FrameworkError>());
+    assert!(error_of_item(ErroneousFieldError::new(vec![])).await.is::<ErroneousFieldError>());
+    let error = error_of_item(ResolverError::new(failure("broken"), "Other.field")).await;
+    assert_eq!(["Other.field"], error.downcast_ref::<ResolverError>().unwrap().resolvers()[..]);
 }
 
 #[tokio::test]

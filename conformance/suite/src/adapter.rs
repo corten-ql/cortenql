@@ -38,7 +38,7 @@ use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::Dispa
 use cortenql_engine::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults, IncludeNodeSchema};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
@@ -99,15 +99,15 @@ fn roots(spec: &SchemaSpec) -> String {
     format!("schema {{\n  query: Query\n{others}}}\n")
 }
 /// The schema of a case, with the defaults that every application gets.
-pub fn schema(case: &Case) -> Result<EngineSchema, Throwable> {
+pub fn schema(case: &Case) -> Result<EngineSchema, Error> {
     parse(&sdl(case))
 }
 /// The same for another text, such as one with directives that a case does not have.
-pub fn schema_of(spec: &SchemaSpec, mut sdl: String) -> Result<EngineSchema, Throwable> {
+pub fn schema_of(spec: &SchemaSpec, mut sdl: String) -> Result<EngineSchema, Error> {
     sdl += &roots(spec);
     parse(&sdl)
 }
-fn parse(sdl: &str) -> Result<EngineSchema, Throwable> {
+fn parse(sdl: &str) -> Result<EngineSchema, Error> {
     let mut registry = TypeDefinitionRegistry::parse(sdl, "case.graphqls")?;
     // A case says itself whether it has nodes.
     let defaults = AddDefaults {
@@ -120,12 +120,12 @@ fn parse(sdl: &str) -> Result<EngineSchema, Throwable> {
 }
 
 /// The engine of a case. The resolvers write to the journal of the request.
-pub fn engine(case: &Case) -> Result<Arc<dyn Engine>, Throwable> {
+pub fn engine(case: &Case) -> Result<Arc<dyn Engine>, Error> {
     let schema = schema(case)?;
     engine_for(case, schema.clone(), schema)
 }
 /// The same for clients that only see a part of the schema.
-pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Result<Arc<dyn Engine>, Throwable> {
+pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Result<Arc<dyn Engine>, Error> {
     let shared = Arc::new(Shared { case: case.clone(), schema: schema.clone() });
 
     let mut resolvers: FieldExecutors = Vec::new();
@@ -197,10 +197,10 @@ fn to_result(
     context: &Context,
     produced: Produced,
     selected: &Selected,
-) -> Result<EngineValue, Throwable> {
+) -> Result<EngineValue, Error> {
     match produced {
         Produced::Value(value) => Ok(to_engine_value(shared, context, value, selected)),
-        Produced::Failed(message) => Err(Throwable::message(format!("{FAILURE}{message}"))),
+        Produced::Failed(message) => Err(Error::message(format!("{FAILURE}{message}"))),
     }
 }
 fn to_engine_value(shared: &Arc<Shared>, context: &Context, value: WorldValue, selected: &Selected) -> EngineValue {
@@ -253,7 +253,7 @@ impl FieldResolverExecutor for Referred {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Context,
-    ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<FieldResults, Error>> {
         let resolve = |selector: &Arc<FieldSelector>| {
             let id = ObjectId::new(&self.type_name, selector.arguments["id"].as_str().expect("it is a text"));
             (selector.clone(), Ok(Object::of(&self.shared, context, id, None).into()))
@@ -277,7 +277,7 @@ struct Resolver {
     is_selective: bool,
 }
 impl Resolver {
-    async fn resolve(&self, selector: &FieldSelector, context: &Context) -> Result<EngineValue, Throwable> {
+    async fn resolve(&self, selector: &FieldSelector, context: &Context) -> Result<EngineValue, Error> {
         let arguments = &selector.arguments;
         let _running = Journal::of(context).start(&self.coordinate, arguments);
         let mut read = JsonMap::new();
@@ -345,7 +345,7 @@ impl FieldResolverExecutor for Resolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Context,
-    ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<FieldResults, Error>> {
         assert!(self.is_batching || selectors.len() == 1, "{} does not accept batches", self.coordinate);
         let resolve = |selector: &'a Arc<FieldSelector>| async move {
             let context = invocation_context_for(context, &**selector).expect("it is in the batch");
@@ -363,7 +363,7 @@ struct Required {
     query: Option<Arc<RequiredSelectionSet>>,
 }
 impl Required {
-    fn new(type_name: &str, requires: &Requirement, for_checker: bool) -> Result<Self, Throwable> {
+    fn new(type_name: &str, requires: &Requirement, for_checker: bool) -> Result<Self, Error> {
         let parse = |type_name: &str, selections: &[Selection]| {
             let text = || OperationSpec::print(selections);
             (!selections.is_empty()).then(|| parse_selections(type_name, &text())).transpose()
@@ -380,8 +380,8 @@ impl Required {
     }
 }
 /// All that was selected, or the first failure in it.
-fn read_all(data: &dyn SyncEngineObjectData) -> Result<JsonValue, Throwable> {
-    fn read(value: EngineValue) -> Result<JsonValue, Throwable> {
+fn read_all(data: &dyn SyncEngineObjectData) -> Result<JsonValue, Error> {
+    fn read(value: EngineValue) -> Result<JsonValue, Error> {
         match value {
             EngineValue::List(items) => items.iter().cloned().map(read).collect::<Result<_, _>>().map(JsonValue::Array),
             EngineValue::Object(object) => read_all(object.as_sync().expect("the engine has resolved it")),
@@ -389,7 +389,7 @@ fn read_all(data: &dyn SyncEngineObjectData) -> Result<JsonValue, Throwable> {
         }
     }
     let fields = data.get_selections()?.into_iter().map(|key| Ok((key.clone(), read(data.get(&key)?)?)));
-    fields.collect::<Result<_, Throwable>>().map(JsonValue::Object)
+    fields.collect::<Result<_, Error>>().map(JsonValue::Object)
 }
 
 /// Plays the resolver of a node type.
@@ -399,13 +399,13 @@ struct NodeResolver {
     metadata: ResolverMetadata,
 }
 impl NodeResolver {
-    async fn load(&self, selector: &NodeSelector, context: &Context) -> Result<Arc<dyn EngineObjectData>, Throwable> {
+    async fn load(&self, selector: &NodeSelector, context: &Context) -> Result<Arc<dyn EngineObjectData>, Error> {
         let id = selector.id.as_str();
         let arguments = JsonMap::from_iter([("id".to_owned(), id.into())]);
         let _running = Journal::of(context).start(&self.spec.type_name, &arguments);
         wait(self.spec.timing).await;
         if self.spec.missing.iter().any(|missing| missing == id) {
-            return Err(Throwable::message(format!("{FAILURE}there is no {}#{id}", self.spec.type_name)));
+            return Err(Error::message(format!("{FAILURE}there is no {}#{id}", self.spec.type_name)));
         }
         let selected = self.spec.is_selective.then(|| selector.selections.clone());
         Ok(Object::of(&self.shared, context, ObjectId::new(&self.spec.type_name, id), selected))
@@ -428,7 +428,7 @@ impl NodeResolverExecutor for NodeResolver {
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Context,
-    ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<NodeResults, Error>> {
         assert!(self.spec.is_batching || selectors.len() == 1, "{} does not accept batches", self.spec.type_name);
         let load = |selector: &'a NodeSelector| async move {
             let context = invocation_context_for(context, selector).expect("it is in the batch");
@@ -453,7 +453,7 @@ impl CheckerExecutor for Checker {
         data: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
         context: &'a Context,
         _: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
+    ) -> BoxFuture<'a, Result<CheckerResult, Error>> {
         async move {
             let _running = Journal::of(context).start(&format!("check {}", self.spec.on), arguments);
             let mut read = JsonMap::new();
@@ -475,8 +475,8 @@ struct Denied {
     is_for_clients_only: bool,
 }
 impl CheckerError for Denied {
-    fn error(&self) -> Throwable {
-        Throwable::message(format!("{DENIAL}{}", self.on))
+    fn error(&self) -> Error {
+        Error::message(format!("{DENIAL}{}", self.on))
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
         !self.is_for_clients_only
@@ -494,14 +494,14 @@ impl CheckerExecutorFactory for Checkers {
         _: &EngineSchema,
         type_name: &str,
         field: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         Ok(self.0.get(&format!("{type_name}.{field}")).cloned())
     }
     fn checker_executor_for_type(
         &self,
         _: &EngineSchema,
         type_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         Ok(self.0.get(type_name).cloned())
     }
 }
@@ -535,7 +535,7 @@ impl Object {
         fields.filter(|field| self.is_plain(&field.name)).map(|field| field.name.clone()).collect()
     }
     /// `None` for a field that the object does not have, or that has a resolver.
-    fn read(&self, field: &str) -> Option<(Result<EngineValue, Throwable>, Timing)> {
+    fn read(&self, field: &str) -> Option<(Result<EngineValue, Error>, Timing)> {
         let (produced, timing) = self.is_plain(field).then(|| self.shared.case.read(&self.id, field))?;
         let (case, type_name) = (&self.shared.case, &self.id.type_name);
         let below = self.selected.as_ref().filter(|_| {
@@ -544,8 +544,8 @@ impl Object {
         let below = below.map(|selected| selected.selection_set_for_field(type_name, field).expect("it is selected"));
         Some((to_result(&self.shared, &self.context, produced, &below), timing))
     }
-    fn unset(&self, field: &str) -> Throwable {
-        Throwable::message(format!("{}.{field} is not set", self.id))
+    fn unset(&self, field: &str) -> Error {
+        Error::message(format!("{}.{field} is not set", self.id))
     }
 }
 impl EngineObject for Object {
@@ -554,7 +554,7 @@ impl EngineObject for Object {
     }
 }
 impl EngineObjectData for Object {
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
             let (value, timing) = self.read(selection).ok_or_else(|| self.unset(selection))?;
             wait(timing).await;
@@ -562,7 +562,7 @@ impl EngineObjectData for Object {
         }
         .boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
             let Some((value, timing)) = self.read(selection) else { return Ok(EngineValue::Null) };
             wait(timing).await;
@@ -570,7 +570,7 @@ impl EngineObjectData for Object {
         }
         .boxed()
     }
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         std::future::ready(Ok(self.fields())).boxed()
     }
     /// An object that does not make the engine wait is also one that can be read at once.
@@ -580,16 +580,16 @@ impl EngineObjectData for Object {
     }
 }
 impl SyncEngineObjectData for Object {
-    fn get(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.read(selection).ok_or_else(|| self.unset(selection))?.0
     }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
         self.read(selection).map_or(Ok(EngineValue::Null), |(value, _)| value)
     }
     fn is_present(&self, selection: &str) -> bool {
         self.is_plain(selection)
     }
-    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+    fn get_selections(&self) -> Result<Vec<String>, Error> {
         Ok(self.fields())
     }
 }

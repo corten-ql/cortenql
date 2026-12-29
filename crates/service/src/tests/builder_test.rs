@@ -7,7 +7,7 @@ use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::graphql_schema::SchemaProblem;
 use metrics_util::debugging::DebuggingRecorder;
 
@@ -21,7 +21,7 @@ async fn build(sdl: &str) -> Outcome<CortenQL> {
 }
 /// The message of the build error, and its cause.
 #[track_caller]
-fn build_error(result: Outcome<CortenQL>) -> (String, Option<Throwable>) {
+fn build_error(result: Outcome<CortenQL>) -> (String, Option<Error>) {
     let error = result.err().expect("the service is invalid");
     let error = error.downcast_ref::<GraphQLBuildError>().unwrap_or_else(|| panic!("{error}"));
     (error.message.clone(), error.cause.clone())
@@ -91,7 +91,7 @@ async fn builtin_resolvers_can_not_be_replaced() {
         for part in [problem.as_str(), "test/conflict", builtin] {
             assert!(message.contains(part), "{part} in {message}");
         }
-        assert!(cause.unwrap().is::<IllegalArgumentException>());
+        assert!(cause.unwrap().is::<InvalidArgumentError>());
     }
     let module = ["node", "nodes", "listings"]
         .iter()
@@ -134,7 +134,7 @@ async fn modules_that_are_given() {
 #[tokio::test]
 async fn a_service_needs_a_schema() {
     let error = CortenQL::builder().build().await.err().unwrap();
-    assert!(error.is::<IllegalArgumentException>());
+    assert!(error.is::<InvalidArgumentError>());
     assert!(error.to_string().contains("with_schema_configuration"), "{error}");
 }
 
@@ -202,7 +202,7 @@ async fn queries_do_not_need_a_cache() {
 async fn the_error_reporter_hears_of_failed_resolvers() {
     let reports = Arc::new(Mutex::new(vec![]));
     let add = reports.clone();
-    let reporter = move |error: &Throwable, _: &str, metadata: &Metadata| {
+    let reporter = move |error: &Error, _: &str, metadata: &Metadata| {
         add.lock().unwrap().push((metadata.field_name.clone(), error.to_string()));
     };
     let module = Module::new("test").field("Query.field", |_, _| async { Err(failure("broken")) });
@@ -217,8 +217,8 @@ async fn the_error_reporter_hears_of_failed_resolvers() {
 /// The client used to get no response at all, also if a mutation of the same request had already run.
 #[tokio::test]
 async fn a_panic_while_an_error_is_handled_only_concerns_its_field() {
-    let reporter = |_: &Throwable, _: &str, _: &Metadata| panic!("secret of the reporter");
-    let builder = |_: &Throwable, _: &Metadata| -> Option<Vec<_>> { panic!("secret of the builder") };
+    let reporter = |_: &Error, _: &str, _: &Metadata| panic!("secret of the reporter");
+    let builder = |_: &Error, _: &Metadata| -> Option<Vec<_>> { panic!("secret of the builder") };
     let service = || {
         let module = Module::new("test").field("Query.good", |_, _| async { Ok(json!("fine").into()) });
         let module = module.field("Query.bad", |_, _| async { Err(failure("no luck")) });
@@ -240,7 +240,7 @@ async fn a_panic_while_an_error_is_handled_only_concerns_its_field() {
 #[tokio::test]
 async fn the_error_builder_decides_how_failures_look() {
     let module = Module::new("test").field("Query.field", |_, _| async { Err(failure("secret")) });
-    let builder = |error: &Throwable, metadata: &Metadata| {
+    let builder = |error: &Error, metadata: &Metadata| {
         let is_expected = error.to_string().contains("secret");
         is_expected.then(|| vec![ErrorBuilder::from_metadata(metadata).message("Sorry").extension("code", 7).build()])
     };

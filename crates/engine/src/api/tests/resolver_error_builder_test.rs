@@ -33,7 +33,7 @@ fn works_with_the_error_builder() {
     let builder = |throwable: &Error, metadata: &Metadata| {
         let error = ErrorBuilder::from_metadata(metadata)
             .message(format!("Error: {}", throwable))
-            .extension("exceptionClass", throwable.class_name());
+            .extension("exceptionClass", throwable.type_name());
         Some(vec![error.build()])
     };
     let metadata = Metadata {
