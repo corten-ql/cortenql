@@ -31,8 +31,7 @@ use crate::runtime::query_plan::cached::{
     CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
 };
 use crate::runtime::query_plan::factory::{
-    build_document_plan, build_top_level_required_plan, DefaultQueryPlanFactory, DocumentKey, Parameters,
-    QueryPlanFactory,
+    build_document_plan, build_top_level_required_plan, DocumentKey, Parameters,
 };
 use crate::runtime::query_plan::{
     flatten_index, Field, FragmentSpread, InlineFragment, QueryPlan, QueryPlanIndex, Selection, SelectionSet,
@@ -131,12 +130,15 @@ impl Fixture {
         Parameters { query: query.into(), ..self.parameters.clone() }
     }
     /// Uses the query as the key of the cache.
-    fn build(&self, factory: &dyn QueryPlanFactory, query: &str) -> Arc<QueryPlan> {
+    fn build(&self, factory: &CachedQueryPlanFactory, query: &str) -> Arc<QueryPlan> {
         let attribution = Some(ExecutionAttribution::default());
         factory.build(&self.with(query), &document(query), None, attribution).unwrap()
     }
+    /// A plan that is not in a cache.
     fn plan(&self, query: &str) -> Arc<QueryPlan> {
-        self.build(&DefaultQueryPlanFactory, query)
+        let (parameters, document) = (self.with(query), document(query));
+        let (key, attribution) = (DocumentKey::first_of(&document).unwrap(), Some(ExecutionAttribution::default()));
+        build_document_plan(&parameters, &document, &key, attribution, &Arc::default()).unwrap()
     }
     /// The same with and without a cache.
     fn describe(&self, query: &str) -> String {
@@ -344,7 +346,7 @@ fn invalid_documents() {
     let fixture = Fixture::new("type Query { x: Int }", MockRegistry::default());
     let build = |query: &str, key| {
         let parameters = fixture.with(query);
-        failure::<InternalError>(DefaultQueryPlanFactory.build(&parameters, &document(query), key, None))
+        failure::<InternalError>(CachedQueryPlanFactory::default().build(&parameters, &document(query), key, None))
     };
     let operation = |name: &str| Some(DocumentKey::Operation(Some(name.into())));
     for (query, key, message) in [
@@ -359,7 +361,7 @@ fn invalid_documents() {
         assert_eq!(message, build(query, key).downcast_ref::<InternalError>().unwrap().detail());
     }
     let query = "query A { x } query B { b: x }";
-    let plan = DefaultQueryPlanFactory.build(&fixture.with(query), &document(query), operation("B"), None);
+    let plan = CachedQueryPlanFactory::default().build(&fixture.with(query), &document(query), operation("B"), None);
     assert_eq!("Query{b}", describe(&plan.unwrap(), &fixture.parameters.schema));
 }
 

@@ -1,6 +1,6 @@
 //! Keeps query plans for the next request.
 //!
-//! [`CachedQueryPlanFactory`] is the `QueryPlanFactory` that an engine normally uses. Plans of
+//! The engines of a service get their plans from one [`CachedQueryPlanFactory`]. Plans of
 //! documents and subqueries are cached by their text, the definition they are for and the schema,
 //! up to a maximum of memory. Plans of required selection sets are kept without a limit and are
 //! shared by all plans of the factory. [`QueryPlanFactoryStats`] counts hits, misses and
@@ -19,11 +19,10 @@ use metrics::{Key, Label, Level, Metadata, Recorder};
 use moka::notification::RemovalCause;
 use moka::sync::Cache;
 
-use super::factory::{
-    build_document_plan, build_selections_plan, DocumentKey, Parameters, QueryPlanFactory, RequiredPlans,
-};
+use super::factory::{build_document_plan, build_selections_plan, DocumentKey, Parameters, RequiredPlans};
 use super::QueryPlan;
 use crate::api::engine_schema::EngineSchema;
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::runtime::cache_weight::{plan_weight, text_key, Weighed};
 
@@ -36,6 +35,9 @@ pub type MeterRegistry = Arc<dyn Recorder + Send + Sync>;
 /// Builds each plan once and keeps the ones that are used most.
 ///
 /// If several requests need the same new plan, one builds it while the others wait.
+///
+/// It is for engines with the same required selection sets, since those are not part of what
+/// identifies a plan.
 pub struct CachedQueryPlanFactory {
     /// The plans of documents and subqueries. The least used ones are evicted when it is full.
     cache: Cache<CacheKey, Weighed<Arc<QueryPlan>>>,
@@ -121,10 +123,14 @@ impl CachedQueryPlanFactory {
         }
         plan.map(|weighed| weighed.value).map_err(|error: Arc<Error>| (*error).clone())
     }
-}
 
-impl QueryPlanFactory for CachedQueryPlanFactory {
-    fn build(
+    /// The plan for one definition of the document, by default the first operation, or the first
+    /// fragment if there is none.
+    /// The text in the parameters must be that of the document, since it identifies a cached plan.
+    ///
+    /// Fails if the definition is not in the document, if the schema has no root type for the
+    /// operation, or if a type, field or fragment in the selections does not exist.
+    pub fn build(
         &self,
         parameters: &Parameters,
         document: &Document,
@@ -141,7 +147,28 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         self.get_or_build(CacheKey::new(&parameters.query, &document_key, parameters), weigh, build)
     }
 
-    fn build_from_parsed_selections(
+    /// The plan for the selections that a resolver was given or made, with `fragments` for the
+    /// spreads in them. If `@skip` or `@include` leaves out everything, the plan gives an empty object.
+    pub fn build_from_selections(
+        &self,
+        parameters: &Parameters,
+        selections: &dyn EngineSelectionSet,
+        attribution: Option<ExecutionAttribution>,
+        fragments: &FragmentDefinitions,
+    ) -> Result<Arc<QueryPlan>, Error> {
+        let parsed = ParsedSelections {
+            type_name: selections.type_name().to_owned(),
+            selections: selections.to_executable_selection_set()?,
+            fragments: fragments.clone(),
+        };
+        self.build_from_parsed_selections(parameters, &parsed, attribution)
+    }
+
+    /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
+    /// resolver. The plan gets this attribution, not that of the parameters.
+    ///
+    /// Fails if the type is not an object, interface or union type of the schema.
+    pub fn build_from_parsed_selections(
         &self,
         parameters: &Parameters,
         selections: &ParsedSelections,

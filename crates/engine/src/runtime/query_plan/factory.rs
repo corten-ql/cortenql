@@ -1,16 +1,14 @@
 //! Builds query plans from syntax.
 //!
-//! [`QueryPlanFactory`] is what the rest of the engine calls. [`DefaultQueryPlanFactory`] builds a
-//! new plan for every call, and `CachedQueryPlanFactory` in `cached` keeps plans. Both use the
-//! functions of this module.
+//! The rest of the engine calls `CachedQueryPlanFactory` in `cached`, which keeps plans. It builds
+//! them with the functions of this module.
 //!
 //! `QueryPlanBuilder` walks the selections of one document, subquery or required selection set
 //! and produces the `QueryPlan`. For each field it asks the `RequiredSelectionSetRegistry` what
 //! the resolver and the checkers of the field require, and builds a plan for each of those
 //! required selection sets in the same way. Those plans go into the index of the plan that needs
-//! them. `RequiredPlans` keeps them, so that each is built once for a document, or once for an
-//! engine with the cached factory, and it stops required selection sets that depend on
-//! themselves from being built forever.
+//! them. `RequiredPlans` keeps them, so that each is built once for an engine, and it stops required
+//! selection sets that depend on themselves from being built forever.
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -32,7 +30,6 @@ use super::{
 };
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::VariablesResolver;
@@ -75,7 +72,7 @@ pub enum DocumentKey {
 impl DocumentKey {
     /// The first operation, or the first fragment if there is none. Fails if the document has
     /// neither.
-    pub(super) fn first_of(document: &Document) -> Result<Self, Error> {
+    pub(crate) fn first_of(document: &Document) -> Result<Self, Error> {
         let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
         if let Some(operation) = operations.next() {
             return Ok(Self::Operation(operation.name.as_ref().map(Name::to_string)));
@@ -84,77 +81,6 @@ impl DocumentKey {
             Some(fragment) => Ok(Self::Fragment(fragment.name.to_string())),
             None => Err(internal_error("document contains no fragment or operation definitions")),
         }
-    }
-}
-
-/// A factory belongs to one engine. Other engines have other required selection sets.
-///
-/// Building a plan does not wait for anything, so unlike upstream this is not asynchronous.
-pub trait QueryPlanFactory: Send + Sync {
-    /// The plan for one definition of the document, by default the first operation, or the first
-    /// fragment if there is none.
-    /// The text in the parameters must be that of the document, since it identifies a cached plan.
-    ///
-    /// Fails if the definition is not in the document, if the schema has no root type for the
-    /// operation, or if a type, field or fragment in the selections does not exist.
-    fn build(
-        &self,
-        parameters: &Parameters,
-        document: &Document,
-        document_key: Option<DocumentKey>,
-        attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Error>;
-
-    /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
-    /// resolver. The plan gets this attribution, not that of the parameters.
-    ///
-    /// Fails if the type is not an object, interface or union type of the schema.
-    fn build_from_parsed_selections(
-        &self,
-        parameters: &Parameters,
-        selections: &ParsedSelections,
-        attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Error>;
-
-    /// The plan for the selections that a resolver was given or made, with `fragments` for the
-    /// spreads in them. If `@skip` or `@include` leaves out everything, the plan gives an empty object.
-    fn build_from_selections(
-        &self,
-        parameters: &Parameters,
-        selections: &dyn EngineSelectionSet,
-        attribution: Option<ExecutionAttribution>,
-        fragments: &FragmentDefinitions,
-    ) -> Result<Arc<QueryPlan>, Error> {
-        let parsed = ParsedSelections {
-            type_name: selections.type_name().to_owned(),
-            selections: selections.to_executable_selection_set()?,
-            fragments: fragments.clone(),
-        };
-        self.build_from_parsed_selections(parameters, &parsed, attribution)
-    }
-}
-
-/// Builds a new plan every time.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DefaultQueryPlanFactory;
-impl QueryPlanFactory for DefaultQueryPlanFactory {
-    fn build(
-        &self,
-        parameters: &Parameters,
-        document: &Document,
-        document_key: Option<DocumentKey>,
-        attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Error> {
-        let key = document_key.map_or_else(|| DocumentKey::first_of(document), Ok)?;
-        build_document_plan(parameters, document, &key, attribution, &Arc::default())
-    }
-    fn build_from_parsed_selections(
-        &self,
-        parameters: &Parameters,
-        selections: &ParsedSelections,
-        attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Error> {
-        build_selections_plan(parameters, selections, attribution, &Arc::default())
     }
 }
 

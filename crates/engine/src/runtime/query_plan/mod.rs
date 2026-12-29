@@ -15,7 +15,7 @@
 //!   selection set;
 //! - the variables that the selections use, and the resolvers that produce their values.
 //!
-//! Data flow: `factory` turns syntax into plans (`QueryPlanFactory`), `cached` keeps the plans
+//! Data flow: `factory` turns syntax into plans, `cached` keeps the plans
 //! of documents for later requests, and `runtime::execution` walks a plan: field collection
 //! solves the constraints with the variables and the concrete type, and field resolution starts
 //! the child plans of a field before its resolver.

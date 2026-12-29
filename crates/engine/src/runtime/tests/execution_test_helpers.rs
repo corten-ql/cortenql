@@ -6,12 +6,10 @@ use std::time::Duration;
 use apollo_compiler::ast::Document;
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::error::Error;
-use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::SetOnce;
 
-use super::mock_registry::MockRegistry;
 use super::{map, plain_schema};
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
@@ -22,7 +20,6 @@ use crate::api::engine_schema::FullSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
-use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
@@ -37,8 +34,6 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::probe::{Probe, Step};
 use crate::runtime::execution::{execute, OperationRequest};
 use crate::runtime::instrumentation::NoInstrumentation;
-use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
-use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
@@ -82,8 +77,6 @@ pub struct Setup {
     /// Every field has a result, so that tests of the usual way can have simple fields.
     pub probe: Probe,
     pub registry: DispatcherRegistry,
-    /// Replaces the required selections of the registry.
-    pub required: Option<Arc<MockRegistry>>,
     pub variables: JsonValue,
     pub operation_name: Option<String>,
     pub root: JsonValue,
@@ -100,7 +93,6 @@ impl Setup {
             sdl: sdl.into(),
             probe: Probe { every_field_has_a_result: true, ..Default::default() },
             registry: DispatcherRegistry::default(),
-            required: None,
             variables: json!({}),
             operation_name: None,
             root: json!({}),
@@ -129,10 +121,6 @@ impl Setup {
     }
     pub fn fetch_value(self, coordinate: &str, json: JsonValue) -> Self {
         self.fetch(coordinate, move |_| value(json.clone()))
-    }
-    pub fn required(mut self, required: MockRegistry) -> Self {
-        self.required = Some(Arc::new(required));
-        self
     }
     pub fn field_checker(mut self, coordinate: &str, checker: TestChecker) -> Self {
         let checker = Arc::new(CheckerDispatcher::new(Arc::new(checker)));
@@ -208,7 +196,7 @@ impl Setup {
             operation_name: self.operation_name.clone(),
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
-            plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
+            plan_factory: Arc::default(),
             exception_handler: self.exception_handler.clone(),
         };
         let result = tokio::time::timeout(Duration::from_secs(10), execute(operation)).await;
@@ -428,42 +416,6 @@ impl NodeResolverExecutor for TestNodeResolver {
     ) -> BoxFuture<'a, Outcome<NodeResults>> {
         let values = (self.resolve)(selectors);
         futures_util::future::ready(Ok(selectors.iter().cloned().zip(values).collect())).boxed()
-    }
-}
-
-/// Uses other required selections than the dispatchers have.
-struct TestPlanFactory(Option<Arc<MockRegistry>>);
-impl TestPlanFactory {
-    fn parameters(&self, parameters: &Parameters) -> Parameters {
-        let registry = match &self.0 {
-            Some(required) => required.clone(),
-            None => parameters.registry.clone(),
-        };
-        Parameters {
-            dispatcher_registry: parameters.dispatcher_registry.clone(),
-            ..Parameters::new(&parameters.query, parameters.schema.clone(), registry)
-        }
-    }
-}
-impl QueryPlanFactory for TestPlanFactory {
-    fn build(
-        &self,
-        parameters: &Parameters,
-        document: &Document,
-        document_key: Option<DocumentKey>,
-        attribution: Option<ExecutionAttribution>,
-    ) -> Outcome<Arc<QueryPlan>> {
-        let parameters = self.parameters(parameters);
-        DefaultQueryPlanFactory.build(&parameters, document, document_key, attribution)
-    }
-    fn build_from_parsed_selections(
-        &self,
-        parameters: &Parameters,
-        selections: &ParsedSelections,
-        attribution: Option<ExecutionAttribution>,
-    ) -> Outcome<Arc<QueryPlan>> {
-        let parameters = self.parameters(parameters);
-        DefaultQueryPlanFactory.build_from_parsed_selections(&parameters, selections, attribution)
     }
 }
 

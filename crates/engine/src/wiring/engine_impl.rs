@@ -39,7 +39,8 @@ use crate::runtime::instrumentation::tagged_metric::TaggedMetricInstrumentation;
 use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
-use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
+use crate::runtime::query_plan::cached::CachedQueryPlanFactory;
+use crate::runtime::query_plan::factory::Parameters;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::{create_selections, create_selections_from_text};
 use crate::runtime::value::Value;
@@ -67,7 +68,7 @@ struct Shared {
     /// The schema that operations are executed against.
     full_schema: FullSchema,
     /// Builds query plans, and may cache them.
-    query_plan_factory: Arc<dyn QueryPlanFactory>,
+    query_plan_factory: Arc<CachedQueryPlanFactory>,
     /// The configured instrumentation, and in it the one for metrics if there is a meter registry.
     instrumentation: Arc<dyn Instrumentation>,
 }
@@ -95,7 +96,7 @@ impl EngineImpl {
         dispatcher_registry: Arc<DispatcherRegistry>,
         schema: EngineSchema,
         full_schema: FullSchema,
-        query_plan_factory: Arc<dyn QueryPlanFactory>,
+        query_plan_factory: Arc<CachedQueryPlanFactory>,
     ) -> Self {
         let metrics = config.meter_registry.clone().map(|meter_registry| {
             let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(meter_registry));

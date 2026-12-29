@@ -6,8 +6,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value as JsonValue};
 
-use super::execution_test_helpers::{data, error, errors, value, Setup, Signal, TestChecker};
-use super::mock_registry::MockRegistry;
+use super::execution_test_helpers::{data, error, errors, value, Setup, Signal, TestChecker, TestResolver};
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
@@ -510,7 +509,11 @@ async fn the_end_of_a_request_stops_child_plans_that_still_run() {
                 std::future::pending().await
             }))
         })
-        .required(MockRegistry::default().field_resolver("Query.mainField", "hangingField", vec![]));
+        // Only for what it requires. The fetcher above runs in its place.
+        .resolver(
+            "Query.mainField",
+            TestResolver::new(|_, _| async { unreachable!() }).on_object("Query", "hangingField"),
+        );
     assert_eq!(json!({"mainField": "main"}), setup.data("{ mainField }").await);
     assert!(was_stopped.load(Ordering::SeqCst));
 }

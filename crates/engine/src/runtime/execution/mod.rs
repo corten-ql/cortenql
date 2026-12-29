@@ -88,7 +88,8 @@ use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery};
 use crate::runtime::instrumentation::OperationCall;
-use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
+use crate::runtime::query_plan::cached::CachedQueryPlanFactory;
+use crate::runtime::query_plan::factory::{DocumentKey, Parameters};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 use crate::runtime::value::{Outcome, Value};
@@ -108,7 +109,7 @@ pub struct OperationRequest {
     /// What the fields of the root type are read from if they have no resolver.
     pub root: EngineValue,
     /// Builds the plan of the operation.
-    pub plan_factory: Arc<dyn QueryPlanFactory>,
+    pub plan_factory: Arc<CachedQueryPlanFactory>,
     /// Turns the failures of data fetchers into errors of the response.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
 }
