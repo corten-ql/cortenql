@@ -148,7 +148,7 @@ impl Error {
 
     /// An error with only a message, which clients read.
     pub fn message(message: impl Into<String>) -> Self {
-        Self::for_clients(MessageException(message.into()))
+        Self::for_clients(MessageError(message.into()))
     }
 
     /// An error of the framework with a kind and a cause.
@@ -311,18 +311,18 @@ macro_rules! errors_for_clients {
 
 /// A plain error with a message and no classification. Created by [`Error::message`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MessageException(pub String);
-impl fmt::Display for MessageException {
+pub struct MessageError(pub String);
+impl fmt::Display for MessageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
-impl StdError for MessageException {}
+impl StdError for MessageError {}
 
 /// A panic in module code, caught by the wrappers for module calls. Holds the message of the panic.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PanicException(pub String);
-impl PanicException {
+pub struct PanicError(pub String);
+impl PanicError {
     /// Turns the payload of a caught panic into an error. A payload that is not a string gets a fixed message.
     pub fn from_payload(payload: Box<dyn Any + Send>) -> Error {
         let message = payload
@@ -330,37 +330,37 @@ impl PanicException {
             .map(|s| (*s).to_owned())
             .or_else(|| payload.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "panic with a non-string payload".to_owned());
-        Error::new(PanicException(message))
+        Error::new(PanicError(message))
     }
 }
-impl fmt::Display for PanicException {
+impl fmt::Display for PanicError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
-impl StdError for PanicException {}
+impl StdError for PanicError {}
 
 /// The work was cancelled. The wrappers keep it apart from failures where cancellation must stay visible.
 #[derive(Debug, Clone)]
-pub struct CancellationException {
+pub struct CancellationError {
     /// Why the work was cancelled.
     pub message: String,
     /// The failure that led to the cancellation, if there is one.
     pub cause: Option<Error>,
 }
-impl CancellationException {
+impl CancellationError {
     /// A cancellation with a message and no cause.
     pub fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), cause: None }
     }
 }
-impl fmt::Display for CancellationException {
+impl fmt::Display for CancellationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl From<CancellationException> for Error {
-    fn from(error: CancellationException) -> Self {
+impl From<CancellationError> for Error {
+    fn from(error: CancellationError) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Cancelled, error, cause)
     }
@@ -395,7 +395,7 @@ jvm_exception! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::exceptions::UsageException;
+    use crate::types::UsageError;
 
     #[test]
     fn any_error_becomes_one() {
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!("invalid digit found in string", error.to_string());
         assert_eq!("ParseIntError: invalid digit found in string", format!("{error:?}"));
 
-        let usage: Error = UsageException::new("misuse", Some(error.clone())).into();
+        let usage: Error = UsageError::new("misuse", Some(error.clone())).into();
         assert_eq!(Kind::Usage, usage.kind());
         assert!(usage.cause().unwrap().same(&error));
     }
@@ -420,15 +420,15 @@ mod tests {
         assert_eq!(("sold out", false), (&*own.client_message().to_string(), own.has_hidden_message()));
 
         // The framework adds a message of its own. The log still has the reason.
-        let usage: Error = UsageException::new("misuse", Some(secret())).into();
+        let usage: Error = UsageError::new("misuse", Some(secret())).into();
         assert_eq!(("misuse", true), (&*usage.client_message().to_string(), usage.has_hidden_message()));
         assert!(format!("{usage:?}").contains("secret"));
     }
 
     #[test]
     fn it_becomes_any_error_with_its_sources() {
-        let io = std::io::Error::other(MessageException("disk".into()));
-        let top: Error = UsageException::new("misuse", Some(io.into())).into();
+        let io = std::io::Error::other(MessageError("disk".into()));
+        let top: Error = UsageError::new("misuse", Some(io.into())).into();
         let main = || -> Result<(), Box<dyn StdError>> { Err(top)? };
         let error = main().unwrap_err();
         let chain = std::iter::successors(Some(&*error), |error| (*error).source());
