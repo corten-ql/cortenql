@@ -160,7 +160,7 @@ function show() {
   for (const box of Object.values(boxes)) { box.classList.remove("now"); box.lastChild.textContent = "\u00a0"; }
   // The last function of each box.
   for (const [number] of steps.slice(0, at + 1)) boxes[data.functions[number].box].lastChild.textContent = data.functions[number].name.split("::").pop();
-  const [number, lines] = steps[at], code = data.functions[number];
+  const [number, lines, , callers] = steps[at], code = data.functions[number];
   boxes[code.box].classList.add("now");
   if (innerWidth < 1000) $("boxes").scrollLeft = boxes[code.box].offsetLeft - innerWidth / 3;
   $("where").textContent = isEnd ? "This is the end." : `Step ${at + 1} of ${steps.length}, line ${line + 1} of ${lines.length}`;
@@ -171,9 +171,9 @@ function show() {
   $("place").title = code.file;
   $("place").href = `https://github.com/corten-ql/cortenql/blob/${data.commit}/${code.file}#L${lines[line]}`;
 
-  const other = ([one]) => one !== number;
-  side($("from"), "Before", steps.slice(0, at).findLast(other)?.[0], "The request starts here.");
-  side($("to"), "Then", steps.slice(at + 1).find(other)?.[0], "This is the end.");
+  const next = steps.slice(at + 1).find(([other]) => other !== number)?.[0];
+  side($("from"), "Called by", callers[0], "The request starts here.");
+  side($("to"), callers.includes(next) ? "Then back to" : "Then", next, "This is the end.");
   showCode(code, lines, number);
   showData(code.text[lines[line] - code.start]);
   if (isEnd && request.answer.length) $("values").prepend(element("div", "more", "The answer"), element("pre", "", request.answer.map(part => JSON.stringify(part, null, 2)).join("\n\n")));

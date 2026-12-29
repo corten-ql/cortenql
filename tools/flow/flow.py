@@ -91,6 +91,13 @@ def functions(file):
     return at
 
 
+def function_at(file, line, sources):
+    """Return the function that a line belongs to, if any."""
+    if file not in sources:
+        sources[file] = (ROOT / file).read_text().split("\n"), functions(file)
+    return sources[file][1][line]
+
+
 def steps(trace, sources):
     """Turn the lines that ran into steps [function, lines]. Each line is there once, when it runs first.
 
@@ -101,12 +108,10 @@ def steps(trace, sources):
         line = int(line)
         if file.startswith(LEFT_OUT) or place in addresses:
             continue
-        if file not in sources:
-            sources[file] = (ROOT / file).read_text().split("\n"), functions(file)
-        text, at = sources[file]
-        function = at[line]
+        function = function_at(file, line, sources)
         if function is None:
             continue
+        text = sources[file][0]
         # Whether a map compares two keys depends on chance.
         if function.name.endswith(("::eq", "::hash")):
             continue
@@ -136,9 +141,11 @@ def record(sources):
         played, addresses = steps(map(str.split, lines.read_text().splitlines()), sources)
         if not played:
             sys.exit(f"{name}: no line of CortenQL was recorded")
-        lines.write_text("".join(f"{place} {address}\n" for place, address in addresses.items()))
+        # The callers are only needed where a step begins.
+        begins = {f"{function.file}:{ran[0]}" for function, ran in played}
+        lines.write_text("".join(f"{place} {address} {int(place in begins)}\n" for place, address in addresses.items()))
         values = lines.with_suffix(".json")
-        command = ["rust-gdb", "-batch", "-ex", f"py LINES, OUT = {str(lines)!r}, {str(values)!r}", "-x", HERE / "values.py"]
+        command = ["rust-gdb", "-batch", "-ex", f"py ROOT, LINES, OUT = {str(ROOT) + os.sep!r}, {str(lines)!r}, {str(values)!r}", "-x", HERE / "values.py"]
         subprocess.run([*command, "--args", programs / "app", name], check=True, stdout=subprocess.DEVNULL, timeout=300)
         # Paths of this computer mean nothing to a reader.
         seen = json.loads(values.read_text().replace(f"{ROOT}/", ""))
@@ -150,10 +157,21 @@ def record(sources):
 
 def variables(function, lines, values):
     """Return the variables that each line sees. The first line of a function gets the arguments from the next one."""
-    seen = [values[f"{function.file}:{line}"] for line in lines]
+    seen = [values[f"{function.file}:{line}"][0] for line in lines]
     if lines[0] == function.first and len(lines) > 1:
         seen[0] = seen[1]
     return seen
+
+
+def waiting(function, places, sources):
+    """Return the functions that wait for this one, the nearest first. A closure belongs to the function around it."""
+    found = []
+    for place in places:
+        file, line = place.rsplit(":", 1)
+        caller = function_at(file, int(line), sources)
+        if caller and caller is not function and caller not in found and not file.startswith(LEFT_OUT):
+            found.append(caller)
+    return found
 
 
 def number_of(seen, texts, sets):
@@ -215,21 +233,27 @@ def main():
     sources, numbers, shown, requests, flow = {}, {}, [], [], {}
     # Many lines see the same variables, so each text and each set of variables is there once.
     texts, sets = {}, {}
+
+    def show(function):
+        """Return the number of a function on the page."""
+        if function not in numbers:
+            numbers[function] = len(shown)
+            start, text = code_of(function, sources[function.file][0])
+            box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
+            shown.append({"file": function.file, "name": function.name, "first": function.first,
+                          "last": function.last, "start": start,
+                          "doc": function.doc, "typeDoc": function.type_doc, "box": box,
+                          "text": text})
+        return numbers[function]
+
     for name, title, query, answer, played, values in record(sources):
         ran, shown_steps = flow.setdefault(name, {}), []
         for function, lines in played:
-            if function not in numbers:
-                numbers[function] = len(shown)
-                start, text = code_of(function, sources[function.file][0])
-                box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
-                shown.append({"file": function.file, "name": function.name, "first": function.first,
-                              "last": function.last, "start": start,
-                              "doc": function.doc, "typeDoc": function.type_doc, "box": box,
-                              "text": text})
             text = sources[function.file][0]
             ran.setdefault(function.key, []).extend(text[line - 1].strip() for line in lines)
             seen = [number_of(seen, texts, sets) for seen in variables(function, lines, values)]
-            shown_steps.append([numbers[function], lines, seen])
+            callers = waiting(function, values[f"{function.file}:{lines[0]}"][1], sources)
+            shown_steps.append([show(function), lines, seen, [show(caller) for caller in callers]])
         requests.append({"name": name, "title": title, "query": query, "answer": answer, "steps": shown_steps})
 
     changes = compare(flow, json.loads(before.read_text())) if before and before.exists() else None
