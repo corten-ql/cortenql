@@ -91,6 +91,13 @@ def functions(file):
     return at
 
 
+def function_at(file, line, sources):
+    """Return the function that a line belongs to, if any."""
+    if file not in sources:
+        sources[file] = (ROOT / file).read_text().split("\n"), functions(file)
+    return sources[file][1][line]
+
+
 def steps(trace, sources):
     """Turn the lines that ran into steps [function, lines]. Each line is there once, when it runs first.
 
@@ -101,12 +108,10 @@ def steps(trace, sources):
         line = int(line)
         if file.startswith(LEFT_OUT) or place in addresses:
             continue
-        if file not in sources:
-            sources[file] = (ROOT / file).read_text().split("\n"), functions(file)
-        text, at = sources[file]
-        function = at[line]
+        function = function_at(file, line, sources)
         if function is None:
             continue
+        text = sources[file][0]
         # Whether a map compares two keys depends on chance.
         if function.name.endswith(("::eq", "::hash")):
             continue
@@ -215,21 +220,26 @@ def main():
     sources, numbers, shown, requests, flow = {}, {}, [], [], {}
     # Many lines see the same variables, so each text and each set of variables is there once.
     texts, sets = {}, {}
+
+    def show(function):
+        """Return the number of a function on the page."""
+        if function not in numbers:
+            numbers[function] = len(shown)
+            start, text = code_of(function, sources[function.file][0])
+            box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
+            shown.append({"file": function.file, "name": function.name, "first": function.first,
+                          "last": function.last, "start": start,
+                          "doc": function.doc, "typeDoc": function.type_doc, "box": box,
+                          "text": text})
+        return numbers[function]
+
     for name, title, query, answer, played, values in record(sources):
         ran, shown_steps = flow.setdefault(name, {}), []
         for function, lines in played:
-            if function not in numbers:
-                numbers[function] = len(shown)
-                start, text = code_of(function, sources[function.file][0])
-                box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
-                shown.append({"file": function.file, "name": function.name, "first": function.first,
-                              "last": function.last, "start": start,
-                              "doc": function.doc, "typeDoc": function.type_doc, "box": box,
-                              "text": text})
             text = sources[function.file][0]
             ran.setdefault(function.key, []).extend(text[line - 1].strip() for line in lines)
             seen = [number_of(seen, texts, sets) for seen in variables(function, lines, values)]
-            shown_steps.append([numbers[function], lines, seen])
+            shown_steps.append([show(function), lines, seen])
         requests.append({"name": name, "title": title, "query": query, "answer": answer, "steps": shown_steps})
 
     changes = compare(flow, json.loads(before.read_text())) if before and before.exists() else None
