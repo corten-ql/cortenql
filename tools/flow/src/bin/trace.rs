@@ -16,7 +16,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let program = std::fs::read(&command[0])?;
     let places = tracer::Places::read(&program, root)?;
     let hits = tracer::run(command, &places)?;
-    let lines: String = hits.iter().map(|(file, line)| format!("{}:{line}\n", places.files[*file])).collect();
+    let lines: String = hits
+        .iter()
+        .map(|address| (address, places.lines[address]))
+        .map(|(address, (file, line))| format!("{}:{line} {address}\n", places.files[file]))
+        .collect();
     std::fs::write(out, lines)?;
     Ok(())
 }
@@ -42,7 +46,7 @@ mod tracer {
     /// Where the lines are in a program.
     pub struct Places {
         pub files: Vec<String>,
-        lines: HashMap<u64, Line>,
+        pub lines: HashMap<u64, Line>,
         begin: u64,
         end: u64,
         /// Whether the addresses are relative to where the program is loaded.
@@ -104,7 +108,7 @@ mod tracer {
     }
 
     /// Runs the command, and gives the lines in the order in which they ran.
-    pub fn run(command: &[String], places: &Places) -> Result<Vec<Line>, Box<dyn Error>> {
+    pub fn run(command: &[String], places: &Places) -> Result<Vec<u64>, Box<dyn Error>> {
         let arguments =
             command.iter().map(|argument| CString::new(argument.as_str())).collect::<Result<Vec<_>, _>>()?;
         let mut pointers: Vec<_> = arguments.iter().map(|argument| argument.as_ptr()).collect();
@@ -168,7 +172,7 @@ mod tracer {
                     memory.write_all_at(&[*byte], *address)?;
                 }
             } else {
-                hits.push(places.lines[&(address - start)]);
+                hits.push(address - start);
                 // Runs the instruction that was there, and sets the breakpoint again.
                 memory.write_all_at(&[replaced[&address]], address)?;
                 unsafe { libc::ptrace(libc::PTRACE_SINGLESTEP, thread, 0, 0) };

@@ -92,12 +92,14 @@ def functions(file):
 
 
 def steps(trace, sources):
-    """Turn the lines that ran into steps [function, lines]. Each line is there once, when it runs first."""
-    entered, seen, found = set(), set(), []
-    for place in trace:
+    """Turn the lines that ran into steps [function, lines]. Each line is there once, when it runs first.
+
+    Also return the address of each line."""
+    entered, addresses, found = set(), {}, []
+    for place, address in trace:
         file, line = place.rsplit(":", 1)
         line = int(line)
-        if file.startswith(LEFT_OUT) or place in seen:
+        if file.startswith(LEFT_OUT) or place in addresses:
             continue
         if file not in sources:
             sources[file] = (ROOT / file).read_text().split("\n"), functions(file)
@@ -113,11 +115,11 @@ def steps(trace, sources):
             entered.add(function)
         if function not in entered or not re.search(r"\w", text[line - 1]):
             continue
-        seen.add(place)
+        addresses[place] = address
         if not found or found[-1][0] is not function:
             found.append([function, []])
         found[-1][1].append(line)
-    return found
+    return found, addresses
 
 
 def record():
@@ -131,7 +133,7 @@ def record():
         name, title, query = request
         lines = OUT / f"{name}.txt"
         answer = subprocess.check_output([programs / "trace", ROOT, lines, programs / "app", name], timeout=300)
-        return name, title, query, json.loads(answer or "[]"), lines.read_text().split()
+        return name, title, query, json.loads(answer or "[]"), [hit.split() for hit in lines.read_text().splitlines()]
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         return list(pool.map(run, json.loads(subprocess.check_output([programs / "app"]))))
@@ -189,7 +191,7 @@ def main():
 
     sources, numbers, shown, requests, flow = {}, {}, [], [], {}
     for name, title, query, answer, trace in record():
-        played = steps(trace, sources)
+        played, _ = steps(trace, sources)
         if not played:
             sys.exit(f"{name}: no line of CortenQL was recorded")
         ran = flow[name] = {}
