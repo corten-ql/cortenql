@@ -60,13 +60,27 @@ struct LazyArguments {
     values: OnceLock<Result<Arc<JsonMap>, Error>>,
 }
 
+/// A field that a plan selects on a type.
+#[derive(PartialEq, Eq, Hash)]
+struct SelectedField {
+    /// The address of the field. Its arguments keep it, so no other one can get the address.
+    field: usize,
+    type_name: Name,
+}
+/// A plan that requires something for a field with these arguments, by their addresses.
+#[derive(PartialEq, Eq, Hash)]
+struct RequiredFor {
+    plan: usize,
+    arguments: usize,
+}
+
 /// The arguments of the fields that a plan selects. All objects of a type share those of a field: a list can have
 /// thousands of objects, and a request can have megabytes of arguments.
 #[derive(Default)]
 pub struct SharedArguments {
-    fields: Mutex<HashMap<(usize, Name), Arc<LazyArguments>>>,
-    /// What the resolvers and access checks of these fields require, by the address of its plan and of the arguments.
-    required: Mutex<HashMap<(usize, usize), Arc<SharedVariables>>>,
+    fields: Mutex<HashMap<SelectedField, Arc<LazyArguments>>>,
+    /// What the resolvers and access checks of these fields require.
+    required: Mutex<HashMap<RequiredFor, Arc<SharedVariables>>>,
 }
 /// Variables of required selections that only depend on the arguments of the field, with what follows from them.
 pub struct SharedVariables {
@@ -88,7 +102,7 @@ impl SharedArguments {
         arguments: &Arc<JsonMap>,
         compute: impl FnOnce() -> Option<Outcome<JsonMap>>,
     ) -> Option<Arc<SharedVariables>> {
-        let key = (std::ptr::from_ref(plan).addr(), Arc::as_ptr(arguments).addr());
+        let key = RequiredFor { plan: std::ptr::from_ref(plan).addr(), arguments: Arc::as_ptr(arguments).addr() };
         let mut all = self.required.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = all.get(&key) {
             return Some(known.clone());
@@ -114,8 +128,7 @@ impl SharedArguments {
         type_name: &Name,
         new: impl FnOnce() -> LazyArguments,
     ) -> Arc<LazyArguments> {
-        // The arguments keep the selection, so no other one can get its address.
-        let key = (std::ptr::from_ref::<Field>(selected).addr(), type_name.clone());
+        let key = SelectedField { field: std::ptr::from_ref::<Field>(selected).addr(), type_name: type_name.clone() };
         let mut all = self.fields.lock().unwrap_or_else(PoisonError::into_inner);
         all.entry(key).or_insert_with(|| Arc::new(new())).clone()
     }

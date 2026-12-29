@@ -103,8 +103,8 @@ pub struct RequestCaches {
     references: Mutex<Vec<LazyEngineObjectData>>,
     /// What owns the references that are used now, see `LazyEngineObjectData::in_request`. Another one after a mutation.
     reference_owner: Mutex<Arc<()>>,
-    /// The references that others own, with the copies that are used now, by the address of the first.
-    copied_references: Mutex<HashMap<usize, (LazyEngineObjectData, LazyEngineObjectData)>>,
+    /// The references that others own, by their address.
+    copied_references: Mutex<HashMap<usize, CopiedReference>>,
     is_released: AtomicBool,
     /// See `RequestState::note_failure`.
     failure: Notify,
@@ -112,11 +112,25 @@ pub struct RequestCaches {
     node_callers: Mutex<HashMap<Name, Arc<Caller>>>,
 }
 
+/// A reference that others own, with the copy that this request uses.
+struct CopiedReference {
+    /// Kept so that no other reference can get its address.
+    _original: LazyEngineObjectData,
+    copy: LazyEngineObjectData,
+}
+
+/// A root field that references in an operation lead to.
+#[derive(PartialEq, Eq, Hash)]
+struct ReferencedRootField {
+    /// The address of the query result of the operation.
+    operation: usize,
+    path: Vec<String>,
+}
+
 /// What references to root fields require of the query type, see `RequestState::query_result_of_references`.
 #[derive(Default)]
 struct ReferenceResults {
-    /// By the address of the query result of the operation, and the path of the root field.
-    results: HashMap<(usize, Vec<String>), ObjectEngineResult>,
+    results: HashMap<ReferencedRootField, ObjectEngineResult>,
     /// The address of the query result of the operation, by that of each result.
     operations: HashMap<usize, usize>,
 }
@@ -182,7 +196,7 @@ impl RequestState {
             operations.insert(result.address(), operation);
             result
         };
-        results.entry((operation, path.to_vec())).or_insert_with(new).clone()
+        results.entry(ReferencedRootField { operation, path: path.to_vec() }).or_insert_with(new).clone()
     }
     /// Remembers a reference so that `release` can clear it. Must be called for every one that is resolved.
     ///
@@ -200,11 +214,8 @@ impl RequestState {
     /// The copy of the reference that this request uses. All places with the reference get the same one.
     pub fn copy_of(&self, reference: LazyEngineObjectData) -> LazyEngineObjectData {
         let mut copies = lock(&self.caches.copied_references);
-        let copy = || {
-            let copy = reference.copy().in_request(self);
-            (reference.clone(), copy)
-        };
-        copies.entry(reference.address()).or_insert_with(copy).1.clone()
+        let new = || CopiedReference { _original: reference.clone(), copy: reference.copy().in_request(self) };
+        copies.entry(reference.address()).or_insert_with(new).copy.clone()
     }
     /// Whether the request ended. What a reference is resolved to after that has to be cleared by the one who
     /// stores it.
