@@ -29,4 +29,5 @@ The limit uses the timers of Tokio. `#[tokio::main]` turns them on. If you build
 
 - **Limit your lists.** A query for the friends of friends of friends is small, and it multiplies the lengths of three lists. Give long lists a largest page, as in [Connections and pages](connections.md).
 - **Limit the size of a request** in the HTTP server. A query is rarely larger than 32 KB.
+- **Limit how many operations run at once.** With hundreds at the same time, each of them costs more processor time and finishes late. `src/server.rs` of a project from `cortenql new` runs 32, and the others wait for their turn. If your resolvers mostly wait for a slow service, raise `OPERATIONS_AT_ONCE`, because the processors have nothing to do meanwhile. If they only make fast database queries, a smaller number can be better. Measure it with your own queries.
 - **Decide who may ask.** Turning introspection off does not hide anything, since error messages name types and fields. Use [scopes](scopes.md) and [access checks](access-checks.md).
