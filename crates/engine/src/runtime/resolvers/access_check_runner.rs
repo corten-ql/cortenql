@@ -3,11 +3,13 @@
 //! A check is started when its field is resolved, and its result is stored next to the value of the field as a
 //! [`CheckValue`]. The selections that a checker requires are read from the object results without their own
 //! checks. Checks run in the request scope.
+use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::ExtendedType;
+use futures_util::future::join;
 
 use crate::api::checker_executor::CheckerType;
 use crate::api::checker_result::CheckerResult;
@@ -17,7 +19,7 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::JsonMap;
 use crate::runtime::execution::field_helpers::{internal_error, ResolvedVariables, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
-use crate::runtime::execution::field_resolver::launch_query_plan;
+use crate::runtime::execution::field_resolver::{launch_query_plan, raw_result};
 use crate::runtime::execution::object_engine_result::{LazyResolutionResult, ObjectEngineResult, SlotValue};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
 use crate::runtime::object_data::sync::Reader;
@@ -29,11 +31,6 @@ use crate::runtime::value::Value;
 
 /// The result of a check, or null if there is nothing to check.
 pub type CheckValue = Value<SlotValue>;
-
-/// Whether the value is the ready null that stands for "no checker applies".
-fn is_unchecked(check: &CheckValue) -> bool {
-    matches!(check, Value::Ready(SlotValue::Null))
-}
 
 /// Starts the check of the current field, with the arguments of the field.
 ///
@@ -52,20 +49,34 @@ pub fn field_check(
     execute(parameters, environment, checker, result, arguments, resolved, CheckerType::Field)
 }
 
-/// Starts the check of the type of `object`, which the current field or one of its items resolved to.
+/// Lets a check begin right away, also if nobody asks for its result yet.
 ///
-/// Returns a ready null if the type has no checker. Otherwise the child plans that the checker requires on this
+/// What is read for another check is not checked for that one, so its check waits until somebody else asks. Otherwise a
+/// check that reads its own type would never end.
+pub fn start_check(
+    parameters: &ExecutionParameters,
+    check: impl Future<Output = Outcome<SlotValue>> + Send + 'static,
+) -> CheckValue {
+    match parameters.plan.query_plan.is_for_checker {
+        true => Value::pending(check),
+        false => parameters.scope().start(check),
+    }
+}
+
+/// Checks the type of `object`, which the current field or one of its items resolved to.
+///
+/// Gives null if the type has no checker. Otherwise the child plans that the checker requires on this
 /// type are launched on `object` first, and the checker runs without arguments. The result does not
 /// count if the object turns out to be null. Then there is nothing to guard, and the checker may have failed for that.
-pub fn type_check(
+pub async fn type_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
     object: &ObjectEngineResult,
     field_result: &FieldResolutionResult,
-) -> Outcome<CheckValue> {
+) -> Outcome<SlotValue> {
     let object_type = object.object_type();
     let Some(checker) = parameters.request.dispatcher_registry.type_checker(&object_type.name) else {
-        return Ok(Value::Ready(SlotValue::Null));
+        return Ok(SlotValue::Null);
     };
     let plans = environment.field.field().plans_for_type_checkers(&object_type.name)?;
     let mut parameters = parameters.clone();
@@ -84,52 +95,44 @@ pub fn type_check(
         launch_query_plan(&parameters, plan, target, &resolved, &[])?;
     }
     let check = execute(&parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type)?;
-    object.resolution().then(|state| {
-        Ok(match state {
-            Ok(LazyResolutionResult::Null) => Value::Ready(SlotValue::Checker(CheckerResult::Success)),
-            _ => check,
-        })
-    })
+    match object.resolution().wait().await {
+        Ok(LazyResolutionResult::Null) => Ok(SlotValue::Checker(CheckerResult::Success)),
+        _ => check.wait().await,
+    }
 }
 
 /// Adds the check of the type that the field resolves to, and returns the combined check.
 ///
 /// Only fields of a named (non-list) type are handled: items of lists are checked on their own. `field_check` is
-/// returned unchanged if the type cannot have a checker, or the field failed or resolved to null. If both checks
-/// exist, their results are combined once both are ready, the type result first. Fails if the field result is neither
-/// an object nor null.
+/// returned unchanged if the type cannot have a checker, and it is the result if the field failed or resolved to null.
+/// `field_result` gives the slot with the value of the field. The check fails if that is neither an object nor null.
 pub fn combine_with_type_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
     field_check: CheckValue,
     field_type: &Type,
-    field_result: impl FnOnce() -> Outcome<Value<Arc<FieldResolutionResult>>>,
-) -> Outcome<CheckValue> {
+    field_result: impl FnOnce() -> Value<SlotValue>,
+) -> CheckValue {
     if !can_have_type_check(parameters, field_type) {
-        return Ok(field_check);
+        return field_check;
     }
-    let (parameters, environment) = (parameters.clone(), environment.clone());
-    let scope = parameters.scope().clone();
-    // What is read for another check is not checked for that one, so this waits until somebody else asks. Otherwise
-    // a check that reads its own type would never end.
-    let is_for_check = parameters.plan.query_plan.is_for_checker;
-    let field_result = field_result()?;
-    let field_result = if is_for_check { field_result.when_asked() } else { field_result };
-    let check = field_result.then(move |result| {
-        let Ok(result) = result else { return Ok(field_check) };
-        let object = match &result.engine_result {
-            EngineResult::Object(object) => object,
-            EngineResult::Null => return Ok(field_check),
+    let (parameters, environment, field_result) = (parameters.clone(), environment.clone(), field_result());
+    start_check(&parameters.clone(), async move {
+        let Ok(result) = field_result.wait().await.and_then(raw_result) else { return field_check.wait().await };
+        match &result.engine_result {
+            EngineResult::Object(object) => {
+                // Runs while the check of the field may still be running.
+                let type_check = type_check(&parameters, &environment, object, &result);
+                let (type_check, field_check) = join(type_check, field_check.wait()).await;
+                both_checks(field_check?, type_check?)
+            }
+            EngineResult::Null => field_check.wait().await,
             other => {
                 let message = format!("Expected engineResult to be instance of ObjectEngineResultImpl, got {other:?}");
-                return Err(internal_error(message));
+                Err(internal_error(message))
             }
-        };
-        let type_check = type_check(&parameters, &environment, object, &result)?;
-        both_checks(field_check, type_check)
-    })?;
-    // The check starts when the object is there, also if nobody asks for the check yet.
-    Ok(if is_for_check { check } else { scope.drive(check) })
+        }
+    })
 }
 
 /// Whether the value of a field can be an object whose type has a checker. Which type an interface or a union gives
@@ -143,22 +146,15 @@ fn can_have_type_check(parameters: &ExecutionParameters, field_type: &Type) -> b
     }
 }
 
-/// One check that stands for both. If only one of them exists, it is that one.
-fn both_checks(field_check: CheckValue, type_check: CheckValue) -> Outcome<CheckValue> {
-    if is_unchecked(&type_check) {
-        return Ok(field_check);
+/// One result that stands for both checks. Null means that there is no checker.
+fn both_checks(field_check: SlotValue, type_check: SlotValue) -> Outcome<SlotValue> {
+    match (field_check, type_check) {
+        (check, SlotValue::Null) | (SlotValue::Null, check) => Ok(check),
+        (SlotValue::Checker(field_check), SlotValue::Checker(type_check)) => {
+            Ok(SlotValue::Checker(type_check.combine(&field_check)))
+        }
+        _ => Err(internal_error("Expected the results of the field and type checkers")),
     }
-    if is_unchecked(&field_check) {
-        return Ok(type_check);
-    }
-    field_check.and_then(|field_result| {
-        type_check.map(move |type_result| match (type_result, field_result) {
-            (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {
-                Ok(SlotValue::Checker(type_result.combine(&field_result)))
-            }
-            _ => Err(internal_error("Expected non-null field and type checker results")),
-        })
-    })
 }
 
 /// Collects what `checker` requires, and starts it in the request scope.

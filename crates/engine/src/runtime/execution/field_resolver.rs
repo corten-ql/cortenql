@@ -50,7 +50,9 @@ use crate::runtime::execution::together::{FieldValues, Selected};
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
-use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
+use crate::runtime::resolvers::access_check_runner::{
+    combine_with_type_check, field_check, start_check, type_check, CheckValue,
+};
 use crate::runtime::resolvers::data_fetcher::{field_location, start_fetch, DataFetchingEnvironment};
 use crate::runtime::select::create_selections;
 use crate::runtime::value::{Outcome, Value};
@@ -64,8 +66,8 @@ pub enum ExecutionMode {
     Serial,
 }
 
-/// The result of a field, ready or pending.
-type FieldResult = Value<Arc<FieldResolutionResult>>;
+/// The result of a field.
+type FieldResult = Arc<FieldResolutionResult>;
 
 /// Work that somebody waits for. It is done when the last clone is dropped, so what goes on in the background has one.
 #[derive(Clone)]
@@ -437,7 +439,7 @@ fn fetched_result(
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = to_fetched(parameters, field, fetched).and_then(|fetched| {
         let builder = ResultBuilder::new(parameters);
-        builder.build(&field_type, fetched, false)?.into_completed()
+        builder.build(&field_type, fetched, false)
     });
     slot(parameters, field, result)
 }
@@ -683,8 +685,8 @@ fn try_fetch_field(
         }
         Err(fetch) => Some(fetch),
     };
-    let result = || cell.get_value(RAW_VALUE_SLOT).map(raw_result);
-    cell.set(ACCESS_CHECK_SLOT, combine_with_type_check(after, environment, field_check, &field_type, result)?);
+    let result = || cell.get_value(RAW_VALUE_SLOT);
+    cell.set(ACCESS_CHECK_SLOT, combine_with_type_check(after, environment, field_check, &field_type, result));
     Ok(still_fetching)
 }
 
@@ -715,19 +717,17 @@ fn fetch_value(
         }
         start_fetch(&environment).unwrap_or_else(Value::Failed)
     };
+    let Some(check) = gate else { return Ok(fetch()) };
     let subscription = parameters.request.subscription.clone();
-    match gate {
-        None => Ok(fetch()),
-        Some(check) => check.then(move |check| match check_failure(check) {
-            Some(_) => {
-                if let Some(step) = subscription {
-                    step.refuse();
-                }
-                Ok(Value::Ready(EngineValue::Null))
-            }
-            None => Ok(fetch()),
-        }),
-    }
+    Ok(Value::pending(async move {
+        if check_failure(check.wait().await).is_none() {
+            return fetch().wait().await;
+        }
+        if let Some(step) = subscription {
+            step.refuse();
+        }
+        Ok(EngineValue::Null)
+    }))
 }
 
 /// Unwraps a fetched value, or wraps the failure of the data fetcher with the path and location of the field.
@@ -778,7 +778,7 @@ fn fetch_parent_field(
         Some(ancestor) => EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor })),
     };
     let builder = ResultBuilder::new(parameters);
-    let result = builder.build(&field_type, to_fetched_value(value), false).and_then(Value::into_completed);
+    let result = builder.build(&field_type, to_fetched_value(value), false);
     cell.set(RAW_VALUE_SLOT, slot(parameters, field, result));
     cell.set(ACCESS_CHECK_SLOT, check);
     Ok(())
@@ -860,7 +860,7 @@ impl ResultBuilder {
             }
         }
         let engine_result = self.engine_result(ty, &fetched, is_item)?;
-        Ok(Value::Ready(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched))))
+        Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched)))
     }
 
     /// Chooses the kind of result by the type and the value: null, a leaf, a list of cells or an object.
@@ -975,24 +975,15 @@ impl ResultBuilder {
     /// The access check only starts when the item is known.
     fn item(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<FieldCell> {
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = self.item_result(item_type, item, index)?.unwrap_or_else(|failure| {
-            self.parameters.request.note_failure();
-            Value::Failed(failure)
-        });
-        let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
-
-        let parameters = self.parameters.clone();
-        let check_item = move |result: Outcome<Arc<FieldResolutionResult>>| match result {
-            Ok(result) => check_list_item(&parameters, &result, index),
-            Err(_) => Ok(Value::Ready(SlotValue::Null)),
+        let result = match self.item_result(item_type, item, index)? {
+            Ok(result) => result,
+            Err(failure) => {
+                self.parameters.request.note_failure();
+                return Ok(FieldCell::from([Value::Failed(failure), Value::Ready(SlotValue::Null)]));
+            }
         };
-        // One that is for another check starts when somebody asks for it, see `start_field_check`.
-        let is_for_check = self.parameters.plan.query_plan.is_for_checker;
-        let check = match is_for_check {
-            true => result.when_asked().then(check_item)?,
-            false => self.parameters.scope().drive(result.then(check_item)?),
-        };
-        Ok(FieldCell::from([raw, check]))
+        let check = check_list_item(&self.parameters, &result, index)?;
+        Ok(FieldCell::from([Value::Ready(SlotValue::Raw(result)), check]))
     }
 
     /// The result of a list item. The inner `Err` is what is wrong with the item, the outer one a mistake in the engine.
@@ -1023,7 +1014,8 @@ fn check_list_item(
     }
     let parameters = parameters.for_list_item(index)?;
     let environment = DataFetchingEnvironment::new(&parameters)?;
-    type_check(&parameters, &environment, object, result)
+    let (object, result) = (object.clone(), result.clone());
+    Ok(start_check(&parameters.clone(), async move { type_check(&parameters, &environment, &object, &result).await }))
 }
 
 /// An item of a list that could not be made. The other items stay.
