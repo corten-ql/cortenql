@@ -1,9 +1,18 @@
 //! A small app that uses the parts of CortenQL whose flow is recorded.
+use std::sync::Arc;
+
 use cortenql::prelude::*;
 use futures_util::stream::{self, StreamExt};
 use schema::{book, mutation, query, subscription, Author, Book, Query};
 
 cortenql::module!();
+
+/// Starts the app: puts its modules together, adds an access check, and builds the engine.
+pub async fn start() -> Result<CortenQL> {
+    let app = compose([module()])?;
+    let checks = AccessChecks::new().field(book::Price, |_: &Context| Err(Error::message("Only for the staff")));
+    app.with_checker_executor_factory(Arc::new(checks)).build().await
+}
 
 const BOOKS: [&str; 3] = ["Emma", "Dune", "Ulysses"];
 

@@ -1,8 +1,6 @@
 //! Runs one request of `REQUESTS`, or starts the app. The tracer records what happens between the two marks.
-use std::sync::Arc;
-
 use cortenql::prelude::*;
-use flow::schema::book;
+use flow::start;
 use futures_util::StreamExt;
 use serde_json::json;
 
@@ -33,11 +31,6 @@ extern "C" fn flow_begin() {
 #[inline(never)]
 extern "C" fn flow_end() {
     std::hint::black_box(2);
-}
-
-async fn start() -> Result<CortenQL> {
-    let checks = AccessChecks::new().field(book::Price, |_: &Context| Err(Error::message("Only for the staff")));
-    compose([flow::module()])?.with_checker_executor_factory(Arc::new(checks)).build().await
 }
 
 #[tokio::main(flavor = "current_thread")]
