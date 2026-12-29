@@ -625,7 +625,7 @@ impl<'a> Builder<'a> {
     /// Adds what the access checks of all object types require that a field of type `field_type` can give.
     fn add_plans_of_type_checks(&mut self, object: usize, field_type: &Name, field: &Field) -> Outcome<()> {
         for object_type in self.root.schema().rels().possible_object_types(field_type)?.iter() {
-            for plan in field.field_type_child_plans.plans_for(object_type)? {
+            for plan in field.plans_for_type_checkers(object_type)? {
                 if plan.required_selection_set_id.is_none_or(|id| self.added.insert(id)) {
                     self.index.add(&plan.index());
                 }

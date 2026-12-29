@@ -17,7 +17,8 @@ use crate::runtime::execution::collect_fields::{
     CollectedField, FieldDetails, KnownFields,
 };
 use crate::runtime::incremental::defer::{DeferUsage, DeferUsageSet, DeferredFields, ExecutionPlan};
-use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, Parameters, QueryPlanFactory};
+use crate::runtime::query_plan::builder::Parameters;
+use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::query_plan::{Field, QueryPlan, Selection, SelectionSet};
 
 /// A plan, and what is needed to collect from it.
@@ -33,7 +34,7 @@ impl Fixture {
         let schema = plain_schema(sdl);
         let parameters = Parameters::new(query, schema.clone(), Arc::new(registry));
         let document = parse_document(query).unwrap();
-        let plan = DefaultQueryPlanFactory.build(&parameters, &document, None, None).unwrap();
+        let plan = QueryPlanCache::default().build(&parameters, &document, None, None).unwrap();
         let ctx = CollectContext {
             schema,
             variables: Arc::default(),
@@ -633,7 +634,7 @@ fn cached_subfields() {
 pub fn field_in(schema: &EngineSchema, key: &str, usages: &[Option<&Arc<DeferUsage>>]) -> Arc<CollectedField> {
     let parameters = Parameters::new(key, schema.clone(), Arc::new(MockRegistry::default()));
     let document = parse_document(&format!("{{ {key} }}")).unwrap();
-    let plan = DefaultQueryPlanFactory.build(&parameters, &document, None, None).unwrap();
+    let plan = QueryPlanCache::default().build(&parameters, &document, None, None).unwrap();
     let field = &fields(&plan.selection_set)[0];
     Arc::new(CollectedField::new(usages.iter().map(|usage| details(field, *usage)).collect(), schema.clone()))
 }

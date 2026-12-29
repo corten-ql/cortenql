@@ -13,7 +13,7 @@ use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::module_loading::default_id_validator::validate_default_ids;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
-use cortenql_engine::runtime::query_plan::cached::MeterRegistry;
+use cortenql_engine::runtime::query_plan::cache::MeterRegistry;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;

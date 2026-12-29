@@ -6,7 +6,7 @@
 //!
 //! 1. `execute` takes an `OperationRequest`, picks the operation of the document and coerces its
 //!    variables. It then opens a `RequestScope` (`request_scope`), which owns all background work of the request.
-//! 2. The plan of the operation comes from the `QueryPlanFactory`. Together with the request state
+//! 2. The plan of the operation comes from the `QueryPlanCache`. Together with the request state
 //!    (`context::RequestState`) it makes the root `ExecutionParameters` (`parameters`): an immutable value that
 //!    says where the execution is. Going to a field, a list item or an object makes new parameters, and
 //!    `step_info::ExecutionStepInfo` holds the path and type of that place.
@@ -90,7 +90,8 @@ use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery};
 use crate::runtime::instrumentation::OperationCall;
-use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
+use crate::runtime::query_plan::builder::{DocumentKey, Parameters};
+use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 use crate::runtime::value::{Outcome, Value};
@@ -109,8 +110,8 @@ pub struct OperationRequest {
     pub variables: JsonMap,
     /// What the fields of the root type are read from if they have no resolver.
     pub root: EngineValue,
-    /// Builds the plan of the operation.
-    pub plan_factory: Arc<dyn QueryPlanFactory>,
+    /// Has the plan of the operation, or builds it.
+    pub plan_cache: Arc<QueryPlanCache>,
     /// Turns the failures of data fetchers into errors of the response.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
 }
@@ -425,7 +426,7 @@ fn new_root_result(request: &RequestState, operation_type: OperationType) -> Out
     Ok(ObjectEngineResult::new(object_type))
 }
 
-/// The plan of the operation, from the factory of the request.
+/// The plan of the operation, from the cache of the request.
 fn plan_of_operation(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<Arc<QueryPlan>> {
     let request = &operation.request;
     let registry = request.dispatcher_registry.clone();
@@ -437,7 +438,7 @@ fn plan_of_operation(operation: &OperationRequest, definition: &OperationDefinit
     let requested_name = operation.operation_name.clone().filter(|name| !name.is_empty());
     let key = requested_name.map(|name| DocumentKey::Operation(Some(name)));
     let attribution = ExecutionAttribution::from_operation(definition.name.as_deref());
-    let query_plan = operation.plan_factory.build(&parameters, &operation.document, key, Some(attribution))?;
+    let query_plan = operation.plan_cache.build(&parameters, &operation.document, key, Some(attribution))?;
     // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
     // not slow each other down by counting those pointers.
     Ok(Arc::new(QueryPlan::clone(&query_plan)))

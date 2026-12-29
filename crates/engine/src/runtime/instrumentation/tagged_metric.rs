@@ -13,7 +13,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::ExecutionInput;
 use crate::runtime::instrumentation::{Call, ExecuteRequest, Instrumentation, OperationCall, ResolverCall};
-use crate::runtime::query_plan::cached::MeterRegistry;
+use crate::runtime::query_plan::cache::MeterRegistry;
 
 /// The histogram of whole requests, from the text to the result.
 pub const EXECUTION_METER_NAME: &str = "cortenql.execution";

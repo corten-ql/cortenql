@@ -69,7 +69,7 @@ pub fn type_check(
     let Some(checker) = parameters.request.dispatcher_registry.type_checker(&object_type.name) else {
         return Ok(Value::Ready(SlotValue::Null));
     };
-    let plans = environment.field.field().field_type_child_plans.plans_for(&object_type.name)?;
+    let plans = environment.field.field().plans_for_type_checkers(&object_type.name)?;
     let mut parameters = parameters.clone();
     if !plans.is_empty() {
         let query_plan_index = parameters.plan.query_plan_index.layer(&flatten_index(plans.iter()));

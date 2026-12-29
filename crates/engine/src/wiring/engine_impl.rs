@@ -39,7 +39,8 @@ use crate::runtime::instrumentation::tagged_metric::TaggedMetricInstrumentation;
 use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
-use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
+use crate::runtime::query_plan::builder::Parameters;
+use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::{create_selections, create_selections_from_text};
 use crate::runtime::value::Value;
@@ -67,7 +68,7 @@ struct Shared {
     /// The schema that operations are executed against.
     full_schema: FullSchema,
     /// Builds query plans, and may cache them.
-    query_plan_factory: Arc<dyn QueryPlanFactory>,
+    query_plan_cache: Arc<QueryPlanCache>,
     /// The configured instrumentation, and in it the one for metrics if there is a meter registry.
     instrumentation: Arc<dyn Instrumentation>,
 }
@@ -95,7 +96,7 @@ impl EngineImpl {
         dispatcher_registry: Arc<DispatcherRegistry>,
         schema: EngineSchema,
         full_schema: FullSchema,
-        query_plan_factory: Arc<dyn QueryPlanFactory>,
+        query_plan_cache: Arc<QueryPlanCache>,
     ) -> Self {
         let metrics = config.meter_registry.clone().map(|meter_registry| {
             let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(meter_registry));
@@ -110,7 +111,7 @@ impl EngineImpl {
             dispatcher_registry,
             schema,
             full_schema,
-            query_plan_factory,
+            query_plan_cache,
         }))
     }
 
@@ -194,7 +195,7 @@ impl EngineImpl {
             operation_name: input.operation_name().map(str::to_owned),
             variables: input.variables().clone(),
             root: EngineValue::Null,
-            plan_factory: shared.query_plan_factory.clone(),
+            plan_cache: shared.query_plan_cache.clone(),
             exception_handler: shared.config.data_fetcher_exception_handler.clone(),
         })
         .await
@@ -313,7 +314,7 @@ impl EngineImpl {
         target: ChildQueryPlanTarget,
     ) -> Outcome<Arc<ExecutionParameters>> {
         let build = || {
-            let plan = self.0.query_plan_factory.build_from_selections(
+            let plan = self.0.query_plan_cache.build_from_selections(
                 &self.plan_parameters(),
                 &**selection_set,
                 Some(attribution),

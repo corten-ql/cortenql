@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use crate::api::engine::Engine;
 use crate::api::engine_schema::{EngineSchema, FullSchema};
-use crate::runtime::query_plan::cached::CachedQueryPlanFactory;
-use crate::runtime::query_plan::factory::QueryPlanFactory;
+use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::wiring::engine_configuration::EngineConfiguration;
 use crate::wiring::engine_impl::EngineImpl;
@@ -21,7 +20,7 @@ pub struct EngineFactory {
     /// The resolvers and checkers of all modules.
     dispatcher_registry: Arc<DispatcherRegistry>,
     /// Caches plans. Shared by the engines, since all of them plan against the full schema.
-    query_plan_factory: Arc<dyn QueryPlanFactory>,
+    query_plan_cache: Arc<QueryPlanCache>,
 }
 impl EngineFactory {
     /// The full schema is the one that requests are executed against. It has everything, also what
@@ -31,8 +30,8 @@ impl EngineFactory {
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
     ) -> Self {
-        let plan_factory = CachedQueryPlanFactory::new(config.meter_registry.clone(), config.query_plan_cache_bytes);
-        Self { full_schema, config, dispatcher_registry, query_plan_factory: Arc::new(plan_factory) }
+        let plan_cache = QueryPlanCache::new(config.meter_registry.clone(), config.query_plan_cache_bytes);
+        Self { full_schema, config, dispatcher_registry, query_plan_cache: Arc::new(plan_cache) }
     }
 
     /// `schema` is the one that clients see. Requests are validated against it, and answers about
@@ -43,7 +42,7 @@ impl EngineFactory {
             self.dispatcher_registry.clone(),
             schema,
             self.full_schema.clone(),
-            self.query_plan_factory.clone(),
+            self.query_plan_cache.clone(),
         ))
     }
 }

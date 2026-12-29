@@ -1,9 +1,9 @@
 //! Keeps query plans for the next request.
 //!
-//! [`CachedQueryPlanFactory`] is the `QueryPlanFactory` that an engine normally uses. Plans of
+//! The engines of a service get their plans from one [`QueryPlanCache`]. Plans of
 //! documents and subqueries are cached by their text, the definition they are for and the schema,
 //! up to a maximum of memory. Plans of required selection sets are kept without a limit and are
-//! shared by all plans of the factory. [`QueryPlanFactoryStats`] counts hits, misses and
+//! shared by all plans of the cache. [`QueryPlanCacheStats`] counts hits, misses and
 //! evictions and reports them, with load times and the size of the cache, as metrics.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -19,15 +19,14 @@ use metrics::{Key, Label, Level, Metadata, Recorder};
 use moka::notification::RemovalCause;
 use moka::sync::Cache;
 
-use super::factory::{
-    build_document_plan, build_selections_plan, DocumentKey, Parameters, QueryPlanFactory, RequiredPlans,
-};
+use super::builder::{build_document_plan, build_selections_plan, DocumentKey, Parameters, RequiredPlans};
 use super::QueryPlan;
 use crate::api::engine_schema::EngineSchema;
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::runtime::cache_weight::{plan_weight, text_key, Weighed};
 
-/// How many bytes of plans the default `CachedQueryPlanFactory` keeps: those of about 5,000 small queries.
+/// How many bytes of plans the default `QueryPlanCache` keeps: those of about 5,000 small queries.
 pub const DEFAULT_MAXIMUM_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Where metrics go. Kotlin: `MeterRegistry`.
@@ -36,13 +35,16 @@ pub type MeterRegistry = Arc<dyn Recorder + Send + Sync>;
 /// Builds each plan once and keeps the ones that are used most.
 ///
 /// If several requests need the same new plan, one builds it while the others wait.
-pub struct CachedQueryPlanFactory {
+///
+/// It is for engines with the same required selection sets, since those are not part of what
+/// identifies a plan.
+pub struct QueryPlanCache {
     /// The plans of documents and subqueries. The least used ones are evicted when it is full.
     cache: Cache<CacheKey, Weighed<Arc<QueryPlan>>>,
     /// Unlike the cache this has no limit, since an engine has a fixed number of these.
     required_plans: Arc<RequiredPlans>,
     /// Shared with the eviction listener of the cache.
-    stats: Arc<QueryPlanFactoryStats>,
+    stats: Arc<QueryPlanCacheStats>,
 }
 
 /// What identifies a cached plan.
@@ -67,18 +69,18 @@ impl CacheKey {
     }
 }
 
-/// A factory without metrics that keeps [`DEFAULT_MAXIMUM_BYTES`] of plans.
-impl Default for CachedQueryPlanFactory {
+/// A cache without metrics that keeps [`DEFAULT_MAXIMUM_BYTES`] of plans.
+impl Default for QueryPlanCache {
     fn default() -> Self {
         Self::new(None, DEFAULT_MAXIMUM_BYTES)
     }
 }
 
-impl CachedQueryPlanFactory {
-    /// A factory that keeps plans of documents and subqueries up to about `maximum_bytes`, and reports
+impl QueryPlanCache {
+    /// A cache that keeps plans of documents and subqueries up to about `maximum_bytes`, and reports
     /// metrics to `meter_registry` if there is one. A larger plan is not kept at all.
     pub fn new(meter_registry: Option<MeterRegistry>, maximum_bytes: u64) -> Self {
-        let stats = Arc::new(QueryPlanFactoryStats { meter_registry, ..Default::default() });
+        let stats = Arc::new(QueryPlanCacheStats { meter_registry, ..Default::default() });
         let listener_stats = stats.clone();
         let cache = Cache::builder()
             .max_capacity(maximum_bytes)
@@ -92,7 +94,7 @@ impl CachedQueryPlanFactory {
 
     /// The counts so far. Runs the pending housekeeping of the cache first, so that evictions that
     /// are due are counted.
-    pub fn stats(&self) -> &QueryPlanFactoryStats {
+    pub fn stats(&self) -> &QueryPlanCacheStats {
         self.cache.run_pending_tasks();
         &self.stats
     }
@@ -121,10 +123,14 @@ impl CachedQueryPlanFactory {
         }
         plan.map(|weighed| weighed.value).map_err(|error: Arc<Error>| (*error).clone())
     }
-}
 
-impl QueryPlanFactory for CachedQueryPlanFactory {
-    fn build(
+    /// The plan for one definition of the document, by default the first operation, or the first
+    /// fragment if there is none.
+    /// The text in the parameters must be that of the document, since it identifies a cached plan.
+    ///
+    /// Fails if the definition is not in the document, if the schema has no root type for the
+    /// operation, or if a type, field or fragment in the selections does not exist.
+    pub fn build(
         &self,
         parameters: &Parameters,
         document: &Document,
@@ -141,7 +147,28 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         self.get_or_build(CacheKey::new(&parameters.query, &document_key, parameters), weigh, build)
     }
 
-    fn build_from_parsed_selections(
+    /// The plan for the selections that a resolver was given or made, with `fragments` for the
+    /// spreads in them. If `@skip` or `@include` leaves out everything, the plan gives an empty object.
+    pub fn build_from_selections(
+        &self,
+        parameters: &Parameters,
+        selections: &dyn EngineSelectionSet,
+        attribution: Option<ExecutionAttribution>,
+        fragments: &FragmentDefinitions,
+    ) -> Result<Arc<QueryPlan>, Error> {
+        let parsed = ParsedSelections {
+            type_name: selections.type_name().to_owned(),
+            selections: selections.to_executable_selection_set()?,
+            fragments: fragments.clone(),
+        };
+        self.build_from_parsed_selections(parameters, &parsed, attribution)
+    }
+
+    /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
+    /// resolver. The plan gets this attribution, not that of the parameters.
+    ///
+    /// Fails if the type is not an object, interface or union type of the schema.
+    pub fn build_from_parsed_selections(
         &self,
         parameters: &Parameters,
         selections: &ParsedSelections,
@@ -209,7 +236,7 @@ pub const CACHE_SIZE_METRIC_NAME: &str = "cortenql.query_plan.cache.size";
 
 /// Counts what happens in the cache, for callers and as metrics.
 #[derive(Default)]
-pub struct QueryPlanFactoryStats {
+pub struct QueryPlanCacheStats {
     /// Where the metrics go. Without it only the counts below are kept.
     meter_registry: Option<MeterRegistry>,
     hits: AtomicU64,
@@ -220,7 +247,7 @@ pub struct QueryPlanFactoryStats {
 /// The metadata of every metric of this module.
 static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, Some(module_path!()));
 
-impl QueryPlanFactoryStats {
+impl QueryPlanCacheStats {
     /// How many lookups found a cached plan.
     pub fn hit_count(&self) -> u64 {
         self.hits.load(Ordering::Relaxed)

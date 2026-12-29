@@ -10,22 +10,23 @@
 //! - the fragments that the plan spreads, each planned once ([`Fragments`]);
 //! - for every field, the plans of the required selection sets of its resolver and checkers
 //!   ([`FieldChildPlan`]), and a lookup for the checkers of the type of its value
-//!   ([`FieldTypeChildPlans`]);
+//!   ([`TypeCheckerPlans`]);
 //! - a [`QueryPlanIndex`] that finds all those child plans by the id of their required
 //!   selection set;
 //! - the variables that the selections use, and the resolvers that produce their values.
 //!
-//! Data flow: `factory` turns syntax into plans (`QueryPlanFactory`), `cached` keeps the plans
+//! Data flow: `builder` turns syntax into plans, `cache` keeps the plans
 //! of documents for later requests, and `runtime::execution` walks a plan: field collection
 //! solves the constraints with the variables and the concrete type, and field resolution starts
 //! the child plans of a field before its resolver.
-pub mod cached;
-pub mod factory;
+pub mod builder;
+pub mod cache;
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
+use self::builder::TypeCheckerPlans;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -207,14 +208,24 @@ pub struct Field {
     /// The plans for what the resolver and the checkers of this field require, for each object type
     /// that the parent type can have.
     pub child_plans: Arc<[FieldChildPlan]>,
-    /// Gives the plans for the type checkers of the object that the field resolves to.
-    pub field_type_child_plans: Arc<dyn FieldTypeChildPlans>,
+    /// Builds the plans for the type checkers of the object that the field resolves to. `None` if the
+    /// value of the field cannot be an object.
+    pub type_checker_plans: Option<Arc<TypeCheckerPlans>>,
     /// The field whose resolver produced the object that this field is on, or this field if it has
     /// a resolver. Only for observability. Whether a field has a resolver depends on the concrete
     /// type, so that is looked up at execution time.
     pub resolved_by_coordinate: Option<Coordinate>,
     /// The variables in the arguments and directives of this field.
     pub variable_references: Vec<SelectionVariableReference>,
+}
+impl Field {
+    /// The plans of what the type checkers of `object_type` require, for a field that resolved to an
+    /// object of this type. Empty if it has no type checkers.
+    ///
+    /// Fails if a plan cannot be built.
+    pub fn plans_for_type_checkers(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
+        self.type_checker_plans.as_ref().map_or_else(|| Ok(Vec::new()), |plans| plans.plans_for(object_type))
+    }
 }
 /// Prints the field as it was written.
 impl fmt::Display for Field {
@@ -473,22 +484,4 @@ pub struct FieldChildPlan {
     pub parent_type: Name,
     /// The field with the resolver or checker.
     pub origin_coordinate: Coordinate,
-}
-
-/// Gives the plans for the type checkers of a field's value.
-///
-/// This is a lookup and not a map, because an interface can have many implementations, while
-/// execution only needs the one that a field resolved to.
-pub trait FieldTypeChildPlans: Send + Sync {
-    /// The plans of what the type checkers of `object_type` require. Empty if it has none.
-    ///
-    /// Fails if a plan cannot be built.
-    fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error>;
-}
-/// For fields that have no objects as values.
-pub struct NoChildPlans;
-impl FieldTypeChildPlans for NoChildPlans {
-    fn plans_for(&self, _object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
-        Ok(Vec::new())
-    }
 }
