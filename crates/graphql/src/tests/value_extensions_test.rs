@@ -7,7 +7,7 @@ use crate::extensions::is_parent_field;
 use crate::parsed_selections::FragmentDefinitions;
 use crate::tests::{schema, schema_with_defaults};
 use crate::value_extensions::{collect_variable_references, collect_variable_references_following_fragments};
-use crate::variable_usage_info_visitor::{
+use crate::variable_usages::{
     collect_all_variable_usages, collect_variable_definitions, collect_variable_usages, combine_input_types,
 };
 
@@ -84,7 +84,7 @@ fn usages(sdl: &str, type_name: &str, document: &str) -> Vec<String> {
     let fragments = FragmentDefinitions::of_document(&document);
     let all = collect_all_variable_usages(&document, &schema(sdl), type_name, &fragments).unwrap();
     let describe = |(name, usages): (_, &apollo_compiler::collections::IndexSet<_>)| {
-        let describe = |usage: &crate::variable_usage_info_visitor::VariableUsageInfo| {
+        let describe = |usage: &crate::variable_usages::VariableUsageInfo| {
             let default = if usage.has_default_value { " =" } else { "" };
             format!("{name}: {}{default} in {}", usage.ty, usage.context_string)
         };

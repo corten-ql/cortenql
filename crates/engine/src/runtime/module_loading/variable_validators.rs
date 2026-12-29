@@ -15,7 +15,7 @@ use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
-use cortenql_graphql::variable_usage_info_visitor::{
+use cortenql_graphql::variable_usages::{
     collect_all_variable_usages, combine_input_types, VariableUsageInfo, VariableUsages,
 };
 

@@ -25,7 +25,7 @@
 //! - [`query_size::Measure`] says how large a query is.
 //! - [`selections_parser`] and [`parsed_selections::ParsedSelections`] handle the selections that resolvers
 //!   declare, in shorthand, fragment or operation form.
-//! - [`variable_usage_info_visitor`], [`defer_usage`] and [`value_extensions`] search through selections.
+//! - [`variable_usages`], [`defer_usage`] and [`value_extensions`] search through selections.
 //!
 //! # Values
 //!
@@ -59,7 +59,7 @@ pub mod type_relations;
 pub mod validation;
 pub mod value_extensions;
 pub mod values_resolver;
-pub mod variable_usage_info_visitor;
+pub mod variable_usages;
 
 #[cfg(test)]
 mod tests;
