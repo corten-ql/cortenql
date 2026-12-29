@@ -65,7 +65,7 @@ Mark an example as `ignore` only if it cannot be compiled, because it shows seve
 
 ## The flow of a request
 
-`tools/flow` has a small app and a tracer. They record which lines of CortenQL run for a few requests, without a change of its code. The workflow `Flow` does that for every pull request, and the overview of its run says which functions are new in a request, which run other lines and which no longer run. To see it on Linux before you push:
+`tools/flow` has a small app and a tracer. They record which lines of CortenQL run for a few requests, without a change of its code. The workflow `Flow` does that for every pull request, and the overview of its run says which functions are new in a request, which run other lines and which no longer run. It also links a page that plays the requests line by line, `tools/flow/target/flow.html` on your computer. To see it on Linux before you push:
 
 ```sh
 python3 tools/flow/flow.py                                        # on main
