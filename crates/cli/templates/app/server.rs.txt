@@ -71,7 +71,7 @@ async fn graphql(
         Err(error) => Err(error),
     };
     match result {
-        Ok(result) => Json(result.to_specification()).into_response(),
+        Ok(result) => Json(result.into_specification()).into_response(),
         // Invalid queries and failed resolvers are in the result. This is a failure of the engine.
         Err(error) => {
             eprintln!("{error}");

@@ -34,13 +34,17 @@ impl ExecutionResult {
     }
     /// The response to the client.
     pub fn to_specification(&self) -> JsonMap {
+        self.clone().into_specification()
+    }
+    /// The response to the client, without a copy of the data.
+    pub fn into_specification(self) -> JsonMap {
         let mut result = JsonMap::new();
         insert_errors(&mut result, &self.errors);
         if self.is_data_present {
-            result.insert("data".into(), self.data.clone().map_or(Value::Null, Value::Object));
+            result.insert("data".into(), self.data.map_or(Value::Null, Value::Object));
         }
-        if let Some(extensions) = &self.extensions {
-            result.insert("extensions".into(), extensions.clone().into());
+        if let Some(extensions) = self.extensions {
+            result.insert("extensions".into(), extensions.into());
         }
         result
     }

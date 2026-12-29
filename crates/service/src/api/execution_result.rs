@@ -108,6 +108,14 @@ impl OperationResult {
             Kind::Partial(result, _) => result.to_specification(),
         }
     }
+    /// Like [`to_specification`](Self::to_specification), but moves the data into the response and does not copy it. For
+    /// a server, which needs the result only once.
+    pub fn into_specification(self) -> Map<String, Value> {
+        match self.0 {
+            Kind::Complete(result) | Kind::Subscription(result, _) => result.result.into_specification(),
+            Kind::Partial(result, _) => result.specification,
+        }
+    }
 }
 impl fmt::Debug for OperationResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -136,6 +144,15 @@ impl ExecutionResult {
         match self {
             Self::Standard(result) => result.to_specification(),
             Self::Initial(result) => result.to_specification(),
+            Self::Update(result) => result.to_specification(),
+        }
+    }
+    /// Like [`to_specification`](Self::to_specification), but moves the data of a complete or first payload into the
+    /// response and does not copy it.
+    pub fn into_specification(self) -> Map<String, Value> {
+        match self {
+            Self::Standard(result) => result.result.into_specification(),
+            Self::Initial(result) => result.specification,
             Self::Update(result) => result.to_specification(),
         }
     }

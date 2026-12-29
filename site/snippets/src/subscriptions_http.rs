@@ -46,7 +46,7 @@ pub async fn graphql(
     };
     match result {
         Ok(result) if result.is_subscription() || result.is_partial() || reads_only_events => send_events(result), // new
-        Ok(result) => Json(result.to_specification()).into_response(),
+        Ok(result) => Json(result.into_specification()).into_response(),
         Err(error) => {
             eprintln!("{error}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -61,7 +61,7 @@ fn send_events(result: OperationResult) -> Response {
     let results = result.into_payloads().map(|result| {
         // An error here breaks off the response, so that the client notices.
         let result = result.map_err(|error| io::Error::other(error.to_string()))?;
-        Ok(Event::default().event("next").data(Value::Object(result.to_specification()).to_string()))
+        Ok(Event::default().event("next").data(Value::Object(result.into_specification()).to_string()))
     });
     let end = stream::once(async { Ok::<_, io::Error>(Event::default().event("complete")) });
     // Sends an empty message now and then, so that nothing on the way takes the connection for dead.

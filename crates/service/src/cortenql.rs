@@ -97,7 +97,7 @@ impl CortenQL {
     ///     input = input.operation_name(name);
     /// }
     /// let result = cortenql.execute(input.build()?, &SchemaId::Base).await?;
-    /// let response: serde_json::Map<String, serde_json::Value> = result.to_specification();
+    /// let response: serde_json::Map<String, serde_json::Value> = result.into_specification();
     /// # Ok(())
     /// # }
     /// ```
