@@ -2,7 +2,7 @@
 //!
 //! These rules look at one field resolver at a time. What a resolver requires is checked by
 //! `required_selections_validators` and `variable_validators`.
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use super::{has_mutation_fields, query_type_name};
 use crate::api::coordinate::Coordinate;
@@ -16,7 +16,7 @@ pub fn validate_resolver_selection_types(
     schema: &EngineSchema,
     (object, field): &Coordinate,
     executor: &dyn FieldResolverExecutor,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let on_object = executor.object_selection_set().map(|required| &required.selections().type_name);
     let on_query = executor.query_selection_set().map(|required| &required.selections().type_name);
     if (on_object.is_some() || on_query.is_some()) && has_mutation_fields(schema, object) {
@@ -46,7 +46,7 @@ pub fn validate_mutation_is_not_selective(
     schema: &EngineSchema,
     (object, field): &Coordinate,
     executor: &dyn FieldResolverExecutor,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     if executor.is_selective() && has_mutation_fields(schema, object) {
         let message = format!("@resolver(isSelective: true) is not supported on mutation field {object}.{field}");
         return Err(GraphQLBuildError::because(message).into());

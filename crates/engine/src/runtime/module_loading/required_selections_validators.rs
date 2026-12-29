@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
@@ -26,14 +26,11 @@ use crate::runtime::select::create_selections;
 /// Required selections must not use `@defer`, as they must be available synchronously.
 ///
 /// Also checks the fragments that they use.
-pub fn validate_no_defer(
-    coordinate: &TypeOrFieldCoordinate,
-    all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+pub fn validate_no_defer(coordinate: &TypeOrFieldCoordinate, all: &[Arc<RequiredSelectionSet>]) -> Result<(), Error> {
     for required in all {
         let usages: Vec<_> = required.selections().find_defer_usages().iter().map(ToString::to_string).collect();
         if !usages.is_empty() {
-            return Err(IllegalArgumentException(format!(
+            return Err(InvalidArgumentError(format!(
                 "@defer is not allowed in required selection sets. Required selections for {coordinate} must \
                  resolve synchronously. Found: {}",
                 usages.join(", ")
@@ -51,7 +48,7 @@ pub fn validate_against_schema(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     for required_selection_set in all {
         let selections = required_selection_set.selections();
         // There is no operation, so the normal rule finds every fragment unused.
@@ -125,7 +122,7 @@ pub fn validate_acyclic(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     registry: &dyn RequiredSelectionSetRegistry,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let mut builder =
         GraphBuilder { schema, registry, graph: RequiredSelectionSetGraph::default(), visited: HashSet::new() };
     builder.add_coordinate(coordinate)?;
@@ -138,7 +135,7 @@ fn collect_from_required(
     schema: &EngineSchema,
     required: &RequiredSelectionSet,
     coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let selections = create_selections(schema, required.selections().clone(), JsonMap::new())?;
     collect_from_selections(schema, &*selections, coordinates)?;
     let mut nested = required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set());
@@ -151,7 +148,7 @@ fn collect_from_selections(
     schema: &EngineSchema,
     selections: &dyn EngineSelectionSet,
     coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let rels = schema.rels();
     for selection in selections.selections() {
         if !selection.field_name.starts_with("__") {
@@ -183,7 +180,7 @@ struct GraphBuilder<'a> {
 }
 impl GraphBuilder<'_> {
     /// Adds what is required at a coordinate, and everything that this leads to.
-    fn add_coordinate(&mut self, coordinate: &TypeOrFieldCoordinate) -> Result<(), Throwable> {
+    fn add_coordinate(&mut self, coordinate: &TypeOrFieldCoordinate) -> Result<(), Error> {
         for required in required_at(self.registry, coordinate) {
             if !self.visited.insert((required.id(), coordinate.clone())) {
                 continue;

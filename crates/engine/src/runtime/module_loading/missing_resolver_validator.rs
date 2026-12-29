@@ -6,7 +6,7 @@ use std::fmt;
 use apollo_compiler::ast::FieldDefinition;
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::{Name, Schema};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::default_schema_factory::DefaultDirective;
 use cortenql_graphql::extensions::is_parent_field;
 
@@ -15,7 +15,7 @@ use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// Validates that every field and object type with `@resolver` has a resolver, and that no field of a root type or a
 /// `@namespaceType` needs one without it.
-pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &DispatcherRegistry) -> Result<(), Throwable> {
+pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &DispatcherRegistry) -> Result<(), Error> {
     let schema = schema.schema();
     let directive = DefaultDirective::Resolver.directive_name();
     let mut missing = MissingResolversException::default();

@@ -7,7 +7,7 @@ use apollo_compiler::ast::{FieldDefinition, Selection};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 
@@ -29,7 +29,7 @@ pub fn validate_checker_selection_types(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     executor: &dyn CheckerExecutor,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let type_name = &coordinate.type_name;
     let query = query_type_name(schema);
     let required = executor.required_selection_sets().values().flatten();
@@ -53,7 +53,7 @@ pub fn validate_checker_selects_no_parent_fields(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     executor: &dyn CheckerExecutor,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let mut violations = Vec::new();
     for (key, required) in executor.required_selection_sets() {
         let mut found = BTreeSet::new();
@@ -143,7 +143,7 @@ fn field_definition<'a>(ty: &'a ExtendedType, field: &str) -> Option<&'a FieldDe
 pub fn validate_checker_is_not_on_parent_field(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let Some(field) = &coordinate.field_name else { return Ok(()) };
     let object = schema.schema().get_object(&coordinate.type_name);
     if object.and_then(|object| object.fields.get(field.as_str())).is_some_and(|field| is_parent_field(field)) {

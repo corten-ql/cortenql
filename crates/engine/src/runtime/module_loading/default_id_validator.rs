@@ -2,7 +2,7 @@
 //!
 //! This is not a rule for the schema alone, because the codec of the service decides which texts are IDs.
 use apollo_compiler::ast::{InputValueDefinition, Value};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::graphql_schema::{input_values, GraphQLSchema};
 use cortenql_graphql::ids::{global_id_type_input, id_of_directive};
 use cortenql_graphql::source_location::at;
@@ -13,7 +13,7 @@ use crate::api::global_id_codec::GlobalIDCodec;
 
 /// Fails if a default value has something else than the ID of the right node where `@idOf` asks for one. Each request
 /// that uses the default would fail.
-pub fn validate_default_ids(schema: &EngineSchema, codec: &dyn GlobalIDCodec) -> Result<(), Throwable> {
+pub fn validate_default_ids(schema: &EngineSchema, codec: &dyn GlobalIDCodec) -> Result<(), Error> {
     let schema = schema.schema();
     for (owner, input) in input_values(schema) {
         let Some(default) = &input.default_value else { continue };
