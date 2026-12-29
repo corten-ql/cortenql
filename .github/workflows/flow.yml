@@ -39,8 +39,17 @@ jobs:
           restore-keys: flow-
       - name: Record
         run: python3 tools/flow/flow.py --before ~/flow-of-main.json
+      - name: Page
+        id: page
+        uses: actions/upload-artifact@v7
+        with:
+          path: tools/flow/target/flow.html
+          # The browser can open it like this, without a download.
+          archive: false
       - name: Overview
-        run: cat tools/flow/target/summary.md >>"$GITHUB_STEP_SUMMARY"
+        run: (echo "[Watch the requests line by line]($PAGE)"; echo; cat tools/flow/target/summary.md) >>"$GITHUB_STEP_SUMMARY"
+        env:
+          PAGE: ${{ steps.page.outputs.artifact-url }}
       - name: Keep the flow for the next pull requests
         if: github.event_name == 'push'
         run: cp tools/flow/target/flow.json ~/flow-of-main.json

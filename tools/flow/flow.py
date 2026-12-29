@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Records which lines of the engine run for a few requests, and says what changed.
+"""Records what the engine does for a few requests, and writes a page that plays it.
 
-Builds the app and the tracer of this folder and runs each request. Nothing about the engine is written down here, so
-this follows the code by itself.
+Builds the app and the tracer of this folder, runs each request, and turns the lines that ran into steps: one for each
+time that a function goes on with lines that did not run before in that request. Nothing about the engine is written
+down here, so the page follows the code by itself.
 
-  python3 tools/flow/flow.py                       writes flow.json and summary.md to tools/flow/target
-  python3 tools/flow/flow.py --before old.json     compares with that flow.json
+  python3 tools/flow/flow.py                       writes tools/flow/target/flow.html and flow.json
+  python3 tools/flow/flow.py --before old.json     also marks what is new since that flow.json
 """
 import argparse
 import json
@@ -19,8 +20,23 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = HERE / "target"
+SHOWN = 25  # lines of code at least, so that a short function is seen with the code around it
 
-# These read text, check schemas and count bytes. They would hide the rest.
+# The boxes of the picture, and which files belong to them. The first match wins.
+BOXES = [
+    ("app", "Your code", ["tools/flow/"]),
+    ("check", "Check the query", ["crates/service/", "crates/engine/src/wiring/", "crates/engine/src/api/",
+                                   "crates/engine/src/runtime/incremental/directive_validation.rs"]),
+    ("plan", "Make a plan", ["crates/engine/src/runtime/query_plan/", "crates/engine/src/runtime/select/",
+                             "crates/engine/src/runtime/constraints.rs"]),
+    ("call", "Call resolvers", ["crates/module/", "crates/engine/src/runtime/resolvers/",
+                                "crates/engine/src/runtime/module_loading/", "crates/cortenql/"]),
+    ("batch", "Collect calls", ["crates/engine/src/dataloader/"]),
+    ("answer", "Write the answer", ["crates/engine/src/runtime/execution/field_completer.rs",
+                                    "crates/engine/src/runtime/incremental/"]),
+    ("fetch", "Fetch the fields", ["crates/engine/"]),
+]
+# These read text, check schemas and count bytes. They run inside of the steps above.
 LEFT_OUT = ("crates/graphql/", "crates/errors/", "crates/engine/src/runtime/argument_size.rs",
             "crates/engine/src/runtime/cache_weight.rs", "crates/engine/src/runtime/index.rs")
 
@@ -28,15 +44,31 @@ LEFT_OUT = ("crates/graphql/", "crates/errors/", "crates/engine/src/runtime/argu
 class Function:
     """A function of the source, found by its indentation, since rustfmt has formatted it."""
 
-    def __init__(self, file, name, first):
-        self.name, self.first = name, first
+    def __init__(self, file, name, first, last, doc, type_doc):
+        self.file, self.name, self.first, self.last = file, name, first, last
+        self.doc, self.type_doc = doc, type_doc
         self.key = f"{file} {name}"
+
+
+def doc_above(lines, number):
+    """Return the doc comment above a line, with one line for each paragraph and without links."""
+    doc, above = [], number - 2
+    while above >= 0 and re.match(r" *(///|#\[|\)\])", lines[above]):
+        if lines[above].lstrip().startswith("///"):
+            doc.insert(0, lines[above].lstrip()[3:].strip())
+        above -= 1
+    text = re.sub(r"(?<!\n)\n(?![\n*-])", " ", "\n".join(doc))
+    return re.sub(r"\[(`[^`]*`|[^\]]*)\](\([^)]*\))?", r"\1", text)
 
 
 def functions(file):
     """Return for each line the innermost function that it is in."""
     lines = (ROOT / file).read_text().split("\n")
-    at, owner = [None] * (len(lines) + 1), {}
+    at, owner, types = [None] * (len(lines) + 1), {}, {}
+    for number, line in enumerate(lines, 1):
+        found = re.match(r" *(?:pub(?:\(.*?\))? )?(?:struct|enum|trait) (\w+)", line)
+        if found:
+            types[found[1]] = doc_above(lines, number)
     for number, line in enumerate(lines, 1):
         impl = re.match(r"( *)(?:unsafe )?(?:impl\b(?:<.*?>)? (?:.* for )?|trait |pub trait )(?:\w+::)*(\w+)", line)
         if impl:
@@ -51,15 +83,16 @@ def functions(file):
         if not line.endswith("}"):
             while last < len(lines) and lines[last - 1] not in (indent + "}", indent + ");"):
                 last += 1
+        doc = doc_above(lines, number)
         name = "::".join([*[owner[i] for i in sorted(owner) if i < len(indent)][-1:], found[2]])
-        function = Function(file, name, number)
+        function = Function(file, name, number, last, doc, types.get(name.split("::")[0], ""))
         for inside in range(number, last + 1):
             at[inside] = function
     return at
 
 
 def steps(trace, sources):
-    """Turn the lines that ran into steps [file, function, lines]. Each line is there once, when it runs first."""
+    """Turn the lines that ran into steps [function, lines]. Each line is there once, when it runs first."""
     entered, seen, found = set(), set(), []
     for place in trace:
         file, line = place.rsplit(":", 1)
@@ -81,9 +114,9 @@ def steps(trace, sources):
         if function not in entered or not re.search(r"\w", text[line - 1]):
             continue
         seen.add(place)
-        if not found or found[-1][1] is not function:
-            found.append([file, function, []])
-        found[-1][2].append(line)
+        if not found or found[-1][0] is not function:
+            found.append([function, []])
+        found[-1][1].append(line)
     return found
 
 
@@ -95,13 +128,25 @@ def record():
     OUT.mkdir(exist_ok=True)
 
     def run(request):
-        name, title, _ = request
+        name, title, query = request
         lines = OUT / f"{name}.txt"
-        subprocess.check_output([programs / "trace", ROOT, lines, programs / "app", name], timeout=300)
-        return name, title, lines.read_text().split()
+        answer = subprocess.check_output([programs / "trace", ROOT, lines, programs / "app", name], timeout=300)
+        return name, title, query, json.loads(answer or "[]"), lines.read_text().split()
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         return list(pool.map(run, json.loads(subprocess.check_output([programs / "app"]))))
+
+
+def code_of(function, lines):
+    """Return the first line to show and the text from there: the function, its comment and the code around it."""
+    start = function.first
+    while start > 1 and re.match(r" *(///|#\[|\)\])", lines[start - 2]):
+        start -= 1
+    missing = max(SHOWN - (function.last - start + 1), 0)
+    start = max(start - missing // 2, 1)
+    last = min(max(function.last, start + SHOWN - 1), len(lines) - 1)
+    start = max(min(start, last - SHOWN + 1), 1)
+    return start, lines[start - 1:last]
 
 
 def compare(flow, before):
@@ -142,21 +187,38 @@ def main():
     parser.add_argument("--before", type=Path, help="the flow.json of the code to compare with")
     before = parser.parse_args().before
 
-    sources, titles, flow = {}, {}, {}
-    for name, title, trace in record():
-        titles[name] = title
-        ran = flow[name] = {}
-        for file, function, lines in steps(trace, sources):
-            text = sources[file][0]
-            ran.setdefault(function.key, []).extend(text[line - 1].strip() for line in lines)
-        if not ran:
+    sources, numbers, shown, requests, flow = {}, {}, [], [], {}
+    for name, title, query, answer, trace in record():
+        played = steps(trace, sources)
+        if not played:
             sys.exit(f"{name}: no line of CortenQL was recorded")
+        ran = flow[name] = {}
+        for function, lines in played:
+            if function not in numbers:
+                numbers[function] = len(shown)
+                start, text = code_of(function, sources[function.file][0])
+                box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
+                shown.append({"file": function.file, "name": function.name, "first": function.first,
+                              "last": function.last, "start": start,
+                              "doc": function.doc, "typeDoc": function.type_doc, "box": box,
+                              "text": text})
+            text = sources[function.file][0]
+            ran.setdefault(function.key, []).extend(text[line - 1].strip() for line in lines)
+        requests.append({"name": name, "title": title, "query": query, "answer": answer,
+                         "steps": [[numbers[function], lines] for function, lines in played]})
 
     changes = compare(flow, json.loads(before.read_text())) if before and before.exists() else None
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    data = {"commit": commit, "boxes": [box[:2] for box in BOXES], "functions": shown, "requests": requests,
+            "changes": changes}
+    page = (HERE / "flow.html").read_text()
+    page = page.replace("/*DATA*/", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
+    (OUT / "flow.html").write_text(page)
     (OUT / "flow.json").write_text(json.dumps(flow))
+    titles = {request["name"]: request["title"] for request in requests}
     text = "There is no earlier flow to compare with.\n" if changes is None else summary(changes, titles)
     (OUT / "summary.md").write_text(text)
-    print(text)
+    print(text + f"Wrote {OUT / 'flow.html'}")
 
 
 if __name__ == "__main__":
