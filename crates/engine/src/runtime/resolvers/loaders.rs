@@ -34,7 +34,7 @@ use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
-use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
+use crate::runtime::resolvers::resolver_data_fetcher::RequiredData;
 use crate::runtime::value::Value;
 
 /// The execution context of one call.
@@ -337,29 +337,29 @@ impl FieldResolverDispatcher {
     }
     /// Runs the resolver for one field of one object and returns its value.
     ///
-    /// `object_value` and `query_value` create the data for the required selections, and are only used if the resolver
-    /// reads them. `selections` is what the operation selects on the field, or `None` if its type has no fields.
+    /// `object_value` and `query_value` are what the resolver requires, and are only read if the resolver asks for
+    /// them. `selections` is what the operation selects on the field, or `None` if its type has no fields.
     /// `Err` is the failure of the resolver or of the machinery around it.
     pub fn resolve<'a>(
         &'a self,
         arguments: Arc<JsonMap>,
-        object_value: Arc<dyn EngineObjectDataFactory>,
-        query_value: Arc<dyn EngineObjectDataFactory>,
+        object_value: RequiredData,
+        query_value: RequiredData,
         selections: Option<Arc<dyn EngineSelectionSet>>,
         context: &'a Context,
     ) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
             let context = resolver_context(context, &self.attribution)?;
             let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
-            let is_waiting = object_value.known().is_none();
+            let is_waiting = !matches!(object_value, RequiredData::Known(_));
             if self.resolver.is_batching() && is_nested {
                 // A resolver or the root field behind a reference waits for this field. The data of another item can need
                 // what that gives, and must not hold up this item then. So each joins the batch once its own data is
                 // there. The resolver gets the failure when it reads the data.
-                let _ = join(object_value.create(), query_value.create()).await;
+                let _ = join(object_value.read(), query_value.read()).await;
             }
             if self.resolver.is_batching() && self.object_selection_set.is_some() && is_waiting {
-                wait_for_object(&context, &*object_value).await?;
+                wait_for_object(&context, &object_value).await?;
             }
             let resolver = ResolverCall {
                 metadata: self.resolver_metadata(),
@@ -389,25 +389,23 @@ impl FieldResolverDispatcher {
 /// would hang when that object needs another item of the same batch, for its access check for example.
 ///
 /// Fails if there is no object. Nobody sees the field then, and reading the object would fail for the whole batch.
-async fn wait_for_object(
-    context: &StandardExecutionContext,
-    required: &dyn EngineObjectDataFactory,
-) -> Result<(), Error> {
+async fn wait_for_object(context: &StandardExecutionContext, required: &RequiredData) -> Result<(), Error> {
     let Some(parameters) = &context.execution else { return Ok(()) };
     let object = &parameters.current_object_engine_result;
     // The resolver gets the failure of what it requires when it reads that.
-    select(pin!(object.resolution().wait()), required.create()).await;
+    select(pin!(object.resolution().wait()), pin!(required.read())).await;
     match object.resolution() {
         Value::Failed(failure) => Err(failure),
         Value::Ready(LazyResolutionResult::Null) => Err(Error::message("There is no object to resolve the field for")),
         Value::Ready(LazyResolutionResult::Value) | Value::Pending(_) => Ok(()),
     }
 }
-/// Wraps a factory as the getter that a selector carries.
-fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
+/// The getter that a selector carries for what its resolver requires.
+fn getter(required: RequiredData) -> SyncValueGetter {
+    let required = Arc::new(required);
     Arc::new(move || {
-        let factory = factory.clone();
-        async move { factory.create().await }.boxed()
+        let required = required.clone();
+        async move { required.read().await }.boxed()
     })
 }
 
