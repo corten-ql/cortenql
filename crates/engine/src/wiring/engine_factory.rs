@@ -30,7 +30,7 @@ impl EngineFactory {
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
     ) -> Self {
-        let plan_cache = QueryPlanCache::new(config.meter_registry.clone(), config.query_plan_cache_bytes);
+        let plan_cache = QueryPlanCache::new(config.metrics_recorder.clone(), config.query_plan_cache_bytes);
         Self { full_schema, config, dispatcher_registry, query_plan_cache: Arc::new(plan_cache) }
     }
 

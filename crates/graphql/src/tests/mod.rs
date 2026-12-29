@@ -19,7 +19,7 @@ mod values_resolver_test;
 // result_stream_assertion(_test)).
 
 use crate::default_schema_factory::{add_defaults, AddDefaults};
-use crate::graphql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{children_of_type, ChildKey, GraphQLSchema, SchemaChild};
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 fn registry(sdl: &str) -> TypeDefinitionRegistry {
@@ -40,7 +40,7 @@ fn schema_with_defaults(sdl: &str) -> GraphQLSchema {
 
 /// The members of a type of any kind, fields before interfaces.
 fn member_names(schema: &GraphQLSchema, type_name: &str) -> Vec<String> {
-    names(&get_children_for_type(&schema.types[type_name]).unwrap())
+    names(&children_of_type(&schema.types[type_name]).unwrap())
 }
 
 fn names(children: &[SchemaChild]) -> Vec<String> {

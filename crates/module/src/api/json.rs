@@ -265,7 +265,7 @@ impl Mapper<'_> {
     fn write_all_fields(&self, data: &dyn SyncEngineObjectData, keys: &Keys) -> Result<JsonMap, Error> {
         let type_name = &keys.object.name;
         let mut json = JsonMap::new();
-        for key in data.get_selections()? {
+        for key in data.selections()? {
             let field = keys.field(&key)?.filter(|_| !data.is_other_field(&key, &key));
             let Some(field) = field else {
                 return Err(usage_error(format!(

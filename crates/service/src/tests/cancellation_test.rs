@@ -46,7 +46,7 @@ async fn dropping_a_request_cancels_only_its_execution() {
             if !is_incremental {
                 return cortenql.execute(input, &SchemaId::Base).await.unwrap().to_specification();
             }
-            let mut results = cortenql.reactive_execute(input, &SchemaId::Base);
+            let mut results = cortenql.execute_stream(input, &SchemaId::Base);
             results.next().await.unwrap().unwrap().to_specification()
         };
         let (mut first, mut second) = (Box::pin(request()), Box::pin(request()));
@@ -76,7 +76,7 @@ async fn dropping_the_stream_cancels_the_deferred_part() {
         let result = IncrementalExecutionResult::new(initial, entries, true, updates.boxed());
         async move { Ok(EngineExecutionResult::Incremental(result)) }
     });
-    let mut results = cortenql.reactive_execute(ExecutionInput::new("{ test }"), &SchemaId::Base);
+    let mut results = cortenql.execute_stream(ExecutionInput::new("{ test }"), &SchemaId::Base);
     // The results do not need it anymore, like the body of a response after its handler has returned.
     drop(cortenql);
     assert!(matches!(results.next().await, Some(Ok(ExecutionResult::Initial(_)))));

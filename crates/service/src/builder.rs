@@ -13,7 +13,7 @@ use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::module_loading::default_id_validator::validate_default_ids;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
-use cortenql_engine::runtime::query_plan::cache::MeterRegistry;
+use cortenql_engine::runtime::query_plan::cache::MetricsRecorder;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
@@ -223,8 +223,8 @@ impl CortenQLBuilder {
     ///
     /// This times each request, each operation and the resolver of each field. The first 500 names of operations have
     /// metrics of their own, and all others share the name `(other)`, because clients can invent names.
-    pub fn with_meter_registry(mut self, meter_registry: MeterRegistry) -> Self {
-        self.engine_configuration.meter_registry = Some(meter_registry);
+    pub fn with_metrics_recorder(mut self, metrics_recorder: MetricsRecorder) -> Self {
+        self.engine_configuration.metrics_recorder = Some(metrics_recorder);
         self
     }
     /// Observes requests, for example for metrics, tracing or logs.

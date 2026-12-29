@@ -92,5 +92,5 @@ pub trait SyncEngineObjectData: EngineObjectData {
         self.get(field_name).map(Some)
     }
     /// The selections that this object has.
-    fn get_selections(&self) -> Result<Vec<String>, Error>;
+    fn selections(&self) -> Result<Vec<String>, Error>;
 }

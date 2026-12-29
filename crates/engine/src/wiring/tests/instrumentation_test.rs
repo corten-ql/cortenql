@@ -45,7 +45,7 @@ async fn durations_are_recorded() {
         .object("Query.user", json!({"name": "Ada"}))
         .object("Query.required", json!({"name": "Ada"}))
         .field("Query.failing", failing)
-        .config(|config| config.meter_registry = Some(Arc::new(recorder)))
+        .config(|config| config.metrics_recorder = Some(Arc::new(recorder)))
         .engine();
     let query = "query Named { user { name } again: user { name } required { name } }";
     let named = ExecutionInput::builder().operation_text(query).operation_name("Named").build().unwrap();
@@ -79,7 +79,7 @@ async fn invented_names_of_operations_do_not_get_metrics_without_end() {
     let snapshotter = recorder.snapshotter();
     let runner = module("extend type Query { a: Int }")
         .value("Query.a", json!(1))
-        .config(|config| config.meter_registry = Some(Arc::new(recorder)))
+        .config(|config| config.metrics_recorder = Some(Arc::new(recorder)))
         .engine();
     let run = async |name: &str| {
         let input = ExecutionInput::builder().operation_text("{ a }").operation_name(name).build().unwrap();
@@ -105,7 +105,7 @@ async fn only_fields_with_a_resolver_are_timed() {
         .object("Query.user", json!({"name": "Ada", "checked": "yes"}))
         .field("User.friends", Resolver::value(json!(3)))
         .checker("User.checked", Checker::allowing())
-        .config(|config| config.meter_registry = Some(Arc::new(recorder)))
+        .config(|config| config.metrics_recorder = Some(Arc::new(recorder)))
         .engine();
     let expected = json!({"user": {"name": "Ada", "checked": "yes", "friends": 3}});
     runner.assert_data("{ user { name checked friends } }", expected).await;

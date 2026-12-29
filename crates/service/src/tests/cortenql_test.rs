@@ -17,7 +17,7 @@ use crate::api::execution_result::ExecutionResult;
 
 /// All payloads of a request that accepts incremental results.
 async fn stream(cortenql: &CortenQL, query: &str) -> Vec<Outcome<JsonValue>> {
-    let results = cortenql.reactive_execute(ExecutionInput::new(query), &SchemaId::Base);
+    let results = cortenql.execute_stream(ExecutionInput::new(query), &SchemaId::Base);
     results.map(|result| result.map(|result| result.to_specification().into())).collect().await
 }
 fn update(has_next: bool, field: &str, value: JsonValue) -> IncrementalUpdate {
@@ -48,7 +48,7 @@ async fn the_engine_gets_the_input_as_it_is() {
     let expected = data(json!({"test": "value"}));
     let result = cortenql.execute(input.clone(), &SchemaId::Base).await.unwrap();
     assert_eq!(expected, JsonValue::from(result.to_specification()));
-    let results: Vec<_> = cortenql.reactive_execute(input, &SchemaId::Base).collect().await;
+    let results: Vec<_> = cortenql.execute_stream(input, &SchemaId::Base).collect().await;
     let [Ok(result @ ExecutionResult::Standard(_))] = &results[..] else { panic!("expected a complete result") };
     assert_eq!(expected, JsonValue::from(result.to_specification()));
 
@@ -110,7 +110,7 @@ async fn nothing_runs_before_the_stream_is_read() {
         let result = IncrementalExecutionResult::new(initial, vec![entry], true, updates);
         async { Ok(EngineExecutionResult::Incremental(result)) }
     });
-    let streams = [0, 1].map(|_| cortenql.reactive_execute(ExecutionInput::new("{ test }"), &SchemaId::Base));
+    let streams = [0, 1].map(|_| cortenql.execute_stream(ExecutionInput::new("{ test }"), &SchemaId::Base));
     assert_eq!(0, calls.load(SeqCst));
     for (value, results) in streams.into_iter().enumerate() {
         let results: Vec<_> = results.map(|result| JsonValue::from(result.unwrap().to_specification())).collect().await;
@@ -147,7 +147,7 @@ async fn deferring() -> (CortenQL, [Arc<Semaphore>; 2]) {
 #[tokio::test]
 async fn deferred_fields_arrive_when_they_are_ready() {
     let (cortenql, [first, second]) = deferring().await;
-    let mut results = cortenql.reactive_execute(ExecutionInput::new(DEFERRING), &SchemaId::Base);
+    let mut results = cortenql.execute_stream(ExecutionInput::new(DEFERRING), &SchemaId::Base);
     let mut next = async || JsonValue::from(results.next().await.unwrap().unwrap().to_specification());
     let initial = next().await;
     assert_eq!((json!({"initial": "initial"}), json!(true)), (initial["data"].clone(), initial["hasNext"].clone()));

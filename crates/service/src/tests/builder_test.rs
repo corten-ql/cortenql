@@ -270,11 +270,11 @@ async fn the_service_decides_what_a_global_id_looks_like() {
 }
 
 #[tokio::test]
-async fn the_meter_registry_gets_the_metrics() {
+async fn the_metrics_recorder_gets_the_metrics() {
     let recorder = DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
     let module = Module::new("test").value("Query.field", json!("value"));
-    let cortenql = module.builder(FIELD).with_meter_registry(Arc::new(recorder)).build().await.unwrap();
+    let cortenql = module.builder(FIELD).with_metrics_recorder(Arc::new(recorder)).build().await.unwrap();
     run(&cortenql, QUERY).await;
     let metrics = snapshotter.snapshot().into_vec();
     let names: Vec<_> = metrics.iter().map(|(key, ..)| key.key().name()).collect();

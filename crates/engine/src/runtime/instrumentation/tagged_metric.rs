@@ -13,7 +13,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::ExecutionInput;
 use crate::runtime::instrumentation::{Call, ExecuteRequest, Instrumentation, OperationCall, ResolverCall};
-use crate::runtime::query_plan::cache::MeterRegistry;
+use crate::runtime::query_plan::cache::MetricsRecorder;
 
 /// The histogram of whole requests, from the text to the result.
 pub const EXECUTION_METER_NAME: &str = "cortenql.execution";
@@ -40,14 +40,14 @@ static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, 
 /// Upstream asks for the percentiles 50, 75, 90 and 95. Here, that is up to the recorder.
 pub struct TaggedMetricInstrumentation {
     /// The recorder that the histograms are registered with.
-    meter_registry: MeterRegistry,
+    metrics_recorder: MetricsRecorder,
     /// The names of operations that have metrics of their own.
     operation_names: Mutex<HashSet<String>>,
 }
 impl TaggedMetricInstrumentation {
-    /// Records to `meter_registry`.
-    pub fn new(meter_registry: MeterRegistry) -> Self {
-        Self { meter_registry, operation_names: Mutex::default() }
+    /// Records to `metrics_recorder`.
+    pub fn new(metrics_recorder: MetricsRecorder) -> Self {
+        Self { metrics_recorder, operation_names: Mutex::default() }
     }
 
     /// The label for an operation with this name.
@@ -69,13 +69,13 @@ impl TaggedMetricInstrumentation {
     fn timer(&self, name: &'static str, operation_name: Option<&str>, field: Option<String>) -> Timer {
         let operation_name = operation_name.map(|name| self.operation_label(name));
         let labels = operation_name.into_iter().chain(field.map(|field| Label::new("field", field))).collect();
-        Timer { registry: self.meter_registry.clone(), start: Instant::now(), name, labels }
+        Timer { registry: self.metrics_recorder.clone(), start: Instant::now(), name, labels }
     }
 }
 
 /// Knows the time since it was created.
 struct Timer {
-    registry: MeterRegistry,
+    registry: MetricsRecorder,
     start: Instant,
     name: &'static str,
     labels: Vec<Label>,

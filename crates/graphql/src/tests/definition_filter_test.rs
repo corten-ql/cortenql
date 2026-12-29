@@ -2,7 +2,7 @@ use apollo_compiler::ast::Definition;
 use apollo_compiler::Name;
 
 use crate::definition_filter::transform_schema;
-use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{children_of_type, GraphQLSchema, SchemaChild};
 use crate::scope_directive_parser::members;
 use crate::scope_filter::{all_members, VisibleSchema};
 use crate::tests::{interfaces, member_names, names, schema};
@@ -25,7 +25,7 @@ fn declared(definition: &Definition) -> Vec<String> {
 /// Adds the last member of `donor` to `add`, and removes the member with that name from `remove`.
 fn check_add_and_remove(sdl: &str, add: &str, remove: &str, member: &str) {
     let source = schema(&format!("type Query {{ unused: String }} {sdl}"));
-    let donated = get_children_for_type(&source.types[remove]).unwrap().pop().unwrap();
+    let donated = children_of_type(&source.types[remove]).unwrap().pop().unwrap();
     assert_eq!(donated.name(), member);
     let transformed = transform(&source, |name, mut children| {
         if name == add {

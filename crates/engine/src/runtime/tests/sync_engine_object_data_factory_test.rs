@@ -90,7 +90,7 @@ async fn fields_of_objects() {
     let schema = schema(SDL);
     let nothing = object(&schema, "Query", vec![]);
     let data = READER.read(&nothing, None).await.unwrap();
-    assert!(data.get_selections().unwrap().is_empty());
+    assert!(data.selections().unwrap().is_empty());
     assert!(data.get("x").unwrap_err().to_string().contains("error"));
 
     let inner = object(&schema, "Child", vec![(key("child"), result(child(&schema, "b")), allowed())]);
@@ -107,7 +107,7 @@ async fn fields_of_objects() {
     let data = read(&READER, &object, &schema, selections).await;
     let values = ["x", "other", "y", "many", "more"].map(|name| json_of(data.get(name)));
     assert_eq!([json!(1), json!(2), json!(null), json!(3), json!(4)], values);
-    assert_eq!(["x", "other", "y", "many", "more", "child"], data.get_selections().unwrap()[..]);
+    assert_eq!(["x", "other", "y", "many", "more", "child"], data.selections().unwrap()[..]);
     let inner = child_of(&data, "child");
     let innermost = child_of(inner.as_sync().unwrap(), "child");
     assert_eq!(json!("b"), json_of(innermost.as_sync().unwrap().get("name")));
@@ -115,7 +115,7 @@ async fn fields_of_objects() {
     // Only what is selected can be read, under its own name.
     let data = read(&READER, &object, &schema, "other: x").await;
     assert_eq!(json!(2), json_of(data.get("other")));
-    assert_eq!(["other"], data.get_selections().unwrap()[..]);
+    assert_eq!(["other"], data.selections().unwrap()[..]);
     assert!(data.get("x").is_err());
 }
 

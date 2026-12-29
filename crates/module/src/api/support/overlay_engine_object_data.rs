@@ -31,7 +31,7 @@ impl OverlayEngineObjectData {
         for earlier in &copy.overlays {
             // Without those that are replaced completely, there are at most as many as the type has fields.
             let is_replaced = |selection: &String| overlays.iter().any(|overlay| overlay.is_present(selection));
-            if !earlier.get_selections()?.iter().all(is_replaced) {
+            if !earlier.selections()?.iter().all(is_replaced) {
                 overlays.push(earlier.clone());
             }
         }
@@ -56,7 +56,7 @@ impl EngineObjectData for OverlayEngineObjectData {
         ready(self.get(selection)).boxed()
     }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
-        ready(self.get_selections()).boxed()
+        ready(self.selections()).boxed()
     }
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
         Some(self)
@@ -84,7 +84,7 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
                     && !overlay.is_other_field(name, field_name)
                     && self.base().is_selection_of(name, field_name, arguments)
             };
-            let names = overlay.get_selections()?;
+            let names = overlay.selections()?;
             let alias = names.iter().filter(is_alias).max_by_key(|name| *name == key);
             if let Some(alias) = alias {
                 return overlay.get(alias).map(Some);
@@ -95,12 +95,12 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
         }
         self.base().get_field(field_name, arguments, key)
     }
-    fn get_selections(&self) -> Result<Vec<String>, Error> {
+    fn selections(&self) -> Result<Vec<String>, Error> {
         let mut selections = IndexSet::default();
         for overlay in &self.overlays {
-            selections.extend(overlay.get_selections()?);
+            selections.extend(overlay.selections()?);
         }
-        selections.extend(self.base().get_selections()?);
+        selections.extend(self.base().selections()?);
         Ok(selections.into_iter().collect())
     }
 }

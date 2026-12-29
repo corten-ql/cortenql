@@ -11,7 +11,7 @@ use apollo_compiler::ast::{Definition, FieldDefinition};
 use cortenql_errors::error::Error;
 
 use crate::default_schema_factory::DefaultDirective;
-use crate::graphql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{children_of_type, ChildKey, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 
 const SCOPE: &str = "scope";
@@ -76,7 +76,7 @@ impl<'a> ScopeDirectiveParser<'a> {
     /// does not declare, or when the type shares no scope with a type it refers to. References from
     /// inaccessible fields and to scalars are not checked.
     pub fn metadata_for_type(&self, name: &str) -> Result<Option<Rc<ElementScopeMetadata>>, Error> {
-        let Some(children) = self.schema.types.get(name).and_then(get_children_for_type) else {
+        let Some(children) = self.schema.types.get(name).and_then(children_of_type) else {
             return Ok(None);
         };
         let metadata = self.metadata_without_validation(name)?;

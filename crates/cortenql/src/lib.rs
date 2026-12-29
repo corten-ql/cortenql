@@ -7,7 +7,7 @@
 //!
 //! - [`CortenQL`]: the service. [`CortenQL::builder`] gives a [`CortenQLBuilder`], which takes a
 //!   [`SchemaConfiguration`] and the modules, and `build()` validates both. It executes requests with `execute`,
-//!   which gives an [`OperationResult`], and with `reactive_execute`. A request is an [`ExecutionInput`] and the
+//!   which gives an [`OperationResult`], and with `execute_stream`. A request is an [`ExecutionInput`] and the
 //!   [`SchemaId`] of the schema it runs against.
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
 //! - [`module!`]: makes a crate a module of the service, with the schema in its folder `schema` and all its

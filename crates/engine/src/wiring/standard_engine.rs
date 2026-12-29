@@ -98,8 +98,8 @@ impl StandardEngine {
         full_schema: FullSchema,
         query_plan_cache: Arc<QueryPlanCache>,
     ) -> Self {
-        let metrics = config.meter_registry.clone().map(|meter_registry| {
-            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(meter_registry));
+        let metrics = config.metrics_recorder.clone().map(|metrics_recorder| {
+            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(metrics_recorder));
             metrics
         });
         let instrumentations = [config.instrumentation.clone()].into_iter().chain(metrics);

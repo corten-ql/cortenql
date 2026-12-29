@@ -77,7 +77,7 @@ impl EngineObjectData for SyncProxyEngineObjectData {
         ready(self.get(selection)).boxed()
     }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
-        ready(self.get_selections()).boxed()
+        ready(self.selections()).boxed()
     }
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
         Some(self)
@@ -110,7 +110,7 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
         let selection = find_selection(&self.renamed, (field_name, arguments), key, has_plain);
         self.get(selection.ok_or_else(|| self.unset(field_name))?).map(Some)
     }
-    fn get_selections(&self) -> Result<Vec<String>, Error> {
+    fn selections(&self) -> Result<Vec<String>, Error> {
         Ok(self.data.keys().cloned().collect())
     }
 }

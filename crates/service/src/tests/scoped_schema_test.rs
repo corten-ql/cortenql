@@ -177,7 +177,7 @@ async fn unknown_schemas_give_an_error() {
         assert_eq!([format!("Schema not found for schemaId={id}")], messages(&cortenql, &id, "{ both }").await[..]);
         let result = cortenql.execute(ExecutionInput::new("{ both }"), &id).await.unwrap();
         assert!(!result.is_data_present());
-        assert!(cortenql.get_applied_scopes(&id).unwrap_err().is::<SchemaNotFoundError>());
+        assert!(cortenql.applied_scopes(&id).unwrap_err().is::<SchemaNotFoundError>());
     }
 }
 
@@ -188,7 +188,7 @@ fn applied_scopes() {
         let schemas = schemas(&configuration).unwrap();
         CortenQL::new(EngineRegistry::new(Arc::new(schemas), |_| unreachable!()))
     };
-    let scopes = |sdl| Vec::from_iter(cortenql(sdl).get_applied_scopes(&scoped("SCOPE1").schema_id()).unwrap());
+    let scopes = |sdl| Vec::from_iter(cortenql(sdl).applied_scopes(&scoped("SCOPE1").schema_id()).unwrap());
     assert_eq!(["SCOPE1"], scopes(r#"extend type Query @scope(to: ["SCOPE1"]) { field: Int }"#)[..]);
     // A type keeps the directives of all its extensions, also of those that are out of scope.
     assert_eq!(["SCOPE1", "SCOPE2"], scopes(SDL)[..]);
