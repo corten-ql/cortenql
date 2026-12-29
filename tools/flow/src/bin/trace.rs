@@ -77,9 +77,9 @@ mod tracer {
                 let mut known: HashMap<u64, Option<usize>> = HashMap::new();
                 let mut rows = line_program.rows();
                 while let Some((header, row)) = rows.next_row()? {
-                    let Some(line) = row.line().filter(|_| row.is_stmt() && code.contains(&row.address())) else {
-                        continue;
-                    };
+                    // The last row of a function has the address behind it, where the next one can begin.
+                    let is_line = row.is_stmt() && !row.end_sequence() && code.contains(&row.address());
+                    let Some(line) = row.line().filter(|_| is_line) else { continue };
                     let file = *known.entry(row.file_index()).or_insert_with(|| {
                         let file = row.file(header)?;
                         let text = |value| Some(dwarf.attr_string(&unit, value).ok()?.to_string_lossy().into_owned());
