@@ -427,6 +427,7 @@ name = "cortenql_graphql"
 version = "0.3.0"
 dependencies = [
  "apollo-compiler",
+ "chrono",
  "cortenql_errors",
  "fixedbitset",
  "indexmap",

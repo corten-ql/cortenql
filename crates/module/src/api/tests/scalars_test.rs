@@ -52,25 +52,22 @@ fn dates_and_times() {
     assert_same::<DateTime<Utc>>("DateTime", json!("2024-02-29T12:00:00.123456789Z"));
     let with_offset = read::<DateTime<Utc>>("DateTime", json!("2024-02-29T01:30:00+02:00")).unwrap();
     assert_eq!(json!("2024-02-28T23:30:00Z"), with_offset.to_json(&context()).unwrap());
-    for time in ["12:30:00Z", "12:30:00.500-08:00"] {
+    for time in ["12:30:00Z", "12:30:00.5-08:00"] {
         assert_same::<OffsetTime>("Time", json!(time));
     }
-    assert_eq!("23:15:00+01:00", "23:15+01".parse::<OffsetTime>().unwrap().to_string());
-    let without_digits = read::<DateTime<Utc>>("DateTime", json!("2024-02-29T01:30:00.+02:00")).unwrap();
-    assert_eq!(with_offset, without_digits);
-    assert_eq!("23:15:10Z", "23:15:10.Z".parse::<OffsetTime>().unwrap().to_string());
+    assert_eq!("23:15:00+01:00", "23:15:00+01:00".parse::<OffsetTime>().unwrap().to_string());
     for wrong in [
         "",
-        "12:30.Z",
-        "12:30",
-        "25:00Z",
+        "12:30Z",
+        "12:30:00",
+        "12:30:00.Z",
+        "25:00:00Z",
         "12:30:00+x",
-        "10:15+999999:00",
-        "10:15+01:99",
-        "10:15+19",
-        "10:15+01:00:00:00",
-        "10:15Z01",
-        "10:15z01:30",
+        "10:15:00+999999:00",
+        "10:15:00+01:99",
+        "10:15:00+01",
+        "10:15:00+01:00:00",
+        "10:15:00Z01",
     ] {
         assert!(wrong.parse::<OffsetTime>().is_err(), "{wrong}");
     }

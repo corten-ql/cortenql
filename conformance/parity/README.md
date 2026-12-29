@@ -76,6 +76,8 @@ about it:
   error that says why, if it runs a selective resolver of a list again.
 - **A null of a variable where the schema has no nulls**: CortenQL has an error for the field. Viaduct has other words for
   one in a list, and if selective resolvers run again there, it can give null for a whole node without any error.
+- **Dates and times**: CortenQL reads them by RFC 3339, Viaduct as Java does. This counts only if the request has a text that
+  RFC 3339 does not allow, or a number.
 - **Selective resolvers that run again in Viaduct**: it sometimes fails with "Parent job is Completed". The same request can
   succeed the next time.
 

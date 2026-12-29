@@ -54,7 +54,7 @@ pub mod scope_visitors;
 pub mod scoped_schema_builder;
 pub mod selections_parser;
 pub mod source_location;
-mod temporal;
+pub mod temporal;
 pub mod transformations_visitor;
 pub mod type_definition_registry;
 pub mod type_relations;

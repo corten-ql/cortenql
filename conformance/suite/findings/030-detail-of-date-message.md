@@ -26,3 +26,7 @@ Nothing is left out.
 The parsers of `crates/graphql/src/temporal.rs` give the end of Java's message, and `tests/scalars.rs` compares it with every recorded message.
 
 Two texts still have another end than in Java. An offset of 24 hours or more is reported as not in the valid range, like one of 19 hours, and a year of ten digits or more fails at its tenth digit.
+
+## Later
+
+`Date`, `DateTime` and `Time` follow RFC 3339 now and not `java.time`, see `docs/differences-from-upstream.md`. `tests/scalars.rs` compares the engine with oracle A for them, and not with graphql-java.

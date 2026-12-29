@@ -11,11 +11,12 @@ use std::fmt;
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
 use apollo_compiler::schema::EnumType;
 use apollo_compiler::{Name, Node};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveTime};
 use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
 use serde_json::{Map, Number, Value as JsonValue};
 
-use crate::temporal::{format_date_time, parse_date_time, Date, OffsetTime};
+use crate::temporal::{format_date_time, format_time, parse_date, parse_date_time, parse_time};
 
 /// What was being done when a value did not fit its scalar type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,9 +180,9 @@ impl ScalarType {
         let stage = CoercionStage::Serialize;
         match self.kind {
             Kind::String | Kind::Id => Ok(java_string(input).into()),
-            Kind::Date => date(input, stage).map(|date| date.format().into()),
-            Kind::DateTime => date_time(input, stage).map(|(date, time)| format_date_time(&date, &time).into()),
-            Kind::Time => time(input, stage).map(|time| time.format().into()),
+            Kind::Date => date(input, stage).map(|date| date.to_string().into()),
+            Kind::DateTime => date_time(input, stage).map(|date_time| format_date_time(&date_time).into()),
+            Kind::Time => time(input, stage).map(|(time, offset)| format_time(&time, &offset).into()),
             Kind::Long => self.convert(input, stage).map(|long| long.to_string().into()),
             Kind::BackingData => self.unsupported("serialize", stage),
             _ => self.convert(input, stage),
@@ -212,7 +213,7 @@ impl ScalarType {
             Kind::Boolean if !input.is_boolean() => expected("Boolean"),
             Kind::String => Ok(input.clone()),
             Kind::Id => Ok(java_string(input).into()),
-            Kind::Date => date(input, stage).map(|date| date.format().into()),
+            Kind::Date => date(input, stage).map(|date| date.to_string().into()),
             Kind::DateTime => date_time(input, stage).map(|_| input.clone()),
             Kind::Time => time(input, stage).map(|_| input.clone()),
             Kind::BackingData => self.unsupported("parseValue", stage),
@@ -256,7 +257,7 @@ impl ScalarType {
             (Kind::Date | Kind::DateTime | Kind::Time, Value::String(text)) => {
                 let text = JsonValue::from(text.as_str());
                 match self.kind {
-                    Kind::Date => date(&text, stage).map(|date| date.format().into()),
+                    Kind::Date => date(&text, stage).map(|_| text),
                     Kind::DateTime => date_time(&text, stage).map(|_| text),
                     _ => time(&text, stage).map(|_| text),
                 }
@@ -531,49 +532,36 @@ fn exact_integer(text: &str) -> Option<String> {
 // ---- Dates and times ----
 
 /// The date in a string value, or the error of the `Date` scalar.
-fn date(input: &JsonValue, stage: CoercionStage) -> Result<Date, Error> {
-    let Some(text) = input.as_str() else { return not_temporal(input, stage) };
-    Date::parse(text).or_else(|detail| invalid("RFC3339 full date", text, &detail, stage))
+fn date(input: &JsonValue, stage: CoercionStage) -> Result<NaiveDate, Error> {
+    let text = text_of(input, stage)?;
+    parse_date(text).map_or_else(|| wrong_form(stage, text, "date", "2024-02-29"), Ok)
 }
 
 /// The time in a string value, or the error of the `Time` scalar.
-fn time(input: &JsonValue, stage: CoercionStage) -> Result<OffsetTime, Error> {
-    let Some(text) = input.as_str() else { return not_temporal(input, stage) };
-    OffsetTime::parse(text).or_else(|detail| invalid("RFC3339 full time", text, &detail, stage))
+fn time(input: &JsonValue, stage: CoercionStage) -> Result<(NaiveTime, FixedOffset), Error> {
+    let text = text_of(input, stage)?;
+    parse_time(text).map_or_else(|| wrong_form(stage, text, "time with an offset", "10:15:30Z"), Ok)
 }
 
-/// The date and time in a string value, or the error of the `DateTime` scalar. An offset of `-00:00` is
-/// rejected.
-fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<(Date, OffsetTime), Error> {
-    let Some(text) = input.as_str() else {
-        let actual = type_name(input);
-        return fail(
-            stage,
-            if stage == CoercionStage::Serialize {
-                format!("Expected something we can convert to 'java.time.OffsetDateTime' but was '{actual}'.")
-            } else {
-                format!("Expected a 'String' but was '{actual}'.")
-            },
-        );
-    };
-    match parse_date_time(text) {
-        Ok(_) if text.ends_with("-00:00") => {
-            fail(stage, format!("Invalid value : '{text}'. Negative zero offset is not allowed"))
-        }
-        Ok(parsed) => Ok(parsed),
-        Err(detail) => invalid("RFC3339", text, &detail, stage),
+/// The date and time in a string value, or the error of the `DateTime` scalar. An offset of `-00:00` is refused,
+/// because it says that the offset is not known.
+fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<DateTime<FixedOffset>, Error> {
+    let text = text_of(input, stage)?;
+    let date_time = parse_date_time(text).filter(|_| !text.ends_with("-00:00"));
+    date_time.map_or_else(|| wrong_form(stage, text, "date and time with an offset", "2024-02-29T10:15:30Z"), Ok)
+}
+
+/// The text of a date or time, or the error for another kind of value.
+fn text_of(input: &JsonValue, stage: CoercionStage) -> Result<&str, Error> {
+    match input {
+        JsonValue::String(text) => Ok(text),
+        _ => fail(stage, format!("Expected a 'String' but was '{}'.", type_name(input))),
     }
 }
 
-/// The error for a `Date` or `Time` value that is not a string.
-fn not_temporal<T>(input: &JsonValue, stage: CoercionStage) -> Result<T, Error> {
-    let actual = type_name(input);
-    fail(stage, format!("Expected a 'String' or 'java.time.temporal.TemporalAccessor' but was '{actual}'."))
-}
-
-/// The error for text that is not in the expected date or time format. `detail` says where it is wrong.
-fn invalid<T>(what: &str, text: &str, detail: &str, stage: CoercionStage) -> Result<T, Error> {
-    fail(stage, format!("Invalid {what} value : '{text}'. because of : 'Text '{text}' could not be parsed{detail}'"))
+/// The error for a text that is not a date or time, or that is written in another way than `example`.
+fn wrong_form<T>(stage: CoercionStage, text: &str, what: &str, example: &str) -> Result<T, Error> {
+    fail(stage, format!("'{text}' is not a valid {what}, such as '{example}'"))
 }
 
 // ---- Java names and strings ----

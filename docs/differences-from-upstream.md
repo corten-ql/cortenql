@@ -53,6 +53,7 @@ Builders of generated types collect the first error and report it from `build()`
 - If a resolver fails with an error that was not written for clients, such as one of a database driver, or panics, the client gets `The field could not be loaded.`, and the log has the rest. Upstream shows the text of every exception.
 - If the engine itself makes a mistake, the client gets `Internal error`, and the log has the rest. Upstream shows the text of its `IllegalStateException`.
 - Syntax errors have other texts, because the parser is another one.
+- `Date`, `DateTime` and `Time` are read as RFC 3339 says, and upstream follows Java. A day that the month does not have, such as 31 February, is an error, where a `Date` upstream becomes the last day of the month. Times need seconds, and offsets need minutes and have no seconds. A space in place of the `T`, the leap second `60` and more than nine decimals of a second are accepted. Years have four digits. The messages are other ones.
 - An operation name `""` counts as no name when introspection is checked.
 - A query that takes too much work to validate is refused. graphql-java can limit the size of queries, but upstream turns that off.
 - An operation can select at most 2,000 fields, 50 of them nested in each other, and at most 500 about the schema, with fragments written out. The lists of `__Type`, such as `fields`, cannot be selected below themselves, and at most two of `types` and these lists can be within each other. graphql-java has such rules as well, except for the last one, but upstream turns them off.
