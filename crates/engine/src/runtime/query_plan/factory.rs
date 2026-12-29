@@ -19,7 +19,7 @@ use apollo_compiler::ast::{self, Definition, Document, OperationType};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::masked_set::MaskedSet;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
@@ -75,7 +75,7 @@ pub enum DocumentKey {
 impl DocumentKey {
     /// The first operation, or the first fragment if there is none. Fails if the document has
     /// neither.
-    pub(super) fn first_of(document: &Document) -> Result<Self, Throwable> {
+    pub(super) fn first_of(document: &Document) -> Result<Self, Error> {
         let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
         if let Some(operation) = operations.next() {
             return Ok(Self::Operation(operation.name.as_ref().map(Name::to_string)));
@@ -103,7 +103,7 @@ pub trait QueryPlanFactory: Send + Sync {
         document: &Document,
         document_key: Option<DocumentKey>,
         attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Throwable>;
+    ) -> Result<Arc<QueryPlan>, Error>;
 
     /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
     /// resolver. The plan gets this attribution, not that of the parameters.
@@ -114,7 +114,7 @@ pub trait QueryPlanFactory: Send + Sync {
         parameters: &Parameters,
         selections: &ParsedSelections,
         attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Throwable>;
+    ) -> Result<Arc<QueryPlan>, Error>;
 
     /// The plan for the selections that a resolver was given or made, with `fragments` for the
     /// spreads in them. If `@skip` or `@include` leaves out everything, the plan gives an empty object.
@@ -124,7 +124,7 @@ pub trait QueryPlanFactory: Send + Sync {
         selections: &dyn EngineSelectionSet,
         attribution: Option<ExecutionAttribution>,
         fragments: &FragmentDefinitions,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
+    ) -> Result<Arc<QueryPlan>, Error> {
         let parsed = ParsedSelections {
             type_name: selections.type_name().to_owned(),
             selections: selections.to_executable_selection_set()?,
@@ -144,7 +144,7 @@ impl QueryPlanFactory for DefaultQueryPlanFactory {
         document: &Document,
         document_key: Option<DocumentKey>,
         attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
+    ) -> Result<Arc<QueryPlan>, Error> {
         let key = document_key.map_or_else(|| DocumentKey::first_of(document), Ok)?;
         build_document_plan(parameters, document, &key, attribution, &Arc::default())
     }
@@ -153,7 +153,7 @@ impl QueryPlanFactory for DefaultQueryPlanFactory {
         parameters: &Parameters,
         selections: &ParsedSelections,
         attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
+    ) -> Result<Arc<QueryPlan>, Error> {
         build_selections_plan(parameters, selections, attribution, &Arc::default())
     }
 }
@@ -168,7 +168,7 @@ pub(crate) fn build_document_plan(
     key: &DocumentKey,
     attribution: Option<ExecutionAttribution>,
     required_plans: &Arc<RequiredPlans>,
-) -> Result<Arc<QueryPlan>, Throwable> {
+) -> Result<Arc<QueryPlan>, Error> {
     let fragments = FragmentDefinitions::of_document(document);
     let schema = &parameters.schema;
     let (selections, parent_type) = match key {
@@ -193,14 +193,14 @@ pub(crate) fn build_document_plan(
 fn operation_named<'a>(
     document: &'a Document,
     name: Option<&str>,
-) -> Result<&'a Node<ast::OperationDefinition>, Throwable> {
+) -> Result<&'a Node<ast::OperationDefinition>, Error> {
     let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
     let found = operations.find(|operation| name.is_none() || operation.name.as_deref() == name);
     found.ok_or_else(|| internal_error(format!("Operation `{}` not found in document", name.unwrap_or("null"))))
 }
 
 /// The name of the type that operations of this kind start on. Fails if the schema has none.
-fn root_type_name(schema: &EngineSchema, operation_type: OperationType) -> Result<Name, Throwable> {
+fn root_type_name(schema: &EngineSchema, operation_type: OperationType) -> Result<Name, Error> {
     let roots = &schema.schema().schema_definition;
     let (kind, root) = match operation_type {
         OperationType::Query => ("query", &roots.query),
@@ -217,7 +217,7 @@ pub(super) fn build_selections_plan(
     selections: &ParsedSelections,
     attribution: Option<ExecutionAttribution>,
     required_plans: &Arc<RequiredPlans>,
-) -> Result<Arc<QueryPlan>, Throwable> {
+) -> Result<Arc<QueryPlan>, Error> {
     let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
     let fragments = Arc::new(selections.fragments.clone());
     QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut Vec::new()).build(
@@ -229,7 +229,7 @@ pub(super) fn build_selections_plan(
 }
 
 /// The name of this object, interface or union type.
-fn composite_type(schema: &EngineSchema, name: &str) -> Result<Name, Throwable> {
+fn composite_type(schema: &EngineSchema, name: &str) -> Result<Name, Error> {
     find_composite_type(schema, name).ok_or_else(|| internal_error(format!("Type {name} not found in schema.")))
 }
 /// `None` if there is no object, interface or union type with this name.
@@ -288,7 +288,7 @@ pub(crate) fn build_top_level_required_plan(
     parameters: &Parameters,
     plans: &Arc<RequiredPlans>,
     required: &RequiredSelectionSet,
-) -> Result<Arc<QueryPlan>, Throwable> {
+) -> Result<Arc<QueryPlan>, Error> {
     let plan = build_required_plan(parameters, plans, &mut Vec::new(), required)?;
     plan.ok_or_else(|| internal_error("RequiredSelectionSet plan build was skipped due to a cycle"))
 }
@@ -307,7 +307,7 @@ fn build_required_plan(
     plans: &Arc<RequiredPlans>,
     building: &mut Vec<RequiredSelectionSetId>,
     required: &RequiredSelectionSet,
-) -> Result<Option<Arc<QueryPlan>>, Throwable> {
+) -> Result<Option<Arc<QueryPlan>>, Error> {
     let id = required.id();
     let key = || RequiredPlanKey { id, schema: parameters.schema.clone() };
     if let Some(plan) = plans.get(&key()) {
@@ -351,7 +351,7 @@ enum PlansHandle {
     InSet(Weak<RequiredPlans>),
 }
 impl FieldTypeChildPlans for LazyChildPlans {
-    fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Throwable> {
+    fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
         let required = self.parameters.registry.for_type_checker(object_type);
         if required.is_empty() {
             return Ok(Vec::new());
@@ -455,7 +455,7 @@ impl<'a> QueryPlanBuilder<'a> {
         parent_type: Name,
         attribution: Option<ExecutionAttribution>,
         required: Option<&RequiredSelectionSet>,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
+    ) -> Result<Arc<QueryPlan>, Error> {
         let mut dependencies = Dependencies::default();
         let scope = self.root_scope(parent_type)?;
         let selection_set = self.selection_set(selections, &scope, &mut dependencies)?;
@@ -489,7 +489,7 @@ impl<'a> QueryPlanBuilder<'a> {
     }
 
     /// The scope of the selections directly in a plan or fragment definition on this type.
-    fn root_scope(&self, parent_type: Name) -> Result<Scope, Throwable> {
+    fn root_scope(&self, parent_type: Name) -> Result<Scope, Error> {
         Ok(Scope {
             constraints: Constraints::Unconstrained.narrow_to_impls(&parent_type, &self.parameters.schema)?,
             parent_type,
@@ -504,7 +504,7 @@ impl<'a> QueryPlanBuilder<'a> {
         selections: &[ast::Selection],
         scope: &Scope,
         dependencies: &mut Dependencies,
-    ) -> Result<SelectionSet, Throwable> {
+    ) -> Result<SelectionSet, Error> {
         let mut result = SelectionSet::new(scope.parent_type.clone(), Vec::with_capacity(selections.len()));
         result.enclosing_variable_references.clone_from(&scope.enclosing_variable_references);
         for selection in selections {
@@ -528,7 +528,7 @@ impl<'a> QueryPlanBuilder<'a> {
         parent_type: &Name,
         parent_types: &MaskedSet<Name>,
         field_name: &Name,
-    ) -> Result<(Arc<[FieldChildPlan]>, QueryPlanIndex), Throwable> {
+    ) -> Result<(Arc<[FieldChildPlan]>, QueryPlanIndex), Error> {
         let key = (parent_type.clone(), field_name.clone());
         if let Some(known) = self.child_plans.get(&key) {
             return Ok(known.clone());
@@ -561,7 +561,7 @@ impl<'a> QueryPlanBuilder<'a> {
         scope: &Scope,
         result: &mut SelectionSet,
         dependencies: &mut Dependencies,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         let parameters = self.parameters;
         let schema = &parameters.schema;
         let parent_type = &scope.parent_type;
@@ -630,7 +630,7 @@ impl<'a> QueryPlanBuilder<'a> {
         scope: &Scope,
         result: &mut SelectionSet,
         dependencies: &mut Dependencies,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         let schema = &self.parameters.schema;
         let type_condition = composite_type(schema, fragment.type_condition.as_ref().unwrap_or(&scope.parent_type))?;
         let by_directives = scope.constraints.with_directives(&fragment.directives)?;
@@ -667,7 +667,7 @@ impl<'a> QueryPlanBuilder<'a> {
         scope: &Scope,
         result: &mut SelectionSet,
         dependencies: &mut Dependencies,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         let name = &spread.fragment_name;
         let definition = find_fragment(self.fragments, name)?;
         let type_condition = composite_type(&self.parameters.schema, &definition.type_condition)?;
@@ -702,7 +702,7 @@ impl<'a> QueryPlanBuilder<'a> {
         &mut self,
         definition: &Node<ast::FragmentDefinition>,
         type_condition: Name,
-    ) -> Result<Arc<FragmentDefinition>, Throwable> {
+    ) -> Result<Arc<FragmentDefinition>, Error> {
         if let Some(planned) = self.planned_fragments.get(&definition.name) {
             return Ok(planned.clone());
         }
@@ -730,7 +730,7 @@ impl<'a> QueryPlanBuilder<'a> {
         &mut self,
         references: &[SelectionVariableReference],
         dependencies: &mut Dependencies,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         let names: IndexSet<&str> = references.iter().map(|reference| reference.name.as_str()).collect();
         for name in names {
             let resolver = self.resolver_by_variable.get(name).copied();
@@ -747,7 +747,7 @@ impl<'a> QueryPlanBuilder<'a> {
         &mut self,
         required: &RequiredSelectionSet,
         dependencies: &mut Dependencies,
-    ) -> Result<Name, Throwable> {
+    ) -> Result<Name, Error> {
         let parent_type = composite_type(&self.parameters.schema, &required.selections().type_name)?;
         if let Some(plan) = build_required_plan(self.parameters, self.required_plans, self.building, required)? {
             dependencies.index.add(&plan.index());
@@ -761,7 +761,7 @@ impl<'a> QueryPlanBuilder<'a> {
         selections: &[ast::Selection],
         parent_type: &Name,
         result: &mut SelectionSet,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         // Going through each fragment once is enough, since it always adds the same keys.
         let mut visited: HashSet<&Name> = self.active_fragments.iter().collect();
         let mut to_visit = vec![(selections, parent_type.clone())];
@@ -795,7 +795,7 @@ impl<'a> QueryPlanBuilder<'a> {
 fn find_fragment<'a>(
     fragments: &'a FragmentDefinitions,
     name: &str,
-) -> Result<&'a Node<ast::FragmentDefinition>, Throwable> {
+) -> Result<&'a Node<ast::FragmentDefinition>, Error> {
     fragments.get(name).ok_or_else(|| internal_error(format!("Missing fragment definition: {name}")))
 }
 
@@ -814,7 +814,7 @@ fn conditional(references: &[SelectionVariableReference]) -> impl Iterator<Item 
 fn variable_references(
     arguments: &[Node<ast::Argument>],
     directives: &[Node<ast::Directive>],
-) -> Result<Vec<SelectionVariableReference>, Throwable> {
+) -> Result<Vec<SelectionVariableReference>, Error> {
     let mut references = IndexSet::default();
     let mut add = |names: IndexSet<Name>, kind| {
         references.extend(names.into_iter().map(|name| SelectionVariableReference { name, kind }));

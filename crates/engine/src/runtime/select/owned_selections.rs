@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{InlineFragment, Selection};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::validation::TOO_LARGE;
 
 use super::extensions::typename_syntax;
@@ -28,12 +28,12 @@ pub fn project_owned_selections(
     selection_set: &Arc<dyn EngineSelectionSet>,
     registry: &DispatcherRegistry,
     resolver_type: ResolverType,
-) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+) -> Result<Arc<dyn EngineSelectionSet>, Error> {
     let any: &dyn Any = &**selection_set;
     let selections = any.downcast_ref::<EngineSelectionSetImpl>();
     let selections = selections.or_else(|| any.downcast_ref::<ProjectedEngineSelectionSet>().map(|set| set.source()));
     let Some(selections) = selections else {
-        return Err(Throwable::message("Cannot project selections of another engine"));
+        return Err(Error::message("Cannot project selections of another engine"));
     };
     let owner = Owner { schema: selections.schema(), registry, resolver_type, size: Cell::new(0) };
     Ok(Arc::new(owner.project(selections, true)?))
@@ -71,10 +71,10 @@ impl Owner<'_> {
     }
 
     /// The owned part of `set`. Empty if `set` is on an object type that another resolver resolves.
-    fn project(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Throwable> {
+    fn project(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Error> {
         self.size.set(self.size.get() + 1 + set.field_selections().len());
         if self.size.get() > MAX_TOLD_FIELDS {
-            return Err(Throwable::message(TOO_LARGE));
+            return Err(Error::message(TOO_LARGE));
         }
         let type_name = set.type_condition();
         if !self.is_object(type_name) {
@@ -92,11 +92,7 @@ impl Owner<'_> {
 
     /// The owned part of selections on an interface or union: one inline fragment for each object
     /// type that the resolver owns and that has selections.
-    fn project_abstract(
-        &self,
-        set: &EngineSelectionSetImpl,
-        top_level: bool,
-    ) -> Result<EngineSelectionSetImpl, Throwable> {
+    fn project_abstract(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Error> {
         let mut branches = Vec::new();
         for object_type in self.schema.rels().possible_object_types(set.type_condition())?.iter() {
             if self.ends_at(object_type, top_level) {
@@ -129,7 +125,7 @@ impl Owner<'_> {
         selection: &FieldSelection,
         object_type: &Name,
         top_level: bool,
-    ) -> Result<Option<FieldSelection>, Throwable> {
+    ) -> Result<Option<FieldSelection>, Error> {
         let field = &selection.field;
         if self.omits(object_type, &field.name, top_level) {
             return Ok(None);
@@ -152,7 +148,7 @@ impl Owner<'_> {
     }
 
     /// The selections as text. Never empty, because that would not be valid.
-    fn valid_selections(&self, set: &EngineSelectionSetImpl) -> Result<Vec<Selection>, Throwable> {
+    fn valid_selections(&self, set: &EngineSelectionSetImpl) -> Result<Vec<Selection>, Error> {
         let fields = set.field_selections();
         if fields.is_empty() {
             Ok(vec![Selection::Field(typename_syntax())])

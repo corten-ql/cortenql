@@ -8,17 +8,17 @@
 use std::fmt;
 use std::future::Future;
 
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::{CancellationException, Kind, Throwable};
+use cortenql_errors::error::{CancellationError, Error, Kind};
+use cortenql_errors::types::InternalError;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 
 /// The result of a step of the execution.
-pub type Outcome<T> = Result<T, Throwable>;
+pub type Outcome<T> = Result<T, Error>;
 
 /// The failure of work that was cancelled.
-pub fn cancellation(message: &str) -> Throwable {
-    CancellationException::new(message).into()
+pub fn cancellation(message: &str) -> Error {
+    CancellationError::new(message).into()
 }
 
 /// A result that is ready, failed or pending.
@@ -31,7 +31,7 @@ pub enum Value<T> {
     /// Ready, with success.
     Ready(T),
     /// Ready, with a failure.
-    Failed(Throwable),
+    Failed(Error),
     /// Pending when it was created. Clones share the work and its result.
     Pending(Shared<BoxFuture<'static, Outcome<T>>>),
 }
@@ -83,7 +83,7 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
 
     /// Replaces a failure with the value that `block` returns. A successful value stays as it is, and so does
     /// a cancellation: there is nothing to go on for.
-    pub fn or_else(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
+    pub fn or_else(self, block: impl FnOnce(Error) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
         self.then(|outcome| match outcome {
             Err(failure) if failure.kind() != Kind::Cancelled => block(failure),
             outcome => Ok(Value::from_outcome(outcome)),

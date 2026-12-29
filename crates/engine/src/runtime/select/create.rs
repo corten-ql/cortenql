@@ -1,7 +1,7 @@
 //! Makes selection sets, for the engine and for the operations that resolvers run.
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use super::selection_set::EngineSelectionSetImpl;
@@ -16,7 +16,7 @@ pub fn create_selections(
     schema: &EngineSchema,
     selections: ParsedSelections,
     variables: JsonMap,
-) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+) -> Result<Arc<dyn EngineSelectionSet>, Error> {
     Ok(Arc::new(EngineSelectionSetImpl::create(selections, variables, schema.clone())?))
 }
 
@@ -26,6 +26,6 @@ pub fn create_selections_from_text(
     type_name: &str,
     selections: &str,
     variables: JsonMap,
-) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+) -> Result<Arc<dyn EngineSelectionSet>, Error> {
     create_selections(schema, parse_selections(type_name, selections)?, variables)
 }
