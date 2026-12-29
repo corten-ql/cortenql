@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use cortenql_errors::error::{Error, Kind};
 use cortenql_errors::unset_field::UnsetFieldError;
-use futures_util::future::{ready, BoxFuture, FutureExt};
+use futures_util::future::{join_all, ready, BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
 
 use crate::api::caller::Caller;
@@ -22,6 +22,7 @@ use crate::api::JsonMap;
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::field_helpers::{internal_error, is_selective};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::loaders::NodeResolverDispatcher;
 use crate::runtime::value::cancellation;
 
 /// Shared object data of any kind.
@@ -253,34 +254,41 @@ impl NodeReference {
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
     ) -> Result<ObjectData, Error> {
-        let is_first = !self.resolution_started.swap(true, Ordering::AcqRel);
-        if is_first {
-            context.request.add_reference(LazyEngineObjectData::Node(self.clone()));
-        }
-        let _fail_if_dropped = OnDrop(|| {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if is_first && matches!(*state, State::Pending) {
-                *state = State::Failed(cancelled());
-                drop(state);
-                let _ = self.ready.set(());
-            }
-        });
+        let resolution = Resolution::start(self, &context.request);
         let result = self.call_resolver(selections, context).await;
-        {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            match (&result, &mut *state) {
-                (Ok(data), State::Available(all)) => all.push(data.clone()),
-                (Ok(data), _) => *state = State::Available(vec![data.clone()]),
-                (Err(failure), State::Pending) if is_first => *state = State::Failed(failure.clone()),
-                (Err(_), _) => return result,
-            }
-        }
-        // The request can have ended meanwhile, and then nothing else would clear what was just stored.
-        if context.request.is_released() {
-            LazyEngineObjectData::Node(self.clone()).clear();
-        }
-        let _ = self.ready.set(());
+        resolution.finish(&result);
         result
+    }
+
+    /// Like `resolve_data` for several nodes in the same place, with the results in their order. The resolver gets all
+    /// of them at once, so it must be batching.
+    pub async fn resolve_all(
+        nodes: &[Arc<Self>],
+        selections: &Arc<dyn EngineSelectionSet>,
+        context: &EngineExecutionContextImpl,
+    ) -> Vec<Result<ObjectData, Error>> {
+        let Some(first) = nodes.first() else { return Vec::new() };
+        let is_like_first =
+            |node: &Arc<Self>| node.object_type.name == first.object_type.name && node.caller == first.caller;
+        let resolver = first.resolver().ok().filter(|_| nodes.iter().all(is_like_first));
+        let Some(resolver) = resolver else {
+            return join_all(nodes.iter().map(|node| node.resolve_data(selections, context))).await;
+        };
+        let resolutions: Vec<_> = nodes.iter().map(|node| Resolution::start(node, &context.request)).collect();
+        let context = first.resolver_context(context);
+        let ids = nodes.iter().map(|node| node.id());
+        let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
+        let loaded = resolver.resolve_all(ids, selections, &shared).await;
+        let context = &context;
+        let results = nodes.iter().zip(loaded).zip(resolutions).map(|((node, loaded), resolution)| async move {
+            let result = match loaded {
+                Ok(data) => node.follow(data, selections, context).await,
+                Err(failure) => Err(failure),
+            };
+            resolution.finish(&result);
+            result
+        });
+        join_all(results).await
     }
 
     /// Calls the node resolver of the type, with the creator of the reference as the caller. If the
@@ -292,17 +300,33 @@ impl NodeReference {
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
     ) -> Result<ObjectData, Error> {
+        let resolver = self.resolver()?;
+        let context = self.resolver_context(context);
+        let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
+        let data = resolver.resolve(&self.id, selections.clone(), &shared).await?;
+        self.follow(data, selections, &context).await
+    }
+    fn resolver(&self) -> Result<&Arc<NodeResolverDispatcher>, Error> {
         let type_name = &self.object_type.name;
         let resolver = self.registry.node_resolver(type_name);
-        let resolver =
-            resolver.ok_or_else(|| Error::message(format!("No node resolver found for type {type_name}")))?;
+        resolver.ok_or_else(|| Error::message(format!("No node resolver found for type {type_name}")))
+    }
+    /// The context for the node resolver, with the creator of the reference as the caller.
+    fn resolver_context(&self, context: &EngineExecutionContextImpl) -> EngineExecutionContextImpl {
         let field_scope = FieldExecutionScope { caller: self.caller.clone(), ..context.field_scope().clone() };
         let mut context = context.clone().with_field_scope(field_scope);
-        context.current_resolver = context.request.node_caller(type_name);
-        let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
-        let mut current = resolver.resolve(&self.id, selections.clone(), &shared).await?;
-
-        // The resolver may have returned another reference.
+        context.current_resolver = context.request.node_caller(&self.object_type.name);
+        context
+    }
+    /// The object that the node resolver returned. If that is another reference, it is resolved, until there is an
+    /// object.
+    async fn follow(
+        self: &Arc<Self>,
+        mut current: ObjectData,
+        selections: &Arc<dyn EngineSelectionSet>,
+        context: &EngineExecutionContextImpl,
+    ) -> Result<ObjectData, Error> {
+        let type_name = &self.object_type.name;
         let this: ObjectData = self.clone();
         let mut seen = vec![this];
         while let Some(lazy) = LazyEngineObjectData::of(&current) {
@@ -314,7 +338,7 @@ impl NodeReference {
                 return Err(describe("cycle of lazy object references"));
             }
             seen.push(current);
-            let next = lazy.resolve_data(selections, &context).await?;
+            let next = lazy.resolve_data(selections, context).await?;
             current = next.ok_or_else(|| describe("null lazy object reference"))?;
         }
         Ok(current)
@@ -344,6 +368,49 @@ impl NodeReference {
             }
         }
         Ok((None, all))
+    }
+}
+
+/// The resolution of a node that has started. If it is dropped before it is done, the reads that wait fail as cancelled.
+struct Resolution {
+    node: Arc<NodeReference>,
+    request: Arc<RequestState>,
+    /// Whether this is the first one of the node.
+    is_first: bool,
+}
+impl Resolution {
+    fn start(node: &Arc<NodeReference>, request: &Arc<RequestState>) -> Self {
+        let is_first = !node.resolution_started.swap(true, Ordering::AcqRel);
+        if is_first {
+            request.add_reference(LazyEngineObjectData::Node(node.clone()));
+        }
+        Self { node: node.clone(), request: request.clone(), is_first }
+    }
+    /// Keeps the result for reads.
+    fn finish(self, result: &Result<ObjectData, Error>) {
+        let mut state = self.node.state.lock().unwrap_or_else(PoisonError::into_inner);
+        match (result, &mut *state) {
+            (Ok(data), State::Available(all)) => all.push(data.clone()),
+            (Ok(data), _) => *state = State::Available(vec![data.clone()]),
+            (Err(failure), State::Pending) if self.is_first => *state = State::Failed(failure.clone()),
+            (Err(_), _) => return,
+        }
+        drop(state);
+        // The request can have ended meanwhile, and then nothing else would clear what was just stored.
+        if self.request.is_released() {
+            LazyEngineObjectData::Node(self.node.clone()).clear();
+        }
+        let _ = self.node.ready.set(());
+    }
+}
+impl Drop for Resolution {
+    fn drop(&mut self) {
+        let mut state = self.node.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.is_first && matches!(*state, State::Pending) {
+            *state = State::Failed(cancelled());
+            drop(state);
+            let _ = self.node.ready.set(());
+        }
     }
 }
 

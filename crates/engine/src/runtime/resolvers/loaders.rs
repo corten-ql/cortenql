@@ -12,11 +12,11 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::error::Error;
-use futures_util::future::{join, select, BoxFuture, FutureExt};
+use futures_util::future::{join, ready, select, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
-use crate::api::engine_object_data::EngineObjectData;
+use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -33,6 +33,7 @@ use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextIm
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
+use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
 use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
 use crate::runtime::value::Value;
 
@@ -69,7 +70,11 @@ fn batch_context<K: Clone + Eq + Hash>(
     if keys.len() == 1 {
         return Ok((keys, first));
     }
-    let contexts = batch_contexts(batch.into_iter().collect());
+    // Usually all come from one place, and then there is nothing to tell apart.
+    let contexts = match batch.values().all(|context| Arc::ptr_eq(context, &first)) {
+        true => BatchContexts { shared: Some(first.clone()), ..BatchContexts::default() },
+        false => batch_contexts(batch.into_iter().collect()),
+    };
     let context = EngineExecutionContextImpl::of(&first)?.for_batch(contexts);
     context.set_call(call);
     Ok((keys, Arc::new(context)))
@@ -142,6 +147,16 @@ impl FieldDataLoader {
             Err(Error::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
         })
     }
+    /// The same for several selectors from one place, with the results in their order.
+    pub async fn load_all(
+        &self,
+        selectors: Vec<Arc<FieldSelector>>,
+        context: &Context,
+    ) -> Vec<Result<EngineValue, Error>> {
+        let missing = || Error::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id));
+        let results = self.loader.load_all(selectors, context).await;
+        results.into_iter().map(|result| result?.unwrap_or_else(|| Err(missing()))).collect()
+    }
 }
 
 /// Calls a node resolver for the selectors of one batch.
@@ -194,6 +209,12 @@ impl NodeDataLoader {
         let id = selector.id.clone();
         let result = self.0.load(selector, context.clone()).await?;
         result.unwrap_or_else(|| Err(Error::message(format!("Received null NodeDataLoader value for node ID: {id}"))))
+    }
+    /// The same for several nodes, with the results in the order of the selectors.
+    pub async fn load_all(&self, selectors: Vec<NodeSelector>, context: &Context) -> Vec<Result<ObjectData, Error>> {
+        let results = self.0.load_all(selectors, context).await;
+        let missing = || Error::message("Received null NodeDataLoader value");
+        results.into_iter().map(|result| result?.unwrap_or_else(|| Err(missing()))).collect()
     }
 }
 
@@ -267,6 +288,44 @@ impl FieldResolverDispatcher {
     /// The selections that the resolver requires on the query type.
     pub fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
         self.query_selection_set.as_ref()
+    }
+    /// Whether the resolver takes several objects in one call.
+    pub fn is_batching(&self) -> bool {
+        self.resolver.is_batching()
+    }
+    /// Resolves the field for all `objects` of one place, with the same arguments. The results are in their order.
+    ///
+    /// For resolvers that take several objects in one call and require nothing of the query type. Does not call the
+    /// instrumentation.
+    pub async fn resolve_all(
+        &self,
+        arguments: &Arc<JsonMap>,
+        objects: Vec<Arc<dyn SyncEngineObjectData>>,
+        selections: Option<Arc<dyn EngineSelectionSet>>,
+        context: &Context,
+    ) -> Vec<Result<EngineValue, Error>> {
+        let context = match resolver_context(context, &self.attribution) {
+            Ok(context) => context,
+            Err(failure) => return objects.iter().map(|_| Err(failure.clone())).collect(),
+        };
+        let query_type = context.full_schema().schema().get_object("Query").cloned();
+        let no_query: SyncValueGetter = Arc::new(move || {
+            let message = "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue";
+            let query = query_type.clone().map(|ty| SyncProxyEngineObjectData::empty(ty, message));
+            let query = query.map(|query| Arc::new(query) as Arc<dyn SyncEngineObjectData>);
+            ready(query.ok_or_else(|| internal_error("There is no query type"))).boxed()
+        });
+        let selector = |object: Arc<dyn SyncEngineObjectData>| {
+            Arc::new(FieldSelector {
+                arguments: arguments.clone(),
+                selections: selections.clone(),
+                sync_object_value_getter: Arc::new(move || ready(Ok(object.clone())).boxed()),
+                sync_query_value_getter: no_query.clone(),
+            })
+        };
+        let selectors = objects.into_iter().map(selector).collect();
+        let loader = context.request.field_data_loader(&self.resolver);
+        loader.load_all(selectors, &(context.clone() as Context)).await
     }
     /// Whether the result depends on what is selected on the field.
     pub fn is_selective(&self) -> bool {
@@ -375,6 +434,22 @@ impl NodeResolverDispatcher {
     /// Whether the resolver takes several ids in one call. Otherwise each id is resolved right away.
     pub fn is_batching(&self) -> bool {
         self.resolver.is_batching()
+    }
+    /// Resolves several nodes for one place, with the results in their order. Does not call the instrumentation.
+    pub async fn resolve_all(
+        &self,
+        ids: impl Iterator<Item = &str>,
+        selections: &Arc<dyn EngineSelectionSet>,
+        context: &Context,
+    ) -> Vec<Result<ObjectData, Error>> {
+        let selectors: Vec<_> =
+            ids.map(|id| NodeSelector { id: id.to_owned(), selections: selections.clone() }).collect();
+        let context = match resolver_context(context, &self.attribution) {
+            Ok(context) => context,
+            Err(failure) => return selectors.iter().map(|_| Err(failure.clone())).collect(),
+        };
+        let loader = context.request.node_data_loader(&self.resolver);
+        loader.load_all(selectors, &(context.clone() as Context)).await
     }
     /// Resolves the node with the global id `id`, with at least the fields in `selections`.
     pub fn resolve<'a>(
