@@ -50,7 +50,7 @@ async fn what_was_not_selected() {
         assert!(!data.is_present("missing"));
         for value in [data.get("missing"), data.fetch("missing").await] {
             let failure = value.unwrap_err();
-            assert_eq!("UnsetFieldError", failure.class_name().rsplit(['.', ':']).next().unwrap());
+            assert_eq!("UnsetFieldError", failure.type_name().rsplit(['.', ':']).next().unwrap());
             assert!(failure.to_string().contains(expected), "{failure}");
         }
         for value in [data.get_or_null("missing"), data.fetch_or_null("missing").await] {
