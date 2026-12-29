@@ -309,11 +309,12 @@ impl Probe {
         let (events, result) = (self.0.clone(), result.clone());
         move |_| {
             events.lock().unwrap().push(format!("{name}:start"));
-            let events = events.clone();
-            result.value().map(move |value| {
+            let (events, value) = (events.clone(), result.value());
+            Ok(Value::pending(async move {
+                let value = value.wait().await?;
                 events.lock().unwrap().push(format!("{name}:end"));
                 Ok(value)
-            })
+            }))
         }
     }
     fn events(&self) -> Vec<String> {

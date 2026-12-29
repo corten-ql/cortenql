@@ -166,7 +166,8 @@ pub fn start_fetch(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<
         return match (&**step, resolver) {
             (SubscriptionStep::Event { event, .. }, _) => Ok(Value::from_outcome(event.clone())),
             (SubscriptionStep::Start(_), Some(resolver)) => {
-                step.keep_events(fetch_from_resolver(resolver, environment))
+                let (step, resolved) = (step.clone(), fetch_from_resolver(resolver, environment));
+                Ok(Value::pending(async move { step.keep_events(&resolved.wait().await?) }))
             }
             (SubscriptionStep::Start(_), None) => {
                 Err(Error::message(format!("{type_name}.{field_name} has no resolver that gives its events")))

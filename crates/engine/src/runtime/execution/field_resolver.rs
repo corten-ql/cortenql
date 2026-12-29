@@ -50,7 +50,9 @@ use crate::runtime::execution::together::{FieldValues, Selected};
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
-use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
+use crate::runtime::resolvers::access_check_runner::{
+    combine_with_type_check, field_check, start_check, type_check, CheckValue,
+};
 use crate::runtime::resolvers::data_fetcher::{field_location, start_fetch, DataFetchingEnvironment};
 use crate::runtime::select::create_selections;
 use crate::runtime::value::{Outcome, Value};
@@ -683,8 +685,8 @@ fn try_fetch_field(
         }
         Err(fetch) => Some(fetch),
     };
-    let result = || cell.get_value(RAW_VALUE_SLOT).map(raw_result);
-    cell.set(ACCESS_CHECK_SLOT, combine_with_type_check(after, environment, field_check, &field_type, result)?);
+    let result = || cell.get_value(RAW_VALUE_SLOT);
+    cell.set(ACCESS_CHECK_SLOT, combine_with_type_check(after, environment, field_check, &field_type, result));
     Ok(still_fetching)
 }
 
@@ -715,19 +717,17 @@ fn fetch_value(
         }
         start_fetch(&environment).unwrap_or_else(Value::Failed)
     };
+    let Some(check) = gate else { return Ok(fetch()) };
     let subscription = parameters.request.subscription.clone();
-    match gate {
-        None => Ok(fetch()),
-        Some(check) => check.then(move |check| match check_failure(check) {
-            Some(_) => {
-                if let Some(step) = subscription {
-                    step.refuse();
-                }
-                Ok(Value::Ready(EngineValue::Null))
-            }
-            None => Ok(fetch()),
-        }),
-    }
+    Ok(Value::pending(async move {
+        if check_failure(check.wait().await).is_none() {
+            return fetch().wait().await;
+        }
+        if let Some(step) = subscription {
+            step.refuse();
+        }
+        Ok(EngineValue::Null)
+    }))
 }
 
 /// Unwraps a fetched value, or wraps the failure of the data fetcher with the path and location of the field.
@@ -982,14 +982,8 @@ impl ResultBuilder {
                 return Ok(FieldCell::from([Value::Failed(failure), Value::Ready(SlotValue::Null)]));
             }
         };
-        let raw = Value::Ready(SlotValue::Raw(result.clone()));
-        let parameters = self.parameters.clone();
-        // One that is for another check starts when somebody asks for it, see `start_field_check`.
-        let check = match self.parameters.plan.query_plan.is_for_checker {
-            true => Value::pending(async move { check_list_item(&parameters, &result, index)?.wait().await }),
-            false => self.parameters.scope().drive(check_list_item(&parameters, &result, index)?),
-        };
-        Ok(FieldCell::from([raw, check]))
+        let check = check_list_item(&self.parameters, &result, index)?;
+        Ok(FieldCell::from([Value::Ready(SlotValue::Raw(result)), check]))
     }
 
     /// The result of a list item. The inner `Err` is what is wrong with the item, the outer one a mistake in the engine.
@@ -1020,7 +1014,8 @@ fn check_list_item(
     }
     let parameters = parameters.for_list_item(index)?;
     let environment = DataFetchingEnvironment::new(&parameters)?;
-    type_check(&parameters, &environment, object, result)
+    let (object, result) = (object.clone(), result.clone());
+    Ok(start_check(&parameters.clone(), async move { type_check(&parameters, &environment, &object, &result).await }))
 }
 
 /// An item of a list that could not be made. The other items stay.

@@ -10,7 +10,7 @@ use cortenql_errors::error::Error;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::event_source::{EventSource, Events};
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
 
 /// What one execution of a subscription does.
 pub enum SubscriptionStep {
@@ -45,18 +45,14 @@ impl SubscriptionStep {
     }
     /// Keeps the events that the resolver of the subscription field gives. The value of the field is null, because there
     /// is no event yet.
-    pub fn keep_events(self: &Arc<Self>, resolved: Value<EngineValue>) -> Outcome<Value<EngineValue>> {
-        let step = self.clone();
-        resolved.and_then(move |value| {
-            let Some(source) = EventSource::take(&value) else {
-                let message = "The resolver of a subscription field has to return its events";
-                return Err(Error::message(message));
-            };
-            if let Self::Start(events) = &*step {
-                *lock(events) = Some(source);
-            }
-            Ok(Value::Ready(EngineValue::Null))
-        })
+    pub fn keep_events(&self, resolved: &EngineValue) -> Outcome<EngineValue> {
+        let Some(source) = EventSource::take(resolved) else {
+            return Err(Error::message("The resolver of a subscription field has to return its events"));
+        };
+        if let Self::Start(events) = self {
+            *lock(events) = Some(source);
+        }
+        Ok(EngineValue::Null)
     }
     /// Remembers that the access check of the field refused this step.
     pub fn refuse(&self) {
