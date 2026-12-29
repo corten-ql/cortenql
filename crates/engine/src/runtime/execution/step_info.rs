@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::{Field, FieldDefinition, Type};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::values_resolver::argument_values;
 
 use crate::api::engine_object_data::GraphQLObjectType;
@@ -57,7 +57,7 @@ struct LazyArguments {
     /// The variables that the arguments can refer to.
     variables: Arc<JsonMap>,
     /// The coerced values, or the failure to coerce them, once computed.
-    values: OnceLock<Result<Arc<JsonMap>, Throwable>>,
+    values: OnceLock<Result<Arc<JsonMap>, Error>>,
 }
 
 /// The arguments of the fields that a plan selects. All objects of a type share those of a field: a list can have
@@ -133,11 +133,11 @@ impl ExecutionStepInfo {
         parameters: &ExecutionParameters,
         container: &GraphQLObjectType,
         field: &CollectedField,
-    ) -> Result<Arc<Self>, Throwable> {
+    ) -> Result<Arc<Self>, Error> {
         let (type_name, field_name) = (&container.name, field.field_name());
         let definition = parameters.schema().schema().type_field(type_name, field_name);
         let definition =
-            definition.map_err(|_| Throwable::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
+            definition.map_err(|_| Error::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
         // Most fields of a response have no arguments, so this is worth a check.
         let arguments = (!definition.arguments.is_empty()).then(|| {
             let selected = &field.field().field;
@@ -163,7 +163,7 @@ impl ExecutionStepInfo {
 
     /// An item of the list that this is at. Fails if the type here is not a list.
     /// graphql-java: `newExecutionStepInfoForListElement`.
-    pub fn for_list_item(self: &Arc<Self>, index: usize) -> Result<Arc<Self>, Throwable> {
+    pub fn for_list_item(self: &Arc<Self>, index: usize) -> Result<Arc<Self>, Error> {
         let item_type = match &self.ty {
             Type::List(item) | Type::NonNullList(item) => (**item).clone(),
             ty => return Err(internal_error(format!("Expected a list type, got '{ty}'"))),
@@ -195,16 +195,16 @@ impl ExecutionStepInfo {
         self.ty.clone().nullable()
     }
     /// The field that this is at or below. Fails for the root of an operation.
-    pub fn field_definition(&self) -> Result<&Node<FieldDefinition>, Throwable> {
+    pub fn field_definition(&self) -> Result<&Node<FieldDefinition>, Error> {
         self.field().map(|field| &field.definition)
     }
     /// The type that the field belongs to. Fails for the root of an operation.
-    pub fn object_type(&self) -> Result<&GraphQLObjectType, Throwable> {
+    pub fn object_type(&self) -> Result<&GraphQLObjectType, Error> {
         self.field().map(|field| &field.container)
     }
     /// The coerced arguments of the field. Empty for a field without arguments and for the root of an operation.
     /// Computed at the first call and kept; fails each time if they cannot be coerced.
-    pub fn arguments(&self) -> Result<Arc<JsonMap>, Throwable> {
+    pub fn arguments(&self) -> Result<Arc<JsonMap>, Error> {
         static NONE: LazyLock<Arc<JsonMap>> = LazyLock::new(Arc::default);
         let Some(field) = &self.field else { return Ok(NONE.clone()) };
         let Some(arguments) = &field.arguments else { return Ok(NONE.clone()) };
@@ -214,7 +214,7 @@ impl ExecutionStepInfo {
         };
         values.get_or_init(compute).clone()
     }
-    fn field(&self) -> Result<&FieldInfo, Throwable> {
+    fn field(&self) -> Result<&FieldInfo, Error> {
         self.field.as_deref().ok_or_else(|| internal_error("The root of an operation is not a field"))
     }
 }

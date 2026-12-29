@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::Notify;
 
@@ -260,7 +260,7 @@ pub trait RuntimeEngine: Send + Sync {
         parameters: &'a Arc<ExecutionParameters>,
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
+    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Error>>;
 
     /// Resolves the object at a path of fields from the query type. Gives what its resolver returned, or
     /// `None` for null. The selections are only passed to that resolver; they are not resolved.
@@ -271,7 +271,7 @@ pub trait RuntimeEngine: Send + Sync {
         arguments: &'a JsonMap,
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveRootFieldReferenceOptions,
-    ) -> BoxFuture<'a, Result<Option<Arc<dyn EngineObjectData>>, Throwable>>;
+    ) -> BoxFuture<'a, Result<Option<Arc<dyn EngineObjectData>>, Error>>;
 }
 
 /// The `EngineExecutionContext` of this engine.
@@ -324,11 +324,11 @@ impl EngineExecutionContextImpl {
         Self { execution: Some(parameters.clone()), ..Self::new(parameters.request.clone()) }
     }
     /// The implementation behind a context. Fails for a context that is not from this engine.
-    pub fn of(context: &Arc<dyn EngineExecutionContext>) -> Result<&Self, Throwable> {
+    pub fn of(context: &Arc<dyn EngineExecutionContext>) -> Result<&Self, Error> {
         let context: &dyn Any = &**context;
         context
             .downcast_ref()
-            .ok_or_else(|| Throwable::message("The EngineExecutionContext does not belong to this engine"))
+            .ok_or_else(|| Error::message("The EngineExecutionContext does not belong to this engine"))
     }
 
     /// Sets the resolver that uses this context.
@@ -383,11 +383,11 @@ impl EngineExecutionContextImpl {
     }
 
     /// The parameters of the execution. Fails with a `SubqueryExecutionException` before execution starts.
-    pub fn require_execution(&self) -> Result<&Arc<ExecutionParameters>, Throwable> {
+    pub fn require_execution(&self) -> Result<&Arc<ExecutionParameters>, Error> {
         self.execution.as_ref().ok_or_else(|| SubqueryExecutionException::invalid_execution_handle().into())
     }
     /// The same parameters for what the resolver itself executes, which is for its call.
-    fn own_execution(&self) -> Result<Arc<ExecutionParameters>, Throwable> {
+    fn own_execution(&self) -> Result<Arc<ExecutionParameters>, Error> {
         let execution = self.require_execution()?;
         let Some(call) = self.call.get() else { return Ok(execution.clone()) };
         Ok(execution.with_plan(PlanParameters { for_call: Some(*call), ..PlanParameters::clone(&execution.plan) }))
@@ -401,7 +401,7 @@ impl EngineExecutionContextImpl {
         arguments: &JsonMap,
         selection_set: &Arc<dyn EngineSelectionSet>,
         caller: Option<Arc<Caller>>,
-    ) -> Result<Option<Arc<dyn EngineObjectData>>, Throwable> {
+    ) -> Result<Option<Arc<dyn EngineObjectData>>, Error> {
         let parameters = self.own_execution()?;
         let attribution = self.field_scope().attribution.clone();
         let options = ResolveRootFieldReferenceOptions { attribution, caller };
@@ -413,7 +413,7 @@ impl EngineExecutionContextImpl {
 
 /// Counts the operations within operations in the metric `cortenql.subquery.execution`, by whether they
 /// succeeded.
-async fn counted<T>(operation: BoxFuture<'_, Result<T, Throwable>>) -> Result<T, Throwable> {
+async fn counted<T>(operation: BoxFuture<'_, Result<T, Error>>) -> Result<T, Error> {
     let result = operation.await;
     metrics::counter!("cortenql.subquery.execution", "success" => result.is_ok().to_string()).increment(1);
     result
@@ -444,7 +444,7 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         &'a self,
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Error>> {
         async move {
             let parameters = self.own_execution()?;
             let options = ResolveSelectionSetOptions { attribution: self.field_scope().attribution.clone(), ..options };
@@ -457,7 +457,7 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         &self,
         selection_set: &Arc<dyn EngineSelectionSet>,
         resolver_type: ResolverType,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         project_owned_selections(selection_set, &self.request.dispatcher_registry, resolver_type)
     }
 
@@ -476,17 +476,14 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         Arc::new(RootFieldReference::new(root_field_path, object_type.clone(), args, caller))
     }
 
-    fn context_of_input(
-        &self,
-        selector: BatchSelector<'_>,
-    ) -> Result<Option<Arc<dyn EngineExecutionContext>>, Throwable> {
+    fn context_of_input(&self, selector: BatchSelector<'_>) -> Result<Option<Arc<dyn EngineExecutionContext>>, Error> {
         let Some(batch) = &self.batch else { return Ok(None) };
         let context = match selector {
             // An `Arc` is looked up by what is in it.
             BatchSelector::Field(selector) => batch.fields.get(selector),
             BatchSelector::Node(selector) => batch.nodes.get(selector),
         };
-        let missing = || Throwable::message("No invocation context was captured for the selector");
+        let missing = || Error::message("No invocation context was captured for the selector");
         Ok(Some(context.cloned().ok_or_else(missing)?))
     }
 }

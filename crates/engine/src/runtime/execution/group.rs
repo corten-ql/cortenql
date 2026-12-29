@@ -9,7 +9,7 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 
@@ -122,9 +122,8 @@ pub(crate) fn to_result(
     completed: Outcome<CompletedValue>,
     errors: Vec<GraphQLError>,
 ) -> Outcome<ExecutionGroupResult> {
-    let is_reported = |failure: &Throwable| {
-        failure.is::<NonNullableFieldWasNullException>() || failure.is::<FieldCompletionException>()
-    };
+    let is_reported =
+        |failure: &Error| failure.is::<NonNullableFieldWasNullException>() || failure.is::<FieldCompletionException>();
     match completed {
         Ok(CompletedValue { json: JsonValue::Object(data), work }) => {
             Ok(ExecutionGroupResult::new(Some(data), errors, work))

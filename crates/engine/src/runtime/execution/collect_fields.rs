@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use apollo_compiler::ast::{Directive, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::masked_set::MaskedSet;
 use serde_json::Value as JsonValue;
 
@@ -67,7 +67,7 @@ pub struct CollectedField {
     /// Needed to merge the selections of the occurrences.
     schema: EngineSchema,
     /// The merged selections of all occurrences, computed when first asked for.
-    selection_set: OnceLock<Result<Option<Arc<SelectionSet>>, Throwable>>,
+    selection_set: OnceLock<Result<Option<Arc<SelectionSet>>, Error>>,
     /// See `plain_shape`.
     plain_shape: OnceLock<Option<Shape>>,
     /// See `value_shape`.
@@ -117,7 +117,7 @@ impl CollectedField {
     ///
     /// Merged once and then remembered, also if merging failed. Fails if some occurrences have selections
     /// and others do not.
-    pub fn selection_set(&self) -> Result<Option<&Arc<SelectionSet>>, Throwable> {
+    pub fn selection_set(&self) -> Result<Option<&Arc<SelectionSet>>, Error> {
         let merged = self.selection_set.get_or_init(|| self.merge_selection_sets());
         merged.as_ref().map(Option::as_ref).map_err(Clone::clone)
     }
@@ -131,7 +131,7 @@ impl CollectedField {
         self.value_shape.get_or_init(compute).as_ref()
     }
     /// Merges the selection sets of the occurrences. A set that several occurrences share is used once.
-    fn merge_selection_sets(&self) -> Result<Option<Arc<SelectionSet>>, Throwable> {
+    fn merge_selection_sets(&self) -> Result<Option<Arc<SelectionSet>>, Error> {
         let mut seen = HashSet::new();
         let mut sets = Vec::new();
         let mut is_leaf = false;
@@ -212,8 +212,8 @@ impl KnownFields {
     pub fn get_or_collect(
         &self,
         object_type: &Name,
-        collect: impl FnOnce() -> Result<Arc<Collected>, Throwable>,
-    ) -> Result<Arc<Collected>, Throwable> {
+        collect: impl FnOnce() -> Result<Arc<Collected>, Error>,
+    ) -> Result<Arc<Collected>, Error> {
         if let Some((_, known)) = self.0.get().filter(|(known_type, _)| known_type == object_type) {
             return Ok(known.clone());
         }
@@ -247,7 +247,7 @@ pub fn collect_selections(
     selection_set: &Arc<SelectionSet>,
     object_type: &Name,
     defer_usage: Option<&Arc<DeferUsage>>,
-) -> Result<Arc<Collected>, Throwable> {
+) -> Result<Arc<Collected>, Error> {
     let parent_types = MaskedSet::new([object_type.clone()]);
     let known = Ctx { variables: Some(&ctx.variables), parent_types: Some(&parent_types) };
     let mut visited: HashMap<&Name, HashSet<Option<Defer>>> = HashMap::new();
@@ -265,7 +265,7 @@ pub fn collect_selections(
             Resolution::Collect => {}
             Resolution::Unsolved => {
                 let message = format!("Could not collect selection: {}", describe(selection));
-                return Err(Throwable::message(message));
+                return Err(Error::message(message));
             }
         }
         let directive = selection.defer_directive().filter(|directive| is_enabled(directive, &ctx.variables));
@@ -328,8 +328,8 @@ fn describe(selection: &Selection) -> String {
 }
 
 /// The definition of a fragment. Fails if the plan has none of that name.
-fn fragment<'a>(fragments: &'a Fragments, name: &str) -> Result<&'a Arc<FragmentDefinition>, Throwable> {
-    let error = || IllegalArgumentException(format!("Fragment `{name}` is not defined")).into();
+fn fragment<'a>(fragments: &'a Fragments, name: &str) -> Result<&'a Arc<FragmentDefinition>, Error> {
+    let error = || InvalidArgumentError(format!("Fragment `{name}` is not defined")).into();
     fragments.get(name).ok_or_else(error)
 }
 
@@ -419,7 +419,7 @@ impl CachedCollectFields {
         ctx: &CollectContext,
         selection_set: &Arc<SelectionSet>,
         object_type: &Name,
-    ) -> Result<Arc<IndexSet<Name>>, Throwable> {
+    ) -> Result<Arc<IndexSet<Name>>, Error> {
         let key = VariableNamesKey {
             object_type: object_type.clone(),
             selection_set: ByAddress(selection_set.clone()),
@@ -441,7 +441,7 @@ impl CachedCollectFields {
         selection_set: &Arc<SelectionSet>,
         object_type: &Name,
         defer_usage: Option<&Arc<DeferUsage>>,
-    ) -> Result<Arc<Collected>, Throwable> {
+    ) -> Result<Arc<Collected>, Error> {
         let names = self.variable_names(ctx, selection_set, object_type)?;
         let value = |name: &Name| ctx.variables.get(name.as_str()).cloned().unwrap_or_default();
         let key = CollectKey {
@@ -470,7 +470,7 @@ fn find_variable_names(
     fragments: &Fragments,
     selection_set: &SelectionSet,
     object_type: &Name,
-) -> Result<IndexSet<Name>, Throwable> {
+) -> Result<IndexSet<Name>, Error> {
     let mut names = IndexSet::default();
     let mut add = |references: &[SelectionVariableReference], defer: Option<&Node<Directive>>| {
         let conditional = references.iter().filter(|reference| reference.kind == VariableUse::ConditionalDirective);
@@ -516,7 +516,7 @@ pub fn collect_subfields(
     ctx: &CollectContext,
     object_type: &Name,
     field: &Arc<CollectedField>,
-) -> Result<Arc<Collected>, Throwable> {
+) -> Result<Arc<Collected>, Error> {
     let mut occurrences: IndexMap<Name, Vec<FieldDetails>> = IndexMap::default();
     let mut new_usages = Vec::new();
     let mut enabled_defer = None;
@@ -562,7 +562,7 @@ impl CachedCollectSubfields {
         ctx: &CollectContext,
         object_type: &Name,
         field: &Arc<CollectedField>,
-    ) -> Result<Arc<Collected>, Throwable> {
+    ) -> Result<Arc<Collected>, Error> {
         let key = SubfieldsKey {
             schema: ctx.schema.clone(),
             object_type: object_type.clone(),

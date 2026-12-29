@@ -9,7 +9,7 @@ use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use cortenql_errors::throwable::{Kind, PanicException, Throwable};
+use cortenql_errors::error::{Error, Kind, PanicError};
 use futures_channel::oneshot;
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio_util::sync::CancellationToken;
@@ -34,7 +34,7 @@ struct Inner {
     /// scope that the part belongs to.
     token: CancellationToken,
     /// The panic that cancelled the request, if one did. Only used in the scope of the whole request.
-    failure: OnceLock<Throwable>,
+    failure: OnceLock<Error>,
     /// Runs the tasks, and batches of data loaders when all of them wait.
     dispatcher: NextTickDispatcher,
     /// The tasks of this scope and of its parts that have not stopped. It is always closed, so that
@@ -213,7 +213,7 @@ impl RequestScope {
     }
 
     /// Why the work of this scope was cancelled.
-    pub fn cancellation(&self) -> Throwable {
+    pub fn cancellation(&self) -> Error {
         self.root().0.failure.get().cloned().unwrap_or_else(|| cancellation("The request was cancelled"))
     }
 
@@ -228,7 +228,7 @@ impl RequestScope {
             let _running = running;
             let guarded = AssertUnwindSafe(future).catch_unwind();
             if let Some(Err(payload)) = unless_cancelled(token, guarded).await {
-                let failure = FatalCancellationException(PanicException::from_payload(payload));
+                let failure = FatalCancellationException(PanicError::from_payload(payload));
                 let _ = request.0.failure.set(failure.into());
                 request.0.token.cancel();
             }
@@ -262,13 +262,13 @@ impl Drop for CancelPartOnDrop {
 
 /// The cancellation of a scope in which a task panicked. The panic is its cause.
 #[derive(Debug, Clone)]
-pub struct FatalCancellationException(Throwable);
+pub struct FatalCancellationException(Error);
 impl fmt::Display for FatalCancellationException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Fatal asynchronous failure. Cancelling request scope.")
     }
 }
-impl From<FatalCancellationException> for Throwable {
+impl From<FatalCancellationException> for Error {
     fn from(error: FatalCancellationException) -> Self {
         let cause = error.0.clone();
         Self::of_kind(Kind::Cancelled, error, cause)

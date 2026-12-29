@@ -11,7 +11,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::Value as JsonValue;
 use tokio::sync::SetOnce;
 
@@ -313,7 +313,7 @@ impl ObjectEngineResult {
     }
 
     /// Waits until this object is resolved and gives its failure, if any.
-    pub async fn resolved_exception(&self) -> Option<Throwable> {
+    pub async fn resolved_exception(&self) -> Option<Error> {
         self.0.lazy_resolution_state.wait().await.clone().err()
     }
 
@@ -327,7 +327,7 @@ impl ObjectEngineResult {
     }
 
     /// Fails if this object is resolved, unless it is with the same failure.
-    pub fn resolve_exceptionally(&self, failure: Throwable) -> Outcome<()> {
+    pub fn resolve_exceptionally(&self, failure: Error) -> Outcome<()> {
         if self.set_resolution(Err(failure.clone())) {
             return Ok(());
         }
@@ -396,7 +396,7 @@ impl ObjectEngineResult {
 pub fn resolver_checker_failure(
     checker_result: &SlotValue,
     field_directives: Option<Arc<dyn FieldDirectives>>,
-) -> Option<Throwable> {
+) -> Option<Error> {
     match checker_result {
         SlotValue::Null => None,
         SlotValue::Checker(result) => {
