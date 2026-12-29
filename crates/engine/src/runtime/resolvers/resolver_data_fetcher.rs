@@ -1,6 +1,6 @@
 //! Fetches a field that has a resolver.
 //!
-//! `data_fetcher::start_fetch` calls [`fetch_from_resolver`] for each field with a resolver. It resolves the
+//! `data_fetcher::start_fetch` calls `fetch_from_resolver` for each field with a resolver. It resolves the
 //! variables of the required selection sets, wraps the parent and query results as lazily read data, and calls the
 //! dispatcher of the resolver in the request scope.
 use std::sync::Arc;
