@@ -15,9 +15,7 @@ use tokio::time::timeout;
 use super::harness::*;
 use crate::api::error_reporter::Metadata;
 use crate::api::execution_result::ExecutionResult;
-use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::api::ExecutionInput;
-use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 /// Something that happens once, and can be waited for.
 struct Event(Semaphore);
@@ -414,10 +412,6 @@ async fn a_resolver_stops_waiting_for_its_query() {
         let report = move |failure: &Error, _: &str, metadata: &Metadata| {
             reported.lock().unwrap().push(format!("{:?}: {failure}", metadata.field_name));
         };
-        let handler = CortenQLDataFetcherExceptionHandler {
-            error_reporter: Arc::new(report),
-            error_builder: Arc::new(NoopResolverErrorBuilder),
-        };
         let widget =
             NodeResolver::new(|_, context| async move { Ok(object(context.full_schema(), "Widget", json!({}))) });
         let runner = module(sdl)
@@ -426,7 +420,7 @@ async fn a_resolver_stops_waiting_for_its_query() {
             .node("Widget", widget)
             .field("Query.outer", outer)
             .field(work_at, waiting(&work))
-            .config(move |config| config.data_fetcher_exception_handler = Arc::new(handler))
+            .config(move |config| config.resolver_error_reporter = Arc::new(report))
             .engine();
         runner.assert_data("{ outer }", json!({"outer": 1})).await;
         assert!(reports.lock().unwrap().is_empty(), "{query}: {reports:?}");

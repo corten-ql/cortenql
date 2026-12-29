@@ -19,7 +19,7 @@ use crate::api::error_reporter::Metadata;
 use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::resolver_error::GraphQLError;
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
-use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
+use crate::wiring::engine_configuration::EngineConfiguration;
 
 const XY: &str = "extend type Query { foo: Foo } type Foo { x: Int, y: Int }";
 
@@ -49,8 +49,8 @@ async fn checkers_need_fields_of_the_source() {
     }
 }
 
-/// Reports failures, and gives the one with `message` an error type.
-fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Error>>>, CortenQLDataFetcherExceptionHandler) {
+/// Collects the reported failures, and gives the one with `message` an error type.
+fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Error>>>, impl FnOnce(&mut EngineConfiguration)) {
     let reported = Arc::new(Mutex::new(Vec::new()));
     let reports = reported.clone();
     let report = move |error: &Error, _: &str, _: &Metadata| reports.lock().unwrap().push(error.clone());
@@ -60,7 +60,11 @@ fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Error>>>, CortenQLDataFe
             vec![GraphQLError { message: message.into(), path: None, locations: None, extensions }]
         })
     };
-    (reported, CortenQLDataFetcherExceptionHandler { error_reporter: Arc::new(report), error_builder: Arc::new(build) })
+    let configure = move |config: &mut EngineConfiguration| {
+        config.resolver_error_reporter = Arc::new(report);
+        config.resolver_error_builder = Arc::new(build);
+    };
+    (reported, configure)
 }
 
 #[tokio::test]
@@ -75,11 +79,8 @@ async fn failures_are_classified_by_the_embedder() {
     let not_found = || Error::from(ResolverError::new(failure("not found"), "Foo"));
     for source in SOURCES {
         for query in ["{ foo { x } }", "{ foo { __typename } }"] {
-            let (reported, handler) = classifying("not found");
-            let engine = source
-                .module(XY, move |_| Err(not_found()))
-                .config(|config| config.data_fetcher_exception_handler = Arc::new(handler))
-                .engine();
+            let (reported, configure) = classifying("not found");
+            let engine = source.module(XY, move |_| Err(not_found())).config(configure).engine();
             let result = engine.run(query).await;
             assert_eq!((json!({ "foo": null }), vec!["/foo".to_owned()]), (data(&result), error_paths(&result)));
             assert_classified(&result, &reported.lock().unwrap());
@@ -109,7 +110,7 @@ impl EngineObjectData for BrokenBar {
 /// The object itself could be loaded, so only the field that cannot be read is null.
 #[tokio::test]
 async fn a_field_that_cannot_be_read_fails_alone() {
-    let (reported, handler) = classifying("");
+    let (reported, configure) = classifying("");
     let foo = Resolver::new(|call| {
         let EngineValue::Object(foo) = call.new_object("Foo", json!({ "bar": { "x": 1 }, "y": 2 })) else {
             panic!("not an object")
@@ -118,7 +119,7 @@ async fn a_field_that_cannot_be_read_fails_alone() {
     });
     let engine = module("extend type Query { foo: Foo } type Foo { bar: Bar y: Int } type Bar { x: Int }")
         .field("Query.foo", foo.selective())
-        .config(|config| config.data_fetcher_exception_handler = Arc::new(handler))
+        .config(configure)
         .engine();
     let expected = json!({ "foo": { "bar": null, "y": 2 } });
     assert_fails(&engine, "{ foo { bar { x } y } }", expected, "/foo/bar", "broken bar").await;

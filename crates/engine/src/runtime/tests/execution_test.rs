@@ -450,7 +450,7 @@ async fn a_value_with_an_error_is_checked() {
         (data(&result)["field"].clone(), errors(&result))
     };
     let by_fetcher = vec!["/field: by fetcher".to_owned()];
-    let by_check = vec!["/field: Exception while fetching data (/field) : by check".to_owned()];
+    let by_check = vec!["/field: by check".to_owned()];
     let allowing = || TestChecker::new(|_, _| Ok(CheckerResult::Success));
     let denying = || TestChecker::denying("by check");
     assert_eq!((json!("partial"), by_fetcher.clone()), run(json!("partial"), allowing()).await);

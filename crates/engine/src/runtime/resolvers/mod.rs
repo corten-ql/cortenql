@@ -12,11 +12,11 @@
 //! through a data loader of the request, so calls that are made before all tasks of the request wait become one
 //! batch, and equal calls are made once.
 //!
-//! `access_check_runner` runs the checkers of a field and of the type it resolves to. `exception_handler`
+//! `access_check_runner` runs the checkers of a field and of the type it resolves to. `error_handler`
 //! turns the failure of a fetcher into the errors of the response and reports it.
 pub(crate) mod access_check_runner;
 pub(crate) mod data_fetcher;
 pub mod dispatcher;
-pub mod exception_handler;
+pub mod error_handler;
 pub(crate) mod loaders;
 pub mod resolver_data_fetcher;

@@ -29,10 +29,10 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-use crate::runtime::execution::collect_fields::{CollectContext, CollectedField};
+use crate::runtime::execution::collect_fields::{CollectContext, Collected, CollectedField};
 use crate::runtime::execution::field_helpers::collect_context;
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
-use crate::runtime::object_data::lazy::{as_node, as_object_data, LazyEngineObjectData};
+use crate::runtime::object_data::lazy::{as_node, as_object_data, LazyEngineObjectData, NodeReference};
 use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::resolver_data_fetcher::OBJECT_VALUE_MESSAGE;
@@ -146,7 +146,7 @@ impl Shape {
     }
 
     /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
-    fn write(&self, schema: &GraphQLSchema, ty: &Type, value: &EngineValue) -> Option<JsonValue> {
+    pub(crate) fn write(&self, schema: &GraphQLSchema, ty: &Type, value: &EngineValue) -> Option<JsonValue> {
         if value.is_null() {
             return (!ty.is_non_null()).then_some(JsonValue::Null);
         }
@@ -281,11 +281,25 @@ pub(crate) fn required_in_memory(
     parameters: &ExecutionParameters,
     plan: &QueryPlan,
 ) -> Result<Option<Arc<dyn SyncEngineObjectData>>, Error> {
+    let object_type = parameters.current_object_engine_result.object_type();
+    let Some(data) = as_object_data(&parameters.source) else { return Ok(None) };
+    let is_reference = LazyEngineObjectData::of(&data).is_some();
+    let data = data.as_sync().filter(|_| !is_reference);
+    let object = required_of(parameters, object_type, plan, as_node(&parameters.source), data)?;
+    Ok(object.map(|object| object as Arc<dyn SyncEngineObjectData>))
+}
+
+/// What a resolver requires, if that is only scalars without a name of their own that can be read from an object of
+/// this type. Otherwise `None`.
+pub(crate) fn required_fields(
+    parameters: &ExecutionParameters,
+    object_type: &GraphQLObjectType,
+    plan: &QueryPlan,
+) -> Result<Option<Arc<Collected>>, Error> {
     let is_simple = plan.child_plan_ids.is_empty() && plan.variables_resolvers.is_empty() && plan.has_fixed_fields();
     if !is_simple || every_field_has_a_result(parameters) {
         return Ok(None);
     }
-    let object_type = parameters.current_object_engine_result.object_type();
     let collected = plan.root_fields.get_or_collect(&object_type.name, || {
         let context = CollectContext {
             schema: parameters.schema().clone(),
@@ -295,19 +309,29 @@ pub(crate) fn required_in_memory(
         };
         parameters.constants.collect_fields.collect(&context, &plan.selection_set, &object_type.name, None)
     })?;
-    let Some(data) = as_object_data(&parameters.source) else { return Ok(None) };
-    let is_reference = LazyEngineObjectData::of(&data).is_some();
-    let mut values = IndexMap::default();
-    for field in collected.fields.values() {
+    let is_scalar = |field: &Arc<CollectedField>| {
         let shape = field.plain_shape(|| Shape::of(parameters, object_type, field, MAX_LEVELS).ok().flatten());
-        let Some(Shape::Leaf(Type::Named(_) | Type::NonNullNamed(_))) = shape else { return Ok(None) };
-        let (name, key) = (field.field_name(), field.response_key());
-        if name != key {
-            return Ok(None);
-        }
-        let value = match (as_node(&parameters.source), data.as_sync()) {
+        matches!(shape, Some(Shape::Leaf(Type::Named(_) | Type::NonNullNamed(_))))
+            && field.field_name() == field.response_key()
+    };
+    Ok(collected.fields.values().all(is_scalar).then_some(collected))
+}
+
+/// Like `required_in_memory` for any object: a node with its data, if that is loaded, or an object in memory.
+pub(crate) fn required_of(
+    parameters: &ExecutionParameters,
+    object_type: &GraphQLObjectType,
+    plan: &QueryPlan,
+    node: Option<&NodeReference>,
+    data: Option<&dyn SyncEngineObjectData>,
+) -> Result<Option<Arc<SyncProxyEngineObjectData>>, Error> {
+    let Some(required) = required_fields(parameters, object_type, plan)? else { return Ok(None) };
+    let mut values = IndexMap::default();
+    for field in required.fields.values() {
+        let name = field.field_name();
+        let value = match (node, data) {
             (Some(node), _) if name == "id" => EngineValue::Scalar(node.id().into()),
-            (_, Some(data)) if !is_reference => match read_field(data, name, key) {
+            (_, Some(data)) => match read_field(data, name, name) {
                 Ok(Some(value @ EngineValue::Scalar(_))) if !value.is_null() => value,
                 _ => return Ok(None),
             },

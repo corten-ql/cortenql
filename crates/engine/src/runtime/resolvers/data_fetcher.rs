@@ -32,7 +32,7 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::object_data::sync::UnreadableError;
-use crate::runtime::resolvers::exception_handler::report;
+use crate::runtime::resolvers::error_handler::report;
 use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
 use crate::runtime::value::Outcome;

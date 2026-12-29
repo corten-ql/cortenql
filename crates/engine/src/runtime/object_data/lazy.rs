@@ -184,12 +184,14 @@ pub fn as_object_data(value: &EngineValue) -> Option<ObjectData> {
 pub fn as_node(value: &EngineValue) -> Option<&NodeReference> {
     match value {
         EngineValue::NodeReference(node) => Some(node),
-        EngineValue::Object(data) => {
-            let data: &dyn Any = &**data;
-            data.downcast_ref()
-        }
+        EngineValue::Object(data) => as_node_reference(data),
         _ => None,
     }
+}
+/// The reference to a node that object data is, if it is one.
+pub fn as_node_reference(data: &ObjectData) -> Option<&NodeReference> {
+    let data: &dyn Any = &**data;
+    data.downcast_ref()
 }
 
 /// A node whose fields come from its node resolver. Reading a field waits until the engine has

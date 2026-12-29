@@ -1,9 +1,7 @@
 //! Turns the failures of fields into errors for the client.
 //!
-//! Field completion calls the [`DataFetcherExceptionHandler`] of the engine when the value of a field is a
+//! Field completion calls the [`FieldErrorHandler`] of the engine when the value of a field is a
 //! failure. The handler returns the errors that the response gets for the field.
-//! [`CortenQLDataFetcherExceptionHandler`] is the normal one, and [`SimpleDataFetcherExceptionHandler`] is the
-//! fallback for when a handler fails itself.
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
@@ -11,72 +9,53 @@ use cortenql_errors::error::{Error, PanicError};
 use cortenql_errors::types::{is_module_error, ErroneousFieldError, FrameworkError, InternalError, ResolverError};
 use cortenql_graphql::source_location::SourceLocation;
 
-use crate::api::error_reporter::{ErrorReporter, Metadata};
+use crate::api::error_reporter::{ErrorReporter, Metadata, NoopErrorReporter};
 use crate::api::errors::ModuleError;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
-use crate::api::resolver_error_builder::ResolverErrorBuilder;
+use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
 use crate::runtime::errors::{below_cancellations, error_of_resolver, message_for_client, FieldFetchingError};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::value::Outcome;
 
-/// graphql-java: `DataFetcherExceptionHandler`.
-pub trait DataFetcherExceptionHandler: Send + Sync {
-    /// The errors that the response gets for `exception` at the field of `environment`. `Err` if the handler fails.
-    fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>>;
-}
-
-/// Makes one error with the message of the failure, at the path and location of the field.
-///
-/// Used if another handler fails.
-pub struct SimpleDataFetcherExceptionHandler;
-impl DataFetcherExceptionHandler for SimpleDataFetcherExceptionHandler {
-    fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
-        let exception = below_cancellations(exception);
-        let path = environment.path();
-        Ok(vec![environment.error(format!(
-            "Exception while fetching data ({path}) : {}",
-            message_for_client(exception, environment.path(), &environment.parameters)
-        ))])
-    }
-}
-
 /// Reports every failure, and lets the error builder decide what the client sees.
-pub struct CortenQLDataFetcherExceptionHandler {
+pub struct FieldErrorHandler {
     /// Gets every failure, with metadata about the field and the operation.
     pub error_reporter: Arc<dyn ErrorReporter>,
     /// May turn a failure into errors of its own. If it returns `None`, the defaults below apply.
     pub error_builder: Arc<dyn ResolverErrorBuilder>,
 }
-impl DataFetcherExceptionHandler for CortenQLDataFetcherExceptionHandler {
-    fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+/// Reports nothing, and has no error builder.
+impl Default for FieldErrorHandler {
+    fn default() -> Self {
+        Self { error_reporter: Arc::new(NoopErrorReporter), error_builder: Arc::new(NoopResolverErrorBuilder) }
+    }
+}
+impl FieldErrorHandler {
+    /// The errors that the response gets for `exception` at the field of `environment`.
+    ///
+    /// The reporter and the error builder can panic without harm. If something else does, such as the message of an
+    /// error of the application, the only error says that, without the message of the panic.
+    pub fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Vec<GraphQLError> {
+        let handled = guard_error_handling("The exception handler", || self.report_and_convert(exception, environment));
+        handled.unwrap_or_else(|panic| {
+            let path = environment.path();
+            vec![environment.error(format!("Exception while fetching data ({path}) : {panic}"))]
+        })
+    }
+
+    /// Reports the failure and gives the errors for the client.
+    fn report_and_convert(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Vec<GraphQLError> {
         // The outer exceptions say where the failure comes from, the innermost what it is.
         let metadata = metadata(below_cancellations(exception), environment);
         let exception = error_of_resolver(exception);
         let errors = self.errors(exception, environment, &metadata);
         let message = error_message(environment, &metadata);
         report(&*self.error_reporter, exception, &message, &metadata);
-        Ok(errors)
+        errors
     }
-}
-/// Runs code of the application that handles an error. If it panics, the panic is logged, and the result is an error
-/// that only names `what`. The client can see that error, but the panic can have the message that the code was to hide.
-pub(crate) fn guard_error_handling<T>(what: &str, block: impl FnOnce() -> T) -> Outcome<T> {
-    catch_unwind(AssertUnwindSafe(block)).map_err(|payload| {
-        log::error!("{what} panicked: {}", PanicError::from_payload(payload));
-        Error::message(format!("{what} panicked"))
-    })
-}
 
-/// Reports a failure. A panic of the reporter is only logged, because the response does not depend on it.
-pub(crate) fn report(reporter: &dyn ErrorReporter, failure: &Error, message: &str, metadata: &Metadata) {
-    let report = || reporter.report_resolver_error(failure, message, metadata);
-    // The guard has logged it.
-    let _ = guard_error_handling("The error reporter", report);
-}
-
-impl CortenQLDataFetcherExceptionHandler {
     /// The errors that the client sees. The first rule that applies wins:
     ///
     /// 1. what the error builder makes of it, with the path of the field where the builder gave none. If the builder
@@ -112,6 +91,22 @@ impl CortenQLDataFetcherExceptionHandler {
             ..environment.error(message_for_client(exception, environment.path(), &environment.parameters))
         }]
     }
+}
+
+/// Runs code of the application that handles an error. If it panics, the panic is logged, and the result is an error
+/// that only names `what`. The client can see that error, but the panic can have the message that the code was to hide.
+pub(crate) fn guard_error_handling<T>(what: &str, block: impl FnOnce() -> T) -> Outcome<T> {
+    catch_unwind(AssertUnwindSafe(block)).map_err(|payload| {
+        log::error!("{what} panicked: {}", PanicError::from_payload(payload));
+        Error::message(format!("{what} panicked"))
+    })
+}
+
+/// Reports a failure. A panic of the reporter is only logged, because the response does not depend on it.
+pub(crate) fn report(reporter: &dyn ErrorReporter, failure: &Error, message: &str, metadata: &Metadata) {
+    let report = || reporter.report_resolver_error(failure, message, metadata);
+    // The guard has logged it.
+    let _ = guard_error_handling("The error reporter", report);
 }
 
 /// An error that the error builder of the application made, for the response.

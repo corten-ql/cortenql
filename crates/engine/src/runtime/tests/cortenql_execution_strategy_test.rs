@@ -478,7 +478,7 @@ async fn failures_of_mutation_fields_are_errors_of_the_fields() {
     }
     let result = setup.run("mutation { x y z }").await;
     assert_eq!(json!({"x": null, "y": null, "z": null}), data(&result));
-    let expected = ["x", "y", "z"].map(|f| format!("/{f}: Exception while fetching data (/{f}) : error!"));
+    let expected = ["x", "y", "z"].map(|f| format!("/{f}: error!"));
     assert_eq!(expected.to_vec(), errors(&result));
 }
 

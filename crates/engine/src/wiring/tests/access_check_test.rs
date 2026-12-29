@@ -14,9 +14,7 @@ use crate::api::engine_object_data::{EngineObject, EngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::resolver_error::GraphQLError;
-use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::api::variables_resolver::FromField;
-use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 const SDL: &str = "extend type Query {
         string1: String string2: String boo: Boo baz: Baz bazList: [Baz] nonNullBaz: Baz!
@@ -138,11 +136,7 @@ async fn the_failure_of_a_denied_field_is_reported() {
         let report = move |failure: &Error, _: &str, _: &Metadata| {
             reported.lock().unwrap().push(failure.to_string());
         };
-        let handler = CortenQLDataFetcherExceptionHandler {
-            error_reporter: Arc::new(report),
-            error_builder: Arc::new(NoopResolverErrorBuilder),
-        };
-        let module = module.config(|config| config.data_fetcher_exception_handler = Arc::new(handler));
+        let module = module.config(|config| config.resolver_error_reporter = Arc::new(report));
         let errors = errors(&module.engine().run(query).await);
         assert!(errors.len() == 1 && errors[0].contains("denied"), "{query}: {errors:?}");
         let reports = reports.lock().unwrap();
@@ -343,13 +337,14 @@ async fn errors_of_checkers_are_reported_and_built() {
         "2" => Err(failure("permission denied")),
         _ => Ok(()),
     });
-    let handler =
-        CortenQLDataFetcherExceptionHandler { error_reporter: Arc::new(report), error_builder: Arc::new(build) };
     let runner = nodes()
         .value("Query.string1", json!("hello"))
         .checker("Query.string1", Checker::denying("permission denied"))
         .type_checker("Baz", checker.requiring("key", required("Baz", "id")))
-        .config(|config| config.data_fetcher_exception_handler = Arc::new(handler))
+        .config(|config| {
+            config.resolver_error_reporter = Arc::new(report);
+            config.resolver_error_builder = Arc::new(build);
+        })
         .engine();
     let result = runner.run("{ string1 bazList { id } }").await;
     assert_eq!(json!({"string1": null, "bazList": [{"id": "1"}, null, {"id": "3"}]}), data(&result));
