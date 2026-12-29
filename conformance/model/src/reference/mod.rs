@@ -89,6 +89,9 @@ pub struct Call {
     pub is_detached: bool,
     /// Whether it can be called again: a selective resolver, or the check of a type that something refers to.
     pub is_repeatable: bool,
+    /// The object that it is for, if that is below a list and the resolver takes a batch. One call is then enough for
+    /// all fields with the same arguments, also if they have different names in the response.
+    pub shared_for: Option<String>,
     /// How often the nodes were forgotten before it.
     pub generation: usize,
 }
@@ -179,6 +182,15 @@ struct Denial {
 
 /// A place where an object is: the way to it through fields with their arguments. Each place has its own results.
 type Place = String;
+/// The place of the outermost list that the place is in. An index is at the end or before the next field, unlike a list
+/// in the arguments.
+fn outermost_list(place: &str) -> Option<&str> {
+    let is_index = |start: usize| {
+        let Some((index, rest)) = place[start + 1..].split_once(']') else { return false };
+        index.parse::<usize>().is_ok() && (rest.is_empty() || rest.starts_with(['[', '/']))
+    };
+    place.match_indices('[').map(|(start, _)| start).find(|start| is_index(*start)).map(|start| &place[..start])
+}
 /// The value of a field before it is completed.
 type Fetched = Result<WorldValue, ErrorKind>;
 /// Why a resolver cannot read a value.
@@ -554,6 +566,7 @@ impl<'a> Reference<'a> {
             is_optional,
             is_detached,
             is_repeatable,
+            shared_for: None,
             generation: self.response.generation,
         });
         self.response.calls.len() - 1
@@ -613,6 +626,9 @@ impl<'a> Reference<'a> {
             // Without the variables, the resolver is not called.
             let is_called = is_mutation || !matches!(read, Err(Unread::Variables(_)));
             let call = is_called.then(|| self.call(format!("{type_name}.{field}"), arguments, path));
+            if let Some(call) = call {
+                self.response.calls[call].shared_for = self.shared_for(object, place, field);
+            }
             let produced = read.map(|read| case.resolve(type_name, field, arguments, &read)).map_err(Unread::kind);
             (produced, call)
         } else {
@@ -637,6 +653,16 @@ impl<'a> Reference<'a> {
         }
         self.fetched.insert(own.clone(), (fetched.clone(), call));
         fetched
+    }
+    /// See [`Call::shared_for`]. The engine loads what is below a list at once, and everybody who reads the same field
+    /// of the same object there gets that value.
+    fn shared_for(&self, object: &ObjectId, place: &Place, field: &str) -> Option<String> {
+        let resolver = self.case.resolver(&object.type_name, field)?;
+        if !resolver.is_batching || resolver.is_selective {
+            return None;
+        }
+        let list = outermost_list(place)?;
+        Some(format!("{}({}) in {list}", object.type_name, object.id))
     }
     /// Whether the object at the place is from a selective resolver.
     fn is_selected(&self, object: &ObjectId, place: &Place) -> bool {
