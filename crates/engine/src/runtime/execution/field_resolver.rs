@@ -16,7 +16,7 @@ use std::sync::{Arc, OnceLock};
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{Kind, Throwable};
+use cortenql_errors::error::{Error, Kind};
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -80,7 +80,7 @@ impl Group {
     fn new(parent: Option<Group>) -> Self {
         Self(Arc::new(OpenGroup { result: Arc::default(), parent }))
     }
-    fn fail(&self, failure: &Throwable) {
+    fn fail(&self, failure: &Error) {
         let _ = self.0.result.set(Err(failure.clone()));
         if let Some(parent) = &self.0.parent {
             parent.fail(failure);
@@ -108,7 +108,7 @@ struct Waiters {
     is_quiet: bool,
 }
 impl Waiters {
-    fn fail(&self, failure: &Throwable) {
+    fn fail(&self, failure: &Error) {
         if !self.is_quiet {
             self.all.fail(failure);
             self.non_deferred.fail(failure);
@@ -353,11 +353,7 @@ fn resolve_field(
 }
 
 /// Gives the field a failure as its result, unless it has one already.
-fn store_failure(
-    parameters: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
-    failure: Throwable,
-) -> Outcome<()> {
+fn store_failure(parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>, failure: Error) -> Outcome<()> {
     parameters.request.note_failure();
     let key = result_or_failure_key(parameters, field);
     let failed = || Ok([Value::Failed(failure), Value::Ready(SlotValue::Null)]);
@@ -477,7 +473,7 @@ pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>>
     match slot {
         SlotValue::Raw(result) => Ok(result),
         SlotValue::Null => Ok(Arc::default()),
-        SlotValue::Skipped => Err(Throwable::message("The field was not executed, because a field before it failed")),
+        SlotValue::Skipped => Err(Error::message("The field was not executed, because a field before it failed")),
         SlotValue::Checker(_) => Err(internal_error("Expected raw slot to contain a FieldResolutionResult")),
     }
 }
@@ -739,7 +735,7 @@ fn to_fetched(
 }
 
 /// Why an access check does not allow access, if so.
-pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
+pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Error> {
     match check {
         // Nothing guards the field.
         Ok(SlotValue::Null) | Ok(SlotValue::Checker(CheckerResult::Success)) => None,
@@ -862,7 +858,7 @@ impl ResultBuilder {
     /// The result for the value of a list type. Its cells are only made now if somebody has to have them.
     fn list_result(&self, item_type: &Type, value: &EngineValue) -> Outcome<EngineResult> {
         let EngineValue::List(items) = value else {
-            return Err(Throwable::message(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
+            return Err(Error::message(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
         };
         let is_plain = PlainValue::new(&self.parameters, self.parameters.field()?).is_some();
         if !is_plain {
@@ -884,7 +880,7 @@ impl ResultBuilder {
         value: &EngineValue,
     ) -> Outcome<GraphQLObjectType> {
         let Some(data) = as_object_data(value) else {
-            return Err(Throwable::message(match abstract_type.is_union() {
+            return Err(Error::message(match abstract_type.is_union() {
                 true => {
                     format!("Invariant: expected engine result to be an `EngineObjectData` for union  named `{name}`. ")
                 }
@@ -901,7 +897,7 @@ impl ResultBuilder {
             // A client must not learn the name of a type that its scope hides.
             let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
             let message = format!("Runtime Object type{found} is not a possible type for '{name}'.");
-            Throwable::message(message)
+            Error::message(message)
         })
     }
 
@@ -979,13 +975,13 @@ fn check_list_item(
 }
 
 /// An item of a list that could not be made. The other items stay.
-pub(crate) struct FailedItem(Throwable);
+pub(crate) struct FailedItem(Error);
 impl FailedItem {
     /// The value to put into the list.
-    pub fn value(failure: Throwable) -> EngineValue {
+    pub fn value(failure: Error) -> EngineValue {
         EngineValue::Opaque(Arc::new(Self(failure)))
     }
-    fn of(value: &EngineValue) -> Option<Throwable> {
+    fn of(value: &EngineValue) -> Option<Error> {
         let EngineValue::Opaque(value) = value else { return None };
         value.downcast_ref().map(|Self(failure)| failure.clone())
     }

@@ -7,7 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
@@ -50,7 +50,7 @@ pub struct FetchedValue {
     /// Errors that the data fetcher returned with the value.
     pub errors: Vec<GraphQLError>,
     /// Why there is no value, if it is missing.
-    pub missing: Option<Throwable>,
+    pub missing: Option<Error>,
 }
 
 /// The result of fetching a field or a list item, as it is stored in the raw value slot.
@@ -64,7 +64,7 @@ pub struct FieldResolutionResult {
     pub original_source: EngineValue,
     /// Why there is no value, if it is missing. The client and resolvers get a null, but an access check must not
     /// take it for one.
-    pub missing: Option<Throwable>,
+    pub missing: Option<Error>,
 }
 impl FieldResolutionResult {
     /// A null result with these errors.

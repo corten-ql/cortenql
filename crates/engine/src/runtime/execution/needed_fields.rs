@@ -15,7 +15,7 @@ use std::sync::Arc;
 use apollo_compiler::ast;
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::query_size::MAX_LEVELS;
@@ -218,7 +218,7 @@ impl Told {
                 }
                 *written += 1;
                 if *written > MAX_TOLD_FIELDS {
-                    return Err(Throwable::message(TOO_LARGE));
+                    return Err(Error::message(TOO_LARGE));
                 }
                 let mut syntax = syntax.clone();
                 if let Some(alias) = names.alias_for(schema, on, &syntax) {
@@ -227,7 +227,7 @@ impl Told {
                 // Another type can have a field with this name that is an object, while this one has nothing below it.
                 if let Some(below) = needed.object.filter(|_| !syntax.selection_set.is_empty()) {
                     if levels == 0 {
-                        return Err(Throwable::message(TOO_DEEP));
+                        return Err(Error::message(TOO_DEEP));
                     }
                     let mut selections_below = match schema.type_field(on, name) {
                         Ok(definition) => {

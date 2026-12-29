@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::event_source::{EventSource, Events};
@@ -21,7 +21,7 @@ pub enum SubscriptionStep {
     /// Executes the selections of the client on an event.
     Event {
         /// The value of the subscription field, or why there is none.
-        event: Result<EngineValue, Throwable>,
+        event: Result<EngineValue, Error>,
         /// Whether the access check of the field refused the event.
         is_refused: AtomicBool,
     },
@@ -30,7 +30,7 @@ impl SubscriptionStep {
     pub fn start() -> Arc<Self> {
         Arc::new(Self::Start(Mutex::default()))
     }
-    pub fn event(event: Result<EngineValue, Throwable>) -> Arc<Self> {
+    pub fn event(event: Result<EngineValue, Error>) -> Arc<Self> {
         Arc::new(Self::Event { event, is_refused: AtomicBool::new(false) })
     }
     /// Whether the resolver was called and gave its events.
@@ -72,7 +72,7 @@ impl DataFetcher for StartFetcher {
         self.resolver.get(environment)?.and_then(move |value| {
             let Some(source) = EventSource::take(&value) else {
                 let message = "The resolver of a subscription field has to return its events";
-                return Err(Throwable::message(message));
+                return Err(Error::message(message));
             };
             if let SubscriptionStep::Start(events) = &*step {
                 *lock(events) = Some(source);
@@ -83,7 +83,7 @@ impl DataFetcher for StartFetcher {
 }
 
 /// Gives the event as the value of the subscription field. Its failure is that of the field.
-pub struct EventFetcher(pub Result<EngineValue, Throwable>);
+pub struct EventFetcher(pub Result<EngineValue, Error>);
 impl DataFetcher for EventFetcher {
     fn get(&self, _: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
         Ok(Value::from_outcome(self.0.clone()))

@@ -58,8 +58,8 @@ use std::time::Duration;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType};
 use apollo_compiler::Node;
+use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::validation::TOO_LARGE;
 use cortenql_graphql::values_resolver::{
@@ -471,7 +471,7 @@ pub(crate) fn find_operation<'a>(
 /// The error for the client if a variable is wrong, which is the client's mistake. It points at the
 /// definition of the variable, except for a wrong `@oneOf` input or an unknown input field, as in
 /// graphql-java. `None` for any other failure.
-fn variable_error(failure: &Throwable, document: &Document, definition: &OperationDefinition) -> Option<GraphQLError> {
+fn variable_error(failure: &Error, document: &Document, definition: &OperationDefinition) -> Option<GraphQLError> {
     if failure.is::<OneOfError>() || failure.is::<InputMapDefinesTooManyFieldsError>() {
         let error_type = ErrorClassification::VALIDATION_ERROR;
         return Some(GraphQLError { locations: None, error_type, ..GraphQLError::new(failure.to_string()) });

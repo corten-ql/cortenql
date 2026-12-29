@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{Kind, Throwable};
+use cortenql_errors::error::{Error, Kind};
 use tokio::sync::SetOnce;
 
 use crate::runtime::value::{Outcome, Value};
@@ -119,8 +119,8 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
         let _ = self.slot(slot).set(value);
     }
     /// Sets both slots to a [`CellComputeException`] with this cause.
-    fn fail(&self, cause: Throwable) {
-        let failure = Throwable::from(CellComputeException(cause));
+    fn fail(&self, cause: Error) {
+        let failure = Error::from(CellComputeException(cause));
         self.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
         self.set(ACCESS_CHECK_SLOT, Value::Failed(failure));
     }
@@ -130,19 +130,19 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
 struct FailOnDrop<'a, T: Clone + Send + Sync + 'static>(&'a Cell<T>);
 impl<T: Clone + Send + Sync + 'static> Drop for FailOnDrop<'_, T> {
     fn drop(&mut self) {
-        self.0.fail(Throwable::message("The block panicked"));
+        self.0.fail(Error::message("The block panicked"));
     }
 }
 
 /// What readers of a cell get if it could not be written. The failure of the writer is its cause.
 #[derive(Debug, Clone)]
-pub struct CellComputeException(Throwable);
+pub struct CellComputeException(Error);
 impl fmt::Display for CellComputeException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Cell.compute block failed")
     }
 }
-impl From<CellComputeException> for Throwable {
+impl From<CellComputeException> for Error {
     fn from(error: CellComputeException) -> Self {
         let cause = error.0.clone();
         Self::of_kind(Kind::Resolver, error, cause)

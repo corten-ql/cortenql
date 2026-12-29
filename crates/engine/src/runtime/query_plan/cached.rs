@@ -12,7 +12,7 @@ use std::time::Instant;
 use apollo_compiler::ast::{self, Definition, Document};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use metrics::{Key, Label, Level, Metadata, Recorder};
@@ -105,8 +105,8 @@ impl CachedQueryPlanFactory {
         &self,
         key: CacheKey,
         weigh: impl FnOnce() -> u32,
-        build: impl FnOnce() -> Result<Arc<QueryPlan>, Throwable>,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
+        build: impl FnOnce() -> Result<Arc<QueryPlan>, Error>,
+    ) -> Result<Arc<QueryPlan>, Error> {
         let mut is_hit = true;
         let plan = self.cache.try_get_with(key, || {
             is_hit = false;
@@ -119,7 +119,7 @@ impl CachedQueryPlanFactory {
             self.cache.run_pending_tasks();
             self.stats.record_size(self.cache.entry_count());
         }
-        plan.map(|weighed| weighed.value).map_err(|error: Arc<Throwable>| (*error).clone())
+        plan.map(|weighed| weighed.value).map_err(|error: Arc<Error>| (*error).clone())
     }
 }
 
@@ -130,7 +130,7 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         document: &Document,
         document_key: Option<DocumentKey>,
         attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
+    ) -> Result<Arc<QueryPlan>, Error> {
         let document_key = document_key.map_or_else(|| DocumentKey::first_of(document), Ok)?;
         let build = || build_document_plan(parameters, document, &document_key, attribution, &self.required_plans);
         let weigh = || {
@@ -146,7 +146,7 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         parameters: &Parameters,
         selections: &ParsedSelections,
         attribution: Option<ExecutionAttribution>,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
+    ) -> Result<Arc<QueryPlan>, Error> {
         let text = print_with_fragments(selections);
         let document_key = DocumentKey::Fragment(format!("subquery:{}", selections.type_name));
         let key = CacheKey::new(&text, &document_key, parameters);
@@ -252,7 +252,7 @@ impl QueryPlanFactoryStats {
         self.increment(with_result(CACHE_REQUESTS_METRIC_NAME, result));
     }
     /// Runs `load` and reports whether it succeeded and how long it took.
-    fn record_load<T>(&self, load: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+    fn record_load<T>(&self, load: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         let start = Instant::now();
         let loaded = load();
         let duration = start.elapsed();

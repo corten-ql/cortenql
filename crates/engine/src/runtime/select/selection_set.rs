@@ -17,7 +17,7 @@ use apollo_compiler::ast::{
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
 use cortenql_graphql::values_resolver::argument_values;
@@ -53,16 +53,16 @@ impl Context {
     }
     /// For solving constraints with the variables, for a parent that has one of the object types of
     /// `type_name`. Fails if the object types of `type_name` cannot be determined.
-    pub(crate) fn constraints_ctx_for(&self, type_name: &str) -> Result<Ctx<'_>, Throwable> {
+    pub(crate) fn constraints_ctx_for(&self, type_name: &str) -> Result<Ctx<'_>, Error> {
         let parent_types = self.schema.rels().possible_object_types(type_name)?;
         Ok(Ctx { variables: Some(&self.variables), parent_types: Some(parent_types) })
     }
     /// The definition of this fragment. Fails if there is none.
-    fn fragment(&self, name: &Name) -> Result<&Node<FragmentDefinition>, Throwable> {
+    fn fragment(&self, name: &Name) -> Result<&Node<FragmentDefinition>, Error> {
         self.fragments.get(name).ok_or_else(|| illegal(format!("Missing fragment definition: {name}")))
     }
     /// The name as it is in the schema, if it is an object, interface or union. Fails otherwise.
-    pub(crate) fn composite_type(&self, name: &str) -> Result<&Name, Throwable> {
+    pub(crate) fn composite_type(&self, name: &str) -> Result<&Name, Error> {
         let Some((name, definition)) = self.schema.schema().types.get_key_value(name) else {
             return Err(illegal(format!("type {name} is not defined")));
         };
@@ -78,7 +78,7 @@ impl Context {
     }
     /// The type that the selections below a field are on. Fails if the field does not exist or its
     /// type cannot have selections.
-    pub(crate) fn subselection_type(&self, type_name: &str, field: &str) -> Result<&Name, Throwable> {
+    pub(crate) fn subselection_type(&self, type_name: &str, field: &str) -> Result<&Name, Error> {
         let Some(definition) = self.field_definition(type_name, field) else {
             return Err(illegal(format!("Field {type_name}.{field} is not defined")));
         };
@@ -86,7 +86,7 @@ impl Context {
             .ok_or_else(|| illegal(format!("Field {type_name}.{field} does not support subselections")))
     }
     /// All variables together. Fails if one is already defined.
-    pub(crate) fn add_variables(&self, variables: &JsonMap) -> Result<JsonMap, Throwable> {
+    pub(crate) fn add_variables(&self, variables: &JsonMap) -> Result<JsonMap, Error> {
         if let Some(name) = self.variables.keys().find(|name| variables.contains_key(*name)) {
             return Err(illegal(format!("cannot rebind variable with key {name}")));
         }
@@ -106,9 +106,9 @@ pub(crate) fn is_composite(definition: &ExtendedType) -> bool {
     matches!(definition, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_))
 }
 
-/// An `IllegalArgumentException` with this message.
-pub(crate) fn illegal(message: String) -> Throwable {
-    IllegalArgumentException(message).into()
+/// An `InvalidArgumentError` with this message.
+pub(crate) fn illegal(message: String) -> Error {
+    InvalidArgumentError(message).into()
 }
 
 /// A field with the type condition it was selected under.
@@ -190,7 +190,7 @@ impl EngineSelectionSetImpl {
     /// The selections on the type they were parsed for, with these values for variables.
     ///
     /// Fails if the type has no selections, or if a fragment is missing or cyclic.
-    pub fn create(selections: ParsedSelections, variables: JsonMap, schema: EngineSchema) -> Result<Self, Throwable> {
+    pub fn create(selections: ParsedSelections, variables: JsonMap, schema: EngineSchema) -> Result<Self, Error> {
         let ParsedSelections { type_name, selections, fragments } = selections;
         let ctx = Context::new(Arc::new(variables), fragments, schema);
         let Ok(type_name) = ctx.composite_type(&type_name).cloned() else {
@@ -203,7 +203,7 @@ impl EngineSelectionSetImpl {
     }
 
     /// The merged selections of some fields that have the same type.
-    fn of_lists(type_name: Name, lists: &[&[Selection]], ctx: Arc<Context>) -> Result<Self, Throwable> {
+    fn of_lists(type_name: Name, lists: &[&[Selection]], ctx: Arc<Context>) -> Result<Self, Error> {
         let mut inner = Inner {
             constraints: Constraints::Unconstrained.narrow_to_impls(&type_name, &ctx.schema)?,
             type_name,
@@ -221,7 +221,7 @@ impl EngineSelectionSetImpl {
     }
 
     /// With these selections added. They must be valid for the type of this selection set.
-    pub fn plus(&self, selections: &[Selection]) -> Result<Self, Throwable> {
+    pub fn plus(&self, selections: &[Selection]) -> Result<Self, Error> {
         let mut inner = (*self.0).clone();
         inner.add(selections)?;
         Ok(Self(Arc::new(inner)))
@@ -242,7 +242,7 @@ impl EngineSelectionSetImpl {
 
     /// With values for more variables. Fields that these values rule out are removed and their
     /// result keys recorded as conditionally excluded. Fails if a variable already has a value.
-    pub(crate) fn with_variables(&self, variables: &JsonMap) -> Result<Self, Throwable> {
+    pub(crate) fn with_variables(&self, variables: &JsonMap) -> Result<Self, Error> {
         let Inner { ctx, selections, .. } = &*self.0;
         let all = Arc::new(ctx.add_variables(variables)?);
         let ctx = Context::new(all, ctx.fragments.clone(), ctx.schema.clone());
@@ -261,19 +261,19 @@ impl EngineSelectionSetImpl {
     }
 
     /// Whether some object can have both types.
-    fn is_spreadable(&self, a: &str, b: &str) -> Result<bool, Throwable> {
+    fn is_spreadable(&self, a: &str, b: &str) -> Result<bool, Error> {
         self.0.ctx.schema.rels().is_spreadable(a, b)
     }
 
     /// Whether the field is selected for every value of this type.
-    fn is_selectable_on(&self, selection: &FieldSelection, type_name: &str) -> Result<bool, Throwable> {
+    fn is_selectable_on(&self, selection: &FieldSelection, type_name: &str) -> Result<bool, Error> {
         let relation = self.0.ctx.schema.rels().relation_unwrapped(&selection.type_condition, type_name)?;
         Ok(matches!(relation, GraphQLTypeRelation::Same | GraphQLTypeRelation::WiderThan)
             && !selection.constraints.solve(self.0.ctx.constraints_ctx_for(type_name)?).is_drop())
     }
 
     /// Whether the field is selected for some value of this type.
-    fn is_spreadable_to(&self, selection: &FieldSelection, type_name: &str) -> Result<bool, Throwable> {
+    fn is_spreadable_to(&self, selection: &FieldSelection, type_name: &str) -> Result<bool, Error> {
         Ok(self.is_spreadable(&selection.type_condition, type_name)?
             && !selection.constraints.solve(self.0.ctx.constraints_ctx_for(type_name)?).is_drop())
     }
@@ -301,7 +301,7 @@ impl EngineSelectionSetImpl {
         &self,
         type_name: &str,
         selections: impl Iterator<Item = &'a FieldSelection>,
-    ) -> Result<Option<&'a FieldSelection>, Throwable> {
+    ) -> Result<Option<&'a FieldSelection>, Error> {
         let type_name = self.0.ctx.composite_type(type_name)?;
         for selection in selections {
             if self.is_selectable_on(selection, type_name)? {
@@ -312,7 +312,7 @@ impl EngineSelectionSetImpl {
     }
 
     /// The first field with this alias or name that is selected for every value of this type.
-    fn find_by_result_key(&self, type_name: &str, key: &str) -> Result<Option<&FieldSelection>, Throwable> {
+    fn find_by_result_key(&self, type_name: &str, key: &str) -> Result<Option<&FieldSelection>, Error> {
         self.first_on(type_name, self.with_result_key(key))
     }
 
@@ -323,7 +323,7 @@ impl EngineSelectionSetImpl {
         type_name: &str,
         subselection_type: &Name,
         selections: impl Iterator<Item = &'a FieldSelection>,
-    ) -> Result<Self, Throwable> {
+    ) -> Result<Self, Error> {
         if !self.is_spreadable(&self.0.type_name, type_name)? {
             return Err(self.not_spreadable(type_name));
         }
@@ -341,7 +341,7 @@ impl EngineSelectionSetImpl {
     /// The selections that apply to this type, which must be possible for this selection set.
     ///
     /// Requested types and excluded keys that cannot apply to the type are dropped as well.
-    pub(crate) fn narrow_to(&self, type_name: &str) -> Result<Self, Throwable> {
+    pub(crate) fn narrow_to(&self, type_name: &str) -> Result<Self, Error> {
         let ctx = &self.0.ctx;
         let target = ctx.composite_type(type_name)?;
         if *target == self.0.type_name {
@@ -387,18 +387,18 @@ impl EngineSelectionSetImpl {
     }
 
     /// The selections below one field, whose type is `type_name`.
-    pub(crate) fn below(&self, type_name: &Name, selections: &[Selection]) -> Result<Self, Throwable> {
+    pub(crate) fn below(&self, type_name: &Name, selections: &[Selection]) -> Result<Self, Error> {
         Self::of_lists(type_name.clone(), &[selections], self.0.ctx.clone())
     }
 
     /// The error for a type that no object of this selection set can have.
-    fn not_spreadable(&self, type_name: &str) -> Throwable {
+    fn not_spreadable(&self, type_name: &str) -> Error {
         illegal(format!("Selections of type {type_name} are not spreadable in type {}", self.0.type_name))
     }
 
     /// The selections as syntax. `keeps_empty` says whether a field stays, with `__typename`, if nothing is left of
     /// the selections below it.
-    fn to_ast(&self, keeps_empty: bool) -> Result<Vec<Selection>, Throwable> {
+    fn to_ast(&self, keeps_empty: bool) -> Result<Vec<Selection>, Error> {
         let mut by_type: IndexMap<&Name, Vec<Selection>> = IndexMap::default();
         for selection in &self.0.selections {
             let fields = by_type.entry(&selection.type_condition).or_default();
@@ -416,7 +416,7 @@ impl EngineSelectionSetImpl {
         selection: &Selection,
         constraints: &Constraints,
         keeps_empty: bool,
-    ) -> Result<Option<Selection>, Throwable> {
+    ) -> Result<Option<Selection>, Error> {
         // Types were taken into account when the selections were added. They would be wrong here,
         // because the constraints are about the type of this selection set and not about nested types.
         let constraints = constraints.with_directives(directives_of(selection))?.clear_types();
@@ -454,7 +454,7 @@ impl EngineSelectionSetImpl {
         selections: &[Selection],
         constraints: &Constraints,
         keeps_empty: bool,
-    ) -> Result<Option<Vec<Selection>>, Throwable> {
+    ) -> Result<Option<Vec<Selection>>, Error> {
         let mut inlined = Vec::with_capacity(selections.len());
         for selection in selections {
             inlined.extend(self.inline(selection, constraints, keeps_empty)?);
@@ -479,7 +479,7 @@ fn inline_fragment(type_condition: &Name, selection_set: Vec<Selection>) -> Sele
 
 impl Inner {
     /// Adds selections on the type of this selection set.
-    fn add(&mut self, selections: &[Selection]) -> Result<(), Throwable> {
+    fn add(&mut self, selections: &[Selection]) -> Result<(), Error> {
         let ctx = self.ctx.clone();
         let (type_name, constraints) = (self.type_name.clone(), self.constraints.clone());
         self.collect(&ctx, &type_name, selections, &constraints, &mut Vec::new())
@@ -497,7 +497,7 @@ impl Inner {
         selections: &'a [Selection],
         constraints: &Constraints,
         spreads: &mut Vec<&'a Name>,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         self.requested_types.insert(type_name.clone());
         for selection in selections {
             let with_directives = constraints.with_directives(directives_of(selection))?;
@@ -546,7 +546,7 @@ impl Inner {
 }
 
 /// The object types for which the constraints can be met.
-fn applicable_types(ctx: &Context, type_name: &str, constraints: &Constraints) -> Result<IndexSet<Name>, Throwable> {
+fn applicable_types(ctx: &Context, type_name: &str, constraints: &Constraints) -> Result<IndexSet<Name>, Error> {
     let mut types = IndexSet::default();
     for object_type in ctx.schema.rels().possible_object_types(type_name)?.iter() {
         if !constraints.solve(ctx.constraints_ctx_for(object_type)?).is_drop() {
@@ -563,7 +563,7 @@ fn collect_dropped<'a>(
     selection: &'a Selection,
     excluded: &mut Excluded,
     spreads: &mut Vec<&'a Name>,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let (condition, selections, spread) = match selection {
         Selection::Field(field) => {
             excluded.entry(field.response_name().clone()).or_default().extend(types);
@@ -649,43 +649,43 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         traversable.map(FieldSelection::to_engine_selection).collect()
     }
 
-    fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+    fn to_selection_set(&self) -> Result<Vec<Selection>, Error> {
         self.to_ast(false)
     }
-    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Error> {
         self.to_ast(true)
     }
 
-    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         Ok(Arc::new(self.with_variables(variables)?))
     }
 
-    fn to_fragment(&self) -> Result<Fragment, Throwable> {
+    fn to_fragment(&self) -> Result<Fragment, Error> {
         Ok(Fragment::new(to_document(self)?, (*self.0.ctx.variables).clone()))
     }
 
-    fn print_as_field_set(&self) -> Result<String, Throwable> {
+    fn print_as_field_set(&self) -> Result<String, Error> {
         let selections = self.to_selection_set()?;
         let printed = selections.iter().map(|selection| selection.serialize().no_indent().to_string());
         Ok(printed.collect::<Vec<_>>().join("\n"))
     }
 
-    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable> {
+    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Error> {
         Ok(self.first_on(type_name, self.of_field(field))?.is_some())
     }
 
-    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Throwable> {
+    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Error> {
         Ok(self.find_by_result_key(type_name, selection_name)?.is_some())
     }
 
-    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Throwable> {
+    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Error> {
         match self.find_by_result_key(type_name, selection_name)? {
             Some(selection) => Ok(selection.to_engine_selection()),
             None => Err(no_selection(selection_name)),
         }
     }
 
-    fn requests_type(&self, type_name: &str) -> Result<bool, Throwable> {
+    fn requests_type(&self, type_name: &str) -> Result<bool, Error> {
         let type_name = self.0.ctx.composite_type(type_name)?;
         for requested in &self.0.requested_types {
             let relation = self.0.ctx.schema.rels().relation_unwrapped(requested, type_name)?;
@@ -696,7 +696,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         Ok(false)
     }
 
-    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         let subselection_type = self.0.ctx.subselection_type(type_name, field)?;
         Ok(Arc::new(self.subselections(type_name, subselection_type, self.of_field(field))?))
     }
@@ -705,13 +705,13 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         &self,
         type_name: &str,
         selection_name: &str,
-    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         let field = self.resolve_selection(type_name, selection_name)?.field_name;
         let subselection_type = self.0.ctx.subselection_type(type_name, &field)?;
         Ok(Arc::new(self.subselections(type_name, subselection_type, self.with_result_key(selection_name))?))
     }
 
-    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         let ctx = &self.0.ctx;
         if *ctx.composite_type(type_name)? == self.0.type_name {
             return Ok(Arc::new(self.clone()));
@@ -725,7 +725,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         self.0.selections.is_empty()
     }
 
-    fn is_transitively_empty(&self) -> Result<bool, Throwable> {
+    fn is_transitively_empty(&self) -> Result<bool, Error> {
         let ctx = &self.0.ctx;
         let mut seen = IndexSet::default();
         for FieldSelection { field, type_condition, .. } in &self.0.selections {
@@ -745,7 +745,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         Ok(true)
     }
 
-    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Throwable> {
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Error> {
         let Some(selection) = self.find_by_result_key(type_name, selection_name)? else { return Ok(None) };
         let ctx = &self.0.ctx;
         let field = &selection.field;
@@ -772,7 +772,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         &self,
         type_name: &str,
         selection_name: &str,
-    ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
+    ) -> Result<Option<Arc<dyn FieldDirectives>>, Error> {
         let selection = self.find_by_result_key(type_name, selection_name)?;
         Ok(selection.map(|selection| FieldSelectionDirectives::of(&selection.field, &self.0.ctx)))
     }
@@ -797,7 +797,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
 }
 
 /// The error for a result key that is not selected.
-pub(crate) fn no_selection(selection_name: &str) -> Throwable {
+pub(crate) fn no_selection(selection_name: &str) -> Error {
     illegal(format!("No selection found for selectionName `{selection_name}`"))
 }
 

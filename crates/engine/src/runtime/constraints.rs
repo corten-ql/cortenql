@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Directive, Value};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::masked_set::MaskedSet;
 use serde_json::Value as JsonValue;
 
@@ -87,7 +87,7 @@ impl Constraints {
     ///
     /// Directives other than `@skip` and `@include` are ignored. Fails if a condition is neither a boolean
     /// nor a variable.
-    pub fn new(directives: &[Node<Directive>], possible_types: Option<MaskedSet<Name>>) -> Result<Self, Throwable> {
+    pub fn new(directives: &[Node<Directive>], possible_types: Option<MaskedSet<Name>>) -> Result<Self, Error> {
         if possible_types.is_none() && !directives.iter().any(|directive| is_conditional_directive(directive)) {
             return Ok(Self::Unconstrained);
         }
@@ -133,7 +133,7 @@ impl Constraints {
 
     /// Also requires an object type that is, implements or is a member of `type_name`. Fails if the schema does
     /// not know the type.
-    pub fn narrow_to_impls(&self, type_name: &str, schema: &EngineSchema) -> Result<Self, Throwable> {
+    pub fn narrow_to_impls(&self, type_name: &str, schema: &EngineSchema) -> Result<Self, Error> {
         Ok(self.narrow_types(schema.rels().possible_object_types(type_name)?))
     }
 
@@ -154,7 +154,7 @@ impl Constraints {
     /// Gives `Drop` if the directive has a literal condition that is never met, or if the same variable is
     /// already used by a directive of the other kind. Fails if the condition of the directive is neither a
     /// boolean nor a variable.
-    pub fn with_directive(&self, directive: &Directive) -> Result<Self, Throwable> {
+    pub fn with_directive(&self, directive: &Directive) -> Result<Self, Error> {
         let nothing = Directives::default();
         let (directives, possible_types) = match self {
             Self::Drop => return Ok(Self::Drop),
@@ -178,7 +178,7 @@ impl Constraints {
     }
 
     /// Adds each directive with `with_directive`. Fails at the first one that is invalid.
-    pub fn with_directives(&self, directives: &[Node<Directive>]) -> Result<Self, Throwable> {
+    pub fn with_directives(&self, directives: &[Node<Directive>]) -> Result<Self, Error> {
         directives.iter().try_fold(self.clone(), |constraints, directive| constraints.with_directive(directive))
     }
 
@@ -213,7 +213,7 @@ pub fn is_conditional_directive(directive: &Directive) -> bool {
 
 /// The variable that a `@skip` or `@include` depends on, if any. `None` for other directives and for literal
 /// conditions. Fails if the condition is neither a boolean nor a variable.
-pub fn conditional_directive_variable_name(directive: &Directive) -> Result<Option<Name>, Throwable> {
+pub fn conditional_directive_variable_name(directive: &Directive) -> Result<Option<Name>, Error> {
     let directive = ConditionalDirective::from_directive(directive)?;
     Ok(directive.and_then(|directive| directive.variable_name().cloned()))
 }
@@ -238,7 +238,7 @@ enum Condition {
 impl ConditionalDirective {
     /// Reads a `@skip` or `@include`. `None` for other directives. Fails if `if` is missing, or is neither a
     /// boolean nor a variable.
-    fn from_directive(directive: &Directive) -> Result<Option<Self>, Throwable> {
+    fn from_directive(directive: &Directive) -> Result<Option<Self>, Error> {
         if !is_conditional_directive(directive) {
             return Ok(None);
         }
@@ -247,7 +247,7 @@ impl ConditionalDirective {
             Some(Value::Variable(name)) => Condition::Variable(name.clone()),
             _ => {
                 let message = "`ifValue` must be either a BooleanValue or VariableReference";
-                return Err(IllegalArgumentException(message.into()).into());
+                return Err(InvalidArgumentError(message.into()).into());
             }
         };
         Ok(Some(Self { condition, is_skip: directive.name == "skip" }))

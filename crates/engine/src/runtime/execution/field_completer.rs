@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{OperationType, Type};
 use apollo_compiler::schema::{EnumType, ExtendedType};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::scalars::{scalar_type, value_text, CoercionError, CoercionStage};
 use serde_json::Value as JsonValue;
 
@@ -112,7 +112,7 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
                 ..GraphQLError::new(SUBSCRIPTION_DEFER_MESSAGE)
             };
             parameters.plan.error_accumulator.add(error.clone());
-            let failure: Throwable = FieldCompletionException { errors: vec![error], cause: None }.into();
+            let failure: Error = FieldCompletionException { errors: vec![error], cause: None }.into();
             return Ok(Value::Failed(failure));
         }
 
@@ -363,7 +363,7 @@ fn handle_failures(
 
 /// The errors that the exception handler of the operation makes of a failure. If that handler fails or panics,
 /// the simple one handles its failure instead.
-fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
+fn handle_failure(failure: &Error, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
     let environment = DataFetchingEnvironment::of_failure(parameters)?;
     let handler = &parameters.constants.exception_handler;
     let handled = guard_error_handling("The exception handler", || handler.handle(failure, &environment));
@@ -374,7 +374,7 @@ fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) ->
 
 /// Adds the failure to the errors of the response, with the path and location of the field. Gives it
 /// back as a `FieldCompletionException`.
-fn record_failure(failure: Throwable, parameters: &ExecutionParameters, field: &CollectedField) -> Throwable {
+fn record_failure(failure: Error, parameters: &ExecutionParameters, field: &CollectedField) -> Error {
     let failure = FieldCompletionException::at(failure, field_location(parameters, field), parameters);
     parameters.plan.error_accumulator.add_all(failure.errors.clone());
     failure.into()
@@ -398,7 +398,7 @@ fn complete_value(
         EngineResult::PlainList(list) => complete_plain_list(field, parameters, list, &result.original_source)?,
         EngineResult::Object(object) if is_hidden(parameters, object) => {
             let message = "The client gets no value here, because its schema does not have the type of the object";
-            Value::Failed(record_failure(Throwable::message(message), parameters, field))
+            Value::Failed(record_failure(Error::message(message), parameters, field))
         }
         EngineResult::Object(object) => complete_nested_object(field, parameters, object, result)?,
     };
@@ -530,7 +530,7 @@ fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outco
                 Some(ExtendedType::Enum(visible)) if json.as_str().is_some_and(|value| visible.values.contains_key(value)));
             if !is_visible && !parameters.is_child_plan {
                 let message = "The client gets no value here, because its schema does not have this value of the enum";
-                return Err(Throwable::message(message));
+                return Err(Error::message(message));
             }
             Ok(json)
         }
@@ -545,7 +545,7 @@ fn complete_enum(definition: &EnumType, value: JsonValue) -> Outcome<JsonValue> 
         JsonValue::String(name) if definition.values.contains_key(name.as_str()) => Ok(value),
         JsonValue::String(name) => {
             let message = format!("Invalid enum value '{name}' for type '{}'", definition.name);
-            Err(IllegalArgumentException(message).into())
+            Err(InvalidArgumentError(message).into())
         }
         other => {
             let (name, value) = (&definition.name, value_text(other));

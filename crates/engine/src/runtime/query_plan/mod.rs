@@ -34,7 +34,7 @@ use crate::api::variables_resolver::VariablesResolver;
 use apollo_compiler::ast;
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 
 use crate::runtime::constraints::Constraints;
@@ -318,9 +318,9 @@ impl SelectionSet {
     /// The parent types can differ if selections reach the same field through an interface and an implementation of
     /// it. The result is on the most specific one. The selections of a type that does not include it, as with two
     /// unrelated interfaces, go in a fragment on their own type. Fails for an empty list.
-    pub fn merge(sets: &[Arc<Self>], schema: &EngineSchema) -> Result<Arc<Self>, Throwable> {
+    pub fn merge(sets: &[Arc<Self>], schema: &EngineSchema) -> Result<Arc<Self>, Error> {
         let Some((first, rest)) = sets.split_first() else {
-            return Err(IllegalArgumentException("No selection sets to merge".into()).into());
+            return Err(InvalidArgumentError("No selection sets to merge".into()).into());
         };
         if rest.is_empty() {
             return Ok(first.clone());
@@ -483,12 +483,12 @@ pub trait FieldTypeChildPlans: Send + Sync {
     /// The plans of what the type checkers of `object_type` require. Empty if it has none.
     ///
     /// Fails if a plan cannot be built.
-    fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Throwable>;
+    fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error>;
 }
 /// For fields that have no objects as values.
 pub struct NoChildPlans;
 impl FieldTypeChildPlans for NoChildPlans {
-    fn plans_for(&self, _object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Throwable> {
+    fn plans_for(&self, _object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
         Ok(Vec::new())
     }
 }
