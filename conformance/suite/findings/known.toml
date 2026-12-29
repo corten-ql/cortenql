@@ -83,14 +83,6 @@ title = "A subquery ends if everything below one of its objects is skipped, whil
 examples = ["jvm: 022-subquery-with-empty-object"]
 
 [[finding]]
-id = "024-messages-of-scalars"
-title = "A few messages about scalars are not those of graphql-java"
-examples = [
-    'scalar: Time parseValue "10:00:00+19:00"',
-    'scalar: Time serialize "10:00:00+19:00"',
-]
-
-[[finding]]
 id = "026-cycle-overflows-upstream"
 title = "A cycle of fragments can overflow the stack of the Kotlin engine, while the port reports it"
 examples = ["jvm: mistake-75"]
@@ -138,3 +130,8 @@ examples = ["jvm: viaduct-54", "jvm: selective-54"]
 id = "038-required-null-that-is-forbidden"
 title = "A resolver that requires a null which the schema forbids gets an error at the read, while the Kotlin engine reads the null"
 examples = ["jvm: 031-class-of-null-variable"]
+
+[[finding]]
+id = "030-detail-of-date-message"
+title = "The message for a wrong date shows a right one, while the Kotlin engine has the text of Java"
+examples = ["jvm: 003-date-time"]

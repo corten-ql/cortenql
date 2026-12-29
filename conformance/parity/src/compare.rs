@@ -89,6 +89,11 @@ fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static 
         && !theirs.contains("has an invalid value")
     {
         Some("Viaduct converts variables of another type, such as a number for a String")
+    } else if refuses_only(cortenql, "' is not a valid ", |error| has_wrong_date_or_time(request, error))
+        || theirs.contains("'java.time.temporal.TemporalAccessor' but was 'Integer'")
+            && refuses_only(cortenql, "Expected a 'String' but was 'Integer'.", |_| true)
+    {
+        Some("CortenQL reads dates and times by RFC 3339, and Viaduct as Java does")
     } else if theirs.contains("Could not parse selections _rfr_") {
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if refuses_only(cortenql, "is an ID of the type", is_id_of_other_type) {
@@ -161,6 +166,28 @@ fn is_id_of_other_type(error: &str) -> bool {
             expected => actual == expected,
         };
         id.split(':').next() == Some(actual) && !fits
+    })
+}
+
+/// Whether the text in `… '10:15Z' is not a valid time with an offset, such as '10:15:30Z'` is in the request, and is not
+/// one that RFC 3339 allows.
+fn has_wrong_date_or_time(request: &Value, error: &str) -> bool {
+    let parts = || {
+        let (before, after) = error.split_once("' is not a valid ")?;
+        // The message for a literal has a sentence of its own before this one, which names the type in quotes.
+        let (text, what) = match after.split_once("' - '") {
+            Some((_, detail)) => detail.split_once("' is not a valid ")?,
+            None => (before.rsplit_once('\'')?.1, after),
+        };
+        Some((text.to_owned(), what.split_once(", such as")?.0))
+    };
+    parts().is_some_and(|(text, what)| {
+        let is_valid = match what {
+            "date" => text.len() == 10 && text.parse::<chrono::NaiveDate>().is_ok(),
+            "time with an offset" => chrono::DateTime::parse_from_rfc3339(&format!("1970-01-01T{text}")).is_ok(),
+            _ => chrono::DateTime::parse_from_rfc3339(&text).is_ok(),
+        };
+        !is_valid && (request["query"].to_string() + &request["variables"].to_string()).contains(&text)
     })
 }
 

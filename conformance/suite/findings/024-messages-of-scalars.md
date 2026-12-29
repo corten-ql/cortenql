@@ -26,3 +26,7 @@ Nothing is left out.
 The messages for `BigInteger` and `BigDecimal` print the literal as graphql-java does, with a float in the form of Java's `BigDecimal.toString`.
 
 The other row is accepted, because the message of the port is the better one.
+
+## Later
+
+`Date`, `DateTime` and `Time` follow RFC 3339 now and not `java.time`, see `docs/differences-from-upstream.md`. `tests/scalars.rs` compares the engine with oracle A for them, and not with graphql-java.

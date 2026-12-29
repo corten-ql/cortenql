@@ -111,7 +111,7 @@ pub fn to_response(scalar: &str, value: &JsonValue) -> Option<JsonValue> {
         // JavaScript cannot hold all of them as numbers.
         ("Long", _) => convert(scalar, value).map(|value| value.to_string().into()),
         ("DateTime", JsonValue::String(text)) => moment(text).map(|moment| moment.with_milliseconds().into()),
-        ("Time", JsonValue::String(text)) => time(text, false).map(|time| time.shortest().into()),
+        ("Time", JsonValue::String(text)) => time(text).map(|time| time.shortest().into()),
         _ => convert(scalar, value),
     }
 }
@@ -126,7 +126,7 @@ fn convert(scalar: &str, value: &JsonValue) -> Option<JsonValue> {
         "BigDecimal" => Some(JsonValue::Number(written_number(&number_text(value)?)?)),
         "Date" => date(value.as_str()?).map(Into::into),
         "DateTime" => moment(value.as_str()?).map(|_| value.clone()),
-        "Time" => time(value.as_str()?, false).map(|_| value.clone()),
+        "Time" => time(value.as_str()?).map(|_| value.clone()),
         "JSON" => Some(value.clone()),
         _ => None,
     }
@@ -212,6 +212,8 @@ fn written_number(text: &str) -> Option<Number> {
 }
 
 // -------------------------------------------------------------------------------------- dates and times
+//
+// These follow RFC 3339 and not graphql-java. `docs/differences-from-upstream.md` has the differences.
 
 struct Time {
     to_seconds: String,
@@ -242,13 +244,9 @@ fn digits(text: &str, count: usize) -> Option<(u32, &str)> {
     let is_number = digits.bytes().all(|byte| byte.is_ascii_digit());
     is_number.then(|| digits.parse().ok().map(|number| (number, rest)))?
 }
-/// The start of the text as a date: the year, the month, the day, how many days the month has, and the rest.
-fn date_parts(text: &str) -> Option<(u32, u32, u32, u32, &str)> {
-    let (year, rest) = match text.strip_prefix('+') {
-        // Only years that need it have a sign.
-        Some(long) => digits(long, long.find('-').filter(|length| (5..=9).contains(length))?)?,
-        None => digits(text, 4)?,
-    };
+/// The start of the text as a date, and the rest.
+fn date_start(text: &str) -> Option<(&str, &str)> {
+    let (year, rest) = digits(text, 4)?;
     let (month, rest) = digits(rest.strip_prefix('-')?, 2)?;
     let (day, rest) = digits(rest.strip_prefix('-')?, 2)?;
     let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
@@ -259,67 +257,52 @@ fn date_parts(text: &str) -> Option<(u32, u32, u32, u32, &str)> {
         1..=12 => 31,
         _ => return None,
     };
-    (day >= 1).then_some((year, month, day, days, rest))
+    (1..=days).contains(&day).then(|| text.split_at(text.len() - rest.len()))
 }
-/// `yyyy-MM-dd`. A day up to the 31st that the month does not have becomes its last.
+/// `yyyy-MM-dd`.
 fn date(text: &str) -> Option<String> {
-    let (year, month, day, days, rest) = date_parts(text)?;
-    let sign = if year > 9999 { "+" } else { "" };
-    let is_date = rest.is_empty() && day <= 31 && year >= 1;
-    is_date.then(|| format!("{sign}{year:04}-{month:02}-{:02}", day.min(days)))
+    let (date, rest) = date_start(text)?;
+    rest.is_empty().then(|| date.to_owned())
 }
+/// A date, `T` or a space, and a time. The offset `-00:00` says that it is not known.
 fn moment(text: &str) -> Option<Moment> {
-    let (_, _, day, days, rest) = date_parts(text)?;
-    let date = &text[..text.len() - rest.len()];
-    let time = time(rest.strip_prefix(['T', 't'])?, true)?;
-    (day <= days).then(|| Moment { date: date.to_owned(), time })
+    let (date, rest) = date_start(text).filter(|_| !text.ends_with("-00:00"))?;
+    Some(Moment { date: date.to_owned(), time: time(rest.strip_prefix(['T', 't', ' '])?)? })
 }
-/// `HH:mm`, seconds with a fraction of up to nine digits, and `Z` or an offset. `is_moment` says that it follows a
-/// date. There an offset need not have minutes.
-fn time(text: &str, is_moment: bool) -> Option<Time> {
+/// `HH:mm:ss`, perhaps with a fraction, and `Z` or an offset. The second 60 is a leap second.
+fn time(text: &str) -> Option<Time> {
     let (hour, rest) = digits(text, 2)?;
-    let (minute, mut rest) = digits(rest.strip_prefix(':')?, 2)?;
-    let (mut second, mut fraction) = (0, "");
-    if let Some(after) = rest.strip_prefix(':') {
-        (second, rest) = digits(after, 2)?;
-        if let Some(after) = rest.strip_prefix('.') {
-            (fraction, rest) = after.split_at(after.find(|c: char| !c.is_ascii_digit())?);
-        }
+    let (minute, rest) = digits(rest.strip_prefix(':')?, 2)?;
+    let (second, mut rest) = digits(rest.strip_prefix(':')?, 2)?;
+    let mut fraction = "";
+    if let Some(after) = rest.strip_prefix('.') {
+        (fraction, rest) = after.split_at(after.find(|c: char| !c.is_ascii_digit()).filter(|length| *length > 0)?);
     }
-    if hour > 23 || minute > 59 || second > 59 || fraction.len() > 9 {
+    if hour > 23 || minute > 59 || second > 60 {
         return None;
     }
-    let fraction = fraction.trim_end_matches('0').to_owned();
-    Some(Time { to_seconds: format!("{hour:02}:{minute:02}:{second:02}"), fraction, offset: offset(rest, is_moment)? })
+    // What is smaller than a nanosecond is lost.
+    let fraction = fraction.get(..9).unwrap_or(fraction).trim_end_matches('0').to_owned();
+    Some(Time { to_seconds: format!("{hour:02}:{minute:02}:{second:02}"), fraction, offset: offset(rest)? })
 }
-/// `Z`, or hours, minutes and seconds. Responses only have the first two.
-fn offset(text: &str, is_moment: bool) -> Option<String> {
+/// `Z`, or hours and minutes.
+fn offset(text: &str) -> Option<String> {
     if text.eq_ignore_ascii_case("z") {
         return Some("Z".to_owned());
     }
-    let parts: Vec<_> = text.strip_prefix(['+', '-'])?.split(':').collect();
-    let is_number = |part: &&str| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
-    if !parts.iter().all(is_number) || parts.len() > 3 || parts.len() < 2 && !is_moment {
+    let (hours, rest) = digits(text.strip_prefix(['+', '-'])?, 2)?;
+    let (minutes, rest) = digits(rest.strip_prefix(':')?, 2)?;
+    if !rest.is_empty() || hours > 23 || minutes > 59 {
         return None;
     }
-    let number = |index: usize| parts.get(index).map_or(0, |part| part.parse().unwrap_or(0));
-    let (hours, minutes, seconds): (u32, u32, u32) = (number(0), number(1), number(2));
-    // "Negative zero offset is not allowed"
-    if is_moment && text == "-00:00"
-        || minutes > 59
-        || seconds > 59
-        || (hours * 60 + minutes) * 60 + seconds > 18 * 3600
-    {
-        return None;
-    }
-    Some(if hours + minutes == 0 { "Z".to_owned() } else { format!("{}{hours:02}:{minutes:02}", &text[..1]) })
+    Some(if hours + minutes == 0 { "Z".to_owned() } else { text.to_owned() })
 }
 
 /// The one way to write a `DateTime` or a `Time` that equal ones share.
 pub fn shortest_time(scalar: &str, value: &JsonValue) -> Option<String> {
     let text = value.as_str()?;
     if scalar == "Time" {
-        return Some(time(text, false)?.shortest());
+        return Some(time(text)?.shortest());
     }
     moment(text).map(|Moment { date, time }| format!("{date}T{}", time.shortest()))
 }

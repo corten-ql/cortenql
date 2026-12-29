@@ -21,3 +21,7 @@ The offset `+02` without minutes is accepted by both, and RFC 3339 allows neithe
 ## Fixed
 
 The offset needs its colons, as Java's lenient pattern `+HH:MM:ss` does. `+02` is still accepted.
+
+## Later
+
+`Date`, `DateTime` and `Time` follow RFC 3339 now and not `java.time`, see `docs/differences-from-upstream.md`. `tests/scalars.rs` compares the engine with oracle A for them, and not with graphql-java.

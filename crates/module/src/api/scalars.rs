@@ -20,6 +20,7 @@ use chrono::{DateTime, FixedOffset, NaiveTime, SecondsFormat, Utc};
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::scalars::scalar_type;
+use cortenql_graphql::temporal::{format_time, parse_date, parse_date_time, parse_time};
 use serde_json::{Number, Value};
 
 use crate::api::context::Context;
@@ -120,20 +121,15 @@ impl Scalar for String {
 }
 impl Scalar for NaiveDate {
     fn parse(value: &Value) -> Option<Self> {
-        value.as_str()?.parse().ok()
+        parse_date(value.as_str()?)
     }
     fn format(self) -> Option<Value> {
         Some(self.to_string().into())
     }
 }
 impl Scalar for DateTime<Utc> {
-    /// Seconds may be missing, which RFC 3339 does not allow.
     fn parse(value: &Value) -> Option<Self> {
-        let text = value.as_str()?;
-        let (date, time) = text.split_once(['T', 't'])?;
-        let OffsetTime { time, offset } = time.parse().ok()?;
-        let local = date.parse::<NaiveDate>().ok()?.and_time(time);
-        Some(local.and_local_timezone(offset).single()?.to_utc())
+        Some(parse_date_time(value.as_str()?)?.to_utc())
     }
     fn format(self) -> Option<Value> {
         Some(self.to_rfc3339_opts(SecondsFormat::AutoSi, true).into())
@@ -142,7 +138,7 @@ impl Scalar for DateTime<Utc> {
 
 /// A time of day with an offset from UTC, the Rust type of the scalar `Time`.
 ///
-/// It is written as `10:15:30+01:00`, or with `Z` for UTC. Reading also accepts times without seconds.
+/// It is written as `10:15:30+01:00`, or with `Z` for UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OffsetTime {
     /// The local time of day.
@@ -152,50 +148,18 @@ pub struct OffsetTime {
 }
 impl fmt::Display for OffsetTime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.offset.local_minus_utc() == 0 {
-            write!(f, "{}Z", self.time)
-        } else {
-            write!(f, "{}{}", self.time, self.offset)
-        }
+        f.write_str(&format_time(&self.time, &self.offset))
     }
 }
 impl FromStr for OffsetTime {
     type Err = Throwable;
 
     fn from_str(text: &str) -> Result<Self, Throwable> {
-        let parse = || {
-            let offset_start = text.find(['Z', 'z', '+', '-'])?;
-            let (time, offset) = text.split_at(offset_start);
-            // The scalar accepts a dot without digits after the seconds, as Java does.
-            let time = time.strip_suffix('.').filter(|time| time.len() == "10:15:30".len()).unwrap_or(time);
-            let time = time.parse().or_else(|_| NaiveTime::parse_from_str(time, "%H:%M")).ok()?;
-            Some(Self { time, offset: parse_offset(offset)? })
-        };
-        parse().ok_or_else(|| IllegalArgumentException(format!("Text '{text}' could not be parsed as a time")).into())
+        match parse_time(text) {
+            Some((time, offset)) => Ok(Self { time, offset }),
+            None => Err(IllegalArgumentException(format!("Text '{text}' could not be parsed as a time")).into()),
+        }
     }
-}
-/// Parses `Z`, `+01`, `+01:30` and `+01:30:15`, up to 18 hours as in the schema.
-fn parse_offset(text: &str) -> Option<FixedOffset> {
-    if text.eq_ignore_ascii_case("z") {
-        return FixedOffset::east_opt(0);
-    }
-    let (is_negative, digits) = match text.split_at_checked(1)? {
-        ("+", digits) => (false, digits),
-        ("-", digits) => (true, digits),
-        // Such as `Z01`.
-        _ => return None,
-    };
-    let mut units = [3600, 60, 1].into_iter();
-    let mut seconds = 0;
-    for part in digits.split(':') {
-        let is_number = part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
-        let number: i32 = part.parse().ok().filter(|number| is_number && *number < 60)?;
-        seconds += number * units.next()?;
-    }
-    if seconds > 18 * 3600 {
-        return None;
-    }
-    FixedOffset::east_opt(if is_negative { -seconds } else { seconds })
 }
 impl Scalar for OffsetTime {
     fn parse(value: &Value) -> Option<Self> {

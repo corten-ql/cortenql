@@ -150,17 +150,18 @@ fn long_literals() {
     }
 }
 
-// ---- Dates and times (beyond the non-null checks upstream, from the rules of java.time) ----
+// ---- Dates and times (RFC 3339) ----
 
 #[test]
 fn date_times() {
     for (input, serialized) in [
         ("2023-06-15T10:30:00Z", "2023-06-15T10:30:00.000Z"),
-        ("2023-06-15t10:30z", "2023-06-15T10:30:00.000Z"),
+        ("2023-06-15t10:30:00z", "2023-06-15T10:30:00.000Z"),
+        ("2023-06-15 10:30:00Z", "2023-06-15T10:30:00.000Z"),
         ("2023-06-15T10:30:00.123456789+02:00", "2023-06-15T10:30:00.123+02:00"),
         ("2023-06-15T10:30:00.5-05:30", "2023-06-15T10:30:00.500-05:30"),
-        ("2023-06-15T10:30:00+01", "2023-06-15T10:30:00.000+01:00"),
         ("2024-02-29T23:59:59+00:00", "2024-02-29T23:59:59.000Z"),
+        ("2016-12-31T23:59:60Z", "2016-12-31T23:59:60.000Z"),
     ] {
         assert_eq!(DATE_TIME.serialize(&json!(input)).unwrap(), serialized);
         assert_eq!(DATE_TIME.parse_value(&json!(input)).unwrap(), input, "keeps its precision");
@@ -169,22 +170,23 @@ fn date_times() {
     for input in [
         "2023-06-15",
         "2023-06-15T10:30:00",
+        "2023-06-15T10:30Z",
         "2023-02-29T10:30:00Z",
         "2023-13-01T10:30:00Z",
         "2023-06-15T24:00:00Z",
-        "2023-06-15T10:30:60Z",
-        "2023-06-15T10:30:00+18:01",
+        "2023-06-15T10:30:61Z",
+        "2023-06-15T10:30:00.Z",
+        "2023-06-15T10:30:00+01",
         "2023-06-15T10:30:00+0100",
+        "2023-06-15T10:30:00-00:00",
         "2023-06-15T10:30:00Z ",
-        "2023-06-15T10:30:00.1234567890Z",
         "23-06-15T10:30:00Z",
         "",
         "é",
     ] {
-        assert_fails(DATE_TIME.serialize(&json!(input)), CoercionStage::Serialize, "Invalid RFC3339 value");
+        let message = format!("'{input}' is not a valid date and time with an offset, such as '2024-02-29T10:15:30Z'");
+        assert_fails(DATE_TIME.serialize(&json!(input)), CoercionStage::Serialize, &message);
     }
-    let negative_zero = json!("2023-06-15T10:30:00-00:00");
-    assert_fails(DATE_TIME.parse_value(&negative_zero), CoercionStage::ParseValue, "Negative zero offset");
     assert_fails(DATE_TIME.parse_value(&json!(1)), CoercionStage::ParseValue, "Expected a 'String' but was 'Integer'");
     assert_fails(parse_literal(&DATE_TIME, "1"), CoercionStage::ParseLiteral, "'StringValue' but was 'IntValue'");
     assert_eq!(to_literal(&DATE_TIME, json!("2023-06-15T10:30:00Z")), r#""2023-06-15T10:30:00Z""#);
@@ -192,31 +194,44 @@ fn date_times() {
 
 #[test]
 fn dates() {
-    for (input, expected) in [
-        ("2023-06-15", "2023-06-15"),
-        ("2023-02-30", "2023-02-28"),
-        ("2024-02-31", "2024-02-29"),
-        ("2023-04-31", "2023-04-30"),
+    for input in ["2023-06-15", "2024-02-29", "0001-01-01"] {
+        assert_eq!(DATE.serialize(&json!(input)).unwrap(), input);
+        assert_eq!(DATE.parse_value(&json!(input)).unwrap(), input);
+        assert_eq!(parse_literal(&DATE, &format!("\"{input}\"")).unwrap(), input);
+        assert_eq!(to_literal(&DATE, json!(input)), format!("\"{input}\""));
+    }
+    for input in [
+        "2023-02-29",
+        "2023-02-31",
+        "2023-06-31",
+        "2023-00-15",
+        "2023-6-15",
+        " 2023-6-15",
+        "2023-06-15Z",
+        "+12023-06-15",
+        "-0001-06-15",
+        "today",
     ] {
-        assert_eq!(DATE.serialize(&json!(input)).unwrap(), expected);
-        assert_eq!(DATE.parse_value(&json!(input)).unwrap(), expected);
-        assert_eq!(to_literal(&DATE, json!(input)), format!("\"{expected}\""));
+        let message = format!("'{input}' is not a valid date, such as '2024-02-29'");
+        assert_fails(DATE.parse_value(&json!(input)), CoercionStage::ParseValue, &message);
     }
-    for input in ["2023-06-32", "2023-00-15", "2023-6-15", "0000-01-01", "2023-06-15Z", "today"] {
-        assert_fails(DATE.parse_value(&json!(input)), CoercionStage::ParseValue, "Invalid RFC3339 full date");
-    }
+    assert_fails(DATE.parse_value(&json!(1)), CoercionStage::ParseValue, "Expected a 'String' but was 'Integer'");
 }
 
 #[test]
 fn times() {
-    for (input, expected) in
-        [("10:30Z", "10:30:00Z"), ("10:30:15.120+02:00", "10:30:15.12+02:00"), ("00:00:00-18:00", "00:00:00-18:00")]
-    {
+    for (input, expected) in [
+        ("10:30:00Z", "10:30:00Z"),
+        ("10:30:15.120+02:00", "10:30:15.12+02:00"),
+        ("00:00:00-18:00", "00:00:00-18:00"),
+        ("10:30:00+00:00", "10:30:00Z"),
+    ] {
         assert_eq!(TIME.serialize(&json!(input)).unwrap(), expected);
         assert_eq!(TIME.parse_value(&json!(input)).unwrap(), input);
     }
-    for input in ["10:30", "25:00Z", "10:30+02", "10:30+0200"] {
-        assert_fails(TIME.serialize(&json!(input)), CoercionStage::Serialize, "Invalid RFC3339 full time");
+    for input in ["10:30:00", "10:30Z", "25:00:00Z", "10:30:00+02", "10:30:00+0200"] {
+        let message = format!("'{input}' is not a valid time with an offset, such as '10:15:30Z'");
+        assert_fails(TIME.serialize(&json!(input)), CoercionStage::Serialize, &message);
     }
 }
 
@@ -313,21 +328,4 @@ fn backing_data_is_never_coerced() {
     assert_fails(BACKING_DATA.serialize(&json!("any")), CoercionStage::Serialize, &message("serialize"));
     assert_fails(BACKING_DATA.parse_value(&json!("any")), CoercionStage::ParseValue, &message("parseValue"));
     assert_fails(parse_literal(&BACKING_DATA, r#""any""#), CoercionStage::ParseLiteral, &message("parseLiteral"));
-}
-
-/// The recorded messages in `conformance/suite/golden/scalars.jsonl` do not have these.
-#[test]
-fn messages_say_what_is_wrong_with_a_date() {
-    for (scalar, input, detail) in [
-        (&DATE_TIME, "2021-04-31T10:00Z", ": Invalid date 'APRIL 31'"),
-        (&DATE_TIME, "2020-02-30T10:00Z", ": Invalid date 'FEBRUARY 30'"),
-        // The form of the whole text comes first, then the date, then the time.
-        (&DATE_TIME, "2020-13-01T30:00", " at index 16"),
-        (&DATE_TIME, "2020-13-01T30:00Z", ": Invalid value for MonthOfYear (valid values 1 - 12): 13"),
-        (&TIME, "10:20:6Z", " at index 5"),
-        (&TIME, "10:20:30+02:30:5", ", unparsed text found at index 14"),
-    ] {
-        let message = format!("'Text '{input}' could not be parsed{detail}'");
-        assert_fails(scalar.parse_value(&json!(input)), CoercionStage::ParseValue, &message);
-    }
 }

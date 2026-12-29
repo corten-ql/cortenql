@@ -21,15 +21,22 @@ struct Row {
     #[serde(default)]
     error: String,
 }
-/// The rows, without those that the port does not need to follow.
-fn golden() -> Vec<Row> {
+fn all_rows() -> Vec<Row> {
     let path = directory("golden").join("scalars.jsonl");
     let text = fs::read_to_string(path).expect("the file exists");
     // Infinity is not JSON. Nothing in Rust can hold it, and the specification forbids it.
     let text = text.replace("\"output\":Infinity", "\"error\":\"\"").replace("\"output\":-Infinity", "\"error\":\"\"");
     let rows: Vec<Row> = text.lines().map(|line| serde_json::from_str(line).expect("it is JSON")).collect();
     assert!(rows.len() > 3500, "{}", rows.len());
-    rows.into_iter().filter(|row| !is_left_out(row)).collect()
+    rows
+}
+/// The rows, without those that the port does not need to follow.
+fn golden() -> Vec<Row> {
+    all_rows().into_iter().filter(|row| !is_date_or_time(row) && !is_left_out(row)).collect()
+}
+/// These follow RFC 3339 and not Java.
+fn is_date_or_time(row: &Row) -> bool {
+    matches!(row.scalar.as_str(), "Date" | "DateTime" | "Time")
 }
 fn is_left_out(row: &Row) -> bool {
     let is_text = matches!(row.scalar.as_str(), "String" | "ID");
@@ -39,26 +46,15 @@ fn is_left_out(row: &Row) -> bool {
     is_text && is_large || row.input == "\u{661}" && !is_text
 }
 
-/// The same value for the same date or time, however it is written: as Java prints an internal value, or as it was
-/// sent.
-fn same_form(scalar: &str, value: &JsonValue) -> String {
-    match (scalar, value.as_str()) {
-        ("DateTime" | "Time", Some(_)) => match model::shortest_time(scalar, value) {
-            Some(text) => text,
-            None => value.to_string(),
-        },
-        _ => model::canonical(value),
-    }
-}
 /// What a row of this kind gives. An error can come without its message, which is then not compared.
 type Converted = Result<JsonValue, Option<String>>;
 
-fn differences(convert: impl Fn(&Row) -> Option<Converted>) -> Vec<(String, String)> {
+fn differences(convert: impl Fn(&Row) -> Converted) -> Vec<(String, String)> {
     let mut different = Vec::new();
     for row in golden() {
-        let Some(actual) = convert(&row) else { continue };
+        let actual = convert(&row);
         let is_same = match (&actual, &row.output) {
-            (Ok(value), Some(output)) => same_form(&row.scalar, value) == same_form(&row.scalar, output),
+            (Ok(value), Some(output)) => model::canonical(value) == model::canonical(output),
             (Err(Some(message)), None) => {
                 // The generator had other lists and maps than JSON gives.
                 let expected = row.error.replace("'List12'", "'ArrayList'").replace("'Map1'", "'LinkedHashMap'");
@@ -86,33 +82,46 @@ fn literal(text: &JsonValue) -> Literal {
     let operation = document.definitions[0].as_operation_definition().expect("it is one");
     (*operation.selection_set[0].as_field().expect("it is one").arguments[0].value).clone()
 }
+/// What oracle A gives for the input of the row. `None` if it does not fit.
+fn of_oracle(row: &Row) -> Option<JsonValue> {
+    match row.operation.as_str() {
+        "parseValue" => model::from_variable(&row.scalar, &row.input),
+        "serialize" => model::to_response(&row.scalar, &row.input),
+        "parseLiteral" => model::from_literal(&row.scalar, &InputValue::from_ast(&literal(&row.input)), &Map::new()),
+        other => panic!("{other}"),
+    }
+}
+/// What the engine gives for it.
+fn of_engine(row: &Row) -> Result<JsonValue, String> {
+    let scalar = scalar_type(&row.scalar);
+    let result = match row.operation.as_str() {
+        "parseValue" => scalar.parse_value(&row.input),
+        "serialize" => scalar.serialize(&row.input),
+        "parseLiteral" => scalar.parse_literal(&literal(&row.input), &Map::new()),
+        other => panic!("{other}"),
+    };
+    result.map_err(|error| error.to_string())
+}
+
 #[test]
 fn the_oracle_follows_graphql_java() {
-    let different = differences(|row| {
-        let value = match row.operation.as_str() {
-            "parseValue" => model::from_variable(&row.scalar, &row.input),
-            "serialize" => model::to_response(&row.scalar, &row.input),
-            "parseLiteral" => {
-                model::from_literal(&row.scalar, &InputValue::from_ast(&literal(&row.input)), &Map::new())
-            }
-            _ => return None,
-        };
-        Some(value.ok_or(None))
-    });
+    let different = differences(|row| of_oracle(row).ok_or(None));
     assert!(different.is_empty(), "{different:#?}");
 }
 
 #[test]
 fn the_engine_follows_graphql_java() {
-    let different = differences(|row| {
-        let scalar = scalar_type(&row.scalar);
-        let result = match row.operation.as_str() {
-            "parseValue" => scalar.parse_value(&row.input),
-            "serialize" => scalar.serialize(&row.input),
-            "parseLiteral" => scalar.parse_literal(&literal(&row.input), &Map::new()),
-            other => panic!("{other}"),
-        };
-        Some(result.map_err(|error| Some(error.to_string())))
-    });
+    let different = differences(|row| of_engine(row).map_err(Some));
     Known::load().compare("scalar: ", &different);
+}
+
+/// The oracle has its own code for RFC 3339, so the inputs of the file are still of use.
+#[test]
+fn the_engine_and_the_oracle_read_the_same_dates_and_times() {
+    let rows: Vec<Row> = all_rows().into_iter().filter(is_date_or_time).collect();
+    assert!(rows.len() > 500, "{}", rows.len());
+    for row in rows {
+        let Row { scalar, operation, input, .. } = &row;
+        assert_eq!(of_oracle(&row), of_engine(&row).ok(), "{scalar} {operation} {input}");
+    }
 }
