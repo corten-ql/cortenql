@@ -20,7 +20,7 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
-use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_helpers::{collect_context, engine_selection_set};
 use crate::runtime::execution::loaded_together::{Announced, LoadedTogether};
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -121,7 +121,7 @@ pub struct ListOfNodes<'a> {
     /// All nodes in the list, in their order.
     nodes: Vec<Arc<NodeReference>>,
     /// For the node resolver, the same for all nodes.
-    context: EngineExecutionContextImpl,
+    context: StandardExecutionContext,
     selections: Arc<dyn EngineSelectionSet>,
     announced: Announced,
 }

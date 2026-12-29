@@ -27,7 +27,7 @@
 //!
 //! # Other parts
 //!
-//! - `context` has the state of a request and the `EngineExecutionContextImpl` that module code sees.
+//! - `context` has the state of a request and the `StandardExecutionContext` that module code sees.
 //! - `field_helpers` has steps that fetching and completing share, and the variables of child plans.
 //! - `subscription` starts a subscription, and gives each of its events to an execution of its own.
 //! - `introspection` answers `__schema`, `__type` and `__typename`.

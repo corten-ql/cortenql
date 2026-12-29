@@ -23,7 +23,7 @@ use crate::api::variables_resolver::{ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::argument_size::json_bytes;
 use crate::runtime::execution::collect_fields::{CollectContext, Collected, CollectedField, KnownFields};
-use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_resolution_result::FetchedValue;
 use crate::runtime::execution::needed_fields::Told;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
@@ -170,7 +170,7 @@ pub fn to_fetched_value(value: EngineValue) -> FetchedValue {
 /// Whether that one is selective only shows when it is resolved, so it is always told everything.
 pub fn engine_selection_set(
     parameters: &ExecutionParameters,
-    context: &EngineExecutionContextImpl,
+    context: &StandardExecutionContext,
     is_reference_to_root_field: bool,
 ) -> Outcome<Option<Arc<dyn EngineSelectionSet>>> {
     let type_name = parameters.step_info.ty.inner_named_type();
@@ -291,7 +291,7 @@ impl ResolvedVariables {
 #[derive(Clone)]
 pub struct VariableSource {
     /// The context that the variables resolvers run with.
-    pub context: EngineExecutionContextImpl,
+    pub context: StandardExecutionContext,
     /// The arguments of the field that the plan belongs to.
     pub arguments: Arc<JsonMap>,
     /// The object that the field is on.

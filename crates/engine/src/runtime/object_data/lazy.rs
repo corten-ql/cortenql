@@ -19,7 +19,7 @@ use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObje
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
+use crate::runtime::execution::context::{RequestState, StandardExecutionContext};
 use crate::runtime::execution::field_helpers::{internal_error, is_selective};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::NodeResolverDispatcher;
@@ -93,7 +93,7 @@ impl LazyEngineObjectData {
     pub fn resolve_data<'a>(
         &'a self,
         selections: &'a Arc<dyn EngineSelectionSet>,
-        context: &'a EngineExecutionContextImpl,
+        context: &'a StandardExecutionContext,
     ) -> BoxFuture<'a, Result<Option<ObjectData>, Error>> {
         match self {
             Self::Node(node) => async move { node.resolve_data(selections, context).await.map(Some) }.boxed(),
@@ -110,7 +110,7 @@ impl LazyEngineObjectData {
     pub async fn resolve_to_object(
         &self,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> Result<Option<ObjectData>, Error> {
         let Self::RootField(reference) = self else { return self.resolve_data(selections, context).await };
         let mut reference = reference.clone();
@@ -252,7 +252,7 @@ impl NodeReference {
     pub async fn resolve_data(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> Result<ObjectData, Error> {
         let resolution = Resolution::start(self, &context.request);
         let result = self.call_resolver(selections, context).await;
@@ -265,7 +265,7 @@ impl NodeReference {
     pub async fn resolve_all(
         nodes: &[Arc<Self>],
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> Vec<Result<ObjectData, Error>> {
         let Some(first) = nodes.first() else { return Vec::new() };
         let is_like_first =
@@ -298,7 +298,7 @@ impl NodeReference {
     async fn call_resolver(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> Result<ObjectData, Error> {
         let resolver = self.resolver()?;
         let context = self.resolver_context(context);
@@ -312,7 +312,7 @@ impl NodeReference {
         resolver.ok_or_else(|| Error::message(format!("No node resolver found for type {type_name}")))
     }
     /// The context for the node resolver, with the creator of the reference as the caller.
-    fn resolver_context(&self, context: &EngineExecutionContextImpl) -> EngineExecutionContextImpl {
+    fn resolver_context(&self, context: &StandardExecutionContext) -> StandardExecutionContext {
         let field_scope = FieldExecutionScope { caller: self.caller.clone(), ..context.field_scope().clone() };
         let mut context = context.clone().with_field_scope(field_scope);
         context.current_resolver = context.request.node_caller(&self.object_type.name);
@@ -324,7 +324,7 @@ impl NodeReference {
         self: &Arc<Self>,
         mut current: ObjectData,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> Result<ObjectData, Error> {
         let type_name = &self.object_type.name;
         let this: ObjectData = self.clone();
@@ -529,7 +529,7 @@ impl RootFieldReference {
     async fn resolve_alone(
         &self,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> RootFieldResult {
         let (path, caller) = (&self.root_field_path, self.caller.clone());
         context.resolve_root_field_reference(path, &self.args, selections, caller).await
@@ -538,7 +538,7 @@ impl RootFieldReference {
     async fn resolve(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> RootFieldResult {
         context.request.add_reference(LazyEngineObjectData::RootField(self.clone()));
         let _fail_if_dropped = OnDrop(|| {
@@ -608,7 +608,7 @@ impl RootFieldReference {
     async fn resolve_data(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &EngineExecutionContextImpl,
+        context: &StandardExecutionContext,
     ) -> Result<ResolvedRootField, Error> {
         let own = |data| ResolvedRootField { data, is_of_other_place: false };
         if self.is_selective(&context.request)? {
@@ -679,7 +679,7 @@ impl EngineObjectData for RootFieldReference {
 
 /// Whether a resolver waits for this place. Another place can wait for the batch that the resolver is in, so this one must
 /// not wait for another place.
-fn is_called(context: &EngineExecutionContextImpl) -> bool {
+fn is_called(context: &StandardExecutionContext) -> bool {
     context.execution.as_ref().is_some_and(|place| place.plan.for_call.is_some())
 }
 

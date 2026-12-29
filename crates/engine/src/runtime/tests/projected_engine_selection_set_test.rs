@@ -9,9 +9,9 @@ use serde_json::json;
 use super::selection_set_test::SDL;
 use super::{failure, map, schema, select, selection};
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::runtime::select::{EngineSelectionSetImpl, ProjectedEngineSelectionSet};
+use crate::runtime::select::{ParsedSelectionSet, ProjectedEngineSelectionSet};
 
-fn node(selections: &str) -> EngineSelectionSetImpl {
+fn node(selections: &str) -> ParsedSelectionSet {
     select(&schema(&format!("{SDL} directive @test(flag: Boolean) on FIELD")), "Node", selections, json!({}))
 }
 fn foo(selections: &str) -> Arc<dyn EngineSelectionSet> {
@@ -30,10 +30,10 @@ fn only_object_types_are_projected() {
     assert_eq!("Foo", foo("id").type_name());
     let interface: Arc<dyn Any + Send + Sync> =
         select(&schema(SDL), "Foo", "id ... on Node { __typename }", json!({})).selection_set_for_type("Node").unwrap();
-    assert!(interface.is::<EngineSelectionSetImpl>());
+    assert!(interface.is::<ParsedSelectionSet>());
     let same: Arc<dyn Any + Send + Sync> =
         select(&schema(SDL), "Foo", "id", json!({})).selection_set_for_type("Foo").unwrap();
-    assert!(same.is::<EngineSelectionSetImpl>());
+    assert!(same.is::<ParsedSelectionSet>());
 }
 
 #[test]

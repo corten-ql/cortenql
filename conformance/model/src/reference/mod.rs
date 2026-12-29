@@ -596,7 +596,7 @@ impl<'a> Reference<'a> {
             let is_mutation = type_name == MUTATION;
             let read = match requires {
                 // A mutation asks with a subquery, which has its own results.
-                // Upstream: `EngineImpl.resolveSelectionSet`
+                // Upstream: `StandardEngine.resolveSelectionSet`
                 Some(requires) if is_mutation && !requires.is_empty() => {
                     self.saw("subquery");
                     self.forget_nodes();

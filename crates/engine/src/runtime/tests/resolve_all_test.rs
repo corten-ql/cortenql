@@ -11,7 +11,7 @@ use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::dataloader::request_tasks::RequestTasks;
-use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::object_data::lazy::NodeReference;
 use crate::runtime::select::create_selections_from_text;
 
@@ -36,7 +36,7 @@ async fn a_field_of_several_objects_is_one_call() {
         (0..selectors.len()).map(result).collect()
     });
     let setup = Setup::new(SDL).resolver("User.size", size.on_object("User", "id"));
-    let context: Arc<dyn EngineExecutionContext> = Arc::new(EngineExecutionContextImpl::new(setup.request_state()));
+    let context: Arc<dyn EngineExecutionContext> = Arc::new(StandardExecutionContext::new(setup.request_state()));
     let resolver = setup.registry.field_resolver("User", "size").unwrap();
     let objects = ["a", "b", "c"].map(|id| object("User", id)).to_vec();
     let results = RequestTasks::default().run(resolver.resolve_all(&Arc::default(), objects, None, &context)).await;
@@ -48,7 +48,7 @@ async fn a_field_of_several_objects_is_one_call() {
 }
 
 /// References to nodes, and the context to resolve them in. The node "b" fails.
-fn nodes(ids: &[(&str, &str)]) -> (Vec<Arc<NodeReference>>, EngineExecutionContextImpl, Batches) {
+fn nodes(ids: &[(&str, &str)]) -> (Vec<Arc<NodeReference>>, StandardExecutionContext, Batches) {
     let batches = Batches::default();
     let resolver = |type_name: &'static str| {
         let seen = batches.clone();
@@ -59,7 +59,7 @@ fn nodes(ids: &[(&str, &str)]) -> (Vec<Arc<NodeReference>>, EngineExecutionConte
         })
     };
     let setup = Setup::new(SDL).node_resolver(resolver("User")).node_resolver(resolver("Group"));
-    let context = EngineExecutionContextImpl::new(setup.request_state());
+    let context = StandardExecutionContext::new(setup.request_state());
     let reference = |(type_name, id): &(&str, &str)| {
         let object_type = object_type(context.full_schema(), type_name);
         context.create_node_reference(id, &object_type)

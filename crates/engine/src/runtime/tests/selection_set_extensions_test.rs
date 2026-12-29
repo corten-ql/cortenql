@@ -1,11 +1,11 @@
-// Ported from EngineSelectionSetImplExtensionsOSSTest.kt.
+// Ported from ParsedSelectionSetExtensionsOSSTest.kt.
 use cortenql_graphql::ast_node::parse_document;
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
 use serde_json::json;
 
 use super::{plain_schema, select, selection};
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::runtime::select::{relation, to_document, EngineSelectionSetImpl};
+use crate::runtime::select::{relation, to_document, ParsedSelectionSet};
 
 const SDL: &str = "
     type Query { node(id: ID!): Node }
@@ -14,7 +14,7 @@ const SDL: &str = "
     type Bar implements Node { id: ID!, x: Int }";
 const SKIPPED: &str = "__typename @skip(if:true)";
 
-fn mk(type_name: &str, selections: &str) -> EngineSelectionSetImpl {
+fn mk(type_name: &str, selections: &str) -> ParsedSelectionSet {
     select(&plain_schema(SDL), type_name, selections, json!({}))
 }
 
