@@ -178,21 +178,6 @@ impl RequestScope {
         }
     }
 
-    /// Like [`Value::wait_all`], which does not wait if there is a failure already. The pending values then go on
-    /// in the background.
-    pub fn wait_all<'a, T: Clone + Send + Sync + 'static>(
-        &self,
-        values: impl IntoIterator<Item = &'a Value<T>, IntoIter: Clone>,
-    ) -> Value<()> {
-        let values = values.into_iter();
-        let all = Value::wait_all(values.clone());
-        if let Value::Failed(_) = all {
-            // One by one, because one of them can have failed by now.
-            values.for_each(|value| drop(self.drive(value.clone())));
-        }
-        all
-    }
-
     /// Spawns the future as a task, and gives its result. That is a cancellation if the task was cancelled or
     /// panicked.
     fn spawn<T: Send + 'static>(
