@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use apollo_compiler::Name;
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError, MessageError};
+use cortenql_errors::types::InternalError;
 use cortenql_graphql::ast_node::parse_document;
 use serde_json::{json, Value as JsonValue};
 
@@ -114,7 +114,7 @@ fn collect(
     set: &Arc<SelectionSet>,
     object_type: &Name,
     usage: Option<&Arc<DeferUsage>>,
-) -> Result<Arc<Collected>, Throwable> {
+) -> Result<Arc<Collected>, Error> {
     match cache {
         Some(cache) => cache.collect(ctx, set, object_type, usage),
         None => collect_selections(ctx, set, object_type, usage),
@@ -152,14 +152,14 @@ fn order_and_conditions() {
 fn failures() {
     let fixture = Fixture::new(XY, "{ x @skip(if: $var) }");
     let set = &fixture.plan.selection_set;
-    let error = failure::<MessageException>(collect_selections(&fixture.ctx, set, &name("Query"), None));
+    let error = failure::<MessageError>(collect_selections(&fixture.ctx, set, &name("Query"), None));
     assert_eq!(error.to_string(), "Could not collect selection: x @skip(if: $var)");
 
     let mut fixture = Fixture::new(XY, "{ ...F } fragment F on Query { x }");
     fixture.ctx.fragments.map = Arc::default();
     for cache in caches() {
         let result = collect(cache.as_ref(), &fixture.ctx, &fixture.plan.selection_set, &name("Query"), None);
-        let error = failure::<IllegalArgumentException>(result);
+        let error = failure::<InvalidArgumentError>(result);
         assert_eq!(error.to_string(), "Fragment `F` is not defined");
     }
 }

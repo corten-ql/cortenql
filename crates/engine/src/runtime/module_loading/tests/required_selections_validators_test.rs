@@ -1,6 +1,6 @@
 // Ported from RequiredSelectionsDoNotUseDeferTest.kt, RequiredSelectionsAreSchematicallyValidTest.kt
 // and RequiredSelectionsAreAcyclicTest.kt
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::validation::ValidationErrorType::{self, *};
 use serde_json::json;
 
@@ -25,15 +25,15 @@ fn defer_is_rejected() {
     let mock = MockRegistry::default;
     let query = "... on Query @defer { __typename }";
     let error = validate("User.name", mock().field_resolver_on("Query", "User.name", query, vec![]));
-    let error = failure::<IllegalArgumentException>(error);
+    let error = failure::<InvalidArgumentError>(error);
     assert_contains(
         &error,
         &["User.name", "@defer is not allowed in required selection sets.", "@defer in fragment 'Main' at"],
     );
     let user = "... on User @defer { __typename }";
     let both = mock().field_resolver("User.name", "__typename", vec![]).field_checker("User.name", user, vec![]);
-    assert_contains(&failure::<IllegalArgumentException>(validate("User.name", both)), &["User.name"]);
-    let error = failure::<IllegalArgumentException>(validate("User", mock().type_checker("User", user, vec![])));
+    assert_contains(&failure::<InvalidArgumentError>(validate("User.name", both)), &["User.name"]);
+    let error = failure::<InvalidArgumentError>(validate("User", mock().type_checker("User", user, vec![])));
     assert_contains(&error, &["Required selections for User must resolve synchronously"]);
 
     for coordinate in ["User.name", "User", "User.missing"] {
@@ -45,12 +45,7 @@ fn defer_is_rejected() {
     }
 }
 
-fn validate_schematically(
-    sdl: &str,
-    coordinate: &str,
-    selections: &str,
-    variables: Variables,
-) -> Result<(), Throwable> {
+fn validate_schematically(sdl: &str, coordinate: &str, selections: &str, variables: Variables) -> Result<(), Error> {
     let schema = plain_schema(&format!("directive @parent on FIELD_DEFINITION {sdl}"));
     let mock = match coordinate.contains('.') {
         true => MockRegistry::default().field_checker(coordinate, selections, variables),
@@ -126,7 +121,7 @@ fn schematically_invalid_selections() {
 }
 
 #[track_caller]
-fn validate_cycles(sdl: &str, coordinates: &[&str], mock: MockRegistry) -> Result<(), Throwable> {
+fn validate_cycles(sdl: &str, coordinates: &[&str], mock: MockRegistry) -> Result<(), Error> {
     let schema = schema(sdl);
     coordinates.iter().try_for_each(|coordinate| validate_acyclic(&schema, &at(coordinate), &mock))
 }
@@ -147,7 +142,7 @@ fn mock_of(entries: &[(&str, &str)]) -> MockRegistry {
     })
 }
 
-fn check_all(sdl: &str, entries: &[(&str, &str)]) -> Result<(), Throwable> {
+fn check_all(sdl: &str, entries: &[(&str, &str)]) -> Result<(), Error> {
     let coordinates: Vec<&str> = entries
         .iter()
         .map(|(target, _)| target.strip_prefix("check ").unwrap_or(target))

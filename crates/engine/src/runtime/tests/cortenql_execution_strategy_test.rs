@@ -1,5 +1,5 @@
 //! Not ported: the tests of incremental delivery, and those of how JVM exceptions are wrapped.
-use cortenql_errors::throwable::Kind;
+use cortenql_errors::error::Kind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

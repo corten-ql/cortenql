@@ -2,7 +2,7 @@
 // FromFieldVariablesAreNotConditionsTest.kt
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::json;
 
 use super::{at, Variables};
@@ -19,12 +19,12 @@ use crate::runtime::tests::mock_registry::MockRegistry;
 use crate::runtime::tests::{failure, map, plain_schema};
 
 #[track_caller]
-fn invalid(result: Result<(), Throwable>) -> String {
+fn invalid(result: Result<(), Error>) -> String {
     failure::<GraphQLBuildError>(result).to_string()
 }
 
 /// Validates a checker on the field. The variables are given with the path of their argument.
-fn check_arguments(sdl: &str, field: &str, selections: &str, variables: &[(&str, &str)]) -> Result<(), Throwable> {
+fn check_arguments(sdl: &str, field: &str, selections: &str, variables: &[(&str, &str)]) -> Result<(), Error> {
     let variable = |&(name, path): &(&str, &str)| -> Arc<dyn VariablesResolver> {
         let path = path.split('.').map(str::to_owned).collect();
         Arc::new(FromArgument::new(name, path).unwrap())
@@ -249,17 +249,17 @@ impl Selections<'_> {
         mock
     }
 }
-fn check_fields(sdl: &str, coordinate: &str, mock: &MockRegistry) -> Result<(), Throwable> {
+fn check_fields(sdl: &str, coordinate: &str, mock: &MockRegistry) -> Result<(), Error> {
     let coordinate = at(coordinate);
     validate_variables_from_fields(&plain_schema(sdl), &coordinate, &required_at(mock, &coordinate))
 }
-fn check_conditions(coordinate: &str, mock: &MockRegistry) -> Result<(), Throwable> {
+fn check_conditions(coordinate: &str, mock: &MockRegistry) -> Result<(), Error> {
     let coordinate = at(coordinate);
     validate_conditions_use_no_fields(&coordinate, &required_at(mock, &coordinate))
 }
 
 /// Validates object selections that use the variable `$var`, which has the value at `path`.
-fn check_path(sdl: &str, coordinate: &str, object: &str, path: &str) -> Result<(), Throwable> {
+fn check_path(sdl: &str, coordinate: &str, object: &str, path: &str) -> Result<(), Error> {
     let selections = Selections { object: Some(object), from_object: &[("var", path)], ..Default::default() };
     check_fields(sdl, coordinate, &selections.mock(coordinate))
 }

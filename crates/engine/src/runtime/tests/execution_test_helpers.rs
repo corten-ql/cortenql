@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use apollo_compiler::ast::Document;
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
@@ -71,8 +71,8 @@ impl<T: Clone + Send + Sync + 'static> Signal<T> {
         Value::pending(async move { result.wait().await.clone() })
     }
 }
-pub fn error(message: &str) -> Throwable {
-    Throwable::message(message)
+pub fn error(message: &str) -> Error {
+    Error::message(message)
 }
 
 /// Everything that an execution needs. The fields can be changed directly.
@@ -276,9 +276,9 @@ impl CheckerExecutor for TestChecker {
     }
 }
 
-struct Denied(Throwable);
+struct Denied(Error);
 impl CheckerError for Denied {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         self.0.clone()
     }
     fn is_error_for_resolver(&self, _context: &CheckerResultContext) -> bool {
@@ -288,7 +288,7 @@ impl CheckerError for Denied {
         self
     }
 }
-pub fn denied(failure: &Throwable) -> CheckerResult {
+pub fn denied(failure: &Error) -> CheckerResult {
     CheckerResult::Error(Arc::new(Denied(failure.clone())))
 }
 

@@ -21,7 +21,7 @@ use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::VariablesResolver;
 use crate::api::JsonMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::BoxFuture;
 
 use super::TypeOrFieldCoordinate;
@@ -90,7 +90,7 @@ impl FieldResolverExecutor for TestResolver {
         &'a self,
         _: &'a [Arc<FieldSelector>],
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<FieldResults, Error>> {
         unreachable!("only validated")
     }
 }
@@ -111,7 +111,7 @@ impl NodeResolverExecutor for TestResolver {
         &'a self,
         _: &'a [NodeSelector],
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<NodeResults, Error>> {
         unreachable!("only validated")
     }
 }
@@ -138,7 +138,7 @@ impl CheckerExecutor for TestChecker {
         _: &'a apollo_compiler::collections::IndexMap<String, Arc<dyn SyncEngineObjectData>>,
         _: &'a Arc<dyn EngineExecutionContext>,
         _: CheckerType,
-    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
+    ) -> BoxFuture<'a, Result<CheckerResult, Error>> {
         unreachable!("only validated")
     }
 }

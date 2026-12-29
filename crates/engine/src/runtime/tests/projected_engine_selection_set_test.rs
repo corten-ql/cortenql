@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use serde_json::json;
 
 use super::selection_set_test::SDL;
@@ -58,7 +58,7 @@ fn same_answers_as_the_source() {
     assert_eq!(selection("Node", "id", "id"), projected.resolve_selection("Foo", "id").unwrap());
     assert!(projected.contains_selection("Foo", "aliased").unwrap());
     assert!(!projected.contains_field("Foo", "aliased").unwrap());
-    failure::<IllegalArgumentException>(projected.resolve_selection("Foo", "unknown"));
+    failure::<InvalidArgumentError>(projected.resolve_selection("Foo", "unknown"));
 
     let directives = projected.field_directives_of_selection("Foo", "bar").unwrap().unwrap();
     assert!(directives.has_directive("test", Some(&|args| args["flag"] == true)).unwrap());
@@ -100,8 +100,8 @@ fn selection_set_for_type() {
     let projected = foo("id");
     assert!(*projected == *projected.selection_set_for_type("Foo").unwrap());
     assert_eq!("Node", projected.selection_set_for_type("Node").unwrap().type_name());
-    failure::<IllegalArgumentException>(projected.selection_set_for_type("TypeThatDoesNotExist"));
-    failure::<IllegalArgumentException>(projected.selection_set_for_type("Bar"));
+    failure::<InvalidArgumentError>(projected.selection_set_for_type("TypeThatDoesNotExist"));
+    failure::<InvalidArgumentError>(projected.selection_set_for_type("Bar"));
 }
 
 #[test]

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{self, Field};
 use apollo_compiler::Node;
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::ast_node::{parse_document, AstNode};
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::argument_values;
@@ -100,6 +100,6 @@ fn nothing_is_copied_without_variables() {
 #[test]
 fn unknown_directives() {
     let inliner = inliner("type Query { f: Int }", json!({ "v": 3 }));
-    let failure = failure::<IllegalArgumentException>(inliner.field(&fields("{ f @missing(a: $v) }")[0]));
+    let failure = failure::<InvalidArgumentError>(inliner.field(&fields("{ f @missing(a: $v) }")[0]));
     assert_eq!("Directive @missing is not defined", failure.to_string());
 }

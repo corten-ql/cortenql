@@ -39,7 +39,7 @@ use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
@@ -101,7 +101,7 @@ impl std::error::Error for TestException {}
 
 /// The failure, which must be of type `E`.
 #[track_caller]
-pub(crate) fn failure<E: Any>(result: Result<impl Sized, Throwable>) -> Throwable {
+pub(crate) fn failure<E: Any>(result: Result<impl Sized, Error>) -> Error {
     let Err(error) = result else { panic!("did not fail") };
     assert!(error.is::<E>(), "{error:?}");
     error

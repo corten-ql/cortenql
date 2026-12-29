@@ -2,7 +2,7 @@
 use std::future::ready;
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
@@ -484,7 +484,7 @@ async fn only_the_check_of_a_type_is_ignored_if_the_object_turns_out_to_be_null(
 #[derive(Default)]
 struct Reports(Mutex<Vec<(String, String)>>);
 impl ErrorReporter for Reports {
-    fn report_resolver_error(&self, _: &Throwable, _: &str, metadata: &Metadata) {
+    fn report_resolver_error(&self, _: &Error, _: &str, metadata: &Metadata) {
         let (parent, field) = (metadata.parent_type.clone().unwrap(), metadata.field_name.clone().unwrap());
         self.0.lock().unwrap().push((parent, field));
     }
@@ -637,14 +637,14 @@ impl EngineObject for LazyData {
     }
 }
 impl EngineObjectData for LazyData {
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         self.fetch_or_null(selection)
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         let value = if selection == "value" { json!(1) } else { json!(null) };
         ready(Ok(value.into())).boxed()
     }
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         ready(Ok(vec!["value".into(), "empty".into()])).boxed()
     }
 }
