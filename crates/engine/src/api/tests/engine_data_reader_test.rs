@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
 use serde_json::{json, Value};
 
 use super::{failure, object_data, query_type};
@@ -48,7 +48,7 @@ fn reads_through_objects() {
 #[test]
 fn does_not_read_through_other_values() {
     let data = data(json!({ "int": 1, "ints": [1] }));
-    let error = failure::<IllegalStateException>(read(&["int", "x"], &data));
+    let error = failure::<MessageException>(read(&["int", "x"], &data));
     assert!(error.to_string().ends_with("at step 1 of path int.x, but found 1"), "{error}");
-    failure::<IllegalStateException>(read(&["ints", "x"], &data));
+    failure::<MessageException>(read(&["ints", "x"], &data));
 }

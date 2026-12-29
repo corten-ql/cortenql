@@ -13,7 +13,7 @@ use cortenql_engine::api::required_selection_set_support::parse_variable_type_en
 use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
 use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::handle_module_errors_async;
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::values_resolver::check_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
 
@@ -41,7 +41,7 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
         Ok(Self { provider, types, definitions })
     }
 
-    /// Calls the provider with the arguments of the field. Fails if it fails, and with an `IllegalStateException`
+    /// Calls the provider with the arguments of the field. Fails if it fails, or
     /// if it does not return exactly the declared variables, or a value does not have the declared type.
     async fn provide(
         &self,
@@ -72,7 +72,7 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
         let (extra, missing) = (extra.join(","), missing.join(","));
         let message =
             format!("VariablesProvider returned invalid variables. Extra keys: {extra}. Missing keys: {missing}.");
-        Err(IllegalStateException(message).into())
+        Err(Throwable::message(message))
     }
 }
 

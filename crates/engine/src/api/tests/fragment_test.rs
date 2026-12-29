@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException};
 use serde_json::json;
 
 use super::{compact, failure, map};
@@ -37,7 +37,7 @@ fn unbound_variables() {
     let fragment = Fragment::new(text, map(json!({ "var1": "some value" })));
     let error = failure::<FragmentException>(fragment.definition());
     let cause = error.cause().unwrap();
-    assert!(cause.is::<IllegalStateException>());
+    assert!(cause.is::<MessageException>());
     assert_eq!(
         "Fragment 'Foo' has unbound variables:\n* var2\n* var3\n\
          Ensure they are passed in the `vars` argument when creating this fragment.",

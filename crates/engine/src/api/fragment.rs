@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use apollo_compiler::ast::{Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Kind, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Kind, Throwable};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::add_type_name;
 
@@ -61,13 +61,12 @@ impl Fragment {
         let references = argument_variable_references(fragment);
         let unbound: Vec<_> = references.iter().filter(|name| !self.variables.contains_key(name.as_str())).collect();
         if !unbound.is_empty() {
-            return Err(IllegalStateException(format!(
+            return Err(Throwable::message(format!(
                 "Fragment '{}' has unbound variables:\n{}\n\
                  Ensure they are passed in the `vars` argument when creating this fragment.",
                 fragment.name,
                 unbound.iter().map(|name| format!("* {name}")).collect::<Vec<_>>().join("\n")
-            ))
-            .into());
+            )));
         }
         let mut fragment = fragment.clone();
         let selections = add_type_name(&fragment.selection_set);
@@ -133,7 +132,7 @@ impl From<Document> for FragmentSource {
     }
 }
 
-/// A [`Fragment`] has no usable definition. Upstream: an `IllegalStateException` with a cause.
+/// A [`Fragment`] has no usable definition.
 #[derive(Debug, Clone)]
 pub struct FragmentException {
     message: String,

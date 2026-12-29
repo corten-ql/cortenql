@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::exceptions::{ResolverException, UsageException};
-use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{CancellationException, Throwable};
 use tokio::sync::Barrier;
 use tokio::time::timeout;
 
@@ -59,7 +59,7 @@ async fn every_context_needs_one_result() {
 
 #[tokio::test]
 async fn a_failing_batch_does_not_affect_others() {
-    let failures = [IllegalStateException("failed".into()).into(), CancellationException::new("cancelled").into()];
+    let failures = [Throwable::message("failed"), CancellationException::new("cancelled").into()];
     for failure in failures {
         let failure: Throwable = failure;
         let invoke = |contexts: Vec<_>| {

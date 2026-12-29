@@ -1,7 +1,6 @@
 //! What the resolvers share: the log, texts as Kotlin prints them, and a helper for batches.
 use std::future::Future;
 
-use cortenql::errors::throwable::IllegalStateException;
 use cortenql::module::api::reflect::CompositeOutput;
 use cortenql::module::api::resolver::ResolverField;
 use cortenql::module::api::selection_set::SelectionSet;
@@ -21,7 +20,7 @@ pub(crate) fn number(id: &str) -> i32 {
     id.get(1..).and_then(|n| n.parse().ok()).unwrap_or(-1)
 }
 pub(crate) fn state<T>(text: impl Into<String>) -> Result<T> {
-    Err(IllegalStateException(text.into()).into())
+    Err(Throwable::message(text))
 }
 pub(crate) fn argument<T>(text: impl Into<String>) -> Result<T> {
     Err(IllegalArgumentException(text.into()).into())

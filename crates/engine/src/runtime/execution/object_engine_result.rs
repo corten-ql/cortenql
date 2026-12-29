@@ -392,7 +392,7 @@ impl ObjectEngineResult {
 }
 
 /// The error of an access check, if it counts for a resolver that reads the field. `checker_result` is
-/// the value of an access check slot; a raw value there is reported as an illegal state.
+/// the value of an access check slot; a raw value there is an error.
 pub fn resolver_checker_failure(
     checker_result: &SlotValue,
     field_directives: Option<Arc<dyn FieldDirectives>>,

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use apollo_compiler::ast::Document;
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
@@ -72,7 +72,7 @@ impl<T: Clone + Send + Sync + 'static> Signal<T> {
     }
 }
 pub fn error(message: &str) -> Throwable {
-    IllegalStateException(message.into()).into()
+    Throwable::message(message)
 }
 
 /// Everything that an execution needs. The fields can be changed directly.

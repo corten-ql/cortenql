@@ -15,7 +15,7 @@ use cortenql::engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql::engine::api::selections_parser::parse_selections;
 use cortenql::engine::api::variables_resolver::from_selection_set_variables;
 use cortenql::engine::api::JsonMap;
-use cortenql::errors::throwable::IllegalStateException;
+use cortenql::errors::throwable::Throwable;
 use cortenql::GlobalIDCodec;
 use cortenql::GlobalIDCodecDefault;
 use futures_util::future::BoxFuture;
@@ -70,7 +70,7 @@ impl CheckerExecutor for Check {
             if !denied {
                 return CheckerResult::Success;
             }
-            let error = IllegalStateException(format!("denied {}", self.name)).into();
+            let error = Throwable::message(format!("denied {}", self.name));
             CheckerResult::Error(Arc::new(Denied(error, self.for_resolver)))
         }))
         .boxed()

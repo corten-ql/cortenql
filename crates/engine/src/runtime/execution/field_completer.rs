@@ -25,7 +25,7 @@ use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNu
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
 use crate::runtime::execution::context::RequestState;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, illegal_state, internal_error, is_engine_managed_field, needs_new_stack, result_or_failure_key,
+    collect_fields, internal_error, is_engine_managed_field, needs_new_stack, result_or_failure_key,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::{
@@ -398,7 +398,7 @@ fn complete_value(
         EngineResult::PlainList(list) => complete_plain_list(field, parameters, list, &result.original_source)?,
         EngineResult::Object(object) if is_hidden(parameters, object) => {
             let message = "The client gets no value here, because its schema does not have the type of the object";
-            Value::Failed(record_failure(illegal_state(message), parameters, field))
+            Value::Failed(record_failure(Throwable::message(message), parameters, field))
         }
         EngineResult::Object(object) => complete_nested_object(field, parameters, object, result)?,
     };
@@ -530,7 +530,7 @@ fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outco
                 Some(ExtendedType::Enum(visible)) if json.as_str().is_some_and(|value| visible.values.contains_key(value)));
             if !is_visible && !parameters.is_child_plan {
                 let message = "The client gets no value here, because its schema does not have this value of the enum";
-                return Err(illegal_state(message));
+                return Err(Throwable::message(message));
             }
             Ok(json)
         }

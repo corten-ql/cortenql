@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::json;
 
@@ -69,7 +69,7 @@ impl CheckerError for TestError {
 #[test]
 fn results() {
     let new = |message: &str| {
-        let error = Throwable::from(IllegalStateException(message.into()));
+        let error = Throwable::message(message);
         (CheckerResult::Error(Arc::new(TestError(error.clone()))), error)
     };
     let error_of = |result: CheckerResult| result.as_error().map(|error| error.error());

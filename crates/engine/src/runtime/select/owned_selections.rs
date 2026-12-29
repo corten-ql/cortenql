@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{InlineFragment, Selection};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::validation::TOO_LARGE;
 
 use super::extensions::typename_syntax;
@@ -33,7 +33,7 @@ pub fn project_owned_selections(
     let selections = any.downcast_ref::<EngineSelectionSetImpl>();
     let selections = selections.or_else(|| any.downcast_ref::<ProjectedEngineSelectionSet>().map(|set| set.source()));
     let Some(selections) = selections else {
-        return Err(IllegalStateException("Cannot project selections of another engine".into()).into());
+        return Err(Throwable::message("Cannot project selections of another engine"));
     };
     let owner = Owner { schema: selections.schema(), registry, resolver_type, size: Cell::new(0) };
     Ok(Arc::new(owner.project(selections, true)?))
@@ -74,7 +74,7 @@ impl Owner<'_> {
     fn project(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Throwable> {
         self.size.set(self.size.get() + 1 + set.field_selections().len());
         if self.size.get() > MAX_TOLD_FIELDS {
-            return Err(IllegalStateException(TOO_LARGE.into()).into());
+            return Err(Throwable::message(TOO_LARGE));
         }
         let type_name = set.type_condition();
         if !self.is_object(type_name) {

@@ -20,7 +20,7 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
-use crate::runtime::execution::field_helpers::{illegal_state, internal_error, is_selective};
+use crate::runtime::execution::field_helpers::{internal_error, is_selective};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::value::cancellation;
 
@@ -294,7 +294,8 @@ impl NodeReference {
     ) -> Result<ObjectData, Throwable> {
         let type_name = &self.object_type.name;
         let resolver = self.registry.node_resolver(type_name);
-        let resolver = resolver.ok_or_else(|| illegal_state(format!("No node resolver found for type {type_name}")))?;
+        let resolver =
+            resolver.ok_or_else(|| Throwable::message(format!("No node resolver found for type {type_name}")))?;
         let field_scope = FieldExecutionScope { caller: self.caller.clone(), ..context.field_scope().clone() };
         let mut context = context.clone().with_field_scope(field_scope);
         context.current_resolver = context.request.node_caller(type_name);
@@ -307,8 +308,9 @@ impl NodeReference {
         while let Some(lazy) = LazyEngineObjectData::of(&current) {
             let lazy = lazy.in_request(&context.request);
             current = lazy.clone().data();
-            let describe =
-                |what: &str| illegal_state(format!("Node resolver for {type_name}({}) returned a {what}", self.id));
+            let describe = |what: &str| {
+                Throwable::message(format!("Node resolver for {type_name}({}) returned a {what}", self.id))
+            };
             if seen.iter().any(|other| std::ptr::addr_eq(Arc::as_ptr(other), Arc::as_ptr(&current))) {
                 return Err(describe("cycle of lazy object references"));
             }
@@ -542,7 +544,7 @@ impl RootFieldReference {
     fn add_to(self: &Arc<Self>, seen: &mut Vec<Arc<Self>>) -> Result<(), Throwable> {
         if seen.iter().any(|seen| Arc::ptr_eq(seen, self)) {
             let path = self.root_field_path.join(".");
-            return Err(illegal_state(format!("The reference to the root field `{path}` leads to itself")));
+            return Err(Throwable::message(format!("The reference to the root field `{path}` leads to itself")));
         }
         seen.push(self.clone());
         Ok(())

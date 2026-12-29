@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use cortenql_errors::throwable::{CancellationException, IllegalStateException, Kind, Throwable};
+use cortenql_errors::throwable::{CancellationException, Kind, MessageException, Throwable};
 use tokio::sync::Notify;
 
 use super::failure;
@@ -39,7 +39,7 @@ impl Work {
     }
 }
 fn error(message: &str) -> Throwable {
-    IllegalStateException(message.into()).into()
+    Throwable::message(message)
 }
 async fn in_time<T>(future: impl std::future::Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), future).await.expect("hangs")
@@ -193,7 +193,7 @@ async fn a_request_within_a_request() {
         Err::<(), _>(error("done"))
     }))
     .await;
-    failure::<IllegalStateException>(result);
+    failure::<MessageException>(result);
     assert!(work.is_stopped());
 }
 

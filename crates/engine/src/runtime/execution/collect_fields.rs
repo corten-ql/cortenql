@@ -24,7 +24,7 @@ use crate::api::caller::Caller;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx, Resolution};
-use crate::runtime::execution::field_helpers::{illegal_state, internal_error};
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::plain_fields::Shape;
 use crate::runtime::incremental::defer::{Defer, DeferUsage, DeferUsageSet};
 use crate::runtime::query_plan::{
@@ -265,7 +265,7 @@ pub fn collect_selections(
             Resolution::Collect => {}
             Resolution::Unsolved => {
                 let message = format!("Could not collect selection: {}", describe(selection));
-                return Err(illegal_state(message));
+                return Err(Throwable::message(message));
             }
         }
         let directive = selection.defer_directive().filter(|directive| is_enabled(directive, &ctx.variables));

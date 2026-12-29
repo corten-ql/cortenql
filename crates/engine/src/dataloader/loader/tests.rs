@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::IllegalStateException;
+use cortenql_errors::throwable::{MessageException, Throwable};
 use futures_util::future::{join, FutureExt};
 use tokio::sync::Notify;
 
@@ -40,7 +40,7 @@ impl BatchLoader for Tens {
         async move {
             yield_now().await;
             if batch.keys().any(|key| *key < 0) {
-                return Err(IllegalStateException("negative".into()).into());
+                return Err(Throwable::message("negative"));
             }
             Ok(batch.into_keys().filter(|key| *key != 0).map(|key| (key, key * 10)).collect())
         }
@@ -85,7 +85,7 @@ async fn failures_are_for_the_whole_batch_and_not_cached() {
     let loader = DataLoader::new(tens.clone());
     run(async move {
         for result in join_all([1, -1].map(|key| loader.load(key, ""))).await {
-            assert!(result.unwrap_err().is::<IllegalStateException>());
+            assert!(result.unwrap_err().is::<MessageException>());
         }
         assert_eq!(Some(10), loader.load(1, "").await.unwrap());
     })

@@ -19,7 +19,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::exceptions::FieldErrorsException;
 use crate::api::resolved_engine_object_data::{find_selection, RenamedSelection, RenamedSelections, TypeInfo};
 use crate::api::JsonMap;
-use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::object_engine_result::{
@@ -357,7 +356,7 @@ fn null_of(state: &SelectionState, ty: &Type) -> Result<EngineValue, Throwable> 
     }
     let name = &state.definition.name;
     let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
-    Err(UnreadableException { reason: illegal_state(reason) }.into())
+    Err(UnreadableException { reason: Throwable::message(reason) }.into())
 }
 
 /// The definition of a field and the selections on it, if its type can have them.

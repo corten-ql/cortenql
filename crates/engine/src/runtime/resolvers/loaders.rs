@@ -30,7 +30,7 @@ use crate::api::variables_resolver::from_selection_set_variables;
 use crate::api::JsonMap;
 use crate::dataloader::loader::{BatchLoader, CallId, DataLoader, Loaded};
 use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
-use crate::runtime::execution::field_helpers::{illegal_state, internal_error};
+use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
@@ -134,12 +134,12 @@ impl FieldDataLoader {
     }
     /// Resolves the field for one selector, in a batch with the other loads of the same tick.
     ///
-    /// `Err` is the failure of the resolver, or of the batch that the selector was in. Fails with an illegal state
+    /// `Err` is the failure of the resolver, or of the batch that the selector was in. Also fails
     /// if the resolver returned no result for the selector.
     pub async fn load(&self, selector: Arc<FieldSelector>, context: &Context) -> Result<EngineValue, Throwable> {
         let result = self.loader.load(selector, context.clone()).await?;
         result.unwrap_or_else(|| {
-            Err(illegal_state(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
+            Err(Throwable::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
         })
     }
 }
@@ -188,12 +188,13 @@ impl NodeDataLoader {
     }
     /// Resolves one node, in a batch with the other loads of the same tick.
     ///
-    /// `Err` is the failure of the resolver, or of the batch that the node was in. Fails with an illegal state if the
+    /// `Err` is the failure of the resolver, or of the batch that the node was in. Also fails if the
     /// resolver returned no result for the selector.
     pub async fn load(&self, selector: NodeSelector, context: &Context) -> Result<ObjectData, Throwable> {
         let id = selector.id.clone();
         let result = self.0.load(selector, context.clone()).await?;
-        result.unwrap_or_else(|| Err(illegal_state(format!("Received null NodeDataLoader value for node ID: {id}"))))
+        result
+            .unwrap_or_else(|| Err(Throwable::message(format!("Received null NodeDataLoader value for node ID: {id}"))))
     }
 }
 
@@ -340,7 +341,9 @@ async fn wait_for_object(
     select(pin!(object.resolution().wait()), required.create()).await;
     match object.resolution() {
         Value::Failed(failure) => Err(failure),
-        Value::Ready(LazyResolutionResult::Null) => Err(illegal_state("There is no object to resolve the field for")),
+        Value::Ready(LazyResolutionResult::Null) => {
+            Err(Throwable::message("There is no object to resolve the field for"))
+        }
         Value::Ready(LazyResolutionResult::Value) | Value::Pending(_) => Ok(()),
     }
 }
@@ -398,7 +401,9 @@ impl NodeResolverDispatcher {
             };
             match context.request.instrumentation.around_resolver(resolver, load.boxed()).await? {
                 EngineValue::Object(data) => Ok(data),
-                other => Err(illegal_state(format!("Expected the instrumentation to return an object, got {other:?}"))),
+                other => {
+                    Err(Throwable::message(format!("Expected the instrumentation to return an object, got {other:?}")))
+                }
             }
         }
         .boxed()

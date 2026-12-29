@@ -16,7 +16,7 @@ use std::sync::{Arc, OnceLock};
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalStateException, Kind, Throwable};
+use cortenql_errors::throwable::{Kind, Throwable};
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -30,8 +30,8 @@ use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, engine_selection_set, find_required_plan, illegal_state, internal_error, needs_new_stack,
-    result_key, result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
+    collect_fields, engine_selection_set, find_required_plan, internal_error, needs_new_stack, result_key,
+    result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
@@ -472,12 +472,12 @@ fn in_background(start: impl FnOnce(&Waiters) -> Outcome<()>) -> Outcome<()> {
 }
 
 /// The field result in a raw value slot. A null slot gives an empty result; a checker result or a field that was
-/// skipped is an illegal state.
+/// skipped is an error.
 pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>> {
     match slot {
         SlotValue::Raw(result) => Ok(result),
         SlotValue::Null => Ok(Arc::default()),
-        SlotValue::Skipped => Err(illegal_state("The field was not executed, because a field before it failed")),
+        SlotValue::Skipped => Err(Throwable::message("The field was not executed, because a field before it failed")),
         SlotValue::Checker(_) => Err(internal_error("Expected raw slot to contain a FieldResolutionResult")),
     }
 }
@@ -862,7 +862,7 @@ impl ResultBuilder {
     /// The result for the value of a list type. Its cells are only made now if somebody has to have them.
     fn list_result(&self, item_type: &Type, value: &EngineValue) -> Outcome<EngineResult> {
         let EngineValue::List(items) = value else {
-            return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
+            return Err(Throwable::message(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
         };
         let is_plain = PlainValue::new(&self.parameters, self.parameters.field()?).is_some();
         if !is_plain {
@@ -884,7 +884,7 @@ impl ResultBuilder {
         value: &EngineValue,
     ) -> Outcome<GraphQLObjectType> {
         let Some(data) = as_object_data(value) else {
-            return Err(illegal_state(match abstract_type.is_union() {
+            return Err(Throwable::message(match abstract_type.is_union() {
                 true => {
                     format!("Invariant: expected engine result to be an `EngineObjectData` for union  named `{name}`. ")
                 }
@@ -901,7 +901,7 @@ impl ResultBuilder {
             // A client must not learn the name of a type that its scope hides.
             let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
             let message = format!("Runtime Object type{found} is not a possible type for '{name}'.");
-            IllegalStateException(message).into()
+            Throwable::message(message)
         })
     }
 

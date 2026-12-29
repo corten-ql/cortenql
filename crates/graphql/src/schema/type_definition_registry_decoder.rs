@@ -120,7 +120,7 @@ impl Decoder<'_> {
             Definition::EnumTypeExtension(it) => enumeration(&it.directives, &it.values),
             Definition::UnionTypeDefinition(it) => union(&it.directives, &it.members),
             Definition::UnionTypeExtension(it) => union(&it.directives, &it.members),
-            _ => Err(illegal_state("Not the definition or extension of a type".into())),
+            _ => Err(Error::message("Not the definition or extension of a type")),
         }
     }
 
@@ -178,14 +178,14 @@ impl Decoder<'_> {
             let definition = self.registry.directive_definition(name);
             let definition = definition.or_else(|| STANDARD_DIRECTIVES.directive_definition(name));
             let definition =
-                definition.ok_or_else(|| illegal_state(format!("Directive @{name} not found in schema.")))?;
+                definition.ok_or_else(|| Error::message(format!("Directive @{name} not found in schema.")))?;
             let argument = |arg: &Node<InputValueDefinition>| {
                 let given = applied.arguments.iter().find(|it| it.name == arg.name).map(|it| &it.value);
                 let value = match given.or(arg.default_value.as_ref()) {
                     Some(value) => Literal::try_from(&**value)?,
                     None if arg.ty.is_non_null() => {
                         let message = format!("No default value for non-nullable argument {}", arg.name);
-                        return Err(illegal_state(message));
+                        return Err(Error::message(message));
                     }
                     None => Literal::Null,
                 };
@@ -225,8 +225,4 @@ fn type_expr(mut ty: &Type) -> TypeExpr {
             }
         }
     }
-}
-
-fn illegal_state(message: String) -> Error {
-    Error::message(message)
 }

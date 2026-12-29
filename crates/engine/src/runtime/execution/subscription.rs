@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::event_source::{EventSource, Events};
@@ -72,7 +72,7 @@ impl DataFetcher for StartFetcher {
         self.resolver.get(environment)?.and_then(move |value| {
             let Some(source) = EventSource::take(&value) else {
                 let message = "The resolver of a subscription field has to return its events";
-                return Err(IllegalStateException(message.into()).into());
+                return Err(Throwable::message(message));
             };
             if let SubscriptionStep::Start(events) = &*step {
                 *lock(events) = Some(source);

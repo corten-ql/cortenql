@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::Notify;
 
@@ -326,9 +326,9 @@ impl EngineExecutionContextImpl {
     /// The implementation behind a context. Fails for a context that is not from this engine.
     pub fn of(context: &Arc<dyn EngineExecutionContext>) -> Result<&Self, Throwable> {
         let context: &dyn Any = &**context;
-        context.downcast_ref().ok_or_else(|| {
-            IllegalStateException("The EngineExecutionContext does not belong to this engine".into()).into()
-        })
+        context
+            .downcast_ref()
+            .ok_or_else(|| Throwable::message("The EngineExecutionContext does not belong to this engine"))
     }
 
     /// Sets the resolver that uses this context.
@@ -486,7 +486,7 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
             BatchSelector::Field(selector) => batch.fields.get(selector),
             BatchSelector::Node(selector) => batch.nodes.get(selector),
         };
-        let missing = || IllegalStateException("No invocation context was captured for the selector".into());
+        let missing = || Throwable::message("No invocation context was captured for the selector");
         Ok(Some(context.cloned().ok_or_else(missing)?))
     }
 }

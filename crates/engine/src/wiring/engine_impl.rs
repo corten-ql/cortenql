@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{self, Document, OperationType as RootType, VariableDefinition};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -519,7 +519,7 @@ fn object_of_reference(result: &FieldResolutionResult) -> Outcome<Option<Arc<dyn
     }
     as_object_data(source).map(Some).ok_or_else(|| {
         let message = format!("Expected object resolver to return EngineObjectData, found {source:?}");
-        IllegalStateException(message).into()
+        Throwable::message(message)
     })
 }
 

@@ -38,7 +38,7 @@ use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::Dispa
 use cortenql_engine::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults, IncludeNodeSchema};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
@@ -200,7 +200,7 @@ fn to_result(
 ) -> Result<EngineValue, Throwable> {
     match produced {
         Produced::Value(value) => Ok(to_engine_value(shared, context, value, selected)),
-        Produced::Failed(message) => Err(IllegalStateException(format!("{FAILURE}{message}")).into()),
+        Produced::Failed(message) => Err(Throwable::message(format!("{FAILURE}{message}"))),
     }
 }
 fn to_engine_value(shared: &Arc<Shared>, context: &Context, value: WorldValue, selected: &Selected) -> EngineValue {
@@ -405,7 +405,7 @@ impl NodeResolver {
         let _running = Journal::of(context).start(&self.spec.type_name, &arguments);
         wait(self.spec.timing).await;
         if self.spec.missing.iter().any(|missing| missing == id) {
-            return Err(IllegalStateException(format!("{FAILURE}there is no {}#{id}", self.spec.type_name)).into());
+            return Err(Throwable::message(format!("{FAILURE}there is no {}#{id}", self.spec.type_name)));
         }
         let selected = self.spec.is_selective.then(|| selector.selections.clone());
         Ok(Object::of(&self.shared, context, ObjectId::new(&self.spec.type_name, id), selected))
@@ -476,7 +476,7 @@ struct Denied {
 }
 impl CheckerError for Denied {
     fn error(&self) -> Throwable {
-        IllegalStateException(format!("{DENIAL}{}", self.on)).into()
+        Throwable::message(format!("{DENIAL}{}", self.on))
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
         !self.is_for_clients_only
@@ -545,7 +545,7 @@ impl Object {
         Some((to_result(&self.shared, &self.context, produced, &below), timing))
     }
     fn unset(&self, field: &str) -> Throwable {
-        IllegalStateException(format!("{}.{field} is not set", self.id)).into()
+        Throwable::message(format!("{}.{field} is not set", self.id))
     }
 }
 impl EngineObject for Object {

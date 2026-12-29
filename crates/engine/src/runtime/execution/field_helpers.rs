@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -345,7 +345,7 @@ impl VariableSource {
         if request.caches.copied_argument_bytes.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes) <= maximum {
             return Ok(());
         }
-        Err(illegal_state(format!(
+        Err(Throwable::message(format!(
             "The variables of required selections copy more than {maximum} bytes of arguments, because others of them \
              come from a field and each object gets its own"
         )))
@@ -406,11 +406,6 @@ impl VariableSource {
 #[track_caller]
 pub(crate) fn internal_error(detail: impl Into<String>) -> Throwable {
     InternalError::new(detail).into()
-}
-
-/// An `IllegalStateException` with this message, for what a module did wrong, or a request that is too large.
-pub(crate) fn illegal_state(message: impl Into<String>) -> Throwable {
-    IllegalStateException(message.into()).into()
 }
 
 /// How many levels of nested objects are executed on one stack.
