@@ -2,12 +2,12 @@ The errors of list items have the path of the first item.
 
 --- a/crates/engine/src/runtime/execution/field_completer.rs
 +++ b/crates/engine/src/runtime/execution/field_completer.rs
-@@ -447,7 +447,7 @@
- ) -> Outcome<Completed> {
-     let mut items = Vec::with_capacity(cells.len());
-     for (index, cell) in cells.iter().enumerate() {
--        let item_parameters = parameters.for_list_item(index)?;
-+        let item_parameters = parameters.for_list_item(index.min(0))?;
+@@ -396,7 +396,7 @@
+     cells: &'a [FieldCell],
+ ) -> BoxFuture<'a, Completed> {
+     let items = cells.iter().enumerate().map(move |(index, cell)| async move {
+-        let parameters = parameters.for_list_item(index)?;
++        let parameters = parameters.for_list_item(index.min(0))?;
          let (raw, check) = (cell.get_value(RAW_VALUE_SLOT), cell.get_value(ACCESS_CHECK_SLOT));
-         let item = handle_failures(checked_result(raw, check, &item_parameters)?, &item_parameters)?;
-         let field = field.clone();
+         let item = checked_result(raw.wait().await, check, &parameters).await?;
+         complete_value(field, &parameters, &item).await

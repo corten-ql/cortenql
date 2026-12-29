@@ -77,7 +77,7 @@ use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::JsonMap;
 use crate::runtime::argument_size::{json_bytes, ArgumentSize};
 use crate::runtime::execution::context::{Release, RequestState};
-use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
+use crate::runtime::execution::field_completer::{complete_object, is_reported, CompletedValue};
 use crate::runtime::execution::field_helpers::{collect_fields, internal_error};
 use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
 use crate::runtime::execution::group::Work;
@@ -338,11 +338,12 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
             return Ok(RootResult { result: ExecutionResult::new(None, vec![]), work: Work::new(), fetching });
         }
     }
-    let completion = async { complete_object(parameters)?.wait().await };
-    let completed = while_fetching(fetching.clone().wait(), completion).await?;
+    let completed = while_fetching(fetching.clone().wait(), complete_object(parameters)).await?;
     let (data, work) = match completed {
         Ok(CompletedValue { json: JsonValue::Object(data), work }) => (Some(data), work),
-        _ => (None, Work::new()),
+        Ok(_) => (None, Work::new()),
+        Err(failure) if is_reported(&failure) => (None, Work::new()),
+        Err(failure) => return Err(failure),
     };
     let errors = parameters.plan.error_accumulator.to_vec();
     Ok(RootResult { result: ExecutionResult::new(data, errors), work, fetching })

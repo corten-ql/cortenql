@@ -2,12 +2,12 @@ A failure below a nullable field makes everything around it null.
 
 --- a/crates/engine/src/runtime/execution/field_completer.rs
 +++ b/crates/engine/src/runtime/execution/field_completer.rs
-@@ -412,7 +412,7 @@
- /// The error of a failure was added where it failed.
- fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
-     if !parameters.step_info.ty.is_non_null() {
--        return completed.or_else(|_| Ok(completed_null()));
-+        return Ok(completed);
-     }
+@@ -348,7 +348,7 @@
+     let is_non_null = parameters.step_info.ty.is_non_null();
      let propagates_nulls = parameters.constants.operation.propagates_nulls || parameters.is_child_plan;
-     let completed = match propagates_nulls {
+     let value = match completed {
+-        Err(failure) if is_reported(&failure) && !(is_non_null && propagates_nulls) => CompletedValue::default(),
++        Err(failure) if is_reported(&failure) && !propagates_nulls => CompletedValue::default(),
+         completed => completed?,
+     };
+     if !is_non_null || !value.json.is_null() {

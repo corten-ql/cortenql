@@ -272,7 +272,7 @@ fn dispatch_serially(
             resolve_field(&field_parameters, &field, true, Some(&fetched), &of_field)?;
             drop(of_field);
             group.finish().wait().await?;
-            if !fields.is_empty() && makes_object_null(&parameters, &field)?.wait().await? {
+            if !fields.is_empty() && makes_object_null(&parameters, &field).await? {
                 skip_fields(&parameters, &object_type, &mut fields)?;
             }
         }
@@ -792,20 +792,10 @@ pub struct Answer {
     json: SetOnce<Mutex<Option<JsonValue>>>,
 }
 impl Answer {
-    /// Ready when it is known whether there is an answer.
-    pub fn is_known(self: &Arc<Self>) -> Value<()> {
-        if self.json.initialized() {
-            return Value::Ready(());
-        }
-        let answer = self.clone();
-        Value::pending(async move {
-            answer.json.wait().await;
-            Ok(())
-        })
-    }
-    /// Takes the JSON, because a copy of it would be large. Everybody after the first one gets `None`.
-    pub fn take(&self) -> Option<JsonValue> {
-        self.json.get()?.lock().unwrap_or_else(PoisonError::into_inner).take()
+    /// Waits until it is known whether there is an answer, and takes it, because a copy of it would be large.
+    /// Everybody after the first one gets `None`.
+    pub async fn wait(&self) -> Option<JsonValue> {
+        self.json.wait().await.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }
 
