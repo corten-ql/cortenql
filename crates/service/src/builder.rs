@@ -21,15 +21,10 @@ use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 
-use crate::access_checks::CombinedCheckers;
 use crate::cortenql::CortenQL;
 use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::{SchemaConfiguration, ScopeConfig};
 use crate::schema_registry::SchemaRegistry;
-
-/// Creates the factory of access checks once the full schema is known.
-type CheckerExecutorFactoryCreator =
-    Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Error> + Send + Sync>;
 
 /// Makes the resolvers of modules when the service is built, with what the app gives them.
 type ModuleSource = Arc<dyn Fn(&Services) -> Result<Vec<ModuleResolvers>, Error> + Send + Sync>;
@@ -75,7 +70,8 @@ pub struct CortenQLBuilder {
     /// What the app gives to those modules.
     services: Services,
     has_builtin_resolvers: bool,
-    checker_executor_factory_creators: Vec<CheckerExecutorFactoryCreator>,
+    /// The access checks of all of them count. Empty if nothing is checked.
+    checker_factories: Vec<Arc<dyn CheckerExecutorFactory>>,
     lenient_resolver_validation: bool,
 }
 impl Default for CortenQLBuilder {
@@ -89,7 +85,7 @@ impl Default for CortenQLBuilder {
             module_source: None,
             services: Services::default(),
             has_builtin_resolvers: true,
-            checker_executor_factory_creators: Vec::new(),
+            checker_factories: Vec::new(),
             lenient_resolver_validation: false,
         }
     }
@@ -161,16 +157,8 @@ impl CortenQLBuilder {
     ///
     /// Can be called several times. If several have a check for the same field or type, all of them must allow access:
     /// they run in the order in which they were added, and the first one that does not gives the error.
-    pub fn with_checker_executor_factory(self, factory: Arc<dyn CheckerExecutorFactory>) -> Self {
-        self.with_checker_executor_factory_creator(move |_| Ok(factory.clone()))
-    }
-    /// Like [`with_checker_executor_factory`](Self::with_checker_executor_factory), for a factory that needs the
-    /// full schema. `create` is called once in `build`, and its failure fails the build.
-    pub fn with_checker_executor_factory_creator(
-        mut self,
-        create: impl Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Error> + Send + Sync + 'static,
-    ) -> Self {
-        self.checker_executor_factory_creators.push(Arc::new(create));
+    pub fn with_checker_executor_factory(mut self, factory: Arc<dyn CheckerExecutorFactory>) -> Self {
+        self.checker_factories.push(factory);
         self
     }
     /// How many fields an operation can select, by default 2,000. Every fragment counts wherever it is spread, and the
@@ -306,8 +294,7 @@ impl CortenQLBuilder {
         }
         let full_schema = schemas.full_schema().clone();
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
-        let checkers = self.create_checkers(&full_schema)?;
-        let dispatcher_registry = self.create_dispatcher_registry(checkers, &full_schema).map_err(to_build_error)?;
+        let dispatcher_registry = self.create_dispatcher_registry(&full_schema).map_err(to_build_error)?;
 
         let mut configuration = self.engine_configuration;
         configuration.data_fetcher_exception_handler = Arc::new(CortenQLDataFetcherExceptionHandler {
@@ -319,23 +306,10 @@ impl CortenQLBuilder {
         Ok(CortenQL::new(engines))
     }
 
-    /// The access checks of all factories that were added, in their order.
-    fn create_checkers(&self, full_schema: &EngineSchema) -> Result<CombinedCheckers, Error> {
-        let mut factories = Vec::new();
-        for create_factory in &self.checker_executor_factory_creators {
-            factories.push(create_factory(full_schema)?);
-        }
-        Ok(CombinedCheckers(factories))
-    }
-
     /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.
-    fn create_dispatcher_registry(
-        &self,
-        checkers: CombinedCheckers,
-        full_schema: &EngineSchema,
-    ) -> Result<Arc<DispatcherRegistry>, Error> {
+    fn create_dispatcher_registry(&self, full_schema: &EngineSchema) -> Result<Arc<DispatcherRegistry>, Error> {
         let factory = DispatcherRegistryFactory {
-            checker_executor_factory: Arc::new(checkers),
+            checker_factories: self.checker_factories.clone(),
             allows_missing_resolvers: self.lenient_resolver_validation,
         };
         let builtin = if self.has_builtin_resolvers { builtin_modules(full_schema) } else { Vec::new() };

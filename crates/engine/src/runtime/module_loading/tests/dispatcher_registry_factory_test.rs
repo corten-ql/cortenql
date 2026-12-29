@@ -55,8 +55,8 @@ fn resolvers(ids: &[&str]) -> Vec<TestResolver> {
 #[derive(Default)]
 struct Checkers(HashMap<&'static str, Arc<TestChecker>>);
 impl Checkers {
-    fn one(coordinate: &'static str, checker: TestChecker) -> Arc<Self> {
-        Arc::new(Self(HashMap::from([(coordinate, Arc::new(checker))])))
+    fn one(coordinate: &'static str, checker: TestChecker) -> Vec<Arc<dyn CheckerExecutorFactory>> {
+        vec![Arc::new(Self(HashMap::from([(coordinate, Arc::new(checker))])))]
     }
     fn find(&self, coordinate: &str) -> Option<Arc<dyn CheckerExecutor>> {
         self.0.get(coordinate).map(|checker| checker.clone() as Arc<dyn CheckerExecutor>)
@@ -104,8 +104,8 @@ fn registers_resolvers_and_checkers() {
         ("Other", Arc::default()),
         ("Other.x", Arc::default()),
     ]);
-    let checker_executor_factory = Arc::new(Checkers(checkers));
-    let factory = DispatcherRegistryFactory { checker_executor_factory, ..Default::default() };
+    let checker_factories = vec![Arc::new(Checkers(checkers)) as _];
+    let factory = DispatcherRegistryFactory { checker_factories, ..Default::default() };
     let registry = factory.create(&schema, &[first, second, third, module("empty", vec![])], &[]).unwrap();
 
     assert_eq!(2, registry.field_resolvers.len());
@@ -171,8 +171,8 @@ fn default_validation_of_checkers() {
         "type User { id: ID, name: String, friend: User, parent: Company @parent } type Company { name: String }",
     );
     let check = |coordinate, checker| {
-        let checker_executor_factory = Checkers::one(coordinate, checker);
-        let factory = DispatcherRegistryFactory { checker_executor_factory, ..Default::default() };
+        let checker_factories = Checkers::one(coordinate, checker);
+        let factory = DispatcherRegistryFactory { checker_factories, ..Default::default() };
         factory.create(&schema, &[], &[])
     };
     for (coordinate, description) in [("User.id", "Field checker for User.id"), ("User", "Type checker for User")] {
@@ -208,8 +208,8 @@ fn checkers_that_would_never_run_are_refused() {
         ("Query", "the root type Query"),
         ("Mutation", "the root type Mutation"),
     ] {
-        let checker_executor_factory = Checkers::one(coordinate, TestChecker::default());
-        let factory = DispatcherRegistryFactory { checker_executor_factory, ..Default::default() };
+        let checker_factories = Checkers::one(coordinate, TestChecker::default());
+        let factory = DispatcherRegistryFactory { checker_factories, ..Default::default() };
         let error = failure::<InvalidArgumentError>(factory.create(&schema, &[], &[]));
         assert_contains(&error, &[&format!("The access check for {expected} would never run.")]);
     }
@@ -223,8 +223,8 @@ fn checkers_of_types_that_group_mutations_are_refused() {
         extend type Query { info: Info } type Info @namespaceType { open: Boolean @resolver }",
     );
     let create = |coordinate| {
-        let checker_executor_factory = Checkers::one(coordinate, TestChecker::default());
-        DispatcherRegistryFactory { checker_executor_factory, ..DispatcherRegistryFactory::default() }.create(
+        let checker_factories = Checkers::one(coordinate, TestChecker::default());
+        DispatcherRegistryFactory { checker_factories, ..DispatcherRegistryFactory::default() }.create(
             &schema,
             &[],
             &[],

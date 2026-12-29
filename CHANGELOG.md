@@ -26,6 +26,7 @@
 - `isSelective: true` and `isBatching: true` on the resolver of a mutation or of a subscription are refused by the rules for schemas. So the error is listed together with all other mistakes of a schema, and a service checks it when it starts. Before, code generation refused them after all other rules, and named only the first.
 - `generate` and `generate_from_sdl` of `cortenql_codegen` check the rules for schemas first, as its other functions do.
 - Each engine keeps the valid documents of clients itself, as it did by default. `with_document_provider_factory` of the builder and the `document_provider` modules of the engine and the service are gone. **Breaking** if a service gave its own provider: leave the call out, and set the size with `with_query_cache_bytes`.
+- `with_checker_executor_factory_creator` of the builder is gone. **Breaking** if a service calls it: give the factory to `with_checker_executor_factory`. Both of its functions get the full schema.
 - `INTERNAL_FULL_SCHEMA` and `SchemaId::Internal` are gone. No request could use them, and `full_schema_engine` still gives the engine of the full schema.
 - Texts, whole numbers and Booleans that already have the type of their field are not converted and copied again on their way into the response.
 

@@ -71,24 +71,3 @@ pub trait CheckerExecutorFactory: Send + Sync {
         type_name: &str,
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error>;
 }
-
-/// The default, which checks nothing. A deployment that needs access control must replace it.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoOpCheckerExecutorFactory;
-impl CheckerExecutorFactory for NoOpCheckerExecutorFactory {
-    fn checker_executor_for_field(
-        &self,
-        _schema: &EngineSchema,
-        _type_name: &str,
-        _field_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
-        Ok(None)
-    }
-    fn checker_executor_for_type(
-        &self,
-        _schema: &EngineSchema,
-        _type_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
-        Ok(None)
-    }
-}
