@@ -10,8 +10,8 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use apollo_compiler::ast::FieldDefinition;
 use apollo_compiler::{Name, Node};
+use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
@@ -54,7 +54,7 @@ pub struct DataFetcherResult {
     pub errors: Vec<GraphQLError>,
     /// Says that there is no value, so that the null in `data` is not one. An access check or a
     /// resolver that requires the field gets this failure.
-    pub missing: Option<Throwable>,
+    pub missing: Option<Error>,
 }
 impl From<DataFetcherResult> for EngineValue {
     fn from(result: DataFetcherResult) -> Self {
@@ -186,7 +186,7 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
                     None => {
                         let message =
                             format!("{}.{field_name} has no resolver that gives its events", object_type.name);
-                        Arc::new(EventFetcher(Err(Throwable::message(message))))
+                        Arc::new(EventFetcher(Err(Error::message(message))))
                     }
                 },
             };
@@ -281,7 +281,7 @@ fn missing_field(environment: &DataFetchingEnvironment) -> EngineValue {
     let request = &environment.parameters.request;
     let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
     let field_name = environment.field.field_name().to_string();
-    let exception: Throwable =
+    let exception: Error =
         ResolverOutputMissingFieldException { object_type: object_type.clone(), field_name: field_name.clone() }.into();
     if environment.parameters.is_from_resolver {
         let metadata = Metadata {
@@ -297,7 +297,7 @@ fn missing_field(environment: &DataFetchingEnvironment) -> EngineValue {
 }
 
 /// The client gets null, with an error only if the service wants that. Access checks and resolvers always get `missing`.
-fn missing_result(environment: &DataFetchingEnvironment, missing: Throwable) -> EngineValue {
+fn missing_result(environment: &DataFetchingEnvironment, missing: Error) -> EngineValue {
     let is_error =
         environment.parameters.request.missing_field_errors_enabled && environment.parameters.is_from_resolver;
     let error = is_error.then(|| {

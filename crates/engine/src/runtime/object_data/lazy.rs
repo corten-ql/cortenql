@@ -8,8 +8,8 @@ use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use cortenql_errors::throwable::{Kind, Throwable};
-use cortenql_errors::unset_field_exception::UnsetFieldException;
+use cortenql_errors::error::{Error, Kind};
+use cortenql_errors::unset_field::UnsetFieldError;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
 
@@ -93,7 +93,7 @@ impl LazyEngineObjectData {
         &'a self,
         selections: &'a Arc<dyn EngineSelectionSet>,
         context: &'a EngineExecutionContextImpl,
-    ) -> BoxFuture<'a, Result<Option<ObjectData>, Throwable>> {
+    ) -> BoxFuture<'a, Result<Option<ObjectData>, Error>> {
         match self {
             Self::Node(node) => async move { node.resolve_data(selections, context).await.map(Some) }.boxed(),
             Self::RootField(reference) => {
@@ -110,7 +110,7 @@ impl LazyEngineObjectData {
         &self,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
-    ) -> Result<Option<ObjectData>, Throwable> {
+    ) -> Result<Option<ObjectData>, Error> {
         let Self::RootField(reference) = self else { return self.resolve_data(selections, context).await };
         let mut reference = reference.clone();
         let mut seen = Vec::new();
@@ -134,7 +134,7 @@ impl LazyEngineObjectData {
     /// it leads to null. Fails if it leads to a failure, such as that of an access check.
     ///
     /// The place of the root field resolves the reference.
-    async fn existing(data: ObjectData) -> Result<Option<ObjectData>, Throwable> {
+    async fn existing(data: ObjectData) -> Result<Option<ObjectData>, Error> {
         let end = match Self::of(&data) {
             Some(Self::RootField(reference)) => reference.object().await?,
             _ => Some(data.clone()),
@@ -215,7 +215,7 @@ enum State {
     /// The first resolution has not finished.
     Pending,
     /// The first resolution failed or was dropped. A later one that succeeds replaces this.
-    Failed(Throwable),
+    Failed(Error),
     /// The node can be resolved several times, with different selections. This keeps the order.
     Available(Vec<ObjectData>),
 }
@@ -252,7 +252,7 @@ impl NodeReference {
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
-    ) -> Result<ObjectData, Throwable> {
+    ) -> Result<ObjectData, Error> {
         let is_first = !self.resolution_started.swap(true, Ordering::AcqRel);
         if is_first {
             context.request.add_reference(LazyEngineObjectData::Node(self.clone()));
@@ -291,11 +291,11 @@ impl NodeReference {
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
-    ) -> Result<ObjectData, Throwable> {
+    ) -> Result<ObjectData, Error> {
         let type_name = &self.object_type.name;
         let resolver = self.registry.node_resolver(type_name);
         let resolver =
-            resolver.ok_or_else(|| Throwable::message(format!("No node resolver found for type {type_name}")))?;
+            resolver.ok_or_else(|| Error::message(format!("No node resolver found for type {type_name}")))?;
         let field_scope = FieldExecutionScope { caller: self.caller.clone(), ..context.field_scope().clone() };
         let mut context = context.clone().with_field_scope(field_scope);
         context.current_resolver = context.request.node_caller(type_name);
@@ -308,9 +308,8 @@ impl NodeReference {
         while let Some(lazy) = LazyEngineObjectData::of(&current) {
             let lazy = lazy.in_request(&context.request);
             current = lazy.clone().data();
-            let describe = |what: &str| {
-                Throwable::message(format!("Node resolver for {type_name}({}) returned a {what}", self.id))
-            };
+            let describe =
+                |what: &str| Error::message(format!("Node resolver for {type_name}({}) returned a {what}", self.id));
             if seen.iter().any(|other| std::ptr::addr_eq(Arc::as_ptr(other), Arc::as_ptr(&current))) {
                 return Err(describe("cycle of lazy object references"));
             }
@@ -323,7 +322,7 @@ impl NodeReference {
 
     /// Waits until the node is resolved. Gives the data of all resolutions so far, in their order, or
     /// the failure of the first one.
-    async fn materialized(&self) -> Result<Vec<ObjectData>, Throwable> {
+    async fn materialized(&self) -> Result<Vec<ObjectData>, Error> {
         self.ready.wait().await;
         match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
             State::Available(data) => Ok(data.clone()),
@@ -333,7 +332,7 @@ impl NodeReference {
     }
     /// The first resolution that has the selection, if any, together with all resolutions. If there is only one, it
     /// is given even if it does not have the selection. It then reads as null or fails as unset by itself.
-    async fn first_with(&self, selection: &str) -> Result<(Option<ObjectData>, Vec<ObjectData>), Throwable> {
+    async fn first_with(&self, selection: &str) -> Result<(Option<ObjectData>, Vec<ObjectData>), Error> {
         let all = self.materialized().await?;
         // Usually there is only one, and then nothing depends on whether it has the selection.
         if let [only] = &all[..] {
@@ -356,7 +355,7 @@ impl EngineObject for NodeReference {
 impl EngineObjectData for NodeReference {
     /// `id` is known at once. Other selections wait until the node is resolved, and are read from the
     /// first resolution that has them. If none has, the first resolution reports the missing field.
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         if selection == "id" {
             return ready(Ok(EngineValue::Scalar(self.id.as_str().into()))).boxed();
         }
@@ -369,7 +368,7 @@ impl EngineObjectData for NodeReference {
         .boxed()
     }
     /// Like `fetch`, but a selection that no resolution has reads as null.
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         if selection == "id" {
             return ready(Ok(EngineValue::Scalar(self.id.as_str().into()))).boxed();
         }
@@ -387,7 +386,7 @@ impl EngineObjectData for NodeReference {
         field_name: &'a str,
         arguments: &'a JsonMap,
         key: &'a str,
-    ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
+    ) -> BoxFuture<'a, Result<Option<EngineValue>, Error>> {
         if field_name == "id" {
             return ready(Ok(Some(EngineValue::Scalar(self.id.as_str().into())))).boxed();
         }
@@ -397,7 +396,7 @@ impl EngineObjectData for NodeReference {
                 match data.fetch_field(field_name, arguments, key).await {
                     Ok(None) => {}
                     // The next one can have it.
-                    Err(failure) if failure.is::<UnsetFieldException>() => unset = unset.or(Some(failure)),
+                    Err(failure) if failure.is::<UnsetFieldError>() => unset = unset.or(Some(failure)),
                     found => return found,
                 }
             }
@@ -406,7 +405,7 @@ impl EngineObjectData for NodeReference {
         .boxed()
     }
     /// The selections of all resolutions so far, without duplicates. Waits until the node is resolved.
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         async move {
             let mut selections: Vec<String> = Vec::new();
             for data in self.materialized().await? {
@@ -423,7 +422,7 @@ impl EngineObjectData for NodeReference {
 }
 
 /// What a root field was resolved to: an object, or `None` if the field is null.
-type RootFieldResult = Result<Option<ObjectData>, Throwable>;
+type RootFieldResult = Result<Option<ObjectData>, Error>;
 
 /// An object that is the value of a root field. The engine resolves that field once, or once for each place that the
 /// reference is at if the resolver looks at the selections.
@@ -512,7 +511,7 @@ impl RootFieldReference {
         result
     }
     /// Whether the resolver of the field, or of the node that it gives, looks at the selections.
-    fn is_selective(&self, request: &RequestState) -> Result<bool, Throwable> {
+    fn is_selective(&self, request: &RequestState) -> Result<bool, Error> {
         let schema = request.full_schema.schema();
         let mut owner = schema.schema_definition.query.as_ref().map(|query| &query.name);
         let Some((field, namespaces)) = self.root_field_path.split_last() else { return Ok(false) };
@@ -541,10 +540,10 @@ impl RootFieldReference {
         Ok(result)
     }
     /// Notes that a chain of references went through this one. Fails if it did before.
-    fn add_to(self: &Arc<Self>, seen: &mut Vec<Arc<Self>>) -> Result<(), Throwable> {
+    fn add_to(self: &Arc<Self>, seen: &mut Vec<Arc<Self>>) -> Result<(), Error> {
         if seen.iter().any(|seen| Arc::ptr_eq(seen, self)) {
             let path = self.root_field_path.join(".");
-            return Err(Throwable::message(format!("The reference to the root field `{path}` leads to itself")));
+            return Err(Error::message(format!("The reference to the root field `{path}` leads to itself")));
         }
         seen.push(self.clone());
         Ok(())
@@ -556,7 +555,7 @@ impl RootFieldReference {
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
-    ) -> Result<(Option<ObjectData>, bool), Throwable> {
+    ) -> Result<(Option<ObjectData>, bool), Error> {
         if self.is_selective(&context.request)? {
             // The request resolves the field once for equal selections.
             return Ok((self.resolve(selections, context).await?, false));
@@ -582,7 +581,7 @@ impl EngineObject for RootFieldReference {
 }
 /// Reads wait until the field is resolved. If it is null, every selection reads as null.
 impl EngineObjectData for RootFieldReference {
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
             match self.object().await? {
                 Some(data) => data.fetch(selection).await,
@@ -591,7 +590,7 @@ impl EngineObjectData for RootFieldReference {
         }
         .boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
             match self.object().await? {
                 Some(data) => data.fetch_or_null(selection).await,
@@ -605,7 +604,7 @@ impl EngineObjectData for RootFieldReference {
         field_name: &'a str,
         arguments: &'a JsonMap,
         key: &'a str,
-    ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
+    ) -> BoxFuture<'a, Result<Option<EngineValue>, Error>> {
         async move {
             match self.object().await? {
                 Some(data) => data.fetch_field(field_name, arguments, key).await,
@@ -614,7 +613,7 @@ impl EngineObjectData for RootFieldReference {
         }
         .boxed()
     }
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         async move {
             match self.object().await? {
                 Some(data) => data.fetch_selections().await,
@@ -641,6 +640,6 @@ impl<F: FnMut()> Drop for OnDrop<F> {
     }
 }
 /// The failure for reads of an object whose resolution was dropped.
-fn cancelled() -> Throwable {
+fn cancelled() -> Error {
     cancellation("The resolution of the object was cancelled")
 }
