@@ -5,9 +5,6 @@
 //! dispatcher of the resolver in the request scope.
 use std::sync::Arc;
 
-use cortenql_errors::error::Error;
-use futures_util::future::{ready, BoxFuture, FutureExt};
-
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
@@ -20,7 +17,6 @@ use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
 use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
@@ -56,19 +52,19 @@ async fn resolve(
         query_result: parameters.plan.query_engine_result.clone(),
         resolved: environment.resolved_variables().clone(),
     };
-    let object_value: Arc<dyn EngineObjectDataFactory> = match environment.known_object() {
-        Some(known) => Arc::new(KnownData(known.clone())),
-        None => Arc::new(RequiredData {
+    let object_value = match environment.known_object() {
+        Some(known) => RequiredData::Known(known.clone()),
+        None => RequiredData::Selected {
             result: source.current_result.clone(),
             selections: selections(&source, dispatcher.object_selection_set()).await?,
             error_message: OBJECT_VALUE_MESSAGE,
-        }),
+        },
     };
-    let query_value = Arc::new(RequiredData {
+    let query_value = RequiredData::Selected {
         result: source.query_result.clone(),
         selections: selections(&source, dispatcher.query_selection_set()).await?,
         error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
-    });
+    };
     let selected = engine_selection_set(parameters, &context, false)?;
     let arguments = environment.shared_arguments().clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
@@ -99,33 +95,29 @@ async fn selections(
 pub(crate) const OBJECT_VALUE_MESSAGE: &str =
     "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue";
 
-/// What a resolver requires, if all of it was in memory.
-struct KnownData(Arc<dyn SyncEngineObjectData>);
-impl EngineObjectDataFactory for KnownData {
-    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Error>> {
-        ready(Ok(self.0.clone())).boxed()
-    }
-    fn known(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
-        Some(&self.0)
-    }
+/// What a resolver requires of its object or of the query.
+pub enum RequiredData {
+    /// All of it was in memory.
+    Known(Arc<dyn SyncEngineObjectData>),
+    /// Selections that are only waited for if the resolver wants them.
+    Selected {
+        /// The object result that the selections are read from.
+        result: ObjectEngineResult,
+        /// `None` if the resolver requires nothing: reading any field then fails.
+        selections: Option<Arc<dyn EngineSelectionSet>>,
+        /// Tells the author of the resolver how to fix a read of a field that was not required.
+        error_message: &'static str,
+    },
 }
-
-/// The selections that a resolver requires. They are only waited for if the resolver wants them.
-struct RequiredData {
-    /// The object result that the selections are read from.
-    result: ObjectEngineResult,
-    /// `None` if the resolver requires nothing: reading any field then fails.
-    selections: Option<Arc<dyn EngineSelectionSet>>,
-    /// Tells the author of the resolver how to fix a read of a field that was not required.
-    error_message: &'static str,
-}
-impl EngineObjectDataFactory for RequiredData {
-    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Error>> {
-        async move {
-            let reader = Reader { error_message: self.error_message, skip_access_check: false };
-            let data = reader.read(&self.result, self.selections.as_ref()).await?;
-            Ok(Arc::new(data) as Arc<dyn SyncEngineObjectData>)
+impl RequiredData {
+    /// Waits for the data and gives it as an object that can be read without waiting.
+    pub(super) async fn read(&self) -> Outcome<Arc<dyn SyncEngineObjectData>> {
+        match self {
+            Self::Known(object) => Ok(object.clone()),
+            Self::Selected { result, selections, error_message } => {
+                let reader = Reader { error_message, skip_access_check: false };
+                Ok(Arc::new(reader.read(result, selections.as_ref()).await?))
+            }
         }
-        .boxed()
     }
 }

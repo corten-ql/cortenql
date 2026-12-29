@@ -8,8 +8,6 @@ use std::sync::Arc;
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::ExtendedType;
-use cortenql_errors::error::Error;
-use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::checker_executor::CheckerType;
 use crate::api::checker_result::CheckerResult;
@@ -25,7 +23,7 @@ use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParam
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::flatten_index;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, EngineObjectDataFactory};
+use crate::runtime::resolvers::dispatcher::CheckerDispatcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
 
@@ -163,7 +161,7 @@ fn both_checks(field_check: CheckValue, type_check: CheckValue) -> Outcome<Check
     })
 }
 
-/// Builds the data factories for the required selections of `checker`, and starts it in the request scope.
+/// Collects what `checker` requires, and starts it in the request scope.
 ///
 /// `object` is the result that selections on the parent are read from: the parent object for a field check, the
 /// resolved object for a type check. The returned value completes with `SlotValue::Checker`.
@@ -187,8 +185,7 @@ fn execute(
     };
     let required = checker.required_selection_sets().iter().map(|(key, required)| {
         let (source, required) = (source.clone(), required.clone());
-        let data: Arc<dyn EngineObjectDataFactory> = Arc::new(CheckerData { source, required });
-        (key.clone(), data)
+        (key.clone(), CheckerData { source, required })
     });
     let object_data: IndexMap<_, _> = required.collect();
 
@@ -205,27 +202,25 @@ fn execute(
 }
 
 /// The selections that a check requires. Their own checks are skipped.
-struct CheckerData {
+pub struct CheckerData {
     /// Where the variables of the required selections are resolved from.
     source: VariableSource,
     /// `None` if the checker declared this entry without selections: the data is then empty.
     required: Option<Arc<RequiredSelectionSet>>,
 }
-impl EngineObjectDataFactory for CheckerData {
-    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Error>> {
-        async move {
-            let (source, required) = (&self.source, self.required.as_ref());
-            let selections = match required {
-                Some(required) => Some(source.selections(required).await?),
-                None => None,
-            };
-            let result = match required {
-                Some(required) => source.result_for(&required.selections().type_name),
-                None => &source.current_result,
-            };
-            let reader = Reader { error_message: "missing from checker RSS", skip_access_check: true };
-            Ok(Arc::new(reader.read(result, selections.as_ref()).await?) as Arc<dyn SyncEngineObjectData>)
-        }
-        .boxed()
+impl CheckerData {
+    /// Waits for the selections and gives them as an object that can be read without waiting.
+    pub(super) async fn read(&self) -> Outcome<Arc<dyn SyncEngineObjectData>> {
+        let (source, required) = (&self.source, self.required.as_ref());
+        let selections = match required {
+            Some(required) => Some(source.selections(required).await?),
+            None => None,
+        };
+        let result = match required {
+            Some(required) => source.result_for(&required.selections().type_name),
+            None => &source.current_result,
+        };
+        let reader = Reader { error_message: "missing from checker RSS", skip_access_check: true };
+        Ok(Arc::new(reader.read(result, selections.as_ref()).await?))
     }
 }
