@@ -1,6 +1,4 @@
 // Ported from EngineRegistryTest.kt and SchemaConfigurationDeclaredScopesTest.kt
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
 use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::scoped_schema_builder::SchemaScopingMode;
 
@@ -101,26 +99,11 @@ fn scopes_that_can_be_used() {
 }
 
 #[test]
-fn each_schema_has_one_engine() {
-    let schemas = Arc::new(schemas(&with_scopes(SCOPED, &["admin", "public"]).with_lazy_scopes()).unwrap());
-    let created = Arc::new(AtomicUsize::new(0));
-    let count = created.clone();
-    let engines = EngineRegistry::new(schemas.clone(), move |schema| {
-        count.fetch_add(1, SeqCst);
-        Arc::new(FakeEngine { schema, execute: Arc::new(|_, _| unimplemented!()) })
-    });
-    assert_eq!(0, created.load(SeqCst));
-    let ids = [SchemaId::Base, id("admin"), id("public")];
-    for id in &ids {
-        let engine = engines.engine(id).unwrap();
-        assert!(Arc::ptr_eq(&engine, &engines.engine(id).unwrap()));
-        assert_eq!(&schemas.schema(id).unwrap(), engine.schema());
+fn each_schema_is_built_once() {
+    let schemas = schemas(&with_scopes(SCOPED, &["admin", "public"]).with_lazy_scopes()).unwrap();
+    for id in [SchemaId::Base, id("admin"), id("public")] {
+        assert_eq!(schemas.schema(&id).unwrap(), schemas.schema(&id).unwrap());
     }
-    let full = engines.full_schema_engine().unwrap();
-    assert!(Arc::ptr_eq(&full, &engines.full_schema_engine().unwrap()));
-    assert_eq!(&**schemas.full_schema(), full.schema());
-    assert_eq!(ids.len() + 1, created.load(SeqCst));
-
     let missing = SchemaId::scoped("nonexistent", ["test"]).unwrap();
-    assert!(engines.engine(&missing).err().unwrap().is::<SchemaNotFoundError>());
+    assert!(schemas.schema(&missing).unwrap_err().is::<SchemaNotFoundError>());
 }

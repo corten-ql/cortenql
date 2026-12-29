@@ -38,7 +38,7 @@ use cortenql_engine::api::variables_resolver::from_selection_set_variables;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use cortenql_engine::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
-use cortenql_engine::wiring::engine_factory::EngineFactory;
+use cortenql_engine::wiring::standard_engine::StandardEngine;
 use cortenql_errors::error::Error;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults, IncludeNodeSchema};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
@@ -120,13 +120,8 @@ fn parse(sdl: &str) -> Result<EngineSchema, Error> {
     Ok(EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry)?))
 }
 
-/// The engine of a case. The resolvers write to the journal of the request.
-pub fn engine(case: &Case) -> Result<Arc<dyn Engine>, Error> {
-    let schema = schema(case)?;
-    engine_for(case, schema.clone(), schema)
-}
-/// The same for clients that only see a part of the schema.
-pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Result<Arc<dyn Engine>, Error> {
+/// The engine of a case with this schema. The resolvers write to the journal of the request.
+pub fn engine(case: &Case, schema: EngineSchema) -> Result<Arc<dyn Engine>, Error> {
     let shared = Arc::new(Shared { case: case.clone(), schema: schema.clone() });
 
     let mut resolvers: FieldExecutors = Vec::new();
@@ -179,7 +174,7 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
         ..DispatcherRegistryFactory::default()
     };
     let registry = factory.create(&schema, &[module], &[])?;
-    Ok(EngineFactory::new(FullSchema::from(schema.clone()), EngineConfiguration::default(), registry).create(visible))
+    Ok(Arc::new(StandardEngine::new(FullSchema::from(schema), EngineConfiguration::default(), registry)))
 }
 
 async fn wait(timing: Timing) {

@@ -1,8 +1,9 @@
-//! [`CortenQL`]: a service that executes operations with the engines of its schemas.
+//! [`CortenQL`]: a service that executes operations with its engine and its schemas.
 use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 
+use cortenql_engine::api::engine::Engine;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::execution_input::ExecutionInput;
 use cortenql_engine::api::execution_result::{
@@ -17,12 +18,11 @@ use futures_util::stream::{self, BoxStream, StreamExt};
 
 use crate::api::execution_result::{ExecutionResult, OperationResult, StandardResult};
 use crate::builder::CortenQLBuilder;
-use crate::engine_registry::EngineRegistry;
 use crate::execution_result::{partial_result, standard_result};
 use crate::schema_configuration::scopes_of;
-use crate::schema_registry::SchemaNotFoundError;
+use crate::schema_registry::{SchemaNotFoundError, SchemaRegistry};
 
-/// A service with its schemas and engines. Cheap to clone.
+/// A service: the engine, and the schemas that it executes operations against. Cheap to clone.
 ///
 /// Create it once at startup with [`CortenQL::builder`] and send all requests through it. Each request names the
 /// schema it runs against with a `SchemaId`.
@@ -44,26 +44,34 @@ use crate::schema_registry::SchemaNotFoundError;
 /// ```
 #[derive(Clone)]
 pub struct CortenQL {
-    engine_registry: Arc<EngineRegistry>,
+    schemas: Arc<SchemaRegistry>,
+    engine: Arc<dyn Engine>,
 }
 impl CortenQL {
-    /// A service over engines that already exist. Services normally use [`builder`](Self::builder) instead.
-    pub fn new(engine_registry: EngineRegistry) -> Self {
-        Self { engine_registry: Arc::new(engine_registry) }
+    /// A service over an engine that already exists. Services normally use [`builder`](Self::builder) instead.
+    pub fn new(schemas: Arc<SchemaRegistry>, engine: Arc<dyn Engine>) -> Self {
+        Self { schemas, engine }
     }
     /// Starts the settings of a new service. See [`CortenQLBuilder`].
     pub fn builder() -> CortenQLBuilder {
         CortenQLBuilder::default()
     }
-    /// The engines and schemas of the service.
-    pub fn engine_registry(&self) -> &EngineRegistry {
-        &self.engine_registry
+    /// The engine, which executes the operations of all schemas.
+    ///
+    /// For requests of the service itself, which can use inaccessible fields: give it the
+    /// [`full_schema`](SchemaRegistry::full_schema) of the [`schemas`](Self::schemas).
+    pub fn engine(&self) -> &Arc<dyn Engine> {
+        &self.engine
+    }
+    /// The schemas of the service.
+    pub fn schemas(&self) -> &Arc<SchemaRegistry> {
+        &self.schemas
     }
     /// The schema that requests with this ID run against, as clients see it.
     ///
     /// Fails with a [`SchemaNotFoundError`] if there is no such schema.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
-        self.engine_registry.schemas().schema(id)
+        self.schemas.schema(id)
     }
 
     /// Executes an operation against the schema `schema_id`.
@@ -106,15 +114,15 @@ impl CortenQL {
         execution_input: ExecutionInput,
         schema_id: &SchemaId,
     ) -> Result<OperationResult, Error> {
-        let engine = match self.engine_registry.engine(schema_id) {
-            Ok(engine) => engine,
+        let schema = match self.schemas.schema(schema_id) {
+            Ok(schema) => schema,
             Err(error) if error.is::<SchemaNotFoundError>() => {
                 return Ok(OperationResult::complete(schema_not_found(schema_id)));
             }
             Err(error) => return Err(error),
         };
         let may_be_partial = execution_input.partial_response();
-        let result = engine.execute(execution_input, may_be_partial).await?;
+        let result = self.engine.execute(&schema, execution_input, may_be_partial).await?;
         let is_complete = matches!(result, EngineExecutionResult::Complete(_));
         if !is_complete && !may_be_partial {
             return Err(InternalError::new("Expected a standard execution result").into());
@@ -161,14 +169,14 @@ impl CortenQL {
         id: &SchemaId,
     ) -> Result<BoxStream<'static, Result<ExecutionResult, Error>>, Error> {
         let only = |result| stream::once(ready(Ok(result))).boxed();
-        let engine = match self.engine_registry.engine(id) {
-            Ok(engine) => engine,
+        let schema = match self.schemas.schema(id) {
+            Ok(schema) => schema,
             Err(error) if error.is::<SchemaNotFoundError>() => {
                 return Ok(only(ExecutionResult::Standard(schema_not_found(id))));
             }
             Err(error) => return Err(error),
         };
-        let result = engine.execute(input, true).await?;
+        let result = self.engine.execute(&schema, input, true).await?;
         Ok(match result {
             EngineExecutionResult::Complete(result) => only(ExecutionResult::Standard(standard_result(result))),
             EngineExecutionResult::Incremental(result) => partial_result(result).into_payloads(),

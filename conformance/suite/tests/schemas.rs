@@ -11,7 +11,7 @@ use apollo_compiler::{ExecutableDocument, Node, Schema};
 use cortenql_conformance::adapter;
 use cortenql_conformance::corpus::Known;
 use cortenql_conformance::property::check_by;
-use cortenql_conformance::runtime::{on_one_thread, without_panic, NoAnswer, Service};
+use cortenql_conformance::runtime::{on_one_thread, without_panic, Service};
 use cortenql_conformance_model::case::{Case, SchemaSpec, TypeKind};
 use cortenql_conformance_model::gen::{schemas, Draw, GenConfig};
 use cortenql_conformance_model::normalize::compare;
@@ -166,8 +166,8 @@ fn check_introspection(case: &Case, schema: EngineSchema) -> Result<(), String> 
     let mut case = case.clone();
     case.operation.operation_name = None;
     case.variables.clear();
-    let engine = adapter::engine_for(&case, schema.clone(), schema).map_err(|error| error.to_string())?;
-    let actual = on_one_thread(async { Service::of(engine).answer(&case, INTROSPECTION).await });
+    let service = Service::for_clients(&case, schema.clone(), schema).map_err(|error| error.to_string())?;
+    let actual = on_one_thread(async { service.answer(&case, INTROSPECTION).await });
     let actual = actual.map_err(|error| error.to_string())?;
     let (expected, data) = (in_order(expected["data"].clone()), in_order(actual.data.unwrap_or_default()));
     let mut differences = Vec::new();
@@ -347,9 +347,7 @@ fn clients_with_scopes() {
         let is_allowed = validity::check_document(&view, &document).is_ok();
         let result = without_panic(case, || {
             on_one_thread(async {
-                let engine = adapter::engine_for(case, schema, EngineSchema::new(visible));
-                let engine = engine.map_err(|error| NoAnswer::NotBuilt(error.to_string()))?;
-                Service::of(engine).answer(case, &document).await
+                Service::for_clients(case, schema, EngineSchema::new(visible))?.answer(case, &document).await
             })
         });
         let observed = result.and_then(|result| result).map_err(|problem| problem.to_string())?;

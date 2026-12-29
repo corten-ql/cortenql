@@ -17,11 +17,10 @@ use cortenql_engine::runtime::query_plan::cache::MetricsRecorder;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
-use cortenql_engine::wiring::engine_factory::EngineFactory;
+use cortenql_engine::wiring::standard_engine::StandardEngine;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::cortenql::CortenQL;
-use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::{SchemaConfiguration, ScopeConfig};
 use crate::schema_registry::SchemaRegistry;
 
@@ -198,9 +197,8 @@ impl CortenQLBuilder {
     }
     /// Limits how much memory remembered queries take, in bytes. It is an estimate. By default it is 192 MiB.
     ///
-    /// A third is for parsed documents, in each schema that clients use, and the rest for query plans. A query that
-    /// does not fit is parsed and planned again for each request. Each schema can take that third, so a service with many
-    /// scopes can take more than `bytes` in total.
+    /// A third is for parsed documents and the rest for query plans, for all schemas together. A query that does not fit
+    /// is parsed and planned again for each request.
     pub fn with_query_cache_bytes(mut self, bytes: u64) -> Self {
         self.engine_configuration.document_cache_bytes = bytes / 3;
         self.engine_configuration.query_plan_cache_bytes = bytes - bytes / 3;
@@ -276,11 +274,10 @@ impl CortenQLBuilder {
     /// The schema and the scopes that were set on this builder are not used, also not those of
     /// [`with_scopes`](Self::with_scopes). For other scopes, use [`build`](Self::build).
     pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Error> {
-        self.build_with(existing.engine_registry().schemas().clone()).await
+        self.build_with(existing.schemas().clone()).await
     }
 
-    /// Checks the modules against the full schema, and creates the service. Its engines are created when they are first
-    /// used.
+    /// Checks the modules against the full schema, and creates the service.
     async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Error> {
         if self.module_source.is_none() {
             check_nothing_provided(&self.services)?;
@@ -293,9 +290,8 @@ impl CortenQLBuilder {
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let dispatcher_registry = self.create_dispatcher_registry(&full_schema).map_err(to_build_error)?;
 
-        let engine_factory = EngineFactory::new(full_schema, self.engine_configuration, dispatcher_registry);
-        let engines = EngineRegistry::new(schemas, move |schema| engine_factory.create(schema));
-        Ok(CortenQL::new(engines))
+        let engine = StandardEngine::new(full_schema, self.engine_configuration, dispatcher_registry);
+        Ok(CortenQL::new(schemas, Arc::new(engine)))
     }
 
     /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.

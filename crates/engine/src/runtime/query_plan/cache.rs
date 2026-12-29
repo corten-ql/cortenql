@@ -1,6 +1,6 @@
 //! Keeps query plans for the next request.
 //!
-//! The engines of a service get their plans from one [`QueryPlanCache`]. Plans of
+//! The engine gets its plans from a [`QueryPlanCache`]. Plans of
 //! documents and subqueries are cached by their text, the definition they are for and the schema,
 //! up to a maximum of memory. Plans of required selection sets are kept without a limit and are
 //! shared by all plans of the cache. [`QueryPlanCacheStats`] counts hits, misses and
@@ -36,8 +36,7 @@ pub type MetricsRecorder = Arc<dyn Recorder + Send + Sync>;
 ///
 /// If several requests need the same new plan, one builds it while the others wait.
 ///
-/// It is for engines with the same required selection sets, since those are not part of what
-/// identifies a plan.
+/// Each engine has its own, since the required selection sets are not part of what identifies a plan.
 pub struct QueryPlanCache {
     /// The plans of documents and subqueries. The least used ones are evicted when it is full.
     cache: Cache<CacheKey, Weighed<Arc<QueryPlan>>>,

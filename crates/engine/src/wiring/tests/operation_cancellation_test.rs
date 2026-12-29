@@ -431,7 +431,7 @@ async fn a_resolver_stops_waiting_for_its_query() {
 async fn an_operation_that_is_never_polled_does_nothing() {
     let work = Arc::new(Work::default());
     let runner = module("extend type Query { test: Int }").field("Query.test", waiting(&work)).engine();
-    drop(runner.engine.execute(ExecutionInput::new("{ test }"), false));
+    drop(runner.engine.execute(&runner.schema, ExecutionInput::new("{ test }"), false));
     assert!(!work.entered.happens_soon().await);
 }
 

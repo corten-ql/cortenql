@@ -32,7 +32,7 @@ impl fmt::Display for SchemaNotFoundError {
 errors_for_clients!(SchemaNotFoundError);
 
 /// A value that is created when it is first needed. If that fails, the next one tries again.
-pub(crate) struct Lazy<T>(Mutex<Option<T>>);
+struct Lazy<T>(Mutex<Option<T>>);
 impl<T> Default for Lazy<T> {
     fn default() -> Self {
         Self(Mutex::new(None))
@@ -40,7 +40,7 @@ impl<T> Default for Lazy<T> {
 }
 impl<T: Clone> Lazy<T> {
     /// The value, created by `create` at the first call. Callers at the same time wait, so it is created once.
-    pub(crate) fn get_or_create(&self, create: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    fn get_or_create(&self, create: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         // After a panic there is no value, so it is tried again too.
         let mut value = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(value) = &*value {

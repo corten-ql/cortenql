@@ -175,7 +175,8 @@ async fn does_not_start_after_a_mistake() {
         assert!(!result.result().is_data_present && result.result().errors[0].locations.is_some(), "{query}");
     }
     // The resolver is not called if the client may not see the field, nor if there is no place for the events.
-    let result = runner.engine.execute(ExecutionInput::new("subscription { count }"), false).await.unwrap();
+    let result =
+        runner.engine.execute(&runner.schema, ExecutionInput::new("subscription { count }"), false).await.unwrap();
     assert!(errors(result.result())[0].contains("only one result"), "{result:?}");
     books.is_denied.store(true, SeqCst);
     let result = runner.run_incrementally("subscription { count }", json!({})).await;

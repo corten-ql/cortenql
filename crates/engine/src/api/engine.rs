@@ -9,21 +9,22 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_result::EngineExecutionResult;
 use crate::api::ExecutionInput;
 
-/// Executes GraphQL operations against a schema.
+/// Executes GraphQL operations. A service has one engine for all its schemas.
 pub trait Engine: Send + Sync {
-    /// The schema that clients of this engine see. Operations are validated against it.
-    fn schema(&self) -> &EngineSchema;
-
-    /// Executes an operation. With `incremental_execution`, there can be several results: parts marked with `@defer`
-    /// can arrive later, and a subscription gives a result for each event.
+    /// Executes an operation for a client that sees `schema`. The operation is validated against it, so it cannot use what
+    /// this schema does not have, and answers about the schema come from it.
+    ///
+    /// With `incremental_execution`, there can be several results: parts marked with `@defer` can arrive later,
+    /// and a subscription gives a result for each event.
     ///
     /// Otherwise there is one complete result, as if there were no `@defer`. That of a subscription is an error, and
     /// its resolver is not called.
-    fn execute(
-        &self,
+    fn execute<'a>(
+        &'a self,
+        schema: &'a EngineSchema,
         execution_input: ExecutionInput,
         incremental_execution: bool,
-    ) -> BoxFuture<'_, Result<EngineExecutionResult, Error>>;
+    ) -> BoxFuture<'a, Result<EngineExecutionResult, Error>>;
 }
 
 /// The root type that a resolver executes selections on.
