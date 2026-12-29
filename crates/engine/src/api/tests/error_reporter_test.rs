@@ -37,7 +37,6 @@ fn to_extensions_omits_everything_else() {
         request_context: Some(Arc::new("ctx")),
         execution_path: Some(response_path!["user", 0]),
         source_location: Some(location(1, 1)),
-        component_name: some("component"),
         ..Metadata::default()
     };
     assert_eq!(map(json!({"fieldName": "field1"})), metadata.to_extensions());
@@ -68,7 +67,7 @@ fn metadata_equality() {
     assert_eq!(metadata, metadata.clone());
     assert_ne!(metadata, Metadata::default());
     assert_ne!(metadata, Metadata { request_context: Some(Arc::new("ctx")), ..Metadata::default() });
-    assert_ne!(Metadata { is_suboperation: true, ..Metadata::default() }, Metadata::default());
+    assert_ne!(Metadata { field_name: some("field1"), ..Metadata::default() }, Metadata::default());
 }
 
 #[test]

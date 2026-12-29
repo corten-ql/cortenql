@@ -188,7 +188,6 @@ fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Met
             .location()
             .and_then(|span| SourceLocation::from_span(span, &parameters.schema().schema().sources)),
         request_context: parameters.request.request_context.clone(),
-        ..Metadata::default()
     }
 }
 

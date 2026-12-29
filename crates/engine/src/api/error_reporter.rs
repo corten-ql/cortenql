@@ -52,11 +52,6 @@ pub struct Metadata {
     pub source_location: Option<SourceLocation>,
     /// The context that was passed in with the request.
     pub request_context: Option<RequestContext>,
-    /// The component that the field definition belongs to.
-    pub component_name: Option<String>,
-    /// Whether this happened in a suboperation, such as the execution of a derived field
-    /// provider. Some exceptions are fatal in one case but not the other.
-    pub is_suboperation: bool,
 }
 
 impl Metadata {
@@ -90,8 +85,6 @@ impl PartialEq for Metadata {
             && self.resolvers == other.resolvers
             && self.execution_path == other.execution_path
             && self.source_location == other.source_location
-            && self.component_name == other.component_name
-            && self.is_suboperation == other.is_suboperation
     }
 }
 
