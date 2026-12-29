@@ -5,8 +5,8 @@ use futures_util::future::FutureExt;
 use tokio::sync::oneshot;
 
 use super::{failure, TestError};
+use crate::runtime::value::Outcome;
 use crate::runtime::value::Value::{self, Failed, Pending, Ready};
-use crate::runtime::value::{cancellation, Outcome};
 
 fn test_failure() -> Error {
     TestError.into()
@@ -24,7 +24,6 @@ fn ready_values() {
     assert_eq!(1, Ready(1).completed().unwrap());
     assert_eq!(Ready(6), Ready(2).map(|v| Ok(v * 3)).unwrap());
     assert_eq!(Ready(6), Ready(2).and_then(|v| Ok(Ready(v * 3))).unwrap());
-    assert_eq!(Ready(2), Ready(2).or_else(|_| panic!("not failed")).unwrap());
     assert_eq!(Ready(6), Ready(2).then(|v| Ok(Ready(v? * 3))).unwrap());
     assert_eq!(Some(2), Ready(2).wait().now_or_never().map(Result::unwrap));
     assert_eq!(Ready(1), Value::from_outcome(Ok(1)));
@@ -37,7 +36,6 @@ fn callback_failures_of_ready_values() {
     failure::<TestError>(Ready(2).and_then(|_| Err::<Value<i32>, _>(test_failure())));
     failure::<TestError>(Ready(2).then(|_| Err::<Value<i32>, _>(test_failure())));
     let failed = || Failed::<i32>(Error::message("original"));
-    failure::<TestError>(failed().or_else(|_| Err(test_failure())));
     failure::<TestError>(failed().then(|_| Err::<Value<i32>, _>(test_failure())));
 }
 
@@ -49,7 +47,6 @@ fn failed_values() {
     failure::<TestError>(failed.completed());
     assert_eq!(failed, failed.clone().map(|_| -> Outcome<i32> { panic!("failed") }).unwrap());
     assert_eq!(failed, failed.clone().and_then(|_| -> Outcome<Value<i32>> { panic!("failed") }).unwrap());
-    assert_eq!(Ready(2), failed.clone().or_else(|_| Ok(Ready(2))).unwrap());
     let continued = failed.then(|outcome| {
         assert!(outcome.unwrap_err().is::<TestError>());
         Ok(Ready(3))
@@ -72,7 +69,6 @@ async fn pending_values() {
         value.clone().then(|_| Err(test_failure())).unwrap(),
         value.clone().then(|_| Ok(Failed(test_failure()))).unwrap(),
     ];
-    let not_failed = value.clone().or_else(|_| Err(test_failure())).unwrap();
     complete.send(Ok(2)).unwrap();
     for value in derived {
         assert!(matches!(value, Pending(_)));
@@ -81,7 +77,6 @@ async fn pending_values() {
     for value in failing {
         failure::<TestError>(value.wait().await);
     }
-    assert_eq!(2, not_failed.wait().await.unwrap());
     // What is derived from a value that is done is ready at once.
     assert_eq!(2, value.completed().unwrap());
     assert_eq!(Ready(6), value.map(|v| Ok(v * 3)).unwrap());
@@ -90,31 +85,14 @@ async fn pending_values() {
 #[tokio::test]
 async fn pending_failures() {
     let (complete, value) = pending();
-    let recovered = value.clone().or_else(|failure| {
-        assert!(failure.is::<TestError>());
-        Ok(Ready(3))
-    });
     let continued = value.clone().then(|outcome| {
         assert!(outcome.unwrap_err().is::<TestError>());
         Ok(Ready(3))
     });
     let skipped = value.and_then(|_| -> Outcome<Value<i32>> { panic!("failed") }).unwrap();
     assert!(complete.send(Err(test_failure())).is_ok());
-    for value in [recovered, continued] {
-        assert_eq!(3, value.unwrap().wait().await.unwrap());
-    }
+    assert_eq!(3, continued.unwrap().wait().await.unwrap());
     failure::<TestError>(skipped.wait().await);
-}
-
-/// There is nothing to go on for.
-#[tokio::test]
-async fn a_cancellation_is_not_replaced() {
-    let (complete, value) = pending();
-    assert!(complete.send(Err(cancellation("stop"))).is_ok());
-    for value in [value, Failed(cancellation("stop"))] {
-        let value = value.or_else(|_| panic!("cancelled")).unwrap();
-        assert_eq!("stop", value.wait().await.unwrap_err().to_string());
-    }
 }
 
 #[tokio::test]

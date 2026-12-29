@@ -9,16 +9,14 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 
 use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::runtime::errors::{FieldCompletionError, NonNullableFieldWasNullError};
 use crate::runtime::execution::collect_fields::CollectedFields;
-use crate::runtime::execution::field_completer::{complete_group, CompletedValue};
+use crate::runtime::execution::field_completer::{complete_fields, is_reported, CompletedValue};
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::incremental::defer::{DeferredFields, DeliveryGroups};
@@ -107,7 +105,7 @@ async fn complete(parameters: Arc<ExecutionParameters>, fields: Arc<CollectedFie
     // Errors are delivered together with the data that they are about.
     let plan = PlanParameters { error_accumulator: Arc::default(), ..PlanParameters::clone(&parameters.plan) };
     let parameters = parameters.with_plan(plan);
-    let completed = async { complete_group(&parameters, &fields)?.wait().await }.await;
+    let completed = complete_fields(&parameters, &fields).await;
     to_result(completed, parameters.plan.error_accumulator.to_vec())
 }
 
@@ -119,8 +117,6 @@ pub(crate) fn to_result(
     completed: Outcome<CompletedValue>,
     errors: Vec<GraphQLError>,
 ) -> Outcome<ExecutionGroupResult> {
-    let is_reported =
-        |failure: &Error| failure.is::<NonNullableFieldWasNullError>() || failure.is::<FieldCompletionError>();
     match completed {
         Ok(CompletedValue { json: JsonValue::Object(data), work }) => {
             Ok(ExecutionGroupResult::new(Some(data), errors, work))

@@ -8,7 +8,7 @@
 use std::fmt;
 use std::future::Future;
 
-use cortenql_errors::error::{CancellationError, Error, Kind};
+use cortenql_errors::error::{CancellationError, Error};
 use cortenql_errors::types::InternalError;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use futures_util::stream::{FuturesUnordered, StreamExt};
@@ -79,15 +79,6 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
             Failed(failure) => Ok(Failed(failure)),
             Pending(future) => Ok(Value::pending(async move { block(future.await?)?.wait().await })),
         }
-    }
-
-    /// Replaces a failure with the value that `block` returns. A successful value stays as it is, and so does
-    /// a cancellation: there is nothing to go on for.
-    pub fn or_else(self, block: impl FnOnce(Error) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
-        self.then(|outcome| match outcome {
-            Err(failure) if failure.kind() != Kind::Cancelled => block(failure),
-            outcome => Ok(Value::from_outcome(outcome)),
-        })
     }
 
     /// Continues with the value or the failure. Unlike `and_then`, `block` also sees a failure.

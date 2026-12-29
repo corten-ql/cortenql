@@ -2,12 +2,12 @@ A null stays where the schema excludes it, with an error.
 
 --- a/crates/engine/src/runtime/execution/field_completer.rs
 +++ b/crates/engine/src/runtime/execution/field_completer.rs
-@@ -414,7 +414,7 @@
-         }
-         let failure = NonNullableFieldWasNullError { step_info: parameters.step_info.clone() };
-         parameters.plan.error_accumulator.add(failure.to_graphql_error());
--        Ok(match propagates_nulls {
-+        Ok(match false && propagates_nulls {
-             true => Value::Failed(failure.into()),
-             false => Value::Ready(value),
-         })
+@@ -357,7 +357,7 @@
+     let failure = NonNullableFieldWasNullError { step_info: parameters.step_info.clone() };
+     parameters.plan.error_accumulator.add(failure.to_graphql_error());
+     match propagates_nulls {
+-        true => Err(failure.into()),
++        true => Ok(value),
+         false => Ok(value),
+     }
+ }

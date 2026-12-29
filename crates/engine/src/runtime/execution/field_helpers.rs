@@ -29,7 +29,6 @@ use crate::runtime::execution::needed_fields::Told;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::runtime::execution::step_info::SharedVariables;
-use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::{as_fetcher_result, DataFetcherResult};
@@ -83,24 +82,6 @@ pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContex
         fragments: parameters.plan.query_plan.fragments.clone(),
         incremental_execution_enabled: parameters.constants.can_deliver_in_parts,
     }
-}
-
-/// Whether the engine already has the value of the field, and nothing can fail or deny it: `__typename`,
-/// or the `id` of a node whose ID the engine knows.
-pub(crate) fn is_engine_managed_field(parameters: &ExecutionParameters, field: &CollectedField) -> bool {
-    field.field_name() == "__typename" || (field.field_name() == "id" && knows_node_id(parameters))
-}
-/// Whether the current object is a `Node` that came from a node reference, and its `id` field has neither a resolver nor a checker.
-fn knows_node_id(parameters: &ExecutionParameters) -> bool {
-    let object = &parameters.current_object_engine_result;
-    let object_type = object.object_type();
-    if !object_type.implements_interfaces.contains("Node") {
-        return false;
-    }
-    let registry = &parameters.request.dispatcher_registry;
-    as_node(&parameters.source).is_some()
-        && registry.field_resolver(&object_type.name, "id").is_none()
-        && registry.field_checker(&object_type.name, "id").is_none()
 }
 
 /// Whether the schema has an object type with this name that implements `Node`.
