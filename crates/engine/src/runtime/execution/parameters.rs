@@ -17,7 +17,7 @@ use crate::api::engine_execution_context::FieldExecutionScope;
 use crate::api::engine_object_data::{EngineObject, GraphQLObjectType};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::SubqueryExecutionError;
+use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;

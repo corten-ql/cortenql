@@ -7,7 +7,7 @@ use cortenql_errors::error::{Error, InvalidArgumentError};
 use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::{GraphQLBuildError, ModuleError};
+use crate::api::errors::{GraphQLBuildError, ModuleError};
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::runtime::module_loading::missing_resolver_validator::MissingResolversError;
 use crate::runtime::module_loading::module_resolvers::ModuleResolvers;

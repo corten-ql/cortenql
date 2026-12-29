@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{assert_contains, schema, TestResolver};
 use crate::api::coordinate::Coordinate;
-use crate::api::exceptions::ModuleError;
+use crate::api::errors::ModuleError;
 use crate::runtime::module_loading::module_resolvers::{is_known_field, is_known_node, ModuleResolvers};
 use crate::runtime::tests::failure;
 

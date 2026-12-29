@@ -18,7 +18,7 @@ use tokio::sync::SetOnce;
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_selection_set::FieldDirectives;
-use crate::api::exceptions::FieldErrors;
+use crate::api::errors::FieldErrors;
 use crate::api::JsonMap;
 use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};

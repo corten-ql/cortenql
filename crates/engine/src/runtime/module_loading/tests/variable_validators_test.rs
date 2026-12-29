@@ -6,7 +6,7 @@ use cortenql_errors::error::Error;
 use serde_json::json;
 
 use super::{at, Variables};
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables, FromArgument, VariablesResolver};

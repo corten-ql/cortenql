@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use cortenql_engine::api::error_builder::ErrorBuilder;
 use cortenql_engine::api::error_reporter::Metadata;
-use cortenql_engine::api::exceptions::GraphQLBuildError;
+use cortenql_engine::api::errors::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversError;

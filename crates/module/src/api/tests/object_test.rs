@@ -1,7 +1,7 @@
 // Ported from ObjectBaseTest.kt, ViaductObjectBuilderTest.kt, DynamicValueBuilderTypeCheckerTest.kt and
 // EODBuilderWrapperTest.kt
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_engine::api::exceptions::FieldErrors;
+use cortenql_engine::api::errors::FieldErrors;
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use cortenql_errors::error::CancellationError;
 use cortenql_errors::types::{ErroneousFieldError, FrameworkError, ResolverError, UsageError};

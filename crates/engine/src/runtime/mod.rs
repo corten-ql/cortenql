@@ -19,7 +19,7 @@ pub(crate) mod argument_size;
 pub(crate) mod cache_weight;
 pub(crate) mod cell;
 pub(crate) mod constraints;
-pub(crate) mod exceptions;
+pub(crate) mod errors;
 pub(crate) mod execution;
 pub(crate) mod incremental;
 pub(crate) mod index;

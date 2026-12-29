@@ -8,7 +8,7 @@ use cortenql_graphql::ids::{global_id_type_input, id_of_directive};
 use cortenql_graphql::source_location::at;
 
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::global_id_codec::GlobalIDCodec;
 
 /// Fails if a default value has something else than the ID of the right node where `@idOf` asks for one. Each request

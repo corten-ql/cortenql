@@ -10,7 +10,7 @@ use std::sync::Arc;
 use cortenql_errors::error::Error;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::print::print_selections;
 use crate::api::variables_resolver::VariablesResolver;

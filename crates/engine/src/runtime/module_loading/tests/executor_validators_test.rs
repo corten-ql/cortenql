@@ -8,7 +8,7 @@ use super::{assert_contains, at, required_with, schema, TestChecker, TestResolve
 use crate::api::checker_executor::CheckerSelectionSets;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;

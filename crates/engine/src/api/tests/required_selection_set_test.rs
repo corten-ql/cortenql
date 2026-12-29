@@ -4,7 +4,7 @@ use cortenql_errors::error::Error;
 use serde_json::json;
 
 use super::{failure, map};
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
 use crate::api::selections_parser::parse_selections;

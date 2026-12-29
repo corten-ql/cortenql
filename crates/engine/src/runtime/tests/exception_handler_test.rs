@@ -10,12 +10,12 @@ use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{error, Setup};
 use crate::api::error_reporter::{ErrorReporter, Metadata};
-use crate::api::exceptions::SubqueryExecutionError;
+use crate::api::errors::SubqueryExecutionError;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
-use crate::runtime::exceptions::{FieldFetchingError, InternalEngineError};
+use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
 use crate::runtime::value::Outcome;

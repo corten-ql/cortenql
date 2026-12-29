@@ -23,7 +23,7 @@ use super::type_compatibility::{are_types_compatible, TypeInfo};
 use super::TypeOrFieldCoordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::variables_resolver::{FromArgument, FromField, VariablesResolver};

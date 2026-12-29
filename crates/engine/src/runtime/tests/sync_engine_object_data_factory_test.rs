@@ -14,7 +14,7 @@ use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::FieldErrors;
+use crate::api::errors::FieldErrors;
 use crate::api::graphql_error::GraphQLError;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue};

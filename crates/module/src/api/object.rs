@@ -5,7 +5,7 @@ use cortenql_engine::api::engine_object_data::{
     EngineObject, EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
 };
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_engine::api::exceptions::FieldErrors;
+use cortenql_engine::api::errors::FieldErrors;
 use cortenql_engine::api::resolved_engine_object_data::TypeInfo;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_errors::types::{

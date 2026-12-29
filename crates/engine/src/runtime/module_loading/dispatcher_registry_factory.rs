@@ -16,7 +16,7 @@ use super::module_resolvers::ModuleResolvers;
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::ModuleError;
+use crate::api::errors::ModuleError;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::runtime::module_loading::combined_checker::combine;

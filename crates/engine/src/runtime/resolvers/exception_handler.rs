@@ -12,12 +12,12 @@ use cortenql_errors::types::{is_module_error, ErroneousFieldError, FrameworkErro
 use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::error_reporter::{ErrorReporter, Metadata};
-use crate::api::exceptions::ModuleError;
+use crate::api::errors::ModuleError;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 use crate::api::resolver_error_builder::ResolverErrorBuilder;
 use crate::api::result_path::ResultPath;
-use crate::runtime::exceptions::{
+use crate::runtime::errors::{
     message_for_client, unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingError,
 };
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;

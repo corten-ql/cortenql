@@ -21,7 +21,7 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
-use crate::runtime::exceptions::{FieldCompletionError, NonNullableFieldWasNullError};
+use crate::runtime::errors::{FieldCompletionError, NonNullableFieldWasNullError};
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
 use crate::runtime::execution::context::RequestState;
 use crate::runtime::execution::field_helpers::{

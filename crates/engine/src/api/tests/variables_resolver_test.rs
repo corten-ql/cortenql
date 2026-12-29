@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::stubs::context;
 use super::{failure, map, object_data, query_type};
-use crate::api::exceptions::GraphQLBuildError;
+use crate::api::errors::GraphQLBuildError;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;

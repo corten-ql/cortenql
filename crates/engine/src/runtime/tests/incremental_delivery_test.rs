@@ -14,7 +14,7 @@ use super::work_graph_test::{describe, done, failed, group, group_at, labels};
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
-use crate::runtime::exceptions::FieldCompletionError;
+use crate::runtime::errors::FieldCompletionError;
 use crate::runtime::execution::field_completer::CompletedValue;
 use crate::runtime::execution::group::{to_result, ExecutionGroupResult, ExecutionGroupTask};
 use crate::runtime::incremental::defer::{DeliveryGroup, DeliveryGroups, GroupIds};

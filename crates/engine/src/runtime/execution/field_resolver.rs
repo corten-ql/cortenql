@@ -26,7 +26,7 @@ use crate::api::checker_result::CheckerResult;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
-use crate::runtime::exceptions::{FieldFetchingError, InternalEngineError};
+use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{

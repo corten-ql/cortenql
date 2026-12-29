@@ -17,7 +17,7 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEn
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::SubqueryExecutionError;
+use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
