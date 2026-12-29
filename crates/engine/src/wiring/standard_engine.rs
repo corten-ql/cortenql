@@ -52,7 +52,7 @@ use crate::wiring::engine_configuration::EngineConfiguration;
 /// The result of an engine operation.
 type Outcome<T> = Result<T, Error>;
 
-/// Cheap to clone. Create it with an [`EngineFactory`](crate::wiring::engine_factory::EngineFactory).
+/// The engine of a service. It has one for all schemas that clients can see. Cheap to clone.
 #[derive(Clone)]
 pub struct StandardEngine(Arc<Shared>);
 
@@ -62,8 +62,6 @@ struct Shared {
     config: EngineConfiguration,
     /// The resolvers and checkers of all modules.
     dispatcher_registry: Arc<DispatcherRegistry>,
-    /// The schema that clients see. Operations are validated against it.
-    schema: EngineSchema,
     /// The valid documents that clients have sent.
     documents: DocumentCache,
     /// The schema that operations are executed against.
@@ -78,6 +76,8 @@ struct Shared {
 
 /// A valid document of a client, ready to be executed.
 pub(super) struct Operation {
+    /// The schema that the client sees. The document is valid for this one, and maybe not for others.
+    schema: EngineSchema,
     document: Arc<Document>,
     /// Whether it asks about the schema.
     is_introspective: bool,
@@ -92,15 +92,17 @@ impl Operation {
 }
 
 impl StandardEngine {
-    /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for metrics runs within
-    /// the configured one, so it does not measure that.
-    pub(crate) fn new(
+    /// The full schema is the one that requests are executed against. It has everything, also what modules hide from
+    /// others.
+    ///
+    /// If the configuration has a meter registry, the instrumentation for metrics runs within the configured one, so it
+    /// does not measure that.
+    pub fn new(
+        full_schema: FullSchema,
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
-        schema: EngineSchema,
-        full_schema: FullSchema,
-        query_plan_cache: Arc<QueryPlanCache>,
     ) -> Self {
+        let plan_cache = QueryPlanCache::new(config.metrics_recorder.clone(), config.query_plan_cache_bytes);
         let metrics = config.metrics_recorder.clone().map(|metrics_recorder| {
             let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(metrics_recorder));
             metrics
@@ -116,18 +118,22 @@ impl StandardEngine {
             instrumentation,
             config,
             dispatcher_registry,
-            schema,
             full_schema,
-            query_plan_cache,
+            query_plan_cache: Arc::new(plan_cache),
         }))
     }
 
     /// Executes a request within the instrumentation.
-    async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
+    async fn execute_input(
+        &self,
+        schema: &EngineSchema,
+        input: ExecutionInput,
+        is_incremental: bool,
+    ) -> Outcome<EngineExecutionResult> {
         let instrumentation = self.instrumentation_for(&input)?;
         let execute = |input: ExecutionInput| {
             let instrumentation = &instrumentation;
-            async move { self.execute_operation(&input, instrumentation, is_incremental).await }.boxed()
+            async move { self.execute_operation(schema, &input, instrumentation, is_incremental).await }.boxed()
         };
         instrumentation.around_request(input, Box::new(execute)).await
     }
@@ -142,11 +148,12 @@ impl StandardEngine {
     /// subscription, unless `is_incremental` says that the caller can take several results.
     async fn execute_operation(
         &self,
+        schema: &EngineSchema,
         input: &ExecutionInput,
         instrumentation: &Arc<dyn Instrumentation>,
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
-        let operation = match self.valid_operation(input) {
+        let operation = match self.valid_operation(schema, input) {
             Ok(operation) => operation,
             Err(errors) => return Ok(refused(errors)),
         };
@@ -164,11 +171,11 @@ impl StandardEngine {
 
     /// The document of a request, from the cache if it is there. The `Err` has all syntax errors and
     /// validation errors, and the one for introspection that is not allowed.
-    fn valid_operation(&self, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
+    fn valid_operation(&self, schema: &EngineSchema, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
         let shared = &self.0;
         let text = input.operation_text();
-        let prepare = || parse_and_validate(&shared.schema, &shared.config.query_limits, text);
-        let prepared = shared.documents.get_or_prepare(text, prepare);
+        let prepare = || parse_and_validate(schema, &shared.config.query_limits, text);
+        let prepared = shared.documents.get_or_prepare(schema, text, prepare);
         let mut errors = prepared.errors.to_vec();
         let Some(document) = prepared.document else { return Err(errors) };
         let (is_introspective, introspection_error) = check_introspections(&document, input.operation_name());
@@ -176,7 +183,7 @@ impl StandardEngine {
         if !errors.is_empty() {
             return Err(errors);
         }
-        Ok(Operation { document, is_introspective })
+        Ok(Operation { schema: schema.clone(), document, is_introspective })
     }
 
     /// Executes an operation of a valid document. `subscription` says what to do if it is a subscription.
@@ -190,13 +197,7 @@ impl StandardEngine {
     ) -> Outcome<EngineExecutionResult> {
         let shared = &self.0;
         execute(OperationRequest {
-            request: self.request_state(
-                input,
-                instrumentation,
-                operation.is_introspective,
-                is_incremental,
-                subscription,
-            ),
+            request: self.request_state(input, instrumentation, operation, is_incremental, subscription),
             query: input.operation_text().into(),
             document: operation.document.clone(),
             operation_name: input.operation_name().map(str::to_owned),
@@ -214,16 +215,17 @@ impl StandardEngine {
         &self,
         input: &ExecutionInput,
         instrumentation: &Arc<dyn Instrumentation>,
-        is_introspective: bool,
+        operation: &Operation,
         incremental_execution_enabled: bool,
         subscription: Option<Arc<SubscriptionStep>>,
     ) -> Arc<RequestState> {
-        let Shared { config, dispatcher_registry, schema, full_schema, .. } = &*self.0;
+        let Shared { config, dispatcher_registry, full_schema, .. } = &*self.0;
+        let schema = &operation.schema;
         Arc::new(RequestState {
             full_schema: full_schema.clone(),
             scoped_schema: schema.clone(),
             // Questions about the schema get the answers that this client may see.
-            active_schema: if is_introspective { schema.clone() } else { (**full_schema).clone() },
+            active_schema: if operation.is_introspective { schema.clone() } else { (**full_schema).clone() },
             request_context: input.request_context().cloned(),
             dispatcher_registry: dispatcher_registry.clone(),
             instrumentation: instrumentation.clone(),
@@ -548,15 +550,13 @@ fn subquery_failure(message: impl Into<String>) -> Error {
 }
 
 impl Engine for StandardEngine {
-    fn schema(&self) -> &EngineSchema {
-        &self.0.schema
-    }
-    fn execute(
-        &self,
+    fn execute<'a>(
+        &'a self,
+        schema: &'a EngineSchema,
         execution_input: ExecutionInput,
         incremental_execution: bool,
-    ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
-        self.execute_input(execution_input, incremental_execution).boxed()
+    ) -> BoxFuture<'a, Outcome<EngineExecutionResult>> {
+        self.execute_input(schema, execution_input, incremental_execution).boxed()
     }
 }
 

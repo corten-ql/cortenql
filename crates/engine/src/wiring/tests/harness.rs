@@ -46,7 +46,7 @@ use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleRes
 use crate::runtime::select::create_selections_from_text;
 use crate::wiring::builtin_resolvers::builtin_modules;
 use crate::wiring::engine_configuration::EngineConfiguration;
-use crate::wiring::engine_factory::EngineFactory;
+use crate::wiring::standard_engine::StandardEngine;
 
 pub type Outcome<T> = Result<T, Error>;
 pub type SyncData = Arc<dyn SyncEngineObjectData>;
@@ -762,8 +762,8 @@ impl Module {
             ..DispatcherRegistryFactory::default()
         };
         let registry = factory.create(&self.schema, &[module], &builtin)?;
-        let factory = EngineFactory::new(FullSchema::from(self.schema), self.config, registry);
-        Ok(Runner { engine: factory.create(schema) })
+        let engine = StandardEngine::new(FullSchema::from(self.schema), self.config, registry);
+        Ok(Runner { engine: Arc::new(engine), schema })
     }
 }
 
@@ -791,6 +791,8 @@ impl CheckerExecutorFactory for Checkers {
 #[derive(Clone)]
 pub struct Runner {
     pub engine: Arc<dyn Engine>,
+    /// What the client sees.
+    pub schema: EngineSchema,
 }
 impl Runner {
     pub async fn run(&self, query: &str) -> ExecutionResult {
@@ -803,7 +805,9 @@ impl Runner {
     /// The result of a subscription is that of its first event.
     pub async fn run_input(&self, input: ExecutionInput) -> ExecutionResult {
         let is_subscription = input.operation_text().starts_with("subscription");
-        let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, is_subscription)).await;
+        let result =
+            tokio::time::timeout(Duration::from_secs(10), self.engine.execute(&self.schema, input, is_subscription))
+                .await;
         match result.expect("the execution hangs").unwrap() {
             EngineExecutionResult::Complete(result) => result,
             EngineExecutionResult::Subscription(mut results) => {
@@ -816,7 +820,8 @@ impl Runner {
     /// For a client that accepts deferred parts later.
     pub async fn run_incrementally(&self, query: &str, variables: JsonValue) -> EngineExecutionResult {
         let input = ExecutionInput::builder().operation_text(query).variables(map(variables)).build().unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, true)).await;
+        let result =
+            tokio::time::timeout(Duration::from_secs(10), self.engine.execute(&self.schema, input, true)).await;
         result.expect("the execution hangs").unwrap()
     }
     pub async fn run_for(&self, query: &str, request_context: &'static str) -> ExecutionResult {

@@ -31,7 +31,6 @@ use serde_json::{json, Value as JsonValue};
 use crate::builder::CortenQLBuilder;
 use crate::cortenql::CortenQL;
 use crate::schema_configuration::SchemaConfiguration;
-use crate::schema_engines::SchemaEngines;
 use crate::schema_registry::SchemaRegistry;
 
 type Outcome<T> = Result<T, Error>;
@@ -136,20 +135,15 @@ impl FieldResolverExecutor for TestResolver {
 }
 
 type Execute = Arc<dyn Fn(ExecutionInput, bool) -> BoxFuture<'static, Outcome<EngineExecutionResult>> + Send + Sync>;
-struct FakeEngine {
-    schema: EngineSchema,
-    execute: Execute,
-}
+struct FakeEngine(Execute);
 impl Engine for FakeEngine {
-    fn schema(&self) -> &EngineSchema {
-        &self.schema
-    }
-    fn execute(
-        &self,
+    fn execute<'a>(
+        &'a self,
+        _: &'a EngineSchema,
         input: ExecutionInput,
         incremental_execution: bool,
-    ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
-        (self.execute)(input, incremental_execution)
+    ) -> BoxFuture<'a, Outcome<EngineExecutionResult>> {
+        (self.0)(input, incremental_execution)
     }
 }
 /// Executes all requests with this function. It gets whether the result can be incremental.
@@ -159,9 +153,7 @@ where
 {
     let execute: Execute = Arc::new(move |input, is_incremental| execute(input, is_incremental).boxed());
     let schemas = schemas(&SchemaConfiguration::from_sdl("extend type Query { test: String }")).unwrap();
-    CortenQL::new(SchemaEngines::new(Arc::new(schemas), move |schema| {
-        Arc::new(FakeEngine { schema, execute: execute.clone() })
-    }))
+    CortenQL::new(Arc::new(schemas), Arc::new(FakeEngine(execute)))
 }
 fn schemas(configuration: &SchemaConfiguration) -> Outcome<SchemaRegistry> {
     SchemaRegistry::new(configuration)

@@ -1,8 +1,7 @@
 //! What CortenQL adds to GraphQL. Resolvers and checkers read what they
 //! require, and their result depends on all of it, so a wrong value there changes the response.
-use cortenql_conformance::adapter;
 use cortenql_conformance::property::{check, check_by};
-use cortenql_conformance::runtime::without_panic;
+use cortenql_conformance::runtime::{without_panic, Service};
 use cortenql_conformance_model::case::{Case, FieldSelection, Requirement, Selection, VariableSource};
 use cortenql_conformance_model::gen::GenConfig;
 
@@ -94,7 +93,7 @@ fn mistakes_at_startup() {
         if !plant(&mut wrong) {
             return Ok(None);
         }
-        match without_panic(&wrong, || adapter::engine(&wrong).is_err()) {
+        match without_panic(&wrong, || Service::new(&wrong).is_err()) {
             Ok(true) => Ok(Some(name)),
             Ok(false) => Err(format!("{name}: the engine starts")),
             Err(problem) => Err(format!("{name}: {problem}")),

@@ -11,7 +11,7 @@ use crate::runtime::query_plan::cache::{self, MetricsRecorder};
 use crate::wiring::document_cache;
 use crate::wiring::query_limits::QueryLimits;
 
-/// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
+/// The settings of the engine of a service. Upstream reads the `*_enabled` settings from a flag manager.
 #[derive(Clone)]
 pub struct EngineConfiguration {
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported

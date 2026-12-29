@@ -152,14 +152,14 @@ async fn new_code_can_reuse_the_schemas() {
 
 /// A document that is valid for the full schema must not become valid for clients, who do not see all of it.
 #[tokio::test]
-async fn each_engine_has_its_own_documents() {
+async fn each_schema_has_its_own_documents() {
     let module = Module::new("test").value("Query.hidden", json!("value")).value("Query.visible", json!(null));
     let builder =
         module.builder("extend type Query { visible: String @resolver  hidden: String @inaccessible @resolver }");
     let cortenql = builder.build().await.unwrap();
-    let engine = cortenql.engines().full_schema_engine().unwrap();
+    let full_schema = cortenql.schemas().full_schema();
     for _ in 0..2 {
-        let result = engine.execute(ExecutionInput::new("{ hidden }"), false).await.unwrap();
+        let result = cortenql.engine().execute(full_schema, ExecutionInput::new("{ hidden }"), false).await.unwrap();
         assert_eq!(data(json!({"hidden": "value"})), JsonValue::from(result.to_specification()));
         let errors = messages(&cortenql, &SchemaId::Base, "{ hidden }").await;
         assert!(errors[0].contains("Field 'hidden' in type 'Query' is undefined"), "{errors:?}");

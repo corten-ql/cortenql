@@ -1,4 +1,4 @@
-//! Identifies the schema that a request runs against. The service keeps one engine for each.
+//! Identifies the schema that a request runs against. The service has a schema for each.
 use std::collections::BTreeSet;
 use std::fmt;
 

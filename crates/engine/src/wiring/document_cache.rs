@@ -1,18 +1,20 @@
-//! [`DocumentCache`]: the valid documents of an engine, by their text.
+//! [`DocumentCache`]: the valid documents of an engine, by their schema and text.
 use moka::sync::Cache;
 
+use crate::api::engine_schema::EngineSchema;
 use crate::runtime::cache_weight::{document_weight, text_key, Weighed};
 use crate::wiring::document_validation::CheckedDocument;
 
 /// How many bytes of documents an engine keeps by default: about 5,000 small queries.
 pub const DEFAULT_MAXIMUM_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Remembers valid documents by their text. Clients should use variables, so that there are not too many.
+/// Remembers valid documents by their schema and text. Clients should use variables, so that there are not too many.
 ///
-/// Each engine has its own, since a document is only valid for the schema that it was validated against.
+/// A document is only valid for the schema that it was validated against. A request with another schema never gets it,
+/// even if the text is the same.
 pub(crate) struct DocumentCache {
-    /// By the hash of the text of the operation.
-    documents: Cache<[u8; 32], Weighed<CheckedDocument>>,
+    /// By the schema that the client sees, and the hash of the text of the operation.
+    documents: Cache<(EngineSchema, [u8; 32]), Weighed<CheckedDocument>>,
 }
 
 impl DocumentCache {
@@ -23,18 +25,19 @@ impl DocumentCache {
         Self { documents: documents.build() }
     }
 
-    /// The document for a text, which `parse_and_validate` makes if there is none yet. Requests with the same text at
-    /// the same time wait for one result.
+    /// The document for a schema and a text, which `parse_and_validate` makes if there is none yet. Requests with the
+    /// same ones at the same time wait for one result.
     ///
     /// A document with errors is returned to all of them and is not remembered, since clients have no reason to send
     /// it again.
     pub(crate) fn get_or_prepare(
         &self,
+        schema: &EngineSchema,
         text: &str,
         parse_and_validate: impl FnOnce() -> CheckedDocument,
     ) -> CheckedDocument {
         let mut is_new = false;
-        let document = self.documents.try_get_with(text_key(&[text]), || {
+        let document = self.documents.try_get_with((schema.clone(), text_key(&[text])), || {
             is_new = true;
             let document = parse_and_validate();
             match document.errors.is_empty() {

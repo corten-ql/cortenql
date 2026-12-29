@@ -16,6 +16,7 @@ use cortenql_conformance_model::case::Case;
 use cortenql_conformance_model::normalize::{Event, Observed};
 use cortenql_conformance_model::reference::{ErrorKind, Path};
 use cortenql_engine::api::engine::Engine;
+use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::execution_result::{
     EngineExecutionResult, ExecutionResult, IncrementalEntry, IncrementalUpdate, PendingEntry,
 };
@@ -118,16 +119,24 @@ pub fn stopped(case: &Case, turns: usize) -> Result<(), NoAnswer> {
     Ok(())
 }
 
-/// An engine that answers requests.
-pub struct Service(Arc<dyn Engine>);
+fn not_built(error: Error) -> NoAnswer {
+    NoAnswer::NotBuilt(format!("{error:?}"))
+}
+
+/// An engine that answers requests of clients that see one schema.
+pub struct Service {
+    engine: Arc<dyn Engine>,
+    schema: EngineSchema,
+}
 impl Service {
     /// The one that has the resolvers of the case.
     pub fn new(case: &Case) -> Result<Self, NoAnswer> {
-        adapter::engine(case).map(Self).map_err(|error| NoAnswer::NotBuilt(format!("{error:?}")))
+        let schema = adapter::schema(case).map_err(not_built)?;
+        Self::for_clients(case, schema.clone(), schema)
     }
-    /// One that was built in another way.
-    pub fn of(engine: Arc<dyn Engine>) -> Self {
-        Self(engine)
+    /// The same with another full schema, for clients that see `visible`.
+    pub fn for_clients(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Result<Self, NoAnswer> {
+        Ok(Self { engine: adapter::engine(case, schema).map_err(not_built)?, schema: visible })
     }
     fn request<'a>(
         &'a self,
@@ -141,7 +150,7 @@ impl Service {
         if let Some(name) = &case.operation.operation_name {
             input = input.operation_name(name.clone());
         }
-        self.0.execute(input.build().expect("the input is complete"), is_incremental)
+        self.engine.execute(&self.schema, input.build().expect("the input is complete"), is_incremental)
     }
     /// Sends the request of the case with this document. Nothing of it may be left after the answer.
     pub async fn answer(&self, case: &Case, document: &str) -> Result<Observed, NoAnswer> {

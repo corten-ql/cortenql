@@ -374,7 +374,7 @@ async fn a_request_can_be_changed_or_refused() {
     with_instrumentation(other_result).assert_data("{ number }", json!({"number": 1, "more": 2})).await;
 
     let refused = with_instrumentation(Arc::new(ChangeRequest(|_, _| async { Err(failure("refused")) }.boxed())));
-    let refusal = refused.engine.execute(ExecutionInput::new("{ number }"), false).await;
+    let refusal = refused.engine.execute(&refused.schema, ExecutionInput::new("{ number }"), false).await;
     assert!(refusal.unwrap_err().to_string().contains("refused"));
 }
 
