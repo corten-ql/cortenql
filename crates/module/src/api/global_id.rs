@@ -19,7 +19,7 @@ use crate::api::reflect::{NodeObject, NodeOutput};
 /// async fn user_node(ctx: NodeContext<User>, database: &Database) -> NodeResult<User> {
 ///     let id = ctx.id().internal_id();
 ///     let user = database.users.lock().unwrap().get(id).cloned();
-///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
+///     let (firstname, lastname) = user.ok_or_else(|| Error::message(format!("User not found: {id}")))?;
 ///     User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
 /// }
 ///

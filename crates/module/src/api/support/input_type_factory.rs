@@ -3,10 +3,10 @@ use apollo_compiler::ast::DirectiveLocation;
 use apollo_compiler::schema::{Component, ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node};
 use cortenql_engine::api::engine_schema::EngineSchema;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
-fn invalid(message: String) -> Throwable {
-    IllegalArgumentException(message).into()
+fn invalid(message: String) -> Error {
+    InvalidArgumentError(message).into()
 }
 
 /// An input type with the arguments of a field as its fields. It is not part of the schema. Keeps
@@ -16,7 +16,7 @@ pub fn arguments_input_type(
     type_name: &str,
     field_name: &str,
     schema: &EngineSchema,
-) -> Result<Node<InputObjectType>, Throwable> {
+) -> Result<Node<InputObjectType>, Error> {
     let schema = schema.schema();
     let ty = schema.types.get(type_name).ok_or_else(|| invalid(format!("Type {type_name} not in schema.")))?;
     let object = ty.as_object().ok_or_else(|| invalid(format!("Type {type_name} is not an object type.")))?;
@@ -35,15 +35,15 @@ pub fn arguments_input_type(
     });
     Ok(Node::new(InputObjectType {
         description: None,
-        name: Name::new(name).map_err(|error| IllegalArgumentException(error.to_string()))?,
+        name: Name::new(name).map_err(|error| InvalidArgumentError(error.to_string()))?,
         directives: Default::default(),
         fields: fields.collect(),
     }))
 }
 
-/// The input type with this name in the schema. Fails with an `IllegalArgumentException` if there is no such
+/// The input type with this name in the schema. Fails with an `InvalidArgumentError` if there is no such
 /// type or if it is not an input type.
-pub fn input_object_type(name: &str, schema: &EngineSchema) -> Result<Node<InputObjectType>, Throwable> {
+pub fn input_object_type(name: &str, schema: &EngineSchema) -> Result<Node<InputObjectType>, Error> {
     match schema.schema().types.get(name) {
         Some(ExtendedType::InputObject(ty)) => Ok(ty.clone()),
         Some(_) => Err(invalid(format!("Type {name} is not an input type."))),

@@ -18,7 +18,7 @@
 //! - [`selection_set`] and [`batching`]: what a selective resolver can ask about the selections.
 //! - [`variables`]: values for the variables of operations and of required selections.
 //! - [`scalars`]: the Rust types of the scalars.
-//! - [`Throwable`] and [`Result`]: the error of a resolver.
+//! - [`Error`] and [`Result`]: the error of a resolver.
 //!
 //! The other modules ([`object`], [`object_builder`], [`input`], [`input_value`], [`output_value`],
 //! [`reflect`], [`enums`], [`json`], [`support`]) hold what the generated types are made of. Resolvers use them
@@ -59,11 +59,14 @@ pub mod reexports {
 
 pub use crate::api::support::connection_arguments_support::OffsetLimit;
 /// The failure of a resolver. Any error becomes one with `?`. For a message that clients read, use
-/// [`Throwable::message`].
-pub use cortenql_errors::throwable::Throwable;
+/// [`Error::message`].
+pub use cortenql_errors::error::Error;
+/// The old name of [`Error`], until all crates use the new one.
+#[doc(hidden)]
+pub use cortenql_errors::error::Error as Throwable;
 
-/// The result of a resolver and of most calls of this API: `Result<T>` fails with a [`Throwable`].
-pub type Result<T, E = Throwable> = std::result::Result<T, E>;
+/// The result of a resolver and of most calls of this API: `Result<T>` fails with an [`Error`].
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[cfg(test)]
 mod tests;

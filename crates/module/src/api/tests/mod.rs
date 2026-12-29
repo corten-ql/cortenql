@@ -5,7 +5,7 @@ mod object_test;
 mod scalars_test;
 mod selection_set_test;
 
-use cortenql_errors::throwable::Kind;
+use cortenql_errors::error::Kind;
 use std::sync::{Arc, LazyLock};
 
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
@@ -14,7 +14,7 @@ use cortenql_engine::wiring::schema_factory::from_sdl;
 use serde_json::{json, Value as JsonValue};
 
 use crate::api::context::Context;
-use crate::api::Throwable;
+use crate::api::Error;
 
 pub use crate::tests::Notes;
 
@@ -37,13 +37,13 @@ fn map(value: JsonValue) -> JsonMap {
 }
 
 #[track_caller]
-fn assert_error<T>(expected: &str, result: Result<T, Throwable>) {
+fn assert_error<T>(expected: &str, result: Result<T, Error>) {
     let error = result.err().expect("should fail").to_string();
     assert!(error.contains(expected), "{error}");
 }
 /// A mistake of the module, and not of the framework.
 #[track_caller]
-fn assert_usage_error<T>(expected: &str, result: Result<T, Throwable>) {
+fn assert_usage_error<T>(expected: &str, result: Result<T, Error>) {
     let error = result.err().expect("should fail");
     assert!(error.kind() == Kind::Usage, "{error}");
     assert_error::<T>(expected, Err(error));

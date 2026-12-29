@@ -1,6 +1,6 @@
 //! Turns the arguments of a connection field into an offset and a limit.
-use cortenql_errors::exceptions::shortened;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::shortened;
 
 use crate::api::support::offset_cursor_codec::{decode, is_valid};
 
@@ -13,13 +13,13 @@ pub struct OffsetLimit {
     pub limit: i32,
 }
 
-/// An `IllegalArgumentException` with this message.
-fn invalid<T>(message: String) -> Result<T, Throwable> {
-    Err(IllegalArgumentException(message).into())
+/// An `InvalidArgumentError` with this message.
+fn invalid<T>(message: String) -> Result<T, Error> {
+    Err(InvalidArgumentError(message).into())
 }
 
 /// Fails if `first` is not positive or `after` is not a valid cursor.
-pub fn validate_forward(first: Option<i32>, after: Option<&str>) -> Result<(), Throwable> {
+pub fn validate_forward(first: Option<i32>, after: Option<&str>) -> Result<(), Error> {
     if let Some(first) = first.filter(|first| *first <= 0) {
         return invalid(format!("first must be positive, got: {first}"));
     }
@@ -32,7 +32,7 @@ pub fn validate_forward(first: Option<i32>, after: Option<&str>) -> Result<(), T
 }
 
 /// Fails if `last` is not positive or `before` is not a valid cursor.
-pub fn validate_backward(last: Option<i32>, before: Option<&str>) -> Result<(), Throwable> {
+pub fn validate_backward(last: Option<i32>, before: Option<&str>) -> Result<(), Error> {
     if let Some(last) = last.filter(|last| *last <= 0) {
         return invalid(format!("last must be positive, got: {last}"));
     }
@@ -48,7 +48,7 @@ pub fn validate_multidirectional(
     after: Option<&str>,
     last: Option<i32>,
     before: Option<&str>,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     validate_forward(first, after)?;
     validate_backward(last, before)?;
     if (first.is_some() || after.is_some()) && (last.is_some() || before.is_some()) {
@@ -74,7 +74,7 @@ pub fn multidirectional_requires_total_count(
 }
 
 /// Fails if the total count is negative.
-fn validate_total_count(total_count: Option<i32>) -> Result<(), Throwable> {
+fn validate_total_count(total_count: Option<i32>) -> Result<(), Error> {
     match total_count.filter(|count| *count < 0) {
         Some(count) => invalid(format!("totalCount must be non-negative, got: {count}")),
         None => Ok(()),
@@ -87,7 +87,7 @@ pub fn forward_offset_limit(
     first: Option<i32>,
     after: Option<&str>,
     default_page_size: i32,
-) -> Result<OffsetLimit, Throwable> {
+) -> Result<OffsetLimit, Error> {
     validate_forward(first, after)?;
     let offset = after.map(decode).transpose()?.map_or(0, |after| after + 1);
     Ok(OffsetLimit { offset, limit: first.unwrap_or(default_page_size) })
@@ -100,7 +100,7 @@ pub fn backward_offset_limit(
     before: Option<&str>,
     total_count: Option<i32>,
     default_page_size: i32,
-) -> Result<OffsetLimit, Throwable> {
+) -> Result<OffsetLimit, Error> {
     validate_backward(last, before)?;
     validate_total_count(total_count)?;
     let limit = last.unwrap_or(default_page_size);
@@ -119,7 +119,7 @@ pub fn multidirectional_offset_limit(
     before: Option<&str>,
     total_count: Option<i32>,
     default_page_size: i32,
-) -> Result<OffsetLimit, Throwable> {
+) -> Result<OffsetLimit, Error> {
     validate_multidirectional(first, after, last, before)?;
     validate_total_count(total_count)?;
     if last.is_some() || before.is_some() {

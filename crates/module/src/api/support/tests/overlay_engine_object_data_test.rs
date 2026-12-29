@@ -6,8 +6,8 @@ use cortenql_engine::api::engine_object_data::{
 };
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use cortenql_errors::throwable::Throwable;
-use cortenql_errors::unset_field_exception::UnsetFieldException;
+use cortenql_errors::error::Error;
+use cortenql_errors::unset_field::UnsetFieldError;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value};
 
@@ -37,8 +37,8 @@ async fn fields_come_from_the_overlay_first() {
     }
     assert_eq!(["a", "c", "b"], data.fetch_selections().await.unwrap()[..]);
     assert!(!data.is_present("missing"));
-    assert!(data.get("missing").unwrap_err().is::<UnsetFieldException>());
-    assert!(data.fetch("missing").await.unwrap_err().is::<UnsetFieldException>());
+    assert!(data.get("missing").unwrap_err().is::<UnsetFieldError>());
+    assert!(data.fetch("missing").await.unwrap_err().is::<UnsetFieldError>());
     assert!(data.get_or_null("missing").unwrap().is_null());
 }
 
@@ -50,13 +50,13 @@ impl EngineObject for Unreadable {
     }
 }
 impl EngineObjectData for Unreadable {
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move { self.get(selection) }.boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         self.fetch(selection)
     }
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         unreachable!()
     }
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
@@ -64,16 +64,16 @@ impl EngineObjectData for Unreadable {
     }
 }
 impl SyncEngineObjectData for Unreadable {
-    fn get(&self, _: &str) -> Result<EngineValue, Throwable> {
-        Err(Throwable::message("unreadable"))
+    fn get(&self, _: &str) -> Result<EngineValue, Error> {
+        Err(Error::message("unreadable"))
     }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
         self.get(selection)
     }
     fn is_present(&self, selection: &str) -> bool {
         selection != "c"
     }
-    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+    fn get_selections(&self) -> Result<Vec<String>, Error> {
         unreachable!()
     }
 }

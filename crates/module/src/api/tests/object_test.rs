@@ -3,8 +3,8 @@
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::exceptions::FieldErrorsException;
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
-use cortenql_errors::throwable::CancellationException;
+use cortenql_errors::error::CancellationError;
+use cortenql_errors::types::{ErroneousFieldError, FrameworkError, ResolverError, UsageError};
 
 use super::starwars::*;
 use super::*;
@@ -56,20 +56,20 @@ fn values_can_be_read_back() {
 /// A failed field reads as null, but only if the field itself is what failed.
 #[test]
 fn failed_fields() {
-    let failed = |failure: Throwable| {
+    let failed = |failure: Error| {
         null_if_the_field_failed(failure).map(|value: Option<()>| assert_eq!(None, value)).map_err(|e| e.to_string())
     };
-    let plain = || Throwable::message("broken");
-    let framework = |cause| FrameworkException::new("Film.title", Some(cause)).into();
-    let resolver: Throwable = ResolverException::new(plain(), "Film.title").into();
-    let errors: Throwable = ErroneousFieldException::new(Vec::new()).into();
-    let raised: Throwable = FieldErrorsException { errors: Vec::new() }.into();
+    let plain = || Error::message("broken");
+    let framework = |cause| FrameworkError::new("Film.title", Some(cause)).into();
+    let resolver: Error = ResolverError::new(plain(), "Film.title").into();
+    let errors: Error = ErroneousFieldError::new(Vec::new()).into();
+    let raised: Error = FieldErrorsException { errors: Vec::new() }.into();
     for failure in [resolver, errors, raised] {
         assert_eq!(Ok(()), failed(failure.clone()));
         assert_eq!(Ok(()), failed(framework(failure)));
     }
-    let usage: Throwable = UsageException::new("misuse", None).into();
-    let cancelled: Throwable = CancellationException::new("stopped").into();
+    let usage: Error = UsageError::new("misuse", None).into();
+    let cancelled: Error = CancellationError::new("stopped").into();
     for failure in [plain(), usage, cancelled] {
         assert!(failed(failure.clone()).is_err());
         assert!(failed(framework(failure)).is_err());

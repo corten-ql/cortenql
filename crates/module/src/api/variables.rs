@@ -2,14 +2,14 @@
 use std::fmt;
 
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::Value;
 
 use crate::api::context::Context;
 use crate::api::input_value::InputValue;
 
 /// Converts one value to its internal form, once the context is known.
-type Convert = Box<dyn FnOnce(&Context) -> Result<Value, Throwable> + Send>;
+type Convert = Box<dyn FnOnce(&Context) -> Result<Value, Error> + Send>;
 
 /// The values of the variables of an operation or of required selections. They can be scalars,
 /// enums, global IDs, input objects and lists of those.
@@ -37,7 +37,7 @@ impl Variables {
     }
     /// The values by name, in their internal form. Fails if a value can not be converted, such as a float that
     /// is not finite.
-    pub fn into_data(self, context: &Context) -> Result<JsonMap, Throwable> {
+    pub fn into_data(self, context: &Context) -> Result<JsonMap, Error> {
         self.0.into_iter().map(|(name, convert)| Ok((name, convert(context)?))).collect()
     }
 }

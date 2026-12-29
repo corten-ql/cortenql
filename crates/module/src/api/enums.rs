@@ -1,6 +1,6 @@
 //! Enum types of the schema as Rust enums.
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use serde_json::Value;
 
 use crate::api::reflect::GraphQLType;
@@ -34,19 +34,19 @@ pub fn is_engine_null<T: Enum>(value: &EngineValue) -> bool {
     }
 }
 
-/// The enum value for its name as JSON. Fails with an `IllegalArgumentException` if the enum has no such value.
+/// The enum value for its name as JSON. Fails with an `InvalidArgumentError` if the enum has no such value.
 #[doc(hidden)]
-pub fn from_json<T: Enum>(value: &Value) -> Result<T, Throwable> {
+pub fn from_json<T: Enum>(value: &Value) -> Result<T, Error> {
     let found = value.as_str().and_then(T::from_name);
     let name = || value.as_str().map_or_else(|| value.to_string(), str::to_owned);
-    found.ok_or_else(|| IllegalArgumentException(format!("No enum constant {}.{}", T::NAME, name())).into())
+    found.ok_or_else(|| InvalidArgumentError(format!("No enum constant {}.{}", T::NAME, name())).into())
 }
 
 /// Like [`from_json`], for a value of the engine.
 #[doc(hidden)]
-pub fn from_engine<T: Enum>(value: &EngineValue) -> Result<T, Throwable> {
+pub fn from_engine<T: Enum>(value: &EngineValue) -> Result<T, Error> {
     match value {
         EngineValue::Scalar(value) => from_json(value),
-        value => Err(IllegalArgumentException(format!("No enum constant {}.{value:?}", T::NAME)).into()),
+        value => Err(InvalidArgumentError(format!("No enum constant {}.{value:?}", T::NAME)).into()),
     }
 }

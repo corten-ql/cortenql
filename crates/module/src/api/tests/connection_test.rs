@@ -11,7 +11,7 @@ fn arguments() -> QueryFilmsArgumentsBuilder {
 fn cursor(offset: i32) -> String {
     OffsetCursor::from_offset(offset).unwrap().0
 }
-fn film(title: &str) -> Result<Option<Film>, Throwable> {
+fn film(title: &str) -> Result<Option<Film>, Error> {
     Film::builder(&context()).title(title).build().map(Some)
 }
 

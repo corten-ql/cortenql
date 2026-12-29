@@ -18,7 +18,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::Type;
 use chrono::{DateTime, FixedOffset, NaiveTime, SecondsFormat, Utc};
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::scalars::scalar_type;
 use cortenql_graphql::temporal::{format_time, parse_date, parse_date_time, parse_time};
 use serde_json::{Number, Value};
@@ -40,34 +40,34 @@ trait Scalar: Sized {
     fn format(self) -> Option<Value>;
 }
 
-/// Reads a scalar from its internal form. Fails with a `UsageException` if it has another form.
-fn parse<T: Scalar>(ty: &Type, value: &Value) -> Result<T, Throwable> {
+/// Reads a scalar from its internal form. Fails with a `UsageError` if it has another form.
+fn parse<T: Scalar>(ty: &Type, value: &Value) -> Result<T, Error> {
     T::parse(value)
         .ok_or_else(|| usage_error(format!("Failed to parse value {value} for scalar type {}", ty.inner_named_type())))
 }
-/// The internal form of a scalar. Fails with a `UsageException` if the value has none, such as NaN.
-fn format<T: Scalar>(value: T) -> Result<Value, Throwable> {
+/// The internal form of a scalar. Fails with a `UsageError` if the value has none, such as NaN.
+fn format<T: Scalar>(value: T) -> Result<Value, Error> {
     value.format().ok_or_else(|| usage_error(format!("Value cannot be converted from {}", type_name::<T>())))
 }
 
 macro_rules! scalar_values {
     ($($type:ty),*) => {$(
         impl InputValue for $type {
-            fn from_json(_: &Context, ty: &Type, value: &Value) -> Result<Self, Throwable> {
+            fn from_json(_: &Context, ty: &Type, value: &Value) -> Result<Self, Error> {
                 parse(ty, value)
             }
             /// The JSON of a scalar value of the engine. Fails if the value is not a scalar.
-            fn to_json(self, _: &Context) -> Result<Value, Throwable> {
+            fn to_json(self, _: &Context) -> Result<Value, Error> {
                 format(self)
             }
         }
         impl OutputValue for $type {
             type NonNull = Self;
 
-            fn from_engine(_: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable> {
+            fn from_engine(_: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
                 parse(ty, &scalar_type(ty.inner_named_type()).parse_value(&to_json(ty, value)?)?)
             }
-            fn to_engine(self, _: &Context) -> Result<EngineValue, Throwable> {
+            fn to_engine(self, _: &Context) -> Result<EngineValue, Error> {
                 format(self).map(EngineValue::from)
             }
         }
@@ -75,7 +75,7 @@ macro_rules! scalar_values {
 }
 scalar_values!(i8, i16, i32, i64, f64, bool, String, NaiveDate, DateTime<Utc>, OffsetTime, BigInteger, BigDecimal);
 
-fn to_json(ty: &Type, value: &EngineValue) -> Result<Value, Throwable> {
+fn to_json(ty: &Type, value: &EngineValue) -> Result<Value, Error> {
     let error = || usage_error(format!("Failed to parse value {value:?} for scalar type {}", ty.inner_named_type()));
     value.to_json().ok_or_else(error)
 }
@@ -152,12 +152,12 @@ impl fmt::Display for OffsetTime {
     }
 }
 impl FromStr for OffsetTime {
-    type Err = Throwable;
+    type Err = Error;
 
-    fn from_str(text: &str) -> Result<Self, Throwable> {
+    fn from_str(text: &str) -> Result<Self, Error> {
         match parse_time(text) {
             Some((time, offset)) => Ok(Self { time, offset }),
-            None => Err(IllegalArgumentException(format!("Text '{text}' could not be parsed as a time")).into()),
+            None => Err(InvalidArgumentError(format!("Text '{text}' could not be parsed as a time")).into()),
         }
     }
 }
@@ -181,11 +181,11 @@ macro_rules! numbers {
             }
         }
         impl FromStr for $name {
-            type Err = Throwable;
+            type Err = Error;
 
-            fn from_str(text: &str) -> Result<Self, Throwable> {
+            fn from_str(text: &str) -> Result<Self, Error> {
                 let number = text.parse().ok().filter($is_valid);
-                let invalid = || IllegalArgumentException(format!("'{text}' is not a {}", stringify!($name))).into();
+                let invalid = || InvalidArgumentError(format!("'{text}' is not a {}", stringify!($name))).into();
                 number.map(Self).ok_or_else(invalid)
             }
         }
@@ -214,39 +214,39 @@ numbers! {
 }
 
 impl InputValue for Value {
-    fn from_json(_: &Context, _: &Type, value: &Value) -> Result<Self, Throwable> {
+    fn from_json(_: &Context, _: &Type, value: &Value) -> Result<Self, Error> {
         Ok(value.clone())
     }
-    fn to_json(self, _: &Context) -> Result<Value, Throwable> {
+    fn to_json(self, _: &Context) -> Result<Value, Error> {
         Ok(self)
     }
 }
 impl OutputValue for Value {
     type NonNull = Self;
 
-    fn from_engine(_: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable> {
+    fn from_engine(_: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
         to_json(ty, value)
     }
-    fn to_engine(self, _: &Context) -> Result<EngineValue, Throwable> {
+    fn to_engine(self, _: &Context) -> Result<EngineValue, Error> {
         Ok(if self.is_null() { EngineValue::Null } else { EngineValue::Scalar(self) })
     }
 }
 
 impl<T: NodeOutput> InputValue for GlobalID<T> {
-    fn from_json(context: &Context, ty: &Type, value: &Value) -> Result<Self, Throwable> {
+    fn from_json(context: &Context, ty: &Type, value: &Value) -> Result<Self, Error> {
         context.deserialize_global_id(&parse::<String>(ty, value)?)
     }
-    fn to_json(self, context: &Context) -> Result<Value, Throwable> {
+    fn to_json(self, context: &Context) -> Result<Value, Error> {
         Ok(context.serialize_global_id(&self).into())
     }
 }
 impl<T: NodeOutput> OutputValue for GlobalID<T> {
     type NonNull = Self;
 
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable> {
+    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
         context.deserialize_global_id(&parse::<String>(ty, &to_json(ty, value)?)?)
     }
-    fn to_engine(self, context: &Context) -> Result<EngineValue, Throwable> {
+    fn to_engine(self, context: &Context) -> Result<EngineValue, Error> {
         self.to_json(context).map(EngineValue::from)
     }
 }
@@ -291,7 +291,7 @@ impl<T> Deref for BackingData<T> {
 impl<T: Any + Send + Sync> OutputValue for BackingData<T> {
     type NonNull = Self;
 
-    fn from_engine(_: &Context, _: &Type, value: &EngineValue) -> Result<Self, Throwable> {
+    fn from_engine(_: &Context, _: &Type, value: &EngineValue) -> Result<Self, Error> {
         let data = match value {
             EngineValue::Opaque(data) => data.clone().downcast::<T>().ok(),
             _ => None,
@@ -301,7 +301,7 @@ impl<T: Any + Send + Sync> OutputValue for BackingData<T> {
             usage_error(format!("Expected backing data value to be of type {expected}, got {value:?}"))
         })
     }
-    fn to_engine(self, _: &Context) -> Result<EngineValue, Throwable> {
+    fn to_engine(self, _: &Context) -> Result<EngineValue, Error> {
         Ok(EngineValue::Opaque(self.0))
     }
 }

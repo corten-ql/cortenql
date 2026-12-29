@@ -8,7 +8,7 @@ use cortenql_engine::api::engine_object_data::{
 };
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
 /// An object with some fields replaced. The other fields are only read when they are needed.
@@ -23,7 +23,7 @@ pub struct OverlayEngineObjectData {
 }
 impl OverlayEngineObjectData {
     /// Panics if `base` still has to be resolved.
-    pub fn new(overlay: Arc<dyn SyncEngineObjectData>, base: Arc<dyn EngineObjectData>) -> Result<Self, Throwable> {
+    pub fn new(overlay: Arc<dyn SyncEngineObjectData>, base: Arc<dyn EngineObjectData>) -> Result<Self, Error> {
         assert!(base.as_sync().is_some(), "the base of an overlay must be resolved");
         let any: &dyn Any = &*base;
         let Some(copy) = any.downcast_ref::<Self>() else { return Ok(Self { overlays: vec![overlay], base }) };
@@ -52,13 +52,13 @@ impl EngineObject for OverlayEngineObjectData {
     }
 }
 impl EngineObjectData for OverlayEngineObjectData {
-    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         ready(self.get(selection)).boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
         ready(self.get_or_null(selection)).boxed()
     }
-    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
         ready(self.get_selections()).boxed()
     }
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
@@ -66,10 +66,10 @@ impl EngineObjectData for OverlayEngineObjectData {
     }
 }
 impl SyncEngineObjectData for OverlayEngineObjectData {
-    fn get(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.source(selection).get(selection)
     }
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error> {
         self.source(selection).get_or_null(selection)
     }
     fn is_present(&self, selection: &str) -> bool {
@@ -81,7 +81,7 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
     fn is_other_field(&self, selection: &str, field_name: &str) -> bool {
         self.source(selection).is_other_field(selection, field_name)
     }
-    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
+    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Error> {
         for overlay in &self.overlays {
             // Only the base knows the arguments of an alias. The name of a field is not an alias here, and the copy can
             // use an alias of the base for another field.
@@ -101,7 +101,7 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
         }
         self.base().get_field(field_name, arguments, key)
     }
-    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+    fn get_selections(&self) -> Result<Vec<String>, Error> {
         let mut selections = IndexSet::default();
         for overlay in &self.overlays {
             selections.extend(overlay.get_selections()?);

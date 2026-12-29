@@ -4,15 +4,15 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::{ResolverException, UsageException};
-use cortenql_errors::throwable::{CancellationException, Throwable};
+use cortenql_errors::error::{CancellationError, Error};
+use cortenql_errors::types::{ResolverError, UsageError};
 use tokio::sync::Barrier;
 use tokio::time::timeout;
 
 use crate::api::support::node_batch::{execute_node_batch, NodeBatchContext};
 use crate::api::support::unique_key_partition::partition_by_unique_key;
 
-type Values = Result<IndexMap<&'static str, String>, Throwable>;
+type Values = Result<IndexMap<&'static str, String>, Error>;
 
 /// The ID is the first letter of the context.
 fn inputs(contexts: &[&'static str]) -> Vec<NodeBatchContext<&'static str>> {
@@ -33,7 +33,7 @@ async fn batches_with_the_same_ids_run_concurrently() {
             lowercase(contexts)
         }
     };
-    let unwrap = |value| if value == "b1" { Err(Throwable::message("item failed")) } else { Ok(value) };
+    let unwrap = |value| if value == "b1" { Err(Error::message("item failed")) } else { Ok(value) };
     let results = execute_node_batch(inputs(&["A1", "B1", "A2"]), "Node", invoke, unwrap);
     let results = timeout(Duration::from_secs(5), results).await.unwrap();
     assert_eq!([vec!["A1", "B1"], vec!["A2"]], batches.lock().unwrap()[..]);
@@ -49,9 +49,9 @@ async fn every_context_needs_one_result() {
         let invoke = |_| std::future::ready(lowercase(returned.clone()));
         for result in execute_node_batch(inputs(&["A", "B"]), "Node", invoke, Ok).await {
             let error = result.unwrap_err();
-            let error = error.downcast_ref::<ResolverException>().unwrap();
+            let error = error.downcast_ref::<ResolverError>().unwrap();
             assert_eq!("Node", error.resolver);
-            assert!(error.cause.is::<UsageException>());
+            assert!(error.cause.is::<UsageError>());
             assert!(error.cause.to_string().contains(problem), "{}", error.cause);
         }
     }
@@ -59,16 +59,16 @@ async fn every_context_needs_one_result() {
 
 #[tokio::test]
 async fn a_failing_batch_does_not_affect_others() {
-    let failures = [Throwable::message("failed"), CancellationException::new("cancelled").into()];
+    let failures = [Error::message("failed"), CancellationError::new("cancelled").into()];
     for failure in failures {
-        let failure: Throwable = failure;
+        let failure: Error = failure;
         let invoke = |contexts: Vec<_>| {
             std::future::ready(if contexts.contains(&"A2") { Err(failure.clone()) } else { lowercase(contexts) })
         };
         let results = execute_node_batch(inputs(&["A1", "B1", "A2", "B2"]), "Node", invoke, Ok).await;
         assert_eq!(("a1", "b1"), (results[0].as_deref().unwrap(), results[1].as_deref().unwrap()));
         for result in &results[2..] {
-            let error = result.as_ref().unwrap_err().downcast_ref::<ResolverException>().unwrap();
+            let error = result.as_ref().unwrap_err().downcast_ref::<ResolverError>().unwrap();
             assert!(error.cause.same(&failure));
         }
     }

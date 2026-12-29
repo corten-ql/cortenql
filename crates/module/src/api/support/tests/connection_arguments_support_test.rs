@@ -1,5 +1,5 @@
 // Ported from ConnectionArgumentsSupportTest.kt
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::api::support::connection_arguments_support::*;
 use crate::api::support::offset_cursor_codec::encode;
@@ -8,9 +8,9 @@ fn bounds(offset: i32, limit: i32) -> OffsetLimit {
     OffsetLimit { offset, limit }
 }
 #[track_caller]
-fn assert_invalid<T: std::fmt::Debug>(result: Result<T, Throwable>, message: &str) {
+fn assert_invalid<T: std::fmt::Debug>(result: Result<T, Error>, message: &str) {
     let error = result.unwrap_err();
-    assert!(error.is::<IllegalArgumentException>());
+    assert!(error.is::<InvalidArgumentError>());
     assert_eq!(message, error.to_string());
 }
 

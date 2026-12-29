@@ -1,13 +1,13 @@
 //! Checks the data of an input object against its type.
 use apollo_compiler::schema::InputObjectType;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 /// Checks that all required fields have a value, and that a `@oneOf` type has exactly one field.
 /// Does not look into nested inputs, since those are validated when they are built.
-pub fn validate_fields(input_type: &InputObjectType, data: &JsonMap) -> Result<(), Throwable> {
+pub fn validate_fields(input_type: &InputObjectType, data: &JsonMap) -> Result<(), Error> {
     let type_name = &input_type.name;
-    let invalid = |message: String| Err(Throwable::message(message));
+    let invalid = |message: String| Err(Error::message(message));
     if input_type.directives.has("oneOf") {
         let fields: Vec<_> = data.iter().filter(|(name, _)| input_type.fields.contains_key(name.as_str())).collect();
         let [(name, value)] = fields[..] else {

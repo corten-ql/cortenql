@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use cortenql::prelude::*;
+// Until the crate `cortenql` has the new name.
+#[allow(unused_imports)]
+use cortenql::Throwable as Error;
 use schema::*;
 
 mod schema {

@@ -3,7 +3,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use futures_util::future::{BoxFuture, FutureExt};
 use futures_util::stream::BoxStream;
 
@@ -148,14 +148,14 @@ pub struct VariablesProvider<A> {
     /// The name and type of each variable, such as `"first: Int"`.
     types: Vec<String>,
     /// The function of the module.
-    provide: Arc<dyn Fn(VariablesContext<A>) -> BoxFuture<'static, Result<Variables, Throwable>> + Send + Sync>,
+    provide: Arc<dyn Fn(VariablesContext<A>) -> BoxFuture<'static, Result<Variables, Error>> + Send + Sync>,
 }
 impl<A> VariablesProvider<A> {
     /// `types` has the name and the type of each variable, such as `"first: Int"`. The function must
     /// give exactly these variables.
     pub fn new<F>(types: &[&str], provide: impl Fn(VariablesContext<A>) -> F + Send + Sync + 'static) -> Self
     where
-        F: Future<Output = Result<Variables, Throwable>> + Send + 'static,
+        F: Future<Output = Result<Variables, Error>> + Send + 'static,
     {
         let types = types.iter().map(|ty| ty.to_string()).collect();
         Self { types, provide: Arc::new(move |context| provide(context).boxed()) }
@@ -166,7 +166,7 @@ impl<A> VariablesProvider<A> {
     }
     /// Calls the function. The runtime does this once the arguments of the field are known, and fails the
     /// resolver if the result does not have exactly the declared variables.
-    pub fn provide(&self, context: VariablesContext<A>) -> BoxFuture<'static, Result<Variables, Throwable>> {
+    pub fn provide(&self, context: VariablesContext<A>) -> BoxFuture<'static, Result<Variables, Error>> {
         (self.provide)(context)
     }
 }
@@ -251,7 +251,7 @@ impl<A> Requirements<A> {
 ///
 /// An `Err` or a panic fails this field only: it becomes null with an error in the response, and the null moves up if the
 /// field is non-null. To return a node, use `ctx.node_ref` instead of loading it in the resolver of the field.
-pub type FieldResult<F> = Result<<F as OutputField>::Value, Throwable>;
+pub type FieldResult<F> = Result<<F as OutputField>::Value, Error>;
 /// The result of a resolver for a node of type `T`. An `Err` fails every field that refers to the node.
 ///
 /// The engine calls the resolver for every reference to such a node, as made with `ctx.node_ref`, and for the fields
@@ -266,12 +266,12 @@ pub type FieldResult<F> = Result<<F as OutputField>::Value, Throwable>;
 /// async fn user_node(ctx: NodeContext<User>, database: &Database) -> NodeResult<User> {
 ///     let id = ctx.id().internal_id();
 ///     let user = database.users.lock().unwrap().get(id).cloned();
-///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
+///     let (firstname, lastname) = user.ok_or_else(|| Error::message(format!("User not found: {id}")))?;
 ///     User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
 /// }
 /// # fn main() {}
 /// ```
-pub type NodeResult<T> = Result<T, Throwable>;
+pub type NodeResult<T> = Result<T, Error>;
 
 /// The result of a resolver for the subscription field `F`: a stream with a [`FieldResult`] for each event, or an error
 /// if the subscription cannot start.
@@ -301,7 +301,7 @@ pub type NodeResult<T> = Result<T, Throwable>;
 /// }
 /// # fn main() {}
 /// ```
-pub type SubscriptionResult<F> = Result<BoxStream<'static, FieldResult<F>>, Throwable>;
+pub type SubscriptionResult<F> = Result<BoxStream<'static, FieldResult<F>>, Error>;
 
 /// The objects whose field `F` a resolver resolves at once, for a field with `@resolver(isBatching: true)`. Each context
 /// is one object, with its own arguments. [`Batch`] has methods to make the results.
@@ -310,7 +310,7 @@ pub type BatchFieldContext<F> = Vec<FieldContext<F>>;
 ///
 /// An inner `Err` fails the field of that object only. An outer `Err`, a panic, or a list with another length
 /// fails the field of every object in the batch.
-pub type BatchFieldResult<F> = Result<Vec<FieldResult<F>>, Throwable>;
+pub type BatchFieldResult<F> = Result<Vec<FieldResult<F>>, Error>;
 /// The nodes that a resolver loads at once, for a type with `@resolver(isBatching: true)`. A batch never has the same ID
 /// twice. [`Batch`] has methods to make the results.
 pub type BatchNodeContext<T> = Vec<NodeContext<T>>;
@@ -326,13 +326,13 @@ pub type BatchNodeContext<T> = Vec<NodeContext<T>>;
 /// async fn character_node(contexts: BatchNodeContext<Character>, characters: &Characters) -> BatchNodeResult<Character> {
 ///     contexts.resolve_each(|ctx| {
 ///         let id = ctx.id().internal_id();
-///         let name = characters.get(id).ok_or_else(|| Throwable::message(format!("Character not found: {id}")))?;
+///         let name = characters.get(id).ok_or_else(|| Error::message(format!("Character not found: {id}")))?;
 ///         Character::builder(ctx).id(ctx.id().clone()).name(name.clone()).build()
 ///     })
 /// }
 /// # fn main() {}
 /// ```
-pub type BatchNodeResult<T> = Result<NodeResults<T>, Throwable>;
+pub type BatchNodeResult<T> = Result<NodeResults<T>, Error>;
 /// The result for each node of a batch, by its context.
 pub type NodeResults<T> = IndexMap<NodeContext<T>, NodeResult<T>>;
 
@@ -363,16 +363,16 @@ pub trait Batch {
     /// Calls `resolve` for each context, in order, and collects the results. An `Err` fails that item only.
     fn resolve_each(
         &self,
-        resolve: impl FnMut(&Self::Context) -> Result<Self::Value, Throwable>,
-    ) -> Result<Self::Results, Throwable>;
+        resolve: impl FnMut(&Self::Context) -> Result<Self::Value, Error>,
+    ) -> Result<Self::Results, Error>;
 
     /// Like [`resolve_each`](Self::resolve_each), with one of the `values` for each context, such as its key in a
     /// database. Fails if there are not as many values as contexts.
     fn resolve_with<V>(
         &self,
         values: impl IntoIterator<Item = V>,
-        resolve: impl FnMut(&Self::Context, V) -> Result<Self::Value, Throwable>,
-    ) -> Result<Self::Results, Throwable>;
+        resolve: impl FnMut(&Self::Context, V) -> Result<Self::Value, Error>,
+    ) -> Result<Self::Results, Error>;
 }
 impl<F: ResolverField> Batch for BatchFieldContext<F> {
     type Context = FieldContext<F>;
@@ -411,11 +411,11 @@ impl<T: ResolverNode> Batch for BatchNodeContext<T> {
 fn with_values<C, V>(
     contexts: &[C],
     values: impl IntoIterator<Item = V>,
-) -> Result<impl Iterator<Item = (&C, V)>, Throwable> {
+) -> Result<impl Iterator<Item = (&C, V)>, Error> {
     let values: Vec<V> = values.into_iter().collect();
     if values.len() != contexts.len() {
         let message = format!("A batch of {} needs as many values, and there are {}", contexts.len(), values.len());
-        return Err(IllegalArgumentException(message).into());
+        return Err(InvalidArgumentError(message).into());
     }
     Ok(contexts.iter().zip(values))
 }
@@ -423,10 +423,10 @@ fn with_values<C, V>(
 /// Reads what the resolver of a [`BatchFieldContext`] requires with `object = "..."`.
 pub trait BatchObjectValues<F: HasObjectValue> {
     /// The [`object_value`](FieldContext::object_value) of each context, in the same order. Fails if one of them fails.
-    fn object_values(&self) -> impl Future<Output = Result<Vec<F::Parent>, Throwable>> + Send;
+    fn object_values(&self) -> impl Future<Output = Result<Vec<F::Parent>, Error>> + Send;
 }
 impl<F: HasObjectValue> BatchObjectValues<F> for BatchFieldContext<F> {
-    async fn object_values(&self) -> Result<Vec<F::Parent>, Throwable> {
+    async fn object_values(&self) -> Result<Vec<F::Parent>, Error> {
         let mut values = Vec::with_capacity(self.len());
         for context in self {
             values.push(context.object_value().await?);
