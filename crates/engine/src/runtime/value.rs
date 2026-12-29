@@ -22,10 +22,6 @@ pub fn cancellation(message: &str) -> Error {
 }
 
 /// A result that is ready, failed or pending.
-///
-/// The callbacks return an [`Outcome`] because they may fail. For a value that is ready the callback runs at
-/// once, and its failure is returned to the caller as `Err`. For a pending value it runs when something waits
-/// for the new value, and the failure ends up in that.
 #[derive(Clone)]
 pub enum Value<T> {
     /// Ready, with success.
@@ -48,51 +44,6 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
         outcome.map_or_else(Failed, Ready)
     }
 
-    /// The same value, but pending until something waits for it. Callbacks on it do not run before that.
-    pub fn when_asked(self) -> Self {
-        Self::pending(self.wait())
-    }
-
-    /// The same value, but ready if the work of a pending one is done.
-    fn settled(self) -> Self {
-        match &self {
-            Pending(future) => future.peek().cloned().map_or(self, Self::from_outcome),
-            _ => self,
-        }
-    }
-
-    /// Transforms a successful value. A failure stays as it is, and `block` is not called.
-    pub fn map<U: Clone + Send + Sync + 'static>(
-        self,
-        block: impl FnOnce(T) -> Outcome<U> + Send + 'static,
-    ) -> Outcome<Value<U>> {
-        self.and_then(|value| block(value).map(Ready))
-    }
-
-    /// Like `map`, for a `block` that returns a value itself. The result is pending as long as either is.
-    pub fn and_then<U: Clone + Send + Sync + 'static>(
-        self,
-        block: impl FnOnce(T) -> Outcome<Value<U>> + Send + 'static,
-    ) -> Outcome<Value<U>> {
-        match self.settled() {
-            Ready(value) => block(value),
-            Failed(failure) => Ok(Failed(failure)),
-            Pending(future) => Ok(Value::pending(async move { block(future.await?)?.wait().await })),
-        }
-    }
-
-    /// Continues with the value or the failure. Unlike `and_then`, `block` also sees a failure.
-    pub fn then<U: Clone + Send + Sync + 'static>(
-        self,
-        block: impl FnOnce(Outcome<T>) -> Outcome<Value<U>> + Send + 'static,
-    ) -> Outcome<Value<U>> {
-        match self.settled() {
-            Ready(value) => block(Ok(value)),
-            Failed(failure) => block(Err(failure)),
-            Pending(future) => Ok(Value::pending(async move { block(future.await)?.wait().await })),
-        }
-    }
-
     /// Waits for the value. Returns at once if it is ready.
     pub async fn wait(self) -> Outcome<T> {
         match self {
@@ -102,16 +53,20 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
         }
     }
 
-    /// The result of a value that is ready. Fails with an `InternalError` if it is still pending.
+    /// The result of a value that is ready, or of a pending one whose work is done. Fails with an
+    /// `InternalError` if it is still pending.
     pub fn completed(&self) -> Outcome<T> {
         self.clone().into_completed()
     }
     /// Like `completed`, for a value that is not needed any more.
     pub fn into_completed(self) -> Outcome<T> {
-        match self.settled() {
+        match self {
             Ready(value) => Ok(value),
             Failed(failure) => Err(failure),
-            Pending(_) => Err(InternalError::new("The value is still pending").into()),
+            Pending(future) => match future.peek() {
+                Some(outcome) => outcome.clone(),
+                None => Err(InternalError::new("The value is still pending").into()),
+            },
         }
     }
 
