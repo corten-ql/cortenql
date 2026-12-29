@@ -213,7 +213,7 @@ struct FieldsOfType {
 }
 impl KnownFields {
     /// The fields for this object type, collected now if they are not known. Not remembered if there already are
-    /// those of another type.
+    /// those of another type. Otherwise everybody gets the same ones, also if two requests collect them at once.
     pub fn get_or_collect(
         &self,
         object_type: &Name,
@@ -223,9 +223,9 @@ impl KnownFields {
             return Ok(known.collected.clone());
         }
         let collected = collect()?;
-        // If another request was faster, its result is the same.
-        let _ = self.0.set(FieldsOfType { object_type: object_type.clone(), collected: collected.clone() });
-        Ok(collected)
+        let known =
+            self.0.get_or_init(|| FieldsOfType { object_type: object_type.clone(), collected: collected.clone() });
+        Ok(if known.object_type == *object_type { known.collected.clone() } else { collected })
     }
 }
 
