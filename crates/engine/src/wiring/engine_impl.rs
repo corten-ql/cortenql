@@ -44,7 +44,7 @@ use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::{create_selections, create_selections_from_text};
 use crate::runtime::value::Value;
 use crate::wiring::document_cache::DocumentCache;
-use crate::wiring::document_provider::{check_introspections, parse_and_validate};
+use crate::wiring::document_validation::{check_introspections, parse_and_validate};
 use crate::wiring::engine_configuration::EngineConfiguration;
 
 /// The result of an engine operation.

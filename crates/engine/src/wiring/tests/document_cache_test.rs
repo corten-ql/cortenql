@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 use crate::api::graphql_error::GraphQLError;
 use crate::wiring::document_cache::DocumentCache;
-use crate::wiring::document_provider::PreparsedDocument;
+use crate::wiring::document_validation::CheckedDocument;
 
 #[test]
 fn valid_documents_are_prepared_once_for_each_text() {
@@ -11,8 +11,8 @@ fn valid_documents_are_prepared_once_for_each_text() {
     let prepare = |text: &str| {
         calls.fetch_add(1, SeqCst);
         match text {
-            "invalid" => PreparsedDocument { document: None, errors: [GraphQLError::new("wrong")].into() },
-            _ => PreparsedDocument { document: None, errors: [].into() },
+            "invalid" => CheckedDocument { document: None, errors: [GraphQLError::new("wrong")].into() },
+            _ => CheckedDocument { document: None, errors: [].into() },
         }
     };
     // How often the text is prepared for two requests.

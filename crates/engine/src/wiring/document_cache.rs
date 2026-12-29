@@ -2,7 +2,7 @@
 use moka::sync::Cache;
 
 use crate::runtime::cache_weight::{document_weight, text_key, Weighed};
-use crate::wiring::document_provider::PreparsedDocument;
+use crate::wiring::document_validation::CheckedDocument;
 
 /// How many bytes of documents an engine keeps by default: about 5,000 small queries.
 pub const DEFAULT_MAXIMUM_BYTES: u64 = 64 * 1024 * 1024;
@@ -12,7 +12,7 @@ pub const DEFAULT_MAXIMUM_BYTES: u64 = 64 * 1024 * 1024;
 /// Each engine has its own, since a document is only valid for the schema that it was validated against.
 pub(crate) struct DocumentCache {
     /// By the hash of the text of the operation.
-    documents: Cache<[u8; 32], Weighed<PreparsedDocument>>,
+    documents: Cache<[u8; 32], Weighed<CheckedDocument>>,
 }
 
 impl DocumentCache {
@@ -31,8 +31,8 @@ impl DocumentCache {
     pub(crate) fn get_or_prepare(
         &self,
         text: &str,
-        parse_and_validate: impl FnOnce() -> PreparsedDocument,
-    ) -> PreparsedDocument {
+        parse_and_validate: impl FnOnce() -> CheckedDocument,
+    ) -> CheckedDocument {
         let mut is_new = false;
         let document = self.documents.try_get_with(text_key(&[text]), || {
             is_new = true;

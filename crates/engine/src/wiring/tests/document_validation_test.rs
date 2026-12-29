@@ -1,10 +1,9 @@
-//! Kotlin: `IntrospectionRestrictingPreparsedDocumentProviderTest`.
 use apollo_compiler::ast::Document;
 use serde_json::json;
 
 use super::harness::*;
 use crate::api::document_parser::MAX_DEPTH;
-use crate::wiring::document_provider::check_introspections;
+use crate::wiring::document_validation::check_introspections;
 use crate::wiring::query_limits::QueryLimits;
 
 /// Whether the operation asks about the schema, and why it may not.
