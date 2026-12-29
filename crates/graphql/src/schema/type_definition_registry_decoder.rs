@@ -6,7 +6,7 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 
 use crate::schema::cortenql_schema::{
     AppliedDirective, ArgData, CortenQLSchema, DirectiveData, EnumValueData, ExtensionData, FieldData, SchemaData,
@@ -228,5 +228,5 @@ fn type_expr(mut ty: &Type) -> TypeExpr {
 }
 
 fn illegal_state(message: String) -> Throwable {
-    IllegalStateException::new(message).into()
+    Throwable::message(message)
 }

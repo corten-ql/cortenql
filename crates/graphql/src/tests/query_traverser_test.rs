@@ -1,6 +1,6 @@
 use apollo_compiler::ast::{FragmentDefinition, FragmentSpread, InlineFragment};
 use apollo_compiler::Node;
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
 
 use crate::ast_node::{parse_document, AstNode};
 use crate::parsed_selections::FragmentDefinitions;
@@ -159,6 +159,6 @@ fn can_start_at_a_field() {
 fn fails_for_documents_that_do_not_fit_the_schema() {
     assert!(try_traverse("Nope", "{ bar }").unwrap_err().is::<IllegalArgumentException>());
     for document in ["{ nope }", "{ ...Missing }", "{ bar { deeper } }", "{ ... on Nope { x } }"] {
-        assert!(try_traverse("Query", document).unwrap_err().is::<IllegalStateException>(), "{document}");
+        assert!(try_traverse("Query", document).unwrap_err().is::<MessageException>(), "{document}");
     }
 }

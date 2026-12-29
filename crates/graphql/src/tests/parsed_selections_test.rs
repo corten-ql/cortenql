@@ -1,6 +1,6 @@
 //! Upstream: `ParsedSelectionsTest`, `SelectionsParserUtilsTest` and `DeferUsageTest`.
 use apollo_compiler::ast::{Document, OperationType};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, MessageException, Throwable};
 
 use crate::ast_node::parse_document;
 use crate::defer_usage::find_defer_usages;
@@ -139,7 +139,7 @@ fn filter_to_path_fails_for_missing_and_cyclic_fragments() {
         "fragment Main on Query { ...A } fragment A on Query { a { ...A } }",
     ] {
         let error = parse(document).filter_to_path(&["a"]).unwrap_err();
-        assert!(error.is::<IllegalStateException>(), "{error}");
+        assert!(error.is::<MessageException>(), "{error}");
     }
 }
 

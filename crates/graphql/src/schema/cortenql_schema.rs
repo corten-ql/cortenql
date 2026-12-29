@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::DirectiveLocation;
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::schema::literal::Literal;
 
@@ -228,7 +228,7 @@ impl fmt::Debug for CortenQLSchema {
 impl CortenQLSchema {
     /// A schema of `data`, after checking its references.
     ///
-    /// Fails if a name refers to nothing, or to a type of the wrong kind: with an `IllegalStateException`
+    /// Fails if a name refers to nothing, or to a type of the wrong kind: with a message
     /// for an unknown type or directive, an implemented type that is not an interface or a union member
     /// that is not an object, and with an `IllegalArgumentException` for a type without extensions or a
     /// root type that is missing or not an object.
@@ -298,7 +298,7 @@ impl CortenQLSchema {
 
 /// Checks that every name in `data` refers to something of the right kind. See [`CortenQLSchema::new`].
 fn check_references(data: &SchemaData) -> Result<(), Throwable> {
-    let state = |message: String| Throwable::from(IllegalStateException::new(message));
+    let state = |message: String| Throwable::message(message);
     let argument = |message: String| Throwable::from(IllegalArgumentException::new(message));
     // `owner` is the part that refers to the type, and `file` the one that it is in.
     let kind_of = |name: &str, owner: &str, file: &Option<String>| {

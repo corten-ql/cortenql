@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, OperationType, Type};
 use apollo_compiler::parser::SourceSpan;
 use apollo_compiler::{name, Name, Node};
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 
 use crate::source_location::at;
 use crate::type_definition_registry::{TypeDefinitionRegistry, GRAPHQL_SPECIFICATION_SCALARS};
@@ -179,7 +179,7 @@ pub struct AddDefaults {
 
 /// Adds the default definitions to `registry`.
 ///
-/// Fails with an `IllegalStateException` when the registry already defines one of them and
+/// Fails when the registry already defines one of them and
 /// `allow_existing` is not set: a default directive or scalar, `Node`, the `node` or `nodes` field, or a
 /// root type. An existing `PageInfo` is accepted if it has the Relay fields. Root types are not added when
 /// the registry has a `schema` definition.
@@ -227,7 +227,7 @@ impl RegistryBuilder<'_> {
         if self.options.allow_existing {
             Ok(())
         } else {
-            Err(IllegalStateException(message()).into())
+            Err(Throwable::message(message()))
         }
     }
 
@@ -278,7 +278,7 @@ impl RegistryBuilder<'_> {
         match self.registry.get_type("PageInfo") {
             None => self.add_default_type("PageInfo"),
             Some(Definition::ObjectTypeDefinition(existing)) => validate_page_info_type(existing),
-            Some(_) => Err(IllegalStateException::new("PageInfo must be an object type").into()),
+            Some(_) => Err(Throwable::message("PageInfo must be an object type")),
         }
     }
 
@@ -371,7 +371,7 @@ impl RegistryBuilder<'_> {
 }
 
 /// Checks that `PageInfo` has the four Relay fields with their types, and no others. All problems are
-/// reported together in one `IllegalStateException`.
+/// reported together in one error.
 fn validate_page_info_type(page_info: &ObjectTypeDefinition) -> Result<(), Throwable> {
     let mut errors = Vec::new();
     let expected = [
@@ -412,7 +412,7 @@ fn validate_page_info_type(page_info: &ObjectTypeDefinition) -> Result<(), Throw
     for error in errors {
         message += &format!("\n  - {error}");
     }
-    Err(IllegalStateException(message).into())
+    Err(Throwable::message(message))
 }
 
 /// Whether any object or interface implements `Node` or has a field of that type.

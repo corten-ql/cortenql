@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use apollo_compiler::ast::{Field, FieldDefinition, FragmentDefinition, FragmentSpread, InlineFragment};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::ast_node::AstNode;
 use crate::parsed_selections::FragmentDefinitions;
@@ -69,8 +69,8 @@ pub trait QueryVisitor {
 /// Visits the selections in `root`, a document, operation, fragment definition, selection set or selection.
 /// Unless a fragment says otherwise, they are selected on `parent_type`.
 ///
-/// Fails with an `IllegalArgumentException` when `parent_type` is not in the schema, and with an
-/// `IllegalStateException` when a field is not defined on its type or a spread names a fragment that is not
+/// Fails with an `IllegalArgumentException` when `parent_type` is not in the schema, and with a
+/// message when a field is not defined on its type or a spread names a fragment that is not
 /// in `fragments`.
 pub fn traverse_query<'a>(
     schema: &'a Schema,
@@ -110,7 +110,7 @@ impl<'a> Traverser<'a, '_> {
             }
             AstNode::Field(field) => {
                 let definition = self.schema.type_field(parent_type, &field.name).map_err(|_| {
-                    IllegalStateException(format!("Unknown field '{}' for type {parent_type}", field.name))
+                    Throwable::message(format!("Unknown field '{}' for type {parent_type}", field.name))
                 })?;
                 let env = FieldEnvironment { field, field_definition: definition, parent_type, parent };
                 self.visitor.enter_field(&env)?;
@@ -125,10 +125,8 @@ impl<'a> Traverser<'a, '_> {
             }
             AstNode::FragmentSpread(spread) => {
                 let name = &spread.fragment_name;
-                let fragment = self
-                    .fragments
-                    .get(name)
-                    .ok_or_else(|| IllegalStateException(format!("Missing fragment: {name}")))?;
+                let fragment =
+                    self.fragments.get(name).ok_or_else(|| Throwable::message(format!("Missing fragment: {name}")))?;
                 self.visitor.enter_fragment_spread(spread)?;
                 self.visit(AstNode::Fragment(fragment), parent_type, parent)?;
                 self.visitor.leave_fragment_spread(spread)

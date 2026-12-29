@@ -6,7 +6,7 @@
 use apollo_compiler::ast::{Argument, Directive, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::ast_node::AstNode;
 use crate::parsed_selections::FragmentDefinitions;
@@ -33,7 +33,7 @@ pub type VariableUsages = IndexMap<Name, IndexSet<VariableUsageInfo>>;
 /// All variables used in `node` and the fragments it spreads, with their usages.
 /// Selections that are not in a fragment are taken to be on `type_name`.
 ///
-/// Fails with an `IllegalStateException` when `type_name` is not an object, interface or union type, when a
+/// Fails when `type_name` is not an object, interface or union type, when a
 /// field, argument, directive or input field is not in the schema, and with an `IllegalArgumentException`
 /// when a directive argument has a list where its type is not a list.
 pub fn collect_all_variable_usages<'a>(
@@ -45,10 +45,9 @@ pub fn collect_all_variable_usages<'a>(
     let is_composite =
         |ty: &apollo_compiler::schema::ExtendedType| ty.is_object() || ty.is_interface() || ty.is_union();
     if !schema.types.get(type_name).is_some_and(is_composite) {
-        return Err(IllegalStateException(format!(
+        return Err(Throwable::message(format!(
             "Expected parameter typeName passed to collectAllVariableUsages to be a composite type, was {type_name}"
-        ))
-        .into());
+        )));
     }
     let mut visitor = VariableUsageInfoVisitor { schema, usages: Default::default() };
     traverse_query(schema, node, type_name, fragments, &mut visitor)?;
@@ -98,7 +97,7 @@ pub fn collect_variable_definitions<'a>(
         });
         let first = types.next().expect("a variable is only recorded with a usage");
         let ty = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty));
-        let ty = ty.map_err(|failure| IllegalStateException(format!("The uses of ${name} do not fit: {failure}")))?;
+        let ty = ty.map_err(|failure| Throwable::message(format!("The uses of ${name} do not fit: {failure}")))?;
         Ok(VariableDefinition { name, ty: Node::new(ty), default_value: None, directives: Default::default() })
     };
     usages.into_iter().map(define).collect()
@@ -116,12 +115,10 @@ pub fn combine_input_types(type1: &Type, type2: &Type) -> Result<Type, Throwable
         (true, false) | (false, true) => {
             let message =
                 format!("{type1} and {type2} need two variables, because the value of one is not put into a list");
-            return Err(IllegalStateException(message).into());
+            return Err(Throwable::message(message));
         }
         (false, false) if type1.inner_named_type() == type2.inner_named_type() => type1.clone().nullable(),
-        (false, false) => {
-            return Err(IllegalStateException(format!("{type1} and {type2} are structurally incompatible")).into())
-        }
+        (false, false) => return Err(Throwable::message(format!("{type1} and {type2} are structurally incompatible"))),
     };
     Ok(if type1.is_non_null() || type2.is_non_null() { combined.non_null() } else { combined })
 }
@@ -184,7 +181,7 @@ impl VariableUsageInfoVisitor<'_> {
             let definition = schema
                 .directive_definitions
                 .get(name)
-                .ok_or_else(|| IllegalStateException(format!("Directive {name} not found")))?;
+                .ok_or_else(|| Throwable::message(format!("Directive {name} not found")))?;
             self.arguments(&directive.arguments, &definition.arguments, &format!("directive '{name}'"), true)
         })
     }
@@ -203,7 +200,7 @@ impl VariableUsageInfoVisitor<'_> {
             let definition = definitions
                 .iter()
                 .find(|definition| definition.name == *name)
-                .ok_or_else(|| IllegalStateException(format!("Argument {name} not found on {owner}")))?;
+                .ok_or_else(|| Throwable::message(format!("Argument {name} not found on {owner}")))?;
             let target =
                 Target { definition, context: format!("{owner}, argument '{name}'"), strict, in_scalar: false };
             self.value(&argument.value, &target, &definition.ty, false)
@@ -240,10 +237,9 @@ impl VariableUsageInfoVisitor<'_> {
                 let schema = self.schema;
                 let Some(input_object) = schema.get_input_object(type_name) else {
                     if target.strict {
-                        return Err(IllegalStateException(format!(
+                        return Err(Throwable::message(format!(
                             "Expected ObjectValue to have corresponding input object type, was {ty}"
-                        ))
-                        .into());
+                        )));
                     }
                     // An object for a scalar. Upstream reports the type of the whole target for what is in it.
                     let target = target.in_scalar();
@@ -253,7 +249,7 @@ impl VariableUsageInfoVisitor<'_> {
                 };
                 fields.iter().try_for_each(|(name, value)| {
                     let definition = input_object.fields.get(name).ok_or_else(|| {
-                        IllegalStateException(format!("Field '{name}' not found on input type {type_name}"))
+                        Throwable::message(format!("Field '{name}' not found on input type {type_name}"))
                     })?;
                     let context = format!("input field '{type_name}.{name}'");
                     let target = Target { definition, context, strict: target.strict, in_scalar: false };

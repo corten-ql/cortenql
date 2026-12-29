@@ -6,7 +6,7 @@ use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value, Variable
 use apollo_compiler::schema::{ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node, Schema};
 use cortenql_errors::errors_for_clients;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use serde_json::{Map, Value as JsonValue};
 
 use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage};
@@ -123,7 +123,7 @@ fn input_value(
 ///
 /// A single value for a list type becomes a list of one. A named type that is not a scalar, enum or input
 /// object in the schema gives null. Fails with a `CoercingException` when a scalar or enum literal does not
-/// fit, with an `IllegalStateException` when an input object type gets a literal that is not an object, and
+/// fit, with a message when an input object type gets a literal that is not an object, and
 /// with a [`NonNullableValueCoercedAsNullException`] when a non-null field of it or a non-null item of a list
 /// ends up null.
 pub fn literal_to_internal_value(
@@ -173,7 +173,7 @@ fn input_object(
 ) -> Result<JsonValue, Throwable> {
     let Value::Object(literal) = literal else {
         let message = format!("The literal {literal} is not an object of type '{}'", definition.name);
-        return Err(IllegalStateException(message).into());
+        return Err(Throwable::message(message));
     };
     let mut coerced = JsonMap::new();
     for field in definition.fields.values() {
@@ -337,7 +337,7 @@ fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defau
             validate_one_of(schema, ty, &value, None)?;
             Ok(value)
         }
-        _ => Err(IllegalStateException(format!("'{name}' is not an input type")).into()),
+        _ => Err(Throwable::message(format!("'{name}' is not an input type"))),
     }
 }
 

@@ -11,7 +11,7 @@ use apollo_compiler::ast::{Definition, Document, FragmentDefinition, InlineFragm
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::parser::{SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::ast_node::AstNode;
 use crate::selections_parser::{find_entry_point_fragment, ENTRY_POINT_FRAGMENT_NAME};
@@ -257,9 +257,9 @@ impl<'a> PathFilter<'a> {
                 let name = &spread.fragment_name;
                 let fragments = self.fragments;
                 let fragment =
-                    fragments.get(name).ok_or_else(|| IllegalStateException(format!("Missing fragment: {name}")))?;
+                    fragments.get(name).ok_or_else(|| Throwable::message(format!("Missing fragment: {name}")))?;
                 if self.active.contains(&name) {
-                    return Err(IllegalStateException(format!("Fragment spreads itself: {name}")).into());
+                    return Err(Throwable::message(format!("Fragment spreads itself: {name}")));
                 }
                 self.active.push(name);
                 let selections = self.selections(&fragment.selection_set, path)?;

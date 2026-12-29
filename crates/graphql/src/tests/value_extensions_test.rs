@@ -1,6 +1,6 @@
 use apollo_compiler::ast::{Definition, Document, Type, Value};
 use apollo_compiler::{name, Node};
-use cortenql_errors::throwable::IllegalStateException;
+use cortenql_errors::throwable::MessageException;
 
 use crate::ast_node::{parse_document, AstNode};
 use crate::extensions::is_parent_field;
@@ -320,7 +320,7 @@ fn combines_input_types() {
         assert_eq!(combine_input_types(&parse(b), &parse(a)).unwrap(), parse(expected), "{b} {a}");
     }
     let error = combine_input_types(&parse("[Int!]"), &Type::Named(name!("String"))).unwrap_err();
-    assert!(error.is::<IllegalStateException>());
+    assert!(error.is::<MessageException>());
 }
 
 /// The value of a variable is not put into a list, so the resolver of `list` would get a single ID.

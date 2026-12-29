@@ -1,6 +1,6 @@
 use apollo_compiler::ast::{Definition, DirectiveList, FieldDefinition, ObjectTypeDefinition, Type};
 use apollo_compiler::Node;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{MessageException, Throwable};
 
 use crate::default_schema_factory::{
     add_defaults, is_default_scalar, AddDefaults, DefaultDirective, IncludeNodeSchema, DEFAULT_SCALARS,
@@ -28,7 +28,7 @@ fn with_defaults(sdl: &str) -> TypeDefinitionRegistry {
 
 fn assert_rejected(sdl: &str, options: AddDefaults, message_parts: &[&str]) {
     let error = try_defaults(sdl, options).err().expect("should be rejected");
-    assert!(error.is::<IllegalStateException>());
+    assert!(error.is::<MessageException>());
     for part in message_parts {
         assert!(error.to_string().contains(part), "'{part}' should be in: {error}");
     }
