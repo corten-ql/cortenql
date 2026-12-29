@@ -7,7 +7,7 @@ use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
-use crate::runtime::query_plan::cached::{self, MeterRegistry};
+use crate::runtime::query_plan::cache::{self, MeterRegistry};
 use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
 use crate::wiring::document_cache;
 use crate::wiring::query_limits::QueryLimits;
@@ -56,7 +56,7 @@ impl Default for EngineConfiguration {
             }),
             meter_registry: None,
             document_cache_bytes: document_cache::DEFAULT_MAXIMUM_BYTES,
-            query_plan_cache_bytes: cached::DEFAULT_MAXIMUM_BYTES,
+            query_plan_cache_bytes: cache::DEFAULT_MAXIMUM_BYTES,
             query_limits: QueryLimits::default(),
             request_timeout: Some(Duration::from_secs(30)),
             instrumentation: Arc::new(NoInstrumentation),

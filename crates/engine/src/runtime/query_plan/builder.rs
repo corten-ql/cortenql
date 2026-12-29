@@ -1,6 +1,6 @@
 //! Builds query plans from syntax.
 //!
-//! The rest of the engine calls `CachedQueryPlanFactory` in `cached`, which keeps plans. It builds
+//! The rest of the engine calls `QueryPlanCache` in `cache`, which keeps plans. It builds
 //! them with the functions of this module.
 //!
 //! `QueryPlanBuilder` walks the selections of one document, subquery or required selection set

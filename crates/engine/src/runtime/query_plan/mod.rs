@@ -15,18 +15,18 @@
 //!   selection set;
 //! - the variables that the selections use, and the resolvers that produce their values.
 //!
-//! Data flow: `factory` turns syntax into plans, `cached` keeps the plans
+//! Data flow: `builder` turns syntax into plans, `cache` keeps the plans
 //! of documents for later requests, and `runtime::execution` walks a plan: field collection
 //! solves the constraints with the variables and the concrete type, and field resolution starts
 //! the child plans of a field before its resolver.
-pub mod cached;
-pub mod factory;
+pub mod builder;
+pub mod cache;
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use self::factory::TypeCheckerPlans;
+use self::builder::TypeCheckerPlans;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;

@@ -1,9 +1,9 @@
 //! Keeps query plans for the next request.
 //!
-//! The engines of a service get their plans from one [`CachedQueryPlanFactory`]. Plans of
+//! The engines of a service get their plans from one [`QueryPlanCache`]. Plans of
 //! documents and subqueries are cached by their text, the definition they are for and the schema,
 //! up to a maximum of memory. Plans of required selection sets are kept without a limit and are
-//! shared by all plans of the factory. [`QueryPlanFactoryStats`] counts hits, misses and
+//! shared by all plans of the cache. [`QueryPlanCacheStats`] counts hits, misses and
 //! evictions and reports them, with load times and the size of the cache, as metrics.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -19,14 +19,14 @@ use metrics::{Key, Label, Level, Metadata, Recorder};
 use moka::notification::RemovalCause;
 use moka::sync::Cache;
 
-use super::factory::{build_document_plan, build_selections_plan, DocumentKey, Parameters, RequiredPlans};
+use super::builder::{build_document_plan, build_selections_plan, DocumentKey, Parameters, RequiredPlans};
 use super::QueryPlan;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::runtime::cache_weight::{plan_weight, text_key, Weighed};
 
-/// How many bytes of plans the default `CachedQueryPlanFactory` keeps: those of about 5,000 small queries.
+/// How many bytes of plans the default `QueryPlanCache` keeps: those of about 5,000 small queries.
 pub const DEFAULT_MAXIMUM_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Where metrics go. Kotlin: `MeterRegistry`.
@@ -38,13 +38,13 @@ pub type MeterRegistry = Arc<dyn Recorder + Send + Sync>;
 ///
 /// It is for engines with the same required selection sets, since those are not part of what
 /// identifies a plan.
-pub struct CachedQueryPlanFactory {
+pub struct QueryPlanCache {
     /// The plans of documents and subqueries. The least used ones are evicted when it is full.
     cache: Cache<CacheKey, Weighed<Arc<QueryPlan>>>,
     /// Unlike the cache this has no limit, since an engine has a fixed number of these.
     required_plans: Arc<RequiredPlans>,
     /// Shared with the eviction listener of the cache.
-    stats: Arc<QueryPlanFactoryStats>,
+    stats: Arc<QueryPlanCacheStats>,
 }
 
 /// What identifies a cached plan.
@@ -69,18 +69,18 @@ impl CacheKey {
     }
 }
 
-/// A factory without metrics that keeps [`DEFAULT_MAXIMUM_BYTES`] of plans.
-impl Default for CachedQueryPlanFactory {
+/// A cache without metrics that keeps [`DEFAULT_MAXIMUM_BYTES`] of plans.
+impl Default for QueryPlanCache {
     fn default() -> Self {
         Self::new(None, DEFAULT_MAXIMUM_BYTES)
     }
 }
 
-impl CachedQueryPlanFactory {
-    /// A factory that keeps plans of documents and subqueries up to about `maximum_bytes`, and reports
+impl QueryPlanCache {
+    /// A cache that keeps plans of documents and subqueries up to about `maximum_bytes`, and reports
     /// metrics to `meter_registry` if there is one. A larger plan is not kept at all.
     pub fn new(meter_registry: Option<MeterRegistry>, maximum_bytes: u64) -> Self {
-        let stats = Arc::new(QueryPlanFactoryStats { meter_registry, ..Default::default() });
+        let stats = Arc::new(QueryPlanCacheStats { meter_registry, ..Default::default() });
         let listener_stats = stats.clone();
         let cache = Cache::builder()
             .max_capacity(maximum_bytes)
@@ -94,7 +94,7 @@ impl CachedQueryPlanFactory {
 
     /// The counts so far. Runs the pending housekeeping of the cache first, so that evictions that
     /// are due are counted.
-    pub fn stats(&self) -> &QueryPlanFactoryStats {
+    pub fn stats(&self) -> &QueryPlanCacheStats {
         self.cache.run_pending_tasks();
         &self.stats
     }
@@ -236,7 +236,7 @@ pub const CACHE_SIZE_METRIC_NAME: &str = "cortenql.query_plan.cache.size";
 
 /// Counts what happens in the cache, for callers and as metrics.
 #[derive(Default)]
-pub struct QueryPlanFactoryStats {
+pub struct QueryPlanCacheStats {
     /// Where the metrics go. Without it only the counts below are kept.
     meter_registry: Option<MeterRegistry>,
     hits: AtomicU64,
@@ -247,7 +247,7 @@ pub struct QueryPlanFactoryStats {
 /// The metadata of every metric of this module.
 static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, Some(module_path!()));
 
-impl QueryPlanFactoryStats {
+impl QueryPlanCacheStats {
     /// How many lookups found a cached plan.
     pub fn hit_count(&self) -> u64 {
         self.hits.load(Ordering::Relaxed)

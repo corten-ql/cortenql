@@ -26,12 +26,12 @@ use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
-use crate::runtime::query_plan::cached::{
-    CachedQueryPlanFactory, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
-    CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
-};
-use crate::runtime::query_plan::factory::{
+use crate::runtime::query_plan::builder::{
     build_document_plan, build_top_level_required_plan, DocumentKey, Parameters,
+};
+use crate::runtime::query_plan::cache::{
+    QueryPlanCache, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
+    CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
 };
 use crate::runtime::query_plan::{
     flatten_index, Field, FragmentSpread, InlineFragment, QueryPlan, QueryPlanIndex, Selection, SelectionSet,
@@ -130,9 +130,9 @@ impl Fixture {
         Parameters { query: query.into(), ..self.parameters.clone() }
     }
     /// Uses the query as the key of the cache.
-    fn build(&self, factory: &CachedQueryPlanFactory, query: &str) -> Arc<QueryPlan> {
+    fn build(&self, cache: &QueryPlanCache, query: &str) -> Arc<QueryPlan> {
         let attribution = Some(ExecutionAttribution::default());
-        factory.build(&self.with(query), &document(query), None, attribution).unwrap()
+        cache.build(&self.with(query), &document(query), None, attribution).unwrap()
     }
     /// A plan that is not in a cache.
     fn plan(&self, query: &str) -> Arc<QueryPlan> {
@@ -144,8 +144,8 @@ impl Fixture {
     fn describe(&self, query: &str) -> String {
         let schema = &self.parameters.schema;
         let plan = describe(&self.plan(query), schema);
-        let factory = CachedQueryPlanFactory::default();
-        assert_eq!(plan, describe(&self.build(&factory, query), schema));
+        let cache = QueryPlanCache::default();
+        assert_eq!(plan, describe(&self.build(&cache, query), schema));
         plan
     }
 }
@@ -346,7 +346,7 @@ fn invalid_documents() {
     let fixture = Fixture::new("type Query { x: Int }", MockRegistry::default());
     let build = |query: &str, key| {
         let parameters = fixture.with(query);
-        failure::<InternalError>(CachedQueryPlanFactory::default().build(&parameters, &document(query), key, None))
+        failure::<InternalError>(QueryPlanCache::default().build(&parameters, &document(query), key, None))
     };
     let operation = |name: &str| Some(DocumentKey::Operation(Some(name.into())));
     for (query, key, message) in [
@@ -361,7 +361,7 @@ fn invalid_documents() {
         assert_eq!(message, build(query, key).downcast_ref::<InternalError>().unwrap().detail());
     }
     let query = "query A { x } query B { b: x }";
-    let plan = CachedQueryPlanFactory::default().build(&fixture.with(query), &document(query), operation("B"), None);
+    let plan = QueryPlanCache::default().build(&fixture.with(query), &document(query), operation("B"), None);
     assert_eq!("Query{b}", describe(&plan.unwrap(), &fixture.parameters.schema));
 }
 
@@ -656,27 +656,27 @@ fn resolved_by() {
 #[test]
 fn cache() {
     let fixture = Fixture::new("type Query { x: Int, y: Int }", MockRegistry::default());
-    let factory = CachedQueryPlanFactory::default();
-    let plan = fixture.build(&factory, "{ x y }");
-    assert!(Arc::ptr_eq(&plan, &fixture.build(&factory, "{ x y }")));
+    let cache = QueryPlanCache::default();
+    let plan = fixture.build(&cache, "{ x y }");
+    assert!(Arc::ptr_eq(&plan, &fixture.build(&cache, "{ x y }")));
     assert!(!Arc::ptr_eq(&fixture.plan("{ x }"), &fixture.plan("{ x }")));
     let other = Fixture::new("type Query { x: Int, y: Int }", MockRegistry::default());
-    assert!(!Arc::ptr_eq(&plan, &other.build(&factory, "{ x y }")));
-    assert_eq!((3, 1), (factory.stats().request_count(), factory.stats().hit_count()));
+    assert!(!Arc::ptr_eq(&plan, &other.build(&cache, "{ x y }")));
+    assert_eq!((3, 1), (cache.stats().request_count(), cache.stats().hit_count()));
 
     // Failures are not kept.
     let parameters = fixture.with("{ x }");
-    failure::<InternalError>(factory.build(&parameters, &document("{ z }"), None, None));
-    factory.build(&parameters, &document("{ x }"), None, None).unwrap();
+    failure::<InternalError>(cache.build(&parameters, &document("{ z }"), None, None));
+    cache.build(&parameters, &document("{ x }"), None, None).unwrap();
 }
 
 #[test]
 fn the_cache_is_limited_by_memory() {
     let fixture = Fixture::new("type Query { x: Int, y: Int }", MockRegistry::default());
     let kept = |texts: &[String]| {
-        let factory = CachedQueryPlanFactory::new(None, 100_000);
-        texts.iter().for_each(|text| drop(fixture.build(&factory, text)));
-        texts.len() as u64 - factory.stats().eviction_count()
+        let cache = QueryPlanCache::new(None, 100_000);
+        texts.iter().for_each(|text| drop(fixture.build(&cache, text)));
+        texts.len() as u64 - cache.stats().eviction_count()
     };
     let queries = |fields: &str| Vec::from_iter((0..50).map(|i| format!("{{ a{i}: x {fields} }}")));
     let (small, large, too_large) =
@@ -688,10 +688,10 @@ fn the_cache_is_limited_by_memory() {
 #[test]
 fn cached_subqueries() {
     let fixture = Fixture::new("type Query { x: Int, y: Int }", MockRegistry::default());
-    let factory = CachedQueryPlanFactory::default();
+    let cache = QueryPlanCache::default();
     let build = |selections: &ParsedSelections, attribution: &ExecutionAttribution| {
         let attribution = Some(attribution.clone());
-        factory.build_from_parsed_selections(&fixture.parameters, selections, attribution).unwrap()
+        cache.build_from_parsed_selections(&fixture.parameters, selections, attribution).unwrap()
     };
     let x = parse_selections("Query", "x").unwrap();
     let default = ExecutionAttribution::default();
@@ -700,7 +700,7 @@ fn cached_subqueries() {
     let patched = build(&x, &ExecutionAttribution::from_resolver("One"));
     assert_eq!(Some(ExecutionAttribution::from_resolver("One")), patched.attribution);
     assert!(Arc::ptr_eq(&plan.selection_set, &patched.selection_set));
-    assert_eq!(1, factory.stats().miss_count());
+    assert_eq!(1, cache.stats().miss_count());
 
     // The same spread of different fragments. Upstream gives both the first plan.
     for field_name in ["x", "y"] {
@@ -715,15 +715,15 @@ fn cached_required_plans() {
     let required_x =
         MockRegistry::default().field_checker("Query.x", "z", vec![]).field_checker("Query.y", "z", vec![]);
     let fixture = Fixture::new("type Query { x: Int, y: Int, z: Int }", required_x);
-    let factory = CachedQueryPlanFactory::default();
-    let (one, two) = (fixture.build(&factory, "{ x y }"), fixture.build(&factory, "{ x z }"));
+    let cache = QueryPlanCache::default();
+    let (one, two) = (fixture.build(&cache, "{ x y }"), fixture.build(&cache, "{ x z }"));
     assert!(Arc::ptr_eq(&child(&one, "x"), &child(&two, "x")));
     // Equal selections of two fields are still two sets.
     assert!(!Arc::ptr_eq(&child(&one, "x"), &child(&one, "y")));
 
     let registry = MockRegistry::default().type_checker("X", "y { z }", vec![]);
     let fixture = Fixture::new("type Query { x: X, w: X } type X { y: X, z: Int }", registry);
-    let plan = fixture.build(&factory, "{ x { z } w { z } }");
+    let plan = fixture.build(&cache, "{ x { z } w { z } }");
     let type_plan = |set: &SelectionSet, key| field(set, key).plans_for_type_checkers("X").unwrap().remove(0);
     let x = type_plan(&plan.selection_set, "x");
     assert!(Arc::ptr_eq(&x, &type_plan(&plan.selection_set, "w")));
@@ -735,10 +735,10 @@ fn cached_required_plans() {
 fn incomplete_plans_are_not_shared() {
     let registry = MockRegistry::default().field_checker("Query.a", "b", vec![]).field_checker("Query.b", "a", vec![]);
     let fixture = Fixture::new("type Query { a: Int, b: Int }", registry);
-    let factory = CachedQueryPlanFactory::default();
+    let cache = QueryPlanCache::default();
     let schema = &fixture.parameters.schema;
-    let a = fixture.build(&factory, "{ a }");
-    let b = fixture.build(&factory, "{ b }");
+    let a = fixture.build(&cache, "{ a }");
+    let b = fixture.build(&cache, "{ b }");
     assert_eq!("Query{a<Query.a:Query{b<Query.b:Query{a<Query.a:^>}>}>}", describe(&a, schema));
     assert_eq!("Query{b<Query.b:Query{a<Query.a:Query{b<Query.b:^>}>}>}", describe(&b, schema));
 }
@@ -748,7 +748,7 @@ fn incomplete_plans_are_not_shared() {
 fn plans_are_freed() {
     let registry = || MockRegistry::default().type_checker("X", "y { z }", vec![]).field_checker("X.z", "z", vec![]);
     let sdl = "type Query { x: X } type X { y: X, z: Int }";
-    // Without a factory, because the cache of one frees its entries with a delay.
+    // Without a cache, because it frees its entries with a delay.
     let observe = || -> Vec<Weak<QueryPlan>> {
         let fixture = Fixture::new(sdl, registry());
         let key = DocumentKey::Operation(None);
@@ -772,14 +772,14 @@ fn concurrent_builds() {
     let registry = MockRegistry::default().field_checker("Query.a", "b", vec![]).field_checker("Query.b", "a", vec![]);
     let fixture = Fixture::new("type Query { a: Int, b: Int }", registry);
     for _ in 0..20 {
-        let factory = CachedQueryPlanFactory::default();
+        let cache = QueryPlanCache::default();
         let plans: Vec<_> = std::thread::scope(|scope| {
-            let build = |i: usize| fixture.build(&factory, ["{ a }", "{ b }"][i % 2]);
+            let build = |i: usize| fixture.build(&cache, ["{ a }", "{ b }"][i % 2]);
             let threads: Vec<_> = (0..8).map(|i| scope.spawn(move || build(i))).collect();
             threads.into_iter().map(|thread| thread.join().unwrap()).collect()
         });
         assert!(plans.iter().skip(2).zip(&plans).all(|(a, b)| Arc::ptr_eq(a, b)));
-        assert_eq!((2, 8), (factory.stats().miss_count(), factory.stats().request_count()));
+        assert_eq!((2, 8), (cache.stats().miss_count(), cache.stats().request_count()));
     }
 }
 
@@ -803,12 +803,12 @@ fn metrics() {
     for is_document in [true, false] {
         let recorder = DebuggingRecorder::new();
         let snapshotter = recorder.snapshotter();
-        let factory = CachedQueryPlanFactory::new(Some(Arc::new(recorder)), DEFAULT_MAXIMUM_BYTES);
+        let cache = QueryPlanCache::new(Some(Arc::new(recorder)), DEFAULT_MAXIMUM_BYTES);
         for _ in 0..2 {
             if is_document {
-                fixture.build(&factory, "{ x }");
+                fixture.build(&cache, "{ x }");
             } else {
-                factory.build_from_parsed_selections(&fixture.parameters, &selections, None).unwrap();
+                cache.build_from_parsed_selections(&fixture.parameters, &selections, None).unwrap();
             }
         }
         let recorded = recorded(&snapshotter);
@@ -829,10 +829,10 @@ fn build_from_selections() {
          type Profile { bio: String }",
     );
     let parameters = Parameters::new("", schema.clone(), Arc::new(MockRegistry::default()));
-    let factory = CachedQueryPlanFactory::default();
+    let cache = QueryPlanCache::default();
     let build = |type_name: &str, selections: &str, variables| {
         let selections = select(&schema, type_name, selections, variables);
-        factory.build_from_selections(&parameters, &selections, None, &Default::default())
+        cache.build_from_selections(&parameters, &selections, None, &Default::default())
     };
     for (type_name, selections, variables, expected) in [
         ("Query", "user { id name }", json!({}), "Query{on Query{user{id name}}}"),

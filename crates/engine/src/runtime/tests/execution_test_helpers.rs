@@ -196,7 +196,7 @@ impl Setup {
             operation_name: self.operation_name.clone(),
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
-            plan_factory: Arc::default(),
+            plan_cache: Arc::default(),
             exception_handler: self.exception_handler.clone(),
         };
         let result = tokio::time::timeout(Duration::from_secs(10), execute(operation)).await;
