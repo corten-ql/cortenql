@@ -261,6 +261,45 @@ fn variable_usages_in_json_literals() {
     assert!(collect_all_variable_usages(&document, &schema(sdl), "Query", &Default::default()).is_err());
 }
 
+#[test]
+fn variable_usages_in_nested_selections() {
+    let sdl = "
+        type Query { foo(a: Int): Foo bar(a: Int): String nodes: [Node!]! either: Either }
+        interface Node { id(a: Int): ID! }
+        type Foo implements Node { id(a: Int): ID! sub(a: Int): String foo: Foo }
+        type Baz implements Node { id(a: Int): ID! }
+        union Either = Foo | Baz
+    ";
+    let cases: &[(&str, &[&str])] = &[
+        // The arguments of a field come before what is below it, and its directives after that.
+        ("{ foo(a: $a) @skip(if: $c) { sub(a: $b) } bar(a: $d) }", &["a", "b", "c", "d"]),
+        ("{ ... on Query @skip(if: $b) { bar(a: $a) } ... { bar(a: $c) } }", &["a", "b", "c"]),
+        // A fragment is followed once, also if it contains itself. The directives of each spread count.
+        (
+            "{ foo { ...F } ...Q @skip(if: $c) ...Q @skip(if: $d) }
+             fragment F on Foo { sub(a: $a) ...F } fragment Q on Query { bar(a: $b) }",
+            &["a", "b", "c", "d"],
+        ),
+        ("{ bar(a: $a) @skip(if: true) ... @include(if: false) { bar(a: $b) } }", &["a", "b"]),
+        // The type of a fragment, an interface and a union.
+        (
+            "{ nodes { id(a: $a) ... on Foo { sub(a: $b) } } either { __typename ... on Baz { id(a: $c) } } }",
+            &["a", "b", "c"],
+        ),
+        ("{ __schema { types { fields(includeDeprecated: $a) { name } } } }", &["a"]),
+    ];
+    for (document, expected) in cases {
+        let names: Vec<_> = usages(sdl, "Query", document).iter().map(|usage| usage[..1].to_owned()).collect();
+        assert_eq!(names, *expected, "{document}");
+    }
+
+    let schema = schema(sdl);
+    for document in ["{ nope }", "{ ...Missing }", "{ bar { deeper } }", "{ ... on Nope { x } }"] {
+        let document = parse_document(document).unwrap();
+        assert!(collect_all_variable_usages(&document, &schema, "Query", &Default::default()).is_err(), "{document}");
+    }
+}
+
 fn in_document<T>(text: &str, f: impl FnOnce(&Document, &FragmentDefinitions) -> T) -> T {
     let document = parse_document(text).unwrap();
     let fragments = FragmentDefinitions::of_document(&document);

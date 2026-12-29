@@ -3,7 +3,7 @@
 //! [`ParsedSelections`] is what a selections string becomes once `selections_parser` has normalized it to a
 //! document of fragments: the selections of the entry fragment, the type they are on, and every fragment they
 //! may spread. Required selections of resolvers are kept in this form. [`FragmentDefinitions`] is the lookup
-//! table of fragments that the walks in `defer_usage`, `value_extensions` and `query_traverser` follow.
+//! table of fragments that the walks in `defer_usage`, `value_extensions` and `variable_usage_info_visitor` follow.
 use std::fmt;
 use std::sync::Arc;
 
