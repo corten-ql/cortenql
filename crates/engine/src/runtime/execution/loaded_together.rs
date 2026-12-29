@@ -19,7 +19,7 @@ type Object = Arc<dyn EngineObjectData>;
 /// One for each object, in their order.
 type Values = Arc<[Outcome<EngineValue>]>;
 
-/// All that is loaded for one list.
+/// All that is loaded below one list.
 #[derive(Default)]
 pub struct LoadedTogether {
     loads: Mutex<Vec<Arc<Load>>>,

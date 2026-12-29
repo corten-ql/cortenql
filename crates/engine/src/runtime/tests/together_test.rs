@@ -200,10 +200,13 @@ async fn failures_are_reported_and_no_resolver_is_called_again() {
 #[tokio::test]
 async fn access_checks_are_not_skipped() {
     let denied = || TestChecker::denying("not for you");
-    let checks: [(&str, &str, fn(Setup, TestChecker) -> Setup); 5] = [
+    let checks: [(&str, &str, fn(Setup, TestChecker) -> Setup); 6] = [
         ("{ posts { id } }", "/posts[0]: ", |setup, check| setup.type_checker("Post", check)),
         ("{ posts { id title } }", "/posts[0]/title: ", |setup, check| setup.field_checker("Post.title", check)),
         ("{ posts { likes } }", "/posts[0]/likes: ", |setup, check| setup.field_checker("Post.likes", check)),
+        ("{ posts { tags { uses } } }", "/posts[0]/tags[0]/uses: ", |setup, check| {
+            setup.field_checker("Tag.uses", check)
+        }),
         ("{ posts { tags { text } } }", "/posts[0]/tags[0]: ", |setup, check| setup.type_checker("Tag", check)),
         ("{ posts { tags { text } } }", "/posts[0]/tags[0]/text: ", |setup, check| {
             setup.field_checker("Tag.text", check)
