@@ -1,7 +1,7 @@
 //! Decides what clients see of a schema: which members each type keeps, and which types go.
 //!
 //! [`members_for_everybody`] and [`members_in_scopes`] pick the members, and [`VisibleSchema::new`] removes the types
-//! that have nothing useful left. `scoped_schema_builder` calls them, and `transformations_visitor` applies the result
+//! that have nothing useful left. `scoped_schema_builder` calls them, and `definition_filter` applies the result
 //! to the definitions.
 use std::collections::{BTreeSet, HashMap, HashSet};
 

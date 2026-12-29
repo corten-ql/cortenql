@@ -1,18 +1,18 @@
 //! Derives the schema a caller may see from the full one.
 //!
 //! [`ScopedSchemaBuilder`] is the entry point for `@scope`: given a [`SchemaView`] it decides with
-//! `scope_filter` what clients see, applies that with `transformations_visitor`, and returns the filtered schema.
+//! `scope_filter` what clients see, applies that with `definition_filter`, and returns the filtered schema.
 use std::collections::BTreeSet;
 
 use apollo_compiler::ast::InputValueDefinition;
 use apollo_compiler::Node;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 
+use crate::definition_filter::transform_registry;
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::{is_inaccessible_child, ScopeDirectiveParser};
 use crate::scope_filter::{check_types_of_directives, members_for_everybody, members_in_scopes, VisibleSchema};
-use crate::transformations_visitor::transform_registry;
 
 /// A non-empty set of scope IDs without the `*` wildcard.
 #[derive(Debug, Clone, PartialEq, Eq)]

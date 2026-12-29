@@ -12,7 +12,7 @@
 //! - [`graphql_schema::GraphQLSchema`] is the assembled and validated schema. Build one with
 //!   [`graphql_schema::GraphQLSchema::make_unexecutable_schema`] or [`graphql_schema::GraphQLSchema::parse`].
 //! - [`scoped_schema_builder::ScopedSchemaBuilder`] derives the schema that the clients of a set of scopes
-//!   see, using [`scope_directive_parser`], `scope_filter` and `transformations_visitor`.
+//!   see, using [`scope_directive_parser`], `scope_filter` and `definition_filter`.
 //! - [`type_relations::GraphQLTypeRelations`] precomputes which types can be spread in which.
 //! - [`schema`] is a second, read-only model of a schema that remembers the file of every part. It merges
 //!   the SDL of all modules and runs CortenQL's own schema rules when the engine builds the schema of a service.
@@ -37,6 +37,7 @@
 pub mod ast_node;
 pub mod default_schema_factory;
 pub mod defer_usage;
+pub(crate) mod definition_filter;
 pub mod extensions;
 pub mod graphql_schema;
 pub mod ids;
@@ -53,7 +54,6 @@ pub mod scoped_schema_builder;
 pub mod selections_parser;
 pub mod source_location;
 pub mod temporal;
-pub(crate) mod transformations_visitor;
 pub mod type_definition_registry;
 pub mod type_relations;
 pub mod validation;

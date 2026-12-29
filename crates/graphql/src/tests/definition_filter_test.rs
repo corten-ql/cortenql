@@ -1,11 +1,11 @@
 use apollo_compiler::ast::Definition;
 use apollo_compiler::Name;
 
+use crate::definition_filter::transform_schema;
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::scope_directive_parser::members;
 use crate::scope_filter::{all_members, VisibleSchema};
 use crate::tests::{interfaces, member_names, names, schema};
-use crate::transformations_visitor::transform_schema;
 
 /// Replaces the members of each type with whatever the function returns.
 fn transform(schema: &GraphQLSchema, f: impl Fn(&Name, Vec<SchemaChild>) -> Vec<SchemaChild>) -> GraphQLSchema {
