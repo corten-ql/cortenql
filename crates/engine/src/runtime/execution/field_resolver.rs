@@ -64,8 +64,8 @@ pub enum ExecutionMode {
     Serial,
 }
 
-/// The result of a field, ready or pending.
-type FieldResult = Value<Arc<FieldResolutionResult>>;
+/// The result of a field.
+type FieldResult = Arc<FieldResolutionResult>;
 
 /// Work that somebody waits for. It is done when the last clone is dropped, so what goes on in the background has one.
 #[derive(Clone)]
@@ -437,7 +437,7 @@ fn fetched_result(
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = to_fetched(parameters, field, fetched).and_then(|fetched| {
         let builder = ResultBuilder::new(parameters);
-        builder.build(&field_type, fetched, false)?.into_completed()
+        builder.build(&field_type, fetched, false)
     });
     slot(parameters, field, result)
 }
@@ -778,7 +778,7 @@ fn fetch_parent_field(
         Some(ancestor) => EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor })),
     };
     let builder = ResultBuilder::new(parameters);
-    let result = builder.build(&field_type, to_fetched_value(value), false).and_then(Value::into_completed);
+    let result = builder.build(&field_type, to_fetched_value(value), false);
     cell.set(RAW_VALUE_SLOT, slot(parameters, field, result));
     cell.set(ACCESS_CHECK_SLOT, check);
     Ok(())
@@ -860,7 +860,7 @@ impl ResultBuilder {
             }
         }
         let engine_result = self.engine_result(ty, &fetched, is_item)?;
-        Ok(Value::Ready(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched))))
+        Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched)))
     }
 
     /// Chooses the kind of result by the type and the value: null, a leaf, a list of cells or an object.
@@ -975,22 +975,19 @@ impl ResultBuilder {
     /// The access check only starts when the item is known.
     fn item(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<FieldCell> {
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = self.item_result(item_type, item, index)?.unwrap_or_else(|failure| {
-            self.parameters.request.note_failure();
-            Value::Failed(failure)
-        });
-        let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
-
-        let parameters = self.parameters.clone();
-        let check_item = move |result: Outcome<Arc<FieldResolutionResult>>| match result {
-            Ok(result) => check_list_item(&parameters, &result, index),
-            Err(_) => Ok(Value::Ready(SlotValue::Null)),
+        let result = match self.item_result(item_type, item, index)? {
+            Ok(result) => result,
+            Err(failure) => {
+                self.parameters.request.note_failure();
+                return Ok(FieldCell::from([Value::Failed(failure), Value::Ready(SlotValue::Null)]));
+            }
         };
+        let raw = Value::Ready(SlotValue::Raw(result.clone()));
+        let parameters = self.parameters.clone();
         // One that is for another check starts when somebody asks for it, see `start_field_check`.
-        let is_for_check = self.parameters.plan.query_plan.is_for_checker;
-        let check = match is_for_check {
-            true => result.when_asked().then(check_item)?,
-            false => self.parameters.scope().drive(result.then(check_item)?),
+        let check = match self.parameters.plan.query_plan.is_for_checker {
+            true => Value::pending(async move { check_list_item(&parameters, &result, index)?.wait().await }),
+            false => self.parameters.scope().drive(check_list_item(&parameters, &result, index)?),
         };
         Ok(FieldCell::from([raw, check]))
     }
