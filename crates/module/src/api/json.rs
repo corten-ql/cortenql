@@ -397,8 +397,13 @@ struct Keys<'a> {
 }
 struct Selected {
     selections: Arc<dyn EngineSelectionSet>,
-    /// The name of the field for each key, and whether something is selected below it.
-    fields: IndexMap<String, (String, bool)>,
+    /// The field for each key.
+    fields: IndexMap<String, SelectedField>,
+}
+struct SelectedField {
+    name: String,
+    /// Whether something is selected below it.
+    has_selections: bool,
 }
 /// The field that a key stands for.
 struct Field {
@@ -433,10 +438,12 @@ impl<'a> Keys<'a> {
                     selection.field_name
                 )));
             }
-            fields.entry(selection.selection_name).or_insert((selection.field_name, false));
+            fields
+                .entry(selection.selection_name)
+                .or_insert(SelectedField { name: selection.field_name, has_selections: false });
         }
         for selection in selections.traversable_selections() {
-            fields.entry(selection.selection_name).and_modify(|(_, has_selections)| *has_selections = true);
+            fields.entry(selection.selection_name).and_modify(|field| field.has_selections = true);
         }
         Ok(Self { context, object, selected: Some(Selected { selections, fields }) })
     }
@@ -461,7 +468,7 @@ impl<'a> Keys<'a> {
 
     /// The field that is selected with this alias, with its arguments and what is selected below it.
     fn selected_field(&self, selected: &Selected, alias: &str) -> Result<Option<Field>, Error> {
-        let Some((name, has_selections)) = selected.fields.get(alias) else { return Ok(None) };
+        let Some(SelectedField { name, has_selections }) = selected.fields.get(alias) else { return Ok(None) };
         let Some(ty) = self.type_of_field(name) else { return Ok(None) };
         let type_name = &self.object.name;
         let selections = &selected.selections;

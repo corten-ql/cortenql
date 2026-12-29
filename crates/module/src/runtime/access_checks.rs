@@ -43,8 +43,15 @@ type Check = Arc<dyn Fn(&Context) -> Result<(), Error> + Send + Sync>;
 /// the engine.
 #[derive(Clone, Default)]
 pub struct AccessChecks {
-    /// The names of the type and the field, with a check. In the order in which they were added.
-    fields: Vec<(&'static str, &'static str, Check)>,
+    /// In the order in which they were added.
+    fields: Vec<GuardedField>,
+}
+/// A field with one of its checks.
+#[derive(Clone)]
+struct GuardedField {
+    type_name: &'static str,
+    field_name: &'static str,
+    check: Check,
 }
 impl AccessChecks {
     /// Without checks, everything is allowed.
@@ -58,7 +65,7 @@ impl AccessChecks {
         _field: F,
         check: impl Fn(&Context) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self {
-        self.fields.push((F::Parent::NAME, F::NAME, Arc::new(check)));
+        self.fields.push(GuardedField { type_name: F::Parent::NAME, field_name: F::NAME, check: Arc::new(check) });
         self
     }
 }
@@ -75,9 +82,9 @@ impl CheckerExecutorFactory for AccessChecks {
             name == type_name || object.implements_interfaces.iter().any(|interface| interface.name == name)
         };
         let mut checks = Vec::new();
-        for (guarded_type, guarded_field, check) in &self.fields {
-            if *guarded_field == field_name && is_type_or_its_interface(guarded_type) {
-                checks.push(check.clone());
+        for guarded in &self.fields {
+            if guarded.field_name == field_name && is_type_or_its_interface(guarded.type_name) {
+                checks.push(guarded.check.clone());
             }
         }
         if checks.is_empty() {
