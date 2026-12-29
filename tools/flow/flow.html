@@ -10,7 +10,7 @@
 body { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 16px 20px; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
 h2, p, pre { margin: 0; }
 h2 { overflow-wrap: anywhere; font-size: 24px; line-height: 1.2; }
-pre, .code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+code, pre, .code, .data { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 a { color: var(--rust); }
 button, select { min-height: 40px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font: inherit; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
@@ -43,7 +43,8 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
 .side p { color: var(--soft); font-size: 15px; }
 .three > div { max-height: 92px; overflow: visible clip; }
 
-/* The code. */
+/* The code and the data. */
+.lower { display: grid; grid-template-columns: 5fr 3fr; gap: 16px; }
 .panel { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--card); }
 .panel header { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between; padding: 6px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .panel header a { overflow-wrap: anywhere; font-size: 14px; font-weight: 400; }
@@ -54,15 +55,24 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
 .code .own { background: #fff; }
 .code .now { border-color: var(--rust); background: var(--mark); color: var(--ink); }
 .code .new i { background: var(--new); }
-.code b { color: var(--rust); font-weight: 400; }
-.code em { color: var(--text); font-style: normal; }
+.code b, .data b { color: var(--rust); font-weight: 400; }
+.code em, .data em { color: var(--text); font-style: normal; }
 .code s { color: var(--soft); text-decoration: none; }
+.data { flex: 1; padding: 8px 16px; overflow: auto; font-size: 14px; line-height: 1.6; }
+.data > div { margin-bottom: 6px; padding: 2px 6px; border-radius: 6px; }
+.data .changed { background: #fbeec4; }
+.data .more { margin: 12px 0 6px; color: var(--soft); font: 14px system-ui, sans-serif; }
+.data summary { cursor: pointer; overflow-wrap: anywhere; }
+.data summary::marker { color: var(--rust); }
+.data .leaf { padding-left: 17px; overflow-wrap: anywhere; }
+.data details > div { margin-left: 5px; padding-left: 12px; border-left: 1px solid var(--line); }
+.data strong { font-weight: 600; }
 #flight { position: fixed; z-index: 2; width: 16px; height: 16px; border-radius: 50%; background: var(--rust); opacity: 0; pointer-events: none; }
 [hidden] { display: none !important; }
 
-@media (min-width: 1000px) and (min-height: 700px) { body { height: 100vh; } .panel { flex: 1; } }
+@media (min-width: 1000px) and (min-height: 700px) { body { height: 100vh; } .lower { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); } }
 @media (max-width: 999px) {
-  .top, .three { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .top, .three, .lower { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .boxes { display: flex; gap: 20px; padding-bottom: 6px; overflow-x: auto; }
   .box { flex: 0 0 150px; }
   .three > div + div::before { content: none; }
@@ -70,7 +80,8 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
   .sent pre { height: auto; max-height: 220px; }
   #where { margin-left: 0; }
   .three > div { max-height: none; }
-  .code { max-height: 60vh; font-size: 14px; }
+  .code, .data { max-height: 60vh; }
+  .code { font-size: 14px; }
 }
 </style>
 <div class="top">
@@ -100,7 +111,10 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
     </div>
   </div>
 </div>
-<section class="panel"><header><span id="type"></span><a id="place" target="_blank" rel="noopener"></a></header><div class="code" id="code" tabindex="0" aria-label="Code"></div></section>
+<div class="lower" id="lower">
+  <section class="panel"><header><span id="type"></span><a id="place" target="_blank" rel="noopener"></a></header><div class="code" id="code" tabindex="0" aria-label="Code"></div></section>
+  <section class="panel"><header>The data here</header><div class="data" id="values" tabindex="0" aria-label="The data here"></div></section>
+</div>
 <div id="flight"></div>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>
@@ -138,7 +152,7 @@ function choose() {
 
 function show() {
   const isEnd = at === steps.length - 1 && line === steps[at][1].length - 1;
-  $("query").textContent = isEnd && request.answer.length ? request.answer.map(part => JSON.stringify(part, null, 2)).join("\n\n") : formatted(request.query) || "The app starts.";
+  $("query").textContent = formatted(request.query) || "The app starts.";
   $("back").disabled = !at && !line;
   $("previous").disabled = !at;
   for (const id of ["line", "step", "play"]) $(id).disabled = isEnd;
@@ -161,6 +175,8 @@ function show() {
   side($("from"), "Before", steps.slice(0, at).findLast(other)?.[0], "The request starts here.");
   side($("to"), "Then", steps.slice(at + 1).find(other)?.[0], "This is the end.");
   showCode(code, lines, number);
+  showData(code.text[lines[line] - code.start]);
+  if (isEnd && request.answer.length) $("values").prepend(element("div", "more", "The answer"), element("pre", "", request.answer.map(part => JSON.stringify(part, null, 2)).join("\n\n")));
 }
 
 /** Writes a query with one field on each line. */
@@ -211,6 +227,70 @@ function showCode(code, lines, number) {
   }));
   const now = $("code").querySelector(".now");
   $("code").scrollTop = now.offsetTop - $("code").offsetTop - $("code").clientHeight / 3;
+}
+
+/** Splits `a: 1, b: [2, 3]` at the commas that are not inside of brackets or texts. */
+function split(text) {
+  const parts = [""];
+  let depth = 0;
+  for (const [part] of text.matchAll(/"(?:[^"\\]|\\.)*"|[^"]|"/g)) {
+    if ("([{".includes(part)) depth++;
+    if (")]}".includes(part)) depth--;
+    if (part === "," && !depth) parts.push(""); else parts[parts.length - 1] += part;
+  }
+  return parts.map(part => part.trim()).filter(part => part && part !== "..");
+}
+
+/** Shows a value: on one line if it is short, else as a list that can be opened. */
+function tree(name, value, isOpen, outer) {
+  const head = place => { if (name) place.append(element("strong", "", name), " "); return place; };
+  // `Some(x)`, `Arguments(x)` and the like only hold another value.
+  const around = value.match(/^(\w+)\((.*)\)$/s);
+  if (value.length > 60 && around && split(around[2]).length === 1) return tree(name, around[2], isOpen, outer ?? (["Some", "Ok"].includes(around[1]) ? undefined : around[1]));
+  const [, type, open, inside] = value.match(/^([^"([{]*)([([{])(.*)[)\]}]$/s) ?? [];
+  if (value.length <= 60 || open === undefined) {
+    const leaf = head(element("div", "leaf"));
+    colour(leaf, value);
+    return leaf;
+  }
+  const parts = split(inside), kind = outer ?? type.trim(), box = element("details"), title = head(element("summary"));
+  title.append(element("b", "", kind || (open === "[" ? "list" : "map")), element("span", "soft", kind ? "" : ` of ${parts.length}${inside.includes("…") && parts.at(-1) === "…" ? " or more" : ""}`));
+  box.append(title);
+  // The parts are made when they are opened first.
+  const fill = () => {
+    if (box.children.length > 1) return;
+    const list = element("div");
+    for (const part of parts) {
+      const field = part.match(/^("(?:[^"\\]|\\.)*"|[\w#]+): (.*)$/s);
+      list.append(field ? tree(field[1], field[2]) : tree("", part));
+    }
+    box.append(list);
+  };
+  box.ontoggle = fill;
+  if (isOpen) { fill(); box.open = true; }
+  return box;
+}
+
+/** Returns the variables that a line sees, by their names. */
+function dataAt(step, line) {
+  const numbers = data.sets[steps[step][2][line]], found = new Map();
+  for (let index = 0; index < numbers.length; index += 2) found.set(data.texts[numbers[index]], data.texts[numbers[index + 1]]);
+  return found;
+}
+
+/** Shows what the variables hold before the line runs: first those of the line, then the others. */
+function showData(text) {
+  const seen = dataAt(at, line), before = line ? dataAt(at, line - 1) : new Map();
+  const words = new Set(text.match(/\w+/g)), used = [], others = [];
+  for (const [name, value] of seen) {
+    const row = element("div", line && before.get(name) !== value ? "changed" : "");
+    row.append(tree(name, value, words.has(name)));
+    (words.has(name) ? used : others).push(row);
+  }
+  if (!used.length) used.push(element("div", "more", "This line uses no variable that can be read."));
+  if (others.length) others.unshift(element("div", "more", "Not used by this line"));
+  $("values").replaceChildren(...used, ...others);
+  $("values").scrollTop = 0;
 }
 
 /** Moves a dot from the box of the last step to that of this one. */
