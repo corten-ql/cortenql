@@ -39,10 +39,17 @@ use crate::runtime::value::Outcome;
 /// a query of a kilobyte could stand for billions.
 pub(crate) const MAX_TOLD_FIELDS: usize = 50_000;
 
-/// The name of a field, and its alias if that is another one. Each alias has a result of its own.
-type FieldKey = (Name, Option<Name>);
-fn key(name: &Name, alias: Option<&Name>) -> FieldKey {
-    (name.clone(), alias.filter(|alias| *alias != name).cloned())
+/// Which field of an object is meant. Each alias has a result of its own.
+#[derive(PartialEq, Eq, Hash)]
+struct FieldKey {
+    name: Name,
+    /// `None` if it is the same as the name.
+    alias: Option<Name>,
+}
+impl FieldKey {
+    fn new(name: &Name, alias: Option<&Name>) -> Self {
+        Self { name: name.clone(), alias: alias.filter(|alias| *alias != name).cloned() }
+    }
 }
 
 /// The objects of an operation, or of a query that a resolver runs, with the fields that are read from them.
@@ -87,8 +94,11 @@ struct Occurrence {
     is_through_parent: bool,
 }
 
-/// The coerced arguments of a field on each object type of an interface, whose defaults can differ.
-type ArgumentsByType = Vec<(Name, JsonMap)>;
+/// The coerced arguments of a field on one object type of an interface. The defaults of each type can differ.
+struct ArgumentsOnType {
+    object_type: Name,
+    arguments: JsonMap,
+}
 
 /// Selections that still have to be looked at.
 #[derive(Clone)]
@@ -113,9 +123,8 @@ impl NeededFields {
     ///
     /// They are worked out when the first field of an operation asks for them. `None` if no plan has the object,
     /// which should not happen.
-    fn at(field: &ExecutionParameters) -> Outcome<Option<(Arc<Self>, usize)>> {
-        let mut path = Vec::new();
-        let Some((root, is_below_query)) = path_to_root(field, &mut path) else { return Ok(None) };
+    fn at(field: &ExecutionParameters) -> Outcome<Option<PlaceInNeeded>> {
+        let Some(PathToRoot { root, is_below_query, path }) = path_to_root(field) else { return Ok(None) };
         let known = &root.plan.needed_fields;
         let needed = match known.get() {
             Some(needed) => needed.clone(),
@@ -131,7 +140,7 @@ impl NeededFields {
             let Some(below) = below else { return Ok(None) };
             object = below;
         }
-        Ok(Some((needed, object)))
+        Ok(Some(PlaceInNeeded { needed, object }))
     }
 
     /// Whether everything that is needed of the object is selected in this plan, where the object is.
@@ -159,6 +168,13 @@ impl NeededFields {
     }
 }
 
+/// An object of the needed fields.
+struct PlaceInNeeded {
+    needed: Arc<NeededFields>,
+    /// Its position in `NeededFields::objects`.
+    object: usize,
+}
+
 /// What the resolver of a field is told: everything that is needed of the object that the field leads to.
 pub struct Told {
     needed: Arc<NeededFields>,
@@ -167,9 +183,9 @@ pub struct Told {
 impl Told {
     /// For the field with these parameters.
     pub fn new(field: &ExecutionParameters) -> Outcome<Option<Self>> {
-        let Some((needed, object)) = NeededFields::at(field)? else { return Ok(None) };
+        let Some(PlaceInNeeded { needed, object }) = NeededFields::at(field)? else { return Ok(None) };
         let collected = field.field()?;
-        let field = needed.objects[object].fields.get(&key(collected.field_name(), collected.alias()));
+        let field = needed.objects[object].fields.get(&FieldKey::new(collected.field_name(), collected.alias()));
         let object = field.and_then(|field| field.object);
         Ok(object.map(|object| Self { needed, object }))
     }
@@ -203,7 +219,7 @@ impl Told {
         let schema = field.schema().schema();
         let mut selections = Vec::new();
         let mut names = ResponseNames::default();
-        for ((name, _), needed) in &self.needed.objects[object].fields {
+        for (FieldKey { name, .. }, needed) in &self.needed.objects[object].fields {
             #[cfg(test)]
             if field.request.probe.forgotten.contains(name.as_str()) {
                 continue;
@@ -261,7 +277,7 @@ fn syntax_by_type(parameters: &ExecutionParameters, needed: &NeededField) -> Ind
         } else if Arc::ptr_eq(&occurrence.plan, &parameters.plan.query_plan) {
             // The variables of the plan that runs now have values already.
             let variables = &parameters.plan.coerced_variables;
-            with_values(parameters, on, &occurrence.syntax, variables).map(|(syntax, _)| syntax)
+            with_values(parameters, on, &occurrence.syntax, variables).map(|field| field.syntax)
         } else {
             None
         };
@@ -281,19 +297,25 @@ fn in_fragment_on(on: &Name, field: Node<ast::Field>) -> ast::Selection {
     }))
 }
 
+/// A field that is selected on a type.
+struct FieldOnType {
+    on: Name,
+    field: Node<ast::Field>,
+}
+
 /// The response names in the selections on one object, with the fields that have them.
 ///
 /// The client chooses its aliases without knowing what resolvers and access checks require. If it calls the email
 /// `name`, and a resolver requires the name, a resolver that is told both could only give a value for one of them.
 /// The same holds for one field with two sets of arguments, one on an interface and one on a type that implements it.
 #[derive(Default)]
-struct ResponseNames(HashMap<Name, Vec<(Name, Node<ast::Field>)>>);
+struct ResponseNames(HashMap<Name, Vec<FieldOnType>>);
 impl ResponseNames {
     /// Adds a field that is selected on this type. Gives a new alias for it if another field has its name already, or
     /// the same one with other arguments.
     fn alias_for(&mut self, schema: &Schema, on: &Name, field: &Node<ast::Field>) -> Option<Name> {
-        let is_free = |others: &Vec<(Name, Node<ast::Field>)>| {
-            others.iter().all(|(other_on, other)| {
+        let is_free = |others: &Vec<FieldOnType>| {
+            others.iter().all(|FieldOnType { on: other_on, field: other }| {
                 // An object only has the fields of its own type.
                 let is_apart = other_on != on && [on, other_on].iter().all(|it| schema.get_object(it).is_some());
                 (other.name == field.name && other.arguments == field.arguments) || is_apart
@@ -307,22 +329,29 @@ impl ResponseNames {
             }
             alias = Some(Name::new_unchecked(&format!("{name}_{number}")));
         }
-        self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default().push((on.clone(), field.clone()));
+        let fields = self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default();
+        fields.push(FieldOnType { on: on.clone(), field: field.clone() });
         alias
     }
 }
 
-/// The root of the operation, or of the query of a resolver, that the current field is in. `path` gets the fields
-/// from the current object up to the root, or up to the query type. The result says whether it was the query type.
-fn path_to_root<'a>(
-    field: &'a ExecutionParameters,
-    path: &mut Vec<FieldKey>,
-) -> Option<(&'a ExecutionParameters, bool)> {
+/// The way from an object up to the root of the operation, or of the query of a resolver, that it is in.
+struct PathToRoot<'a> {
+    root: &'a ExecutionParameters,
+    /// Whether the path ends at the query type, and not at the root.
+    is_below_query: bool,
+    /// The fields from the object up.
+    path: Vec<FieldKey>,
+}
+
+/// The way from the object of the current field up to the root. `None` if a place on it has no field.
+fn path_to_root(field: &ExecutionParameters) -> Option<PathToRoot<'_>> {
     let mut place = field;
+    let mut path = Vec::new();
     let mut is_below_query = false;
     loop {
         let from = match &place.origin {
-            ExecutionOrigin::Root => return Some((place, is_below_query)),
+            ExecutionOrigin::Root => return Some(PathToRoot { root: place, is_below_query, path }),
             ExecutionOrigin::Field(object) => {
                 place = object;
                 continue;
@@ -331,7 +360,7 @@ fn path_to_root<'a>(
             ExecutionOrigin::ChildQueryPlan(from, target) => {
                 use ChildQueryPlanTarget::*;
                 if matches!(target, IsolatedRootResults { .. } | ExplicitObjectResult(_)) {
-                    return Some((place, is_below_query));
+                    return Some(PathToRoot { root: place, is_below_query, path });
                 }
                 let is_on_query = place.is_query_type(place.plan.query_plan.parent_type());
                 is_below_query |= is_on_query && !matches!(target, CurrentObjectResult);
@@ -344,10 +373,17 @@ fn path_to_root<'a>(
         };
         if !is_below_query {
             let field = from.field.as_ref()?;
-            path.push(key(field.field_name(), field.alias()));
+            path.push(FieldKey::new(field.field_name(), field.alias()));
         }
         place = from;
     }
+}
+
+/// A field with values in place of its variables.
+struct FieldWithValues {
+    syntax: Node<ast::Field>,
+    /// The coerced arguments.
+    arguments: JsonMap,
 }
 
 /// The field with these variables in its arguments and directives, and its coerced arguments. `None` if an argument
@@ -357,12 +393,26 @@ fn with_values(
     on: &Name,
     field: &Node<ast::Field>,
     variables: &Arc<JsonMap>,
-) -> Option<(Node<ast::Field>, JsonMap)> {
+) -> Option<FieldWithValues> {
     let schema = parameters.schema();
     let argument_definitions = schema.schema().type_field(on, &field.name).ok()?.arguments.clone();
     let arguments = argument_values(schema.schema(), &argument_definitions, &field.arguments, variables).ok()?;
     let inliner = VariableInliner { schema: schema.clone(), variables: variables.clone(), argument_definitions };
-    Some((inliner.field(field).ok()?, arguments))
+    Some(FieldWithValues { syntax: inliner.field(field).ok()?, arguments })
+}
+
+/// Selections that were added to an object, by their addresses.
+#[derive(PartialEq, Eq, Hash)]
+struct SeenKey {
+    object: usize,
+    set: usize,
+    /// 0 if the variables are not known.
+    variables: usize,
+}
+/// What the addresses in a [`SeenKey`] belong to. As long as it is kept, nothing else can get them.
+struct Seen {
+    _set: Arc<SelectionSet>,
+    _variables: Option<Arc<JsonMap>>,
 }
 
 /// Goes through the plan of an operation and those that it leads to.
@@ -376,9 +426,8 @@ struct Builder<'a> {
     added: HashSet<RequiredSelectionSetId>,
     /// In order, so that the operation comes first on each object.
     todo: VecDeque<Todo>,
-    /// The selection sets that were added to an object, by the object and the addresses of the set and its variables.
-    /// Keeping them also keeps the addresses from being used again.
-    seen: HashMap<(usize, usize, usize), (Arc<SelectionSet>, Option<Arc<JsonMap>>)>,
+    /// The selection sets that were added to an object.
+    seen: HashMap<SeenKey, Seen>,
     /// For all plans without variables.
     no_variables: Arc<JsonMap>,
     /// Whether the root is that of a reference to a root field. Other references to the field share the objects, see
@@ -450,8 +499,9 @@ impl<'a> Builder<'a> {
         let address = todo.variables.as_ref().map_or(0, |variables| Arc::as_ptr(variables) as usize);
         let mut sets = vec![todo.set.clone()];
         while let Some(set) = sets.pop() {
-            let place = (todo.object, Arc::as_ptr(&set) as usize, address);
-            if self.seen.insert(place, (set.clone(), todo.variables.clone())).is_some() {
+            let key = SeenKey { object: todo.object, set: Arc::as_ptr(&set) as usize, variables: address };
+            let seen = Seen { _set: set.clone(), _variables: todo.variables.clone() };
+            if self.seen.insert(key, seen).is_some() {
                 continue;
             }
             // The last one is taken first.
@@ -495,7 +545,7 @@ impl<'a> Builder<'a> {
             _ => Vec::new(),
         };
         let (syntax, arguments) = match known {
-            Some((syntax, arguments)) => (syntax, Some(arguments)),
+            Some(FieldWithValues { syntax, arguments }) => (syntax, Some(arguments)),
             None => (syntax, None),
         };
         self.add_required_plans(todo, field, &arguments_by_type, arguments.as_ref());
@@ -510,7 +560,7 @@ impl<'a> Builder<'a> {
 
         let next = self.needed.objects.len();
         let here = &mut self.needed.objects[todo.object];
-        let needed = here.fields.entry(key(&field.field.name, field.field.alias.as_ref())).or_default();
+        let needed = here.fields.entry(FieldKey::new(&field.field.name, field.field.alias.as_ref())).or_default();
         needed.occurrences.push(Occurrence {
             on: on.clone(),
             syntax,
@@ -539,14 +589,14 @@ impl<'a> Builder<'a> {
         on: &Name,
         field: &Node<ast::Field>,
         variables: &Arc<JsonMap>,
-    ) -> Outcome<ArgumentsByType> {
+    ) -> Outcome<Vec<ArgumentsOnType>> {
         let schema = self.root.schema();
         let mut by_type = Vec::new();
         for object_type in schema.rels().possible_object_types(on)?.iter() {
             let Ok(own) = schema.schema().type_field(object_type, &field.name) else { continue };
             // If they are not valid for this type, the field fails where it is executed.
-            if let Ok(values) = argument_values(schema.schema(), &own.arguments, &field.arguments, variables) {
-                by_type.push((object_type.clone(), values));
+            if let Ok(arguments) = argument_values(schema.schema(), &own.arguments, &field.arguments, variables) {
+                by_type.push(ArgumentsOnType { object_type: object_type.clone(), arguments });
             }
         }
         Ok(by_type)
@@ -558,7 +608,7 @@ impl<'a> Builder<'a> {
         &mut self,
         todo: &Todo,
         field: &Field,
-        arguments_by_type: &ArgumentsByType,
+        arguments_by_type: &[ArgumentsOnType],
         arguments: Option<&JsonMap>,
     ) {
         for child in field.child_plans.iter() {
@@ -567,8 +617,8 @@ impl<'a> Builder<'a> {
             if todo.plan.is_for_checker && plan.is_for_checker {
                 continue;
             }
-            let of_type = arguments_by_type.iter().find(|(object_type, _)| **object_type == *child.origin_coordinate.0);
-            self.add_plan(todo.object, &plan, of_type.map(|(_, arguments)| arguments).or(arguments));
+            let of_type = arguments_by_type.iter().find(|it| *it.object_type == *child.origin_coordinate.0);
+            self.add_plan(todo.object, &plan, of_type.map(|it| &it.arguments).or(arguments));
         }
     }
 

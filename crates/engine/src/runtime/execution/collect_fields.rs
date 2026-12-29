@@ -205,7 +205,12 @@ impl Collected {
 /// Only right if they do not depend on variables (see `QueryPlan::has_fixed_fields`). Keeps the result for the first
 /// object type that it is asked for, since most selections are only used on one.
 #[derive(Default)]
-pub(crate) struct KnownFields(OnceLock<(Name, Arc<Collected>)>);
+pub(crate) struct KnownFields(OnceLock<FieldsOfType>);
+/// The fields that a selection set has on an object type.
+struct FieldsOfType {
+    object_type: Name,
+    collected: Arc<Collected>,
+}
 impl KnownFields {
     /// The fields for this object type, collected now if they are not known. Not remembered if there already are
     /// those of another type.
@@ -214,12 +219,12 @@ impl KnownFields {
         object_type: &Name,
         collect: impl FnOnce() -> Result<Arc<Collected>, Error>,
     ) -> Result<Arc<Collected>, Error> {
-        if let Some((_, known)) = self.0.get().filter(|(known_type, _)| known_type == object_type) {
-            return Ok(known.clone());
+        if let Some(known) = self.0.get().filter(|known| known.object_type == *object_type) {
+            return Ok(known.collected.clone());
         }
         let collected = collect()?;
         // If another request was faster, its result is the same.
-        let _ = self.0.set((object_type.clone(), collected.clone()));
+        let _ = self.0.set(FieldsOfType { object_type: object_type.clone(), collected: collected.clone() });
         Ok(collected)
     }
 }

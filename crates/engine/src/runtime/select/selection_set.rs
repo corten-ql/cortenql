@@ -40,8 +40,21 @@ pub(crate) struct Context {
     pub(crate) fragments: FragmentDefinitions,
     /// The schema that the selections are on.
     pub(crate) schema: EngineSchema,
-    /// The arguments that were asked for, by the address of the field, which is kept, and the type that it is on.
-    arguments: Mutex<HashMap<(usize, Name), (Node<Field>, Arc<JsonMap>)>>,
+    /// The arguments that were asked for.
+    arguments: Mutex<HashMap<ArgumentsKey, KnownArguments>>,
+}
+/// Whose arguments are meant.
+#[derive(PartialEq, Eq, Hash)]
+struct ArgumentsKey {
+    /// The address of the field.
+    field: usize,
+    /// The type that the field is on.
+    type_name: Name,
+}
+struct KnownArguments {
+    /// Kept so that no other field can get its address.
+    _field: Node<Field>,
+    values: Arc<JsonMap>,
 }
 impl Context {
     fn new(variables: Arc<JsonMap>, fragments: FragmentDefinitions, schema: EngineSchema) -> Arc<Self> {
@@ -757,14 +770,17 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
             return Ok(Some(Arc::default()));
         }
         // The objects of a list ask for the same ones, and they can be large.
-        let key = (std::ptr::from_ref::<Field>(field).addr(), ctx.composite_type(type_name)?.clone());
+        let key = ArgumentsKey {
+            field: std::ptr::from_ref::<Field>(field).addr(),
+            type_name: ctx.composite_type(type_name)?.clone(),
+        };
         let mut known = ctx.arguments.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, arguments)) = known.get(&key) {
-            return Ok(Some(arguments.clone()));
+        if let Some(arguments) = known.get(&key) {
+            return Ok(Some(arguments.values.clone()));
         }
         let arguments = argument_values(ctx.schema.schema(), &definition.arguments, &field.arguments, &ctx.variables)?;
         let arguments = Arc::new(arguments);
-        known.insert(key, (field.clone(), arguments.clone()));
+        known.insert(key, KnownArguments { _field: field.clone(), values: arguments.clone() });
         Ok(Some(arguments))
     }
 

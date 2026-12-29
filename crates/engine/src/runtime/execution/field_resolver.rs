@@ -594,9 +594,10 @@ async fn run_query_plan(
         ChildQueryPlanTarget::ResolvedFieldObjectResult { .. } => Arc::default(),
         _ => parameters.step_info.arguments()?,
     };
-    let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target);
+    let results = parameters.child_plan_variable_results(&plan, &target);
     let context = parameters.engine_execution_context();
-    let source = VariableSource { context, arguments, current_result, query_result, resolved };
+    let source =
+        VariableSource { context, arguments, current_result: results.current, query_result: results.query, resolved };
     let variables = source.resolve(&plan).await?;
     let child = parameters.for_child_plan(&plan, variables, target)?;
     let mode = mode_for(&child, child.current_object_engine_result.object_type());

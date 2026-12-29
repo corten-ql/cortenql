@@ -16,7 +16,7 @@ use crate::runtime::execution::collect_fields::{
     collect_selections, collect_subfields, CachedCollectFields, CachedCollectSubfields, CollectContext, Collected,
     CollectedField, FieldDetails, KnownFields,
 };
-use crate::runtime::incremental::defer::{DeferUsage, DeferUsageSet, ExecutionPlan};
+use crate::runtime::incremental::defer::{DeferUsage, DeferUsageSet, DeferredFields, ExecutionPlan};
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::{Field, QueryPlan, Selection, SelectionSet};
 
@@ -515,7 +515,7 @@ fn check_subfields(query: &str, path: &[&str], expected: &[&str], groups: &str) 
 fn describe_plan(collected: &Collected, parent_usages: &DeferUsageSet) -> String {
     let plan = ExecutionPlan::new(&collected.fields, parent_usages);
     let mut text = plan.fields.keys().map(|key| key.as_str()).collect::<Vec<_>>().join(",");
-    for (usages, fields) in &plan.new_groups {
+    for DeferredFields { usages, fields } in &plan.new_groups {
         let usages: Vec<_> = usages.iter().map(|usage| path(Some(usage))).collect();
         let keys: Vec<_> = fields.keys().map(|key| key.as_str()).collect();
         text += &format!(" | {}:{}", usages.join("+"), keys.join(","));
