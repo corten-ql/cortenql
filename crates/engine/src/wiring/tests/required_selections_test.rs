@@ -156,7 +156,7 @@ fn read_item(selections: &str, keys: &'static [&'static str], variables: Value) 
     }
     let read = move |call: Call| async move {
         let item = child(&call.object, "item")?;
-        let values = keys.iter().map(|key| Ok(item.get_or_null(key)?.to_json().unwrap()));
+        let values = keys.iter().map(|key| Ok(item.get(key)?.to_json().unwrap()));
         Ok(json!(values.collect::<Outcome<Vec<Value>>>()?))
     };
     Resolver::new(read).object(selections)
@@ -197,7 +197,7 @@ async fn conditions_use_the_variables_of_the_item() {
         type Item { include: Boolean! selected: String summary: String }";
     let (count, selected) = counting(json!("selected"));
     let summary = Resolver::new(|call| async move {
-        let selected = call.object.get_or_null("selected")?.to_json().unwrap();
+        let selected = call.object.get("selected")?.to_json().unwrap();
         Ok(if selected.is_null() { json!("skipped") } else { selected })
     });
     let selections = required("Item", "include selected @include(if: $include)").variables_async(
@@ -277,7 +277,7 @@ async fn a_checker_selects_a_field_whose_resolver_reads_the_parent() {
 async fn fragments_on_another_implementation_select_nothing() {
     let foo = Resolver::new(|call| async move {
         let node = child(&call.object, "node")?;
-        assert_eq!(Some(Value::Null), node.get_or_null("id")?.to_json());
+        assert!(!node.is_present("id"));
         Ok(call.node("Foo", "foo"))
     });
     let selections = r#"fragment Main on Query { node(id: "Rm9vOlQrZw==") { ...BarFields } }

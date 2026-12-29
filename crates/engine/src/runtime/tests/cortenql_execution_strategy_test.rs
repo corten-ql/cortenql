@@ -393,8 +393,8 @@ async fn selections_that_a_checker_requires_on_a_mutation_namespace_are_serial()
         type Mutation { namespace: Namespace }
         type Namespace @namespaceType { checked: Int m1: Int m2: Int }";
     let checker = TestChecker::new(|_, data| {
-        assert_eq!(Some(json!(1)), data["key"].get_or_null("m1")?.to_json());
-        assert_eq!(Some(json!(2)), data["key"].get_or_null("m2")?.to_json());
+        assert_eq!(Some(json!(1)), data["key"].get("m1")?.to_json());
+        assert_eq!(Some(json!(2)), data["key"].get("m2")?.to_json());
         Ok(CheckerResult::Success)
     });
     let setup = Setup::new(sdl)

@@ -7,7 +7,8 @@ use std::any::Any;
 
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::Node;
-use cortenql_errors::error::{Error, Kind};
+use cortenql_errors::error::Error;
+use cortenql_errors::unset_field::UnsetFieldError;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine_value::EngineValue;
@@ -30,16 +31,14 @@ pub trait EngineObject: Any + Send + Sync {
 /// return by field, with [`fetch_field`](Self::fetch_field).
 ///
 /// Objects can be partial, so even non-nullable fields may be unset. Reading one with
-/// [`fetch`](Self::fetch) fails, which finds mistakes in application code early. The engine itself
-/// mostly uses [`fetch_or_null`](Self::fetch_or_null), since a schema may change under it.
+/// [`fetch`](Self::fetch) fails, which finds mistakes in application code early. The engine itself uses `fetch_field`,
+/// which gives `None` for it, since a schema may change under it.
 ///
 /// Nothing here checks values against the schema. The engine guarantees that for objects it passes
 /// in, and a module API must guarantee it for objects it returns.
 pub trait EngineObjectData: EngineObject {
     /// Fails with an `UnsetFieldError` if the selection is unset.
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>>;
-    /// Like [`fetch`](Self::fetch), but gives null for an unset selection.
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>>;
     /// The selections that this object has.
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>>;
     /// The value of a field of the schema with these arguments, whatever its alias is. If the object has several, that
@@ -55,15 +54,10 @@ pub trait EngineObjectData: EngineObject {
             if let Some(sync) = self.as_sync() {
                 return sync.get_field(field_name, arguments, key);
             }
-            let value = self.fetch_or_null(field_name).await?;
-            if !value.is_null() {
-                return Ok(Some(value));
-            }
-            match self.fetch_selections().await {
-                Ok(selections) => Ok(selections.iter().any(|selection| selection == field_name).then_some(value)),
-                Err(failure) if failure.kind() == Kind::Cancelled => Err(failure),
-                // Nobody can say whether the field is missing.
-                Err(_) => Ok(Some(value)),
+            match self.fetch(field_name).await {
+                Ok(value) => Ok(Some(value)),
+                Err(failure) if failure.is::<UnsetFieldError>() => Ok(None),
+                Err(failure) => Err(failure),
             }
         }
         .boxed()
@@ -78,8 +72,6 @@ pub trait EngineObjectData: EngineObject {
 pub trait SyncEngineObjectData: EngineObjectData {
     /// Fails with an `UnsetFieldError` if the selection is unset.
     fn get(&self, selection: &str) -> Result<EngineValue, Error>;
-    /// Like [`get`](Self::get), but gives null for an unset selection.
-    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Error>;
     /// Whether the selection is set, without reading its value. A set selection can still be null
     /// or fail with a field error.
     fn is_present(&self, selection: &str) -> bool;
@@ -94,8 +86,10 @@ pub trait SyncEngineObjectData: EngineObjectData {
     /// See [`fetch_field`](EngineObjectData::fetch_field). An object without aliases has one value for a field, which
     /// is for all arguments.
     fn get_field(&self, field_name: &str, _arguments: &JsonMap, _key: &str) -> Result<Option<EngineValue>, Error> {
-        let value = self.get_or_null(field_name)?;
-        Ok((!value.is_null() || self.is_present(field_name)).then_some(value))
+        if !self.is_present(field_name) {
+            return Ok(None);
+        }
+        self.get(field_name).map(Some)
     }
     /// The selections that this object has.
     fn get_selections(&self) -> Result<Vec<String>, Error>;

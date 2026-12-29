@@ -94,9 +94,6 @@ impl EngineObjectData for FailingBoo {
     fn fetch<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
         ready(Err(failure("FakeBoo.value is throwing"))).boxed()
     }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
-        self.fetch(selection)
-    }
     fn fetch_selections(&self) -> BoxFuture<'_, Outcome<Vec<String>>> {
         ready(Ok(vec!["value".into()])).boxed()
     }

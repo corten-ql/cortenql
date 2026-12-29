@@ -18,12 +18,10 @@ async fn properties() {
     assert!(data.object_type().ptr_eq(&query));
     assert_eq!(Ok(json!(1).into()), data.get("x"));
     assert_eq!(Ok(EngineValue::Null), data.get("y"));
-    assert_eq!(Ok(EngineValue::Null), data.get_or_null("unset"));
     assert_eq!(Ok(vec!["x".to_owned(), "y".to_owned()]), data.get_selections());
     assert_eq!([true, true, false], ["x", "y", "unset"].map(|selection| data.is_present(selection)));
 
     assert_eq!(Ok(json!(1).into()), data.fetch("x").await);
-    assert_eq!(Ok(EngineValue::Null), data.fetch_or_null("unset").await);
     assert_eq!(data.get_selections(), data.fetch_selections().await);
     failure::<UnsetFieldError>(data.fetch("unset").await);
     let error = failure::<UnsetFieldError>(data.get("unset"));

@@ -23,13 +23,13 @@ async fn values_and_failures() {
     let failure = error("denied");
     let data = data(&failure, None);
     for (name, expected) in [("x", json!(1)), ("empty", json!(null)), ("excluded", json!(null))] {
-        for value in [data.get(name), data.get_or_null(name), data.fetch(name).await, data.fetch_or_null(name).await] {
+        for value in [data.get(name), data.fetch(name).await] {
             assert_eq!(expected, value.unwrap().to_json().unwrap(), "{name}");
         }
         assert!(data.is_present(name), "{name}");
     }
     let name = "failed";
-    for value in [data.get(name), data.get_or_null(name), data.fetch(name).await, data.fetch_or_null(name).await] {
+    for value in [data.get(name), data.fetch(name).await] {
         assert!(failure.same(&value.unwrap_err()));
     }
     assert!(data.is_present("failed"));
@@ -52,9 +52,6 @@ async fn what_was_not_selected() {
             let failure = value.unwrap_err();
             assert_eq!("UnsetFieldError", failure.type_name().rsplit(['.', ':']).next().unwrap());
             assert!(failure.to_string().contains(expected), "{failure}");
-        }
-        for value in [data.get_or_null("missing"), data.fetch_or_null("missing").await] {
-            assert!(matches!(value.unwrap(), EngineValue::Null));
         }
     }
 }

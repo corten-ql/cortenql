@@ -367,19 +367,6 @@ impl EngineObjectData for NodeReference {
         }
         .boxed()
     }
-    /// Like `fetch`, but a selection that no resolution has reads as null.
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        if selection == "id" {
-            return ready(Ok(EngineValue::Scalar(self.id.as_str().into()))).boxed();
-        }
-        async move {
-            match self.first_with(selection).await?.0 {
-                Some(source) => source.fetch_or_null(selection).await,
-                None => Ok(EngineValue::Null),
-            }
-        }
-        .boxed()
-    }
     /// Reads the first resolution that has the field.
     fn fetch_field<'a>(
         &'a self,
@@ -585,15 +572,6 @@ impl EngineObjectData for RootFieldReference {
         async move {
             match self.object().await? {
                 Some(data) => data.fetch(selection).await,
-                None => Ok(EngineValue::Null),
-            }
-        }
-        .boxed()
-    }
-    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        async move {
-            match self.object().await? {
-                Some(data) => data.fetch_or_null(selection).await,
                 None => Ok(EngineValue::Null),
             }
         }
