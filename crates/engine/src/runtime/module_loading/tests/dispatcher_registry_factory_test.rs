@@ -24,8 +24,8 @@ impl Executors {
     fn find(&self, id: &str) -> Result<Arc<TestResolver>, Error> {
         match self.0.get(id) {
             Some(resolver) => Ok(Arc::new(resolver.clone())),
-            None if id == BROKEN => Err(InvalidArgumentError("Test exception".into()).into()),
-            None => Err(ModuleError::new("Test exception", None).into()),
+            None if id == BROKEN => Err(InvalidArgumentError("Test error".into()).into()),
+            None => Err(ModuleError::new("Test error", None).into()),
         }
     }
 }

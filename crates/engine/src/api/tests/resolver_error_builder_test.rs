@@ -12,28 +12,28 @@ use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverError
 #[test]
 fn noop_handles_nothing() {
     let error = Error::message("test");
-    assert_eq!(None, NoopResolverErrorBuilder.exception_to_graph_ql_error(&error, &Metadata::default()));
+    assert_eq!(None, NoopResolverErrorBuilder.to_graphql_errors(&error, &Metadata::default()));
 }
 
 #[test]
-fn closures_can_handle_some_exceptions_only() {
-    let builder: Arc<dyn ResolverErrorBuilder> = Arc::new(|throwable: &Error, _: &Metadata| {
-        let handled = throwable.downcast_ref::<InvalidArgumentError>()?;
+fn closures_can_handle_some_errors_only() {
+    let builder: Arc<dyn ResolverErrorBuilder> = Arc::new(|error: &Error, _: &Metadata| {
+        let handled = error.downcast_ref::<InvalidArgumentError>()?;
         Some(vec![GraphQLError::new(format!("Invalid argument: {handled}")), GraphQLError::new("Related issue")])
     });
     let handled = InvalidArgumentError::new("Bad arg").into();
-    let errors = builder.exception_to_graph_ql_error(&handled, &Metadata::default()).unwrap();
+    let errors = builder.to_graphql_errors(&handled, &Metadata::default()).unwrap();
     assert_eq!(vec![GraphQLError::new("Invalid argument: Bad arg"), GraphQLError::new("Related issue")], errors);
     let unhandled = Error::message("other");
-    assert_eq!(None, builder.exception_to_graph_ql_error(&unhandled, &Metadata::default()));
+    assert_eq!(None, builder.to_graphql_errors(&unhandled, &Metadata::default()));
 }
 
 #[test]
 fn works_with_the_error_builder() {
-    let builder = |throwable: &Error, metadata: &Metadata| {
+    let builder = |error: &Error, metadata: &Metadata| {
         let error = ErrorBuilder::from_metadata(metadata)
-            .message(format!("Error: {}", throwable))
-            .extension("exceptionClass", throwable.type_name());
+            .message(format!("Error: {}", error))
+            .extension("errorClass", error.type_name());
         Some(vec![error.build()])
     };
     let metadata = Metadata {
@@ -41,13 +41,13 @@ fn works_with_the_error_builder() {
         source_location: Some(location(5, 10)),
         ..Metadata::default()
     };
-    let exception = Error::message("Database connection failed");
-    let errors = builder.exception_to_graph_ql_error(&exception, &metadata).unwrap();
+    let error = Error::message("Database connection failed");
+    let errors = builder.to_graphql_errors(&error, &metadata).unwrap();
     let expected = GraphQLError {
         message: "Error: Database connection failed".into(),
         path: Some(response_path!["user", "userName"]),
         locations: Some(vec![location(5, 10)]),
-        extensions: map(json!({"exceptionClass": "MessageError"})),
+        extensions: map(json!({"errorClass": "MessageError"})),
     };
     assert_eq!(vec![expected], errors);
 }

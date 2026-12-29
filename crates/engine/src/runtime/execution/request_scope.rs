@@ -123,7 +123,7 @@ impl RequestScope {
         self.spawn_task(async move {
             if let Err(failure) = future.await {
                 if failure.kind() != Kind::Cancelled {
-                    log::error!("Uncaught exception in request scope: {failure:?}");
+                    log::error!("Uncaught error in request scope: {failure:?}");
                 }
             }
         });

@@ -1022,10 +1022,10 @@ fn resolve_lazy_object(
         let resolved = match data {
             Ok(Some(data)) => pending.resolve_to_data(data),
             Ok(None) => pending.resolve_to_null(),
-            Err(failure) => pending.resolve_exceptionally(failure),
+            Err(failure) => pending.resolve_to_error(failure),
         };
         if let Err(failure) = resolved {
-            log::error!("Uncaught exception in request scope: {failure:?}");
+            log::error!("Uncaught error in request scope: {failure:?}");
         }
     });
     result

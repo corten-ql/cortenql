@@ -5,7 +5,7 @@ A null stays where the schema excludes it, with an error.
 @@ -414,7 +414,7 @@
          }
          let failure = NonNullableFieldWasNullError { step_info: parameters.step_info.clone() };
-         parameters.plan.error_accumulator.add(failure.to_graph_ql_error());
+         parameters.plan.error_accumulator.add(failure.to_graphql_error());
 -        Ok(match propagates_nulls {
 +        Ok(match false && propagates_nulls {
              true => Value::Failed(failure.into()),

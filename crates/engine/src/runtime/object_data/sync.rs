@@ -285,7 +285,7 @@ impl Reader<'_> {
         state: &SelectionState,
         ty: &Type,
     ) -> Result<Result<EngineValue, Error>, Error> {
-        if let Some(failure) = object.resolved_exception().await {
+        if let Some(failure) = object.resolved_error().await {
             return Ok(Err(failure));
         }
         if object.is_resolved_to_null()? {

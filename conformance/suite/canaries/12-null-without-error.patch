@@ -6,7 +6,7 @@ No error says that a non-null field was null.
              return Ok(Value::Ready(value));
          }
          let failure = NonNullableFieldWasNullError { step_info: parameters.step_info.clone() };
--        parameters.plan.error_accumulator.add(failure.to_graph_ql_error());
+-        parameters.plan.error_accumulator.add(failure.to_graphql_error());
          Ok(match propagates_nulls {
              true => Value::Failed(failure.into()),
              false => Value::Ready(value),

@@ -14,7 +14,7 @@
 //!
 //! The small modules are shared by the others: `value` (a result that is ready, pending or failed),
 //! `cell` (write-once slots that can be awaited), `constraints` (`@skip`, `@include` and type conditions),
-//! `index` (a map that is cheap to merge) and `exceptions` (failures with a path, and their GraphQL errors).
+//! `index` (a map that is cheap to merge) and `errors` (failures with a path, and their GraphQL errors).
 pub(crate) mod argument_size;
 pub(crate) mod cache_weight;
 pub(crate) mod cell;

@@ -121,23 +121,23 @@ async fn pending_objects() {
     assert_raw(&value, &failed.fetch(&test, RAW_VALUE_SLOT).await.unwrap());
 
     let cause = Error::new(TestError);
-    failed.resolve_exceptionally(cause.clone()).unwrap();
-    failed.resolve_exceptionally(cause.clone()).unwrap();
+    failed.resolve_to_error(cause.clone()).unwrap();
+    failed.resolve_to_error(cause.clone()).unwrap();
     for slot in [RAW_VALUE_SLOT, ACCESS_CHECK_SLOT] {
         assert_eq!(cause, failed.fetch(&test, slot).await.unwrap_err());
     }
     assert_raw(&value, &failed.cell_optimistically(&test).fetch(RAW_VALUE_SLOT).await.unwrap());
-    assert_eq!(Some(cause), failed.resolved_exception().await);
+    assert_eq!(Some(cause), failed.resolved_error().await);
 
     let null = object(true);
     write(&null, &test, &value, SlotValue::Null);
     null.resolve_to_null().unwrap();
-    assert!(null.is_resolved_to_null().unwrap() && null.resolved_exception().await.is_none());
+    assert!(null.is_resolved_to_null().unwrap() && null.resolved_error().await.is_none());
     assert!(matches!(null.fetch(&test, RAW_VALUE_SLOT).await.unwrap(), SlotValue::Null));
 
     let resolved = object(true);
-    let (exception, ()) = tokio::join!(resolved.resolved_exception(), async { resolved.resolve_to_value().unwrap() });
-    assert!(exception.is_none() && !resolved.is_resolved_to_null().unwrap());
+    let (error, ()) = tokio::join!(resolved.resolved_error(), async { resolved.resolve_to_value().unwrap() });
+    assert!(error.is_none() && !resolved.is_resolved_to_null().unwrap());
     assert!(!object(false).is_resolved_to_null().unwrap());
 }
 
@@ -146,14 +146,14 @@ fn objects_are_resolved_once() {
     let resolve = [
         |object: &ObjectEngineResult| object.resolve_to_value(),
         |object: &ObjectEngineResult| object.resolve_to_null(),
-        |object: &ObjectEngineResult| object.resolve_exceptionally(TestError.into()),
+        |object: &ObjectEngineResult| object.resolve_to_error(TestError.into()),
     ];
     for (first, resolve_first) in resolve.iter().enumerate() {
         for (second, resolve_again) in resolve.iter().enumerate() {
             let object = object(true);
             resolve_first(&object).unwrap();
             let again = resolve_again(&object);
-            // The third one gives a new exception each time.
+            // The third one gives a new error each time.
             match first == second && first < 2 {
                 true => again.unwrap(),
                 false => assert!(failure::<InternalError>(again).is_attributed()),

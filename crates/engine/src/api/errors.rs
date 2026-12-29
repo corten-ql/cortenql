@@ -1,4 +1,4 @@
-//! Exceptions of the engine that others can meet, most with a message and an optional cause.
+//! Errors of the engine that others can meet, most with a message and an optional cause.
 use std::fmt;
 
 use cortenql_errors::error::{Error, Kind};
@@ -6,8 +6,8 @@ use cortenql_errors::errors_for_clients;
 
 use crate::api::graphql_error::GraphQLError;
 
-/// Defines an exception type with a message and an optional cause, and how it becomes an `Error`.
-macro_rules! exception_with_cause {
+/// Defines an error type with a message and an optional cause, and how it becomes an `Error`.
+macro_rules! error_with_cause {
     ($($(#[$doc:meta])* $name:ident,)*) => {
         $($(#[$doc])*
         #[derive(Debug, Clone)]
@@ -18,7 +18,7 @@ macro_rules! exception_with_cause {
             pub cause: Option<Error>,
         }
         impl $name {
-            /// An exception with this message and cause.
+            /// An error with this message and cause.
             pub fn new(message: impl Into<String>, cause: Option<Error>) -> Self {
                 Self { message: message.into(), cause }
             }
@@ -36,7 +36,7 @@ macro_rules! exception_with_cause {
         })*
     };
 }
-exception_with_cause! {
+error_with_cause! {
     /// The schema is malformed, so the server cannot start.
     GraphQLBuildError,
     /// A selection that a resolver asked for could not be planned or resolved.

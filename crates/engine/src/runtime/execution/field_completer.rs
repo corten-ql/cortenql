@@ -316,7 +316,7 @@ fn complete_field(
 
 /// The result, or the failure of the access check.
 ///
-/// A client without access only learns that. If the field failed as well, its failure goes to the exception handler,
+/// A client without access only learns that. If the field failed as well, its failure goes to the error handler,
 /// which can report it, but not into the response.
 fn checked_result(
     raw: Value<SlotValue>,
@@ -361,7 +361,7 @@ fn handle_failures(
     })
 }
 
-/// The errors that the exception handler of the operation makes of a failure. If that handler fails or panics,
+/// The errors that the error handler of the operation makes of a failure. If that handler fails or panics,
 /// the simple one handles its failure instead.
 fn handle_failure(failure: &Error, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
     let environment = DataFetchingEnvironment::of_failure(parameters)?;
@@ -428,7 +428,7 @@ fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed
             return Ok(Value::Ready(value));
         }
         let failure = NonNullableFieldWasNullError { step_info: parameters.step_info.clone() };
-        parameters.plan.error_accumulator.add(failure.to_graph_ql_error());
+        parameters.plan.error_accumulator.add(failure.to_graphql_error());
         Ok(match propagates_nulls {
             true => Value::Failed(failure.into()),
             false => Value::Ready(value),

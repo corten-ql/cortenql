@@ -178,7 +178,7 @@ async fn built_errors() {
     /// Gives these errors for failures with the message `known`.
     struct Builder(Vec<BuiltError>);
     impl ResolverErrorBuilder for Builder {
-        fn exception_to_graph_ql_error(&self, exception: &Error, metadata: &Metadata) -> Option<Vec<BuiltError>> {
+        fn to_graphql_errors(&self, exception: &Error, metadata: &Metadata) -> Option<Vec<BuiltError>> {
             assert_eq!(Some("field"), metadata.field_name.as_deref());
             (exception.to_string().contains("known")).then(|| self.0.clone())
         }
