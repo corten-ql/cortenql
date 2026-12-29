@@ -304,6 +304,8 @@ pub struct BatchContexts {
     pub fields: HashMap<Arc<FieldSelector>, Arc<dyn EngineExecutionContext>>,
     /// The context of each input of a node resolver.
     pub nodes: HashMap<NodeSelector, Arc<dyn EngineExecutionContext>>,
+    /// The context of all inputs, if they have the same one.
+    pub shared: Option<Arc<dyn EngineExecutionContext>>,
 }
 
 impl EngineExecutionContextImpl {
@@ -478,6 +480,9 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
 
     fn context_of_input(&self, selector: BatchSelector<'_>) -> Result<Option<Arc<dyn EngineExecutionContext>>, Error> {
         let Some(batch) = &self.batch else { return Ok(None) };
+        if batch.shared.is_some() {
+            return Ok(batch.shared.clone());
+        }
         let context = match selector {
             // An `Arc` is looked up by what is in it.
             BatchSelector::Field(selector) => batch.fields.get(selector),

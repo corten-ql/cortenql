@@ -69,7 +69,11 @@ fn batch_context<K: Clone + Eq + Hash>(
     if keys.len() == 1 {
         return Ok((keys, first));
     }
-    let contexts = batch_contexts(batch.into_iter().collect());
+    // Usually all come from one place, and then there is nothing to tell apart.
+    let contexts = match batch.values().all(|context| Arc::ptr_eq(context, &first)) {
+        true => BatchContexts { shared: Some(first.clone()), ..BatchContexts::default() },
+        false => batch_contexts(batch.into_iter().collect()),
+    };
     let context = EngineExecutionContextImpl::of(&first)?.for_batch(contexts);
     context.set_call(call);
     Ok((keys, Arc::new(context)))
