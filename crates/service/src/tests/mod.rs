@@ -2,7 +2,6 @@ mod access_checks_test;
 mod builder_test;
 mod cancellation_test;
 mod cortenql_test;
-mod document_provider_test;
 mod execution_result_test;
 mod graphiql_html_test;
 mod operation_result_test;

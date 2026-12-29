@@ -7,8 +7,9 @@ use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
-use crate::runtime::query_plan::cached::{MeterRegistry, DEFAULT_MAXIMUM_BYTES};
+use crate::runtime::query_plan::cached::{self, MeterRegistry};
 use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
+use crate::wiring::document_cache;
 use crate::wiring::query_limits::QueryLimits;
 
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
@@ -26,6 +27,8 @@ pub struct EngineConfiguration {
     pub data_fetcher_exception_handler: Arc<dyn DataFetcherExceptionHandler>,
     /// For the cache of query plans, and for the time that requests, operations and fields with a resolver take.
     pub meter_registry: Option<MeterRegistry>,
+    /// About how much memory the cache of documents of each engine may take, in bytes.
+    pub document_cache_bytes: u64,
     /// About how much memory the cache of query plans may take, in bytes.
     pub query_plan_cache_bytes: u64,
     /// What the queries of clients may ask for.
@@ -52,7 +55,8 @@ impl Default for EngineConfiguration {
                 error_builder: Arc::new(NoopResolverErrorBuilder),
             }),
             meter_registry: None,
-            query_plan_cache_bytes: DEFAULT_MAXIMUM_BYTES,
+            document_cache_bytes: document_cache::DEFAULT_MAXIMUM_BYTES,
+            query_plan_cache_bytes: cached::DEFAULT_MAXIMUM_BYTES,
             query_limits: QueryLimits::default(),
             request_timeout: Some(Duration::from_secs(30)),
             instrumentation: Arc::new(NoInstrumentation),

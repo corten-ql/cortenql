@@ -11,7 +11,6 @@ use cortenql_graphql::validation::{validate_document, ValidationError, Validatio
 use crate::api::document_parser::MAX_DEPTH;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
-use crate::api::ExecutionInput;
 use crate::runtime::incremental::directive_validation::validate_incremental_directives;
 use crate::wiring::query_limits::{has_nested_lists, QueryLimits};
 
@@ -25,39 +24,10 @@ pub struct PreparsedDocument {
     pub errors: Arc<[GraphQLError]>,
 }
 
-/// Can keep documents, so that they do not have to be parsed and validated for every request. Each
-/// engine needs its own, since documents are validated against its schema.
-/// graphql-java: `PreparsedDocumentProvider`.
-pub trait PreparsedDocumentProvider: Send + Sync {
-    /// `parse_and_validate` only looks at the text of the operation.
-    fn document(
-        &self,
-        input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
-    ) -> PreparsedDocument;
-}
-
-/// Parses every time.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoOpPreparsedDocumentProvider;
-impl PreparsedDocumentProvider for NoOpPreparsedDocumentProvider {
-    fn document(
-        &self,
-        input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
-    ) -> PreparsedDocument {
-        parse_and_validate(input)
-    }
-}
-
 /// Parses the operation text and validates the document against `schema`, including the rules for
 /// `@defer` and the limits. What is wrong with the document is in the result.
-pub(crate) fn parse_and_validate(
-    schema: &EngineSchema,
-    limits: &QueryLimits,
-    input: &ExecutionInput,
-) -> PreparsedDocument {
-    let document = match parse(input.operation_text()) {
+pub(crate) fn parse_and_validate(schema: &EngineSchema, limits: &QueryLimits, text: &str) -> PreparsedDocument {
+    let document = match parse(text) {
         Ok(document) => document,
         Err(error) => {
             return PreparsedDocument { document: None, errors: [error].into() };

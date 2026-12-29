@@ -13,15 +13,15 @@ use sha2::{Digest, Sha256};
 
 /// An entry of a cache with its weight.
 #[derive(Clone)]
-pub struct Weighed<T> {
+pub(crate) struct Weighed<T> {
     /// What is cached.
-    pub value: T,
+    pub(crate) value: T,
     /// About how many bytes `value` takes.
-    pub weight: u32,
+    pub(crate) weight: u32,
 }
 
 /// Stands for texts as the key of a cache. Nobody can make two texts with the same hash (SHA-256).
-pub fn text_key(texts: &[&str]) -> [u8; 32] {
+pub(crate) fn text_key(texts: &[&str]) -> [u8; 32] {
     let mut hash = Sha256::new();
     for text in texts {
         hash.update(text.len().to_le_bytes());
@@ -31,7 +31,7 @@ pub fn text_key(texts: &[&str]) -> [u8; 32] {
 }
 
 /// What the parsed and validated document of this text takes, in bytes.
-pub fn document_weight(text: &str) -> u32 {
+pub(crate) fn document_weight(text: &str) -> u32 {
     to_weight(3 * text.len() + 250 * tokens(text))
 }
 

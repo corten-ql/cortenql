@@ -23,7 +23,6 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::access_checks::CombinedCheckers;
 use crate::cortenql::CortenQL;
-use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory, DEFAULT_MAXIMUM_BYTES};
 use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::{SchemaConfiguration, ScopeConfig};
 use crate::schema_registry::SchemaRegistry;
@@ -70,9 +69,6 @@ pub struct CortenQLBuilder {
     schema_configuration: Option<SchemaConfiguration>,
     /// Replaces the scopes of the schema configuration.
     scopes: Option<Vec<ScopeConfig>>,
-    /// Without it, each engine caches documents up to `document_cache_bytes`.
-    document_provider_factory: Option<DocumentProviderFactory>,
-    document_cache_bytes: u64,
     modules: Vec<ModuleResolvers>,
     /// Where `compose` has its modules.
     module_source: Option<ModuleSource>,
@@ -89,8 +85,6 @@ impl Default for CortenQLBuilder {
             resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
             schema_configuration: None,
             scopes: None,
-            document_provider_factory: None,
-            document_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             modules: Vec::new(),
             module_source: None,
             services: Services::default(),
@@ -179,12 +173,6 @@ impl CortenQLBuilder {
         self.checker_executor_factory_creators.push(Arc::new(create));
         self
     }
-    /// Sets how the engine of each schema gets parsed and validated documents. By default each engine caches
-    /// documents by their text.
-    pub fn with_document_provider_factory(mut self, factory: DocumentProviderFactory) -> Self {
-        self.document_provider_factory = Some(factory);
-        self
-    }
     /// How many fields an operation can select, by default 2,000. Every fragment counts wherever it is spread, and the
     /// items of a list count once. A query with more is refused with an error.
     pub fn with_max_query_fields(mut self, fields: usize) -> Self {
@@ -229,7 +217,7 @@ impl CortenQLBuilder {
     /// does not fit is parsed and planned again for each request. Each schema can take that third, so a service with many
     /// scopes can take more than `bytes` in total.
     pub fn with_query_cache_bytes(mut self, bytes: u64) -> Self {
-        self.document_cache_bytes = bytes / 3;
+        self.engine_configuration.document_cache_bytes = bytes / 3;
         self.engine_configuration.query_plan_cache_bytes = bytes - bytes / 3;
         self
     }
@@ -327,12 +315,7 @@ impl CortenQLBuilder {
             error_builder: self.resolver_error_builder,
         });
         let engine_factory = EngineFactory::new(full_schema, configuration, dispatcher_registry);
-        let create_document_provider =
-            self.document_provider_factory.unwrap_or_else(|| caching_document_providers(self.document_cache_bytes));
-        let engines = EngineRegistry::new(schemas, move |id, schema| {
-            let document_provider = create_document_provider(id, &schema);
-            engine_factory.create_with_document_provider(schema, document_provider)
-        });
+        let engines = EngineRegistry::new(schemas, move |_, schema| engine_factory.create(schema));
         Ok(CortenQL::new(engines))
     }
 
@@ -365,11 +348,6 @@ fn check_nothing_provided(services: &Services) -> Result<(), Throwable> {
     let Some((_, name)) = services.types().next() else { return Ok(()) };
     let message = format!("Nothing takes the {name} given with provide: only the modules of compose do");
     Err(IllegalArgumentException(message).into())
-}
-
-/// Gives each engine a cache of its own for up to `maximum_bytes` of documents.
-fn caching_document_providers(maximum_bytes: u64) -> DocumentProviderFactory {
-    Arc::new(move |_, _| Arc::new(CachingPreparsedDocumentProvider::new(maximum_bytes)))
 }
 
 /// Every failure of loading the modules is a `GraphQLBuildError` with its message.
