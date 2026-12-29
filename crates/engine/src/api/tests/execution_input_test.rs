@@ -5,24 +5,29 @@ use serde_json::json;
 
 use super::map;
 use crate::api::execution_input::ExecutionInput;
+use crate::api::schema_id::SchemaId;
 
 #[test]
-fn new_has_only_the_text() {
-    let input = ExecutionInput::new("query { me }");
-    assert_eq!("query { me }", input.operation_text());
+fn new_has_only_the_text_and_the_schema() {
+    let input = ExecutionInput::new("query { me }", SchemaId::Base);
+    assert_eq!(("query { me }", &SchemaId::Base), (input.operation_text(), input.schema_id()));
     assert!(input.variables().is_empty());
     assert!(input.operation_name().is_none() && input.request_context().is_none());
 }
 
 #[test]
-fn builder_requires_operation_text() {
-    assert!(ExecutionInput::builder().build().unwrap_err().is::<MessageError>());
+fn builder_requires_operation_text_and_schema() {
+    let builder = ExecutionInput::builder;
+    assert!(builder().schema_id(SchemaId::Base).build().unwrap_err().is::<MessageError>());
+    let error = builder().operation_text("{ me }").build().err().unwrap();
+    assert!(error.to_string().contains("schema_id"), "{error}");
 }
 
 #[test]
 fn builder_with_all_fields() {
     let text = "query GetUsers($userId: ID!) { users(userId: $userId) { name } }";
     let input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
         .operation_text(text)
         .operation_name("GetUsers")
         .variables(map(json!({"userId": 456})))

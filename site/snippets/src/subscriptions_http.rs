@@ -34,6 +34,7 @@ pub async fn graphql(
     let reads_events = accept.contains("text/event-stream"); // new
     let reads_only_events = reads_events && !accept.contains("json"); // new
     let mut input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
         .operation_text(request.query)
         .variables(request.variables.unwrap_or_default())
         .partial_response(reads_events); // new
@@ -41,7 +42,7 @@ pub async fn graphql(
         input = input.operation_name(name);
     }
     let result = match input.build() {
-        Ok(input) => cortenql.execute(input, &SchemaId::Base).await,
+        Ok(input) => cortenql.execute(input).await,
         Err(error) => Err(error),
     };
     match result {

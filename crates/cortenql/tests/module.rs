@@ -24,7 +24,7 @@ async fn a_module_has_the_schema_the_resolvers_and_the_services() -> Result<()> 
     let app = compose([module()])?;
     for (app, greeting) in [(app.clone(), "Hello, World!"), (app.provide(Arc::new(Name("host"))), "Hello, host!")] {
         let service = app.build().await?;
-        let result = service.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
+        let result = service.execute(ExecutionInput::new("{ greeting }", SchemaId::Base)).await?;
         assert_eq!(greeting, result.to_specification()["data"]["greeting"]);
     }
     Ok(())

@@ -110,7 +110,7 @@ The app composes the modules that it wants, and runs operations:
 use cortenql::prelude::*;
 
 let service: CortenQL = compose([characters::module(), planets::module()])?.build().await?;
-let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId::Base).await?;
+let response = service.execute(ExecutionInput::new("{ hero planet }", SchemaId::Base)).await?;
 ```
 
 `module!` finds the schema files by itself, generates the Rust types at compile time in `schema`, and collects every `#[resolver]` of the crate. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.

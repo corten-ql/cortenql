@@ -32,7 +32,7 @@ impl App {
     }
     /// The responses that a client gets.
     fn subscribe<'a>(&'a self, query: &str) -> BoxStream<'a, Value> {
-        let results = self.cortenql.execute_stream(ExecutionInput::new(query), &SchemaId::Base);
+        let results = self.cortenql.execute_stream(ExecutionInput::new(query, SchemaId::Base));
         results.map(|result| result.unwrap().to_specification().into()).boxed()
     }
     async fn all(&self, query: &str) -> Vec<Value> {

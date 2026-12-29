@@ -66,13 +66,13 @@ async fn resolvers_get_what_their_attributes_name() -> Result<()> {
     let module = resolvers!("people", Services::default().with(Arc::new(Hello("Hi"))))?;
     let service = compose([Module::new(schema::SDL, module)])?.build().await?;
     let query = "{ person { greeting(short: false) short: greeting(short: true) label } }";
-    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+    let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await?;
     let person =
         json!({ "greeting": "Hi, Luke Skywalker", "short": "Hi, Luke", "label": "Hi, Luke and Luke Skywalker" });
     assert_eq!(json!({ "data": { "person": person } }), json!(result.to_specification()));
 
     let query = "{ person { card(formal: true) short: card(formal: false) } }";
-    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+    let result = service.execute(ExecutionInput::new(query, SchemaId::Base)).await?;
     let person = json!({ "card": "Master L. Skywalker", "short": "Master Luke" });
     assert_eq!(json!({ "data": { "person": person } }), json!(result.to_specification()));
     Ok(())

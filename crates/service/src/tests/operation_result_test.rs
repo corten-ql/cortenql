@@ -34,8 +34,9 @@ async fn service() -> (CortenQL, Arc<Semaphore>, [Arc<AtomicUsize>; 2]) {
     (module.builder(sdl).build().await.unwrap(), release, calls)
 }
 async fn execute(cortenql: &CortenQL, query: &str, partial_response: bool) -> OperationResult {
-    let input = ExecutionInput::builder().operation_text(query).partial_response(partial_response);
-    cortenql.execute(input.build().unwrap(), &SchemaId::Base).await.unwrap()
+    let input =
+        ExecutionInput::builder().schema_id(SchemaId::Base).operation_text(query).partial_response(partial_response);
+    cortenql.execute(input.build().unwrap()).await.unwrap()
 }
 
 #[tokio::test]

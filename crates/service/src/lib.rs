@@ -26,7 +26,7 @@
 //! let builder = CortenQL::builder().with_schema_configuration(schema);
 //! let cortenql = builder.with_modules(load_modules([resolvers!("greetings")?])?).build().await?;
 //!
-//! let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
+//! let result = cortenql.execute(ExecutionInput::new("{ greeting }", SchemaId::Base)).await?;
 //! let response = serde_json::to_string(&result.to_specification()).unwrap();
 //! assert_eq!(r#"{"data":{"greeting":"Hello, World!"}}"#, response);
 //! # Ok(())
@@ -39,8 +39,9 @@ pub mod builder;
 pub mod cortenql;
 mod execution_result;
 pub mod graphiql_html;
-pub mod schema_configuration;
-pub mod schema_registry;
+
+// What callers of a service use, which the engine defines.
+pub use cortenql_engine::wiring::{schema_configuration, schema_registry};
 
 #[cfg(test)]
 mod tests;

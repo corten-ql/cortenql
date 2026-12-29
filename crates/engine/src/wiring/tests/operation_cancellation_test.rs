@@ -15,6 +15,7 @@ use tokio::time::timeout;
 use super::harness::*;
 use crate::api::error_reporter::Metadata;
 use crate::api::execution_result::ExecutionResult;
+use crate::api::schema_id::SchemaId;
 use crate::api::ExecutionInput;
 
 /// Something that happens once, and can be waited for.
@@ -431,7 +432,7 @@ async fn a_resolver_stops_waiting_for_its_query() {
 async fn an_operation_that_is_never_polled_does_nothing() {
     let work = Arc::new(Work::default());
     let runner = module("extend type Query { test: Int }").field("Query.test", waiting(&work)).engine();
-    drop(runner.engine.execute(&runner.schema, ExecutionInput::new("{ test }"), false));
+    drop(runner.engine.execute(ExecutionInput::new("{ test }", SchemaId::Base), false));
     assert!(!work.entered.happens_soon().await);
 }
 

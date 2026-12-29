@@ -48,6 +48,7 @@ use crate::runtime::value::Value;
 use crate::wiring::document_cache::DocumentCache;
 use crate::wiring::document_validation::{check_introspections, parse_and_validate};
 use crate::wiring::engine_configuration::EngineConfiguration;
+use crate::wiring::schema_registry::{SchemaNotFoundError, SchemaRegistry};
 
 /// The result of an engine operation.
 type Outcome<T> = Result<T, Error>;
@@ -64,6 +65,8 @@ struct Shared {
     dispatcher_registry: Arc<DispatcherRegistry>,
     /// The valid documents that clients have sent.
     documents: DocumentCache,
+    /// The schemas that clients see. Operations are validated against them.
+    schemas: Arc<SchemaRegistry>,
     /// The schema that operations are executed against.
     full_schema: FullSchema,
     /// Builds query plans, and may cache them.
@@ -92,13 +95,13 @@ impl Operation {
 }
 
 impl StandardEngine {
-    /// The full schema is the one that requests are executed against. It has everything, also what modules hide from
+    /// Requests are executed against the full schema of `schemas`. It has everything, also what modules hide from
     /// others.
     ///
     /// If the configuration has a meter registry, the instrumentation for metrics runs within the configured one, so it
     /// does not measure that.
     pub fn new(
-        full_schema: FullSchema,
+        schemas: Arc<SchemaRegistry>,
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
     ) -> Self {
@@ -118,22 +121,18 @@ impl StandardEngine {
             instrumentation,
             config,
             dispatcher_registry,
-            full_schema,
+            full_schema: schemas.full_schema().clone(),
+            schemas,
             query_plan_cache: Arc::new(plan_cache),
         }))
     }
 
     /// Executes a request within the instrumentation.
-    async fn execute_input(
-        &self,
-        schema: &EngineSchema,
-        input: ExecutionInput,
-        is_incremental: bool,
-    ) -> Outcome<EngineExecutionResult> {
+    async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
         let instrumentation = self.instrumentation_for(&input)?;
         let execute = |input: ExecutionInput| {
             let instrumentation = &instrumentation;
-            async move { self.execute_operation(schema, &input, instrumentation, is_incremental).await }.boxed()
+            async move { self.execute_operation(&input, instrumentation, is_incremental).await }.boxed()
         };
         instrumentation.around_request(input, Box::new(execute)).await
     }
@@ -144,16 +143,23 @@ impl StandardEngine {
         Ok(shared.for_request(input)?.unwrap_or_else(|| shared.clone()))
     }
 
-    /// Executes the operation of a request. An operation that is not valid gives a result without `data`. So does a
-    /// subscription, unless `is_incremental` says that the caller can take several results.
+    /// Executes the operation of a request. An operation that is not valid gives a result without `data`, and so does an
+    /// unknown schema. So does a subscription, unless `is_incremental` says that the caller can take several results.
     async fn execute_operation(
         &self,
-        schema: &EngineSchema,
         input: &ExecutionInput,
         instrumentation: &Arc<dyn Instrumentation>,
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
-        let operation = match self.valid_operation(schema, input) {
+        let schema = match self.0.schemas.schema(input.schema_id()) {
+            Ok(schema) => schema,
+            Err(error) if error.is::<SchemaNotFoundError>() => {
+                let message = format!("Schema not found for schemaId={}", input.schema_id());
+                return Ok(refused(vec![GraphQLError::new(message)]));
+            }
+            Err(error) => return Err(error),
+        };
+        let operation = match self.valid_operation(&schema, input) {
             Ok(operation) => operation,
             Err(errors) => return Ok(refused(errors)),
         };
@@ -550,13 +556,15 @@ fn subquery_failure(message: impl Into<String>) -> Error {
 }
 
 impl Engine for StandardEngine {
-    fn execute<'a>(
-        &'a self,
-        schema: &'a EngineSchema,
+    fn schemas(&self) -> &Arc<SchemaRegistry> {
+        &self.0.schemas
+    }
+    fn execute(
+        &self,
         execution_input: ExecutionInput,
         incremental_execution: bool,
-    ) -> BoxFuture<'a, Outcome<EngineExecutionResult>> {
-        self.execute_input(schema, execution_input, incremental_execution).boxed()
+    ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
+        self.execute_input(execution_input, incremental_execution).boxed()
     }
 }
 

@@ -169,7 +169,7 @@ async fn clients_do_not_read_errors_that_are_not_for_them() {
     let query = format!("{{ film(id: \"{id}\") {{ summary }} echo {{ int }} }}");
     for show_details in [false, true] {
         let service = builder([module.clone()]).unwrap().with_error_details(show_details).build().await.unwrap();
-        let result = service.execute(ExecutionInput::new(&query), &SchemaId::Base).await.unwrap().to_specification();
+        let result = service.execute(ExecutionInput::new(&query, SchemaId::Base)).await.unwrap().to_specification();
         let errors = result["errors"].as_array().unwrap();
         for path in [json!(["film", "summary"]), json!(["echo"])] {
             let error = errors.iter().find(|error| error["path"] == path).expect("each field has an error");
@@ -256,7 +256,11 @@ async fn the_request_context_has_to_have_the_expected_type() {
         assert!(ctx.request_context::<String>().is_none());
         Scalars::builder(&ctx).int(ctx.request_context::<i32>().copied()).build().map(Some)
     });
-    let input = ExecutionInput::builder().operation_text("{ echo { int } }").request_context(Arc::new(5)).build();
+    let input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
+        .operation_text("{ echo { int } }")
+        .request_context(Arc::new(5))
+        .build();
     let expected = Response { data: json!({ "echo": { "int": 5 } }), errors: vec![] };
     assert_eq!(expected, execute([module], input.unwrap()).await);
 }

@@ -6,17 +6,17 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
+use crate::api::engine_schema::{EngineSchema, FullSchema};
+use crate::api::schema_id::SchemaId;
+use crate::wiring::schema_factory;
 use apollo_compiler::collections::IndexMap;
-use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
-use cortenql_engine::api::schema_id::SchemaId;
-use cortenql_engine::wiring::schema_factory;
 use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
 use cortenql_graphql::schema::validation::default_schema_validator::check_schema;
 use cortenql_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 use log::info;
 
-use crate::schema_configuration::{scoping_mode, SchemaConfiguration, SchemaSource, ScopeConfig};
+use crate::wiring::schema_configuration::{scoping_mode, SchemaConfiguration, SchemaSource, ScopeConfig};
 
 /// How many threads build the schemas for clients at startup.
 const WORKERS: usize = 4;
@@ -63,6 +63,9 @@ struct ClientSchema {
     schema: Lazy<EngineSchema>,
 }
 impl ClientSchema {
+    fn built(schema: EngineSchema) -> Self {
+        Self { scope: ScopeConfig::Base, schema: Lazy(Mutex::new(Some(schema))) }
+    }
     fn new(scope: &ScopeConfig) -> Self {
         Self { scope: scope.clone(), schema: Lazy::default() }
     }
@@ -99,6 +102,12 @@ impl SchemaRegistry {
         Ok(registry)
     }
 
+    /// The schemas of a service whose clients see `base`, for programs that derive this schema themselves. It is not
+    /// checked whether it is a part of the full schema.
+    pub fn with_base(full_schema: FullSchema, base: EngineSchema) -> Self {
+        Self { full_schema, schemas: IndexMap::from_iter([(SchemaId::Base, ClientSchema::built(base))]) }
+    }
+
     /// Builds every schema for clients on a few threads. Returns the first error; a panic of a worker continues
     /// on the caller.
     fn build_all(&self) -> Result<(), Error> {
@@ -124,10 +133,13 @@ impl SchemaRegistry {
         self.schemas.keys()
     }
 
-    /// The schema with this ID, built at the first call if it is lazy.
+    /// The schema with this ID, built at the first call if it is lazy. [`SchemaId::Full`] is always there.
     ///
     /// Fails with a [`SchemaNotFoundError`] if there is no such schema, and with the error of building it.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
+        if *id == SchemaId::Full {
+            return Ok((*self.full_schema).clone());
+        }
         let ClientSchema { scope, schema } = self.schemas.get(id).ok_or_else(|| SchemaNotFoundError(id.clone()))?;
         schema.get_or_create(|| {
             let start = Instant::now();

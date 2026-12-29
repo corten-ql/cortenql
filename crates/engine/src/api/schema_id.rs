@@ -12,6 +12,8 @@ pub enum SchemaId {
     Base,
     /// A part of the base schema, limited to a set of scopes.
     Scoped(ScopedSchemaId),
+    /// Everything, also inaccessible fields. For requests of the service itself, never for those of clients.
+    Full,
     /// A schema that does not exist.
     None,
 }
@@ -46,11 +48,12 @@ impl SchemaId {
         }
         Ok(Self::Scoped(ScopedSchemaId { id: id.into(), scope_ids }))
     }
-    /// The name of the schema: `BASE`, `NONE`, or the id of a scoped schema.
+    /// The name of the schema: `BASE`, `FULL`, `NONE`, or the id of a scoped schema.
     pub fn id(&self) -> &str {
         match self {
             Self::Base => "BASE",
             Self::Scoped(scoped) => scoped.id(),
+            Self::Full => "FULL",
             Self::None => "NONE",
         }
     }

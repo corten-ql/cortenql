@@ -38,7 +38,7 @@ use cortenql::prelude::*;
 async fn main() {
     let cortenql = compose([greetings::module()]).unwrap().build().await.unwrap_or_else(|error| panic!("{error}"));
     let query = std::env::args().nth(1).unwrap();
-    let result = cortenql.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    let result = cortenql.execute(ExecutionInput::new(query, SchemaId::Base)).await.unwrap();
     println!("{}", serde_json::to_string_pretty(&result.to_specification()).unwrap());
 }
 RUST
@@ -201,7 +201,7 @@ use cortenql::prelude::*;
 async fn main() {
     for module in [old::module(), new::module()] {
         let cortenql = compose([module]).unwrap().build().await.unwrap();
-        let result = cortenql.execute(ExecutionInput::new("{ release }"), &SchemaId::Base).await.unwrap();
+        let result = cortenql.execute(ExecutionInput::new("{ release }", SchemaId::Base)).await.unwrap();
         println!("{}", serde_json::to_string(&result.to_specification()).unwrap());
     }
 }

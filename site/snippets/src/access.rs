@@ -32,7 +32,7 @@ async fn close_shop(ctx: FieldContext<mutation::CloseShop>) -> FieldResult<mutat
 // ANCHOR: request
 /// A request of this caller.
 pub fn request(query: &str, caller: Caller) -> Result<ExecutionInput> {
-    ExecutionInput::builder().operation_text(query).request_context(Arc::new(caller)).build()
+    ExecutionInput::builder().schema_id(SchemaId::Base).operation_text(query).request_context(Arc::new(caller)).build()
 }
 // ANCHOR_END: request
 

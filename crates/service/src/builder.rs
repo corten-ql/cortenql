@@ -290,8 +290,8 @@ impl CortenQLBuilder {
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let dispatcher_registry = self.create_dispatcher_registry(&full_schema).map_err(to_build_error)?;
 
-        let engine = StandardEngine::new(full_schema, self.engine_configuration, dispatcher_registry);
-        Ok(CortenQL::new(schemas, Arc::new(engine)))
+        let engine = StandardEngine::new(schemas, self.engine_configuration, dispatcher_registry);
+        Ok(CortenQL::new(Arc::new(engine)))
     }
 
     /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.

@@ -45,6 +45,7 @@ pub async fn graphql(
         Err(error) => return refuse(error),
     };
     let mut input = ExecutionInput::builder()
+        .schema_id(SchemaId::Base)
         .operation_text(request.query)
         .variables(request.variables.unwrap_or_default())
         .partial_response(accepts_parts(&headers)); // new
@@ -52,7 +53,7 @@ pub async fn graphql(
         input = input.operation_name(name);
     }
     let result = match input.build() {
-        Ok(input) => cortenql.execute(input, &SchemaId::Base).await,
+        Ok(input) => cortenql.execute(input).await,
         Err(error) => Err(error),
     };
     match result {

@@ -15,7 +15,8 @@ fn films(module: Resolvers) -> Resolvers {
 async fn resolvers_of_several_modules() {
     let first = echo(Resolvers::new("first"));
     let second = Resolvers::new("second").field::<query::Heroes, _>(|_| async { Ok(vec![]) });
-    let response = execute([first, second], ExecutionInput::new("{ echo { int } heroes { name } }")).await;
+    let response =
+        execute([first, second], ExecutionInput::new("{ echo { int } heroes { name } }", SchemaId::Base)).await;
     assert_eq!(Response { data: json!({ "echo": null, "heroes": [] }), errors: vec![] }, response);
 }
 

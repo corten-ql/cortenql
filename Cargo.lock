@@ -490,7 +490,6 @@ dependencies = [
  "cortenql_errors",
  "cortenql_graphql",
  "futures-util",
- "log",
  "metrics-util",
  "serde_json",
  "tokio",
