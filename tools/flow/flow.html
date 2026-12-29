@@ -19,17 +19,19 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
 .soft { color: var(--soft); }
 
 /* What is sent, and the boxes that work on it. */
-.top { display: grid; grid-template-columns: 320px 1fr; gap: 22px; }
-.sent { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.sent pre { grid-column: span 2; height: 42px; overflow: auto; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.boxes { display: grid; align-self: start; grid-template-columns: repeat(7, 1fr); gap: 20px; }
+.top { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; }
+.beside { display: flex; min-width: 0; flex-direction: column; gap: 14px; }
+.sent { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; gap: 8px; }
+.sent pre { grid-column: span 2; height: 0; min-height: 100%; padding: 8px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 11px; background: var(--card); font-size: 14px; line-height: 1.45; }
+.boxes { display: grid; grid-template-columns: repeat(7, 1fr); gap: 20px; }
 .box { position: relative; min-height: 74px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 11px; background: var(--card); font-size: 15px; font-weight: 600; line-height: 1.3; transition: border-color .15s, background .15s; }
 .box + .box::before { position: absolute; top: 50%; left: -19px; width: 14px; border-top: 3px solid var(--line); content: ""; }
 .box span { display: block; margin-top: 6px; overflow: hidden; color: var(--soft); font-size: 14px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .box.now { border-color: var(--rust); background: #fff; color: var(--rust); box-shadow: 0 3px 14px #a8421f33; }
 
+#where { margin-left: auto; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.controls progress { flex: 1 1 160px; height: 10px; accent-color: var(--rust); }
+.controls progress { flex: 1 0 100%; height: 8px; accent-color: var(--rust); }
 
 /* The function before, the current one and the one after. */
 .three { display: grid; min-height: 92px; grid-template-columns: 1fr 2fr 1fr; gap: 34px; }
@@ -65,6 +67,8 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
   .box { flex: 0 0 150px; }
   .three > div + div::before { content: none; }
   .three { min-height: 0; }
+  .sent pre { height: auto; max-height: 220px; }
+  #where { margin-left: 0; }
   .three > div { max-height: none; }
   .code { max-height: 60vh; font-size: 14px; }
 }
@@ -75,24 +79,26 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
     <button class="main" id="send">Send</button>
     <pre id="query" tabindex="0" aria-label="The query"></pre>
   </div>
-  <div class="boxes" id="boxes"></div>
-</div>
-<div class="controls">
-  <button id="back">Back</button>
-  <button id="play">Play</button>
-  <button class="main" id="line">Next line</button>
-  <button id="step">Next function</button>
-  <button id="box">Next box</button>
-  <button id="change" hidden>Next change</button>
-  <select id="speed" aria-label="Speed"><option value="2500">Slow</option><option value="1000" selected>Normal speed</option><option value="400">Fast</option></select>
-  <label><input type="checkbox" id="small" checked> Small functions too</label>
-  <progress id="progress" aria-label="How far the request is"></progress>
-  <span class="soft" id="where" role="status"></span>
-</div>
-<div class="three" id="three">
-  <div class="side" id="from"></div>
-  <div><div class="label">Now</div><h2 id="name"></h2><p id="short"></p></div>
-  <div class="side" id="to"></div>
+  <div class="beside">
+    <div class="boxes" id="boxes"></div>
+    <div class="controls">
+      <progress id="progress" aria-label="How far the request is"></progress>
+      <button id="back">Back</button>
+      <button id="play">Play</button>
+      <button class="main" id="line">Next line</button>
+      <button id="previous">Previous function</button>
+      <button id="step">Next function</button>
+      <button id="change" hidden>Next change</button>
+      <select id="speed" aria-label="Speed"><option value="2500">Slow</option><option value="1000" selected>Normal speed</option><option value="400">Fast</option></select>
+      <label><input type="checkbox" id="small" checked> Small functions too</label>
+      <span class="soft" id="where" role="status"></span>
+    </div>
+    <div class="three" id="three">
+      <div class="side" id="from"></div>
+      <div><div class="label">Now</div><h2 id="name"></h2><p id="short"></p></div>
+      <div class="side" id="to"></div>
+    </div>
+  </div>
 </div>
 <section class="panel"><header><span id="type"></span><a id="place" target="_blank" rel="noopener"></a></header><div class="code" id="code" tabindex="0" aria-label="Code"></div></section>
 <div id="flight"></div>
@@ -132,9 +138,10 @@ function choose() {
 
 function show() {
   const isEnd = at === steps.length - 1 && line === steps[at][1].length - 1;
-  $("query").textContent = isEnd && request.answer.length ? request.answer.map(part => JSON.stringify(part)).join("\n") : request.query || "The app starts.";
+  $("query").textContent = isEnd && request.answer.length ? request.answer.map(part => JSON.stringify(part, null, 2)).join("\n\n") : formatted(request.query) || "The app starts.";
   $("back").disabled = !at && !line;
-  for (const id of ["line", "step", "box", "play"]) $(id).disabled = isEnd;
+  $("previous").disabled = !at;
+  for (const id of ["line", "step", "play"]) $(id).disabled = isEnd;
   $("progress").value = at + 1;
   for (const box of Object.values(boxes)) { box.classList.remove("now"); box.lastChild.textContent = "\u00a0"; }
   // The last function of each box.
@@ -154,6 +161,22 @@ function show() {
   side($("from"), "Before", steps.slice(0, at).findLast(other)?.[0], "The request starts here.");
   side($("to"), "Then", steps.slice(at + 1).find(other)?.[0], "This is the end.");
   showCode(code, lines, number);
+}
+
+/** Writes a query with one field on each line. */
+function formatted(query) {
+  let text = "", depth = 0, last = "";
+  // Arguments stay together, and so does `...` with what belongs to it.
+  for (const [part] of query.matchAll(/\((?:"(?:[^"\\]|\\.)*"|[^")])*\)|\.\.\.(?:\s*on\s+\w+|\s*(?!on\b)\w+)?|@\w+|[\w$]+\s*:|[\w$]+|[{}]/g)) {
+    if (part === "}") depth--;
+    if (part === "{" || part[0] === "@") text += " " + part;
+    else if (part[0] === "(") text += part;
+    else if (last.endsWith(":") || !depth && last && last !== "}" && part !== "}") text += " " + part;
+    else text += (text && "\n") + "  ".repeat(depth) + part;
+    if (part === "{") depth++;
+    last = part;
+  }
+  return text.trim();
 }
 
 /** Shows the name of the function before or after, and what it is for. */
@@ -231,8 +254,8 @@ $("send").onclick = () => { stop(); go(0); play(); };
 const byHand = action => () => { stop(); action(); };
 $("line").onclick = byHand(nextLine);
 $("back").onclick = byHand(back);
+$("previous").onclick = byHand(() => go(at - 1));
 $("step").onclick = byHand(() => go(at + 1));
-$("box").onclick = byHand(() => { const { box } = data.functions[steps[at][0]]; find(([number]) => data.functions[number].box !== box); });
 $("change").onclick = byHand(() => find(isChanged));
 $("request").onchange = $("small").onchange = choose;
 // Begins with a query, unless something else changed.
