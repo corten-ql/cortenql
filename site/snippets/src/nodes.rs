@@ -13,7 +13,7 @@ async fn book_node(ctx: NodeContext<Book>) -> NodeResult<Book> {
     let title = match ctx.id().internal_id() {
         "111" => "The Left Door",
         "222" => "Tides",
-        isbn => return Err(Throwable::message(format!("No book has the ISBN {isbn}"))),
+        isbn => return Err(Error::message(format!("No book has the ISBN {isbn}"))),
     };
     Book::builder(&ctx).id(ctx.id().clone()).title(title).build()
 }

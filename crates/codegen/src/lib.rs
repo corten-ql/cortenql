@@ -23,7 +23,7 @@ mod sources;
 use std::collections::HashSet;
 use std::path::Path;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::schema::validation::default_schema_validator::check_schema;
@@ -37,7 +37,7 @@ pub use sources::{find_sources, source_fingerprint, Source};
 /// Reads a schema that does not contain CortenQL's own definitions, and writes the code to `output`.
 ///
 /// For build scripts. The code refers to the `cortenql` crate, like the code of `cortenql::schema!`.
-pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
+pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Error> {
     let schema = checked(TypeDefinitionRegistry::parse_files(schema_files)?)?;
     let code = generate_with(&schema, ApiPath::Facade, HashSet::new());
     Ok(std::fs::write(output, code)?)
@@ -47,7 +47,7 @@ pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) ->
 ///
 /// This is what `cortenql::schema!` runs. The texts are parsed one by one, in order, so a problem is reported
 /// with the name and the line of its file. The code refers to the `cortenql` crate.
-pub fn generate_from_sources<N: AsRef<Path>>(sources: &[(N, &str)]) -> Result<String, Throwable> {
+pub fn generate_from_sources<N: AsRef<Path>>(sources: &[(N, &str)]) -> Result<String, Error> {
     generate_for_module(sources, |_| true)
 }
 
@@ -58,7 +58,7 @@ pub fn generate_from_sources<N: AsRef<Path>>(sources: &[(N, &str)]) -> Result<St
 pub fn generate_for_module<N: AsRef<Path>>(
     sources: &[(N, &str)],
     is_own: impl Fn(&Path) -> bool,
-) -> Result<String, Throwable> {
+) -> Result<String, Error> {
     let mut registry = TypeDefinitionRegistry::new();
     for (name, sdl) in sources {
         registry.parse_more(sdl, name)?;
@@ -138,24 +138,24 @@ pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
 ///
 /// The schema must already include CortenQL's defaults. Fails if it breaks one of the rules of [`check_schema`]. For
 /// application code, use [`generate_from_sources`] or [`generate_from_files`].
-pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
+pub fn generate(schema: &GraphQLSchema) -> Result<String, Error> {
     check_schema(schema)?;
     Ok(generate_with(schema, ApiPath::Internal, HashSet::new()))
 }
 
 /// The code for one schema text. It refers to `cortenql_module` directly, as the tests of the crates need it.
-pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
+pub fn generate_from_sdl(sdl: &str) -> Result<String, Error> {
     generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
 }
 
-fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Throwable> {
+fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
     add_defaults(&mut registry, AddDefaults::default())?;
     GraphQLSchema::make_unexecutable_schema(registry)
 }
 
 /// Adds CortenQL's own definitions, and checks the rules that schemas have to follow beyond those of GraphQL, such
 /// as that the arguments of a connection can be left out.
-fn checked(registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Throwable> {
+fn checked(registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
     let schema = with_defaults(registry)?;
     check_schema(&schema)?;
     Ok(schema)

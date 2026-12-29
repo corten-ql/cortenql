@@ -17,7 +17,7 @@ async fn book_of_the_week(ctx: FieldContext<query::BookOfTheWeek>) -> FieldResul
 // ANCHOR: message
 #[resolver]
 async fn stars(_: FieldContext<book::Stars>) -> FieldResult<book::Stars> {
-    Err(Throwable::message("The review service is down"))
+    Err(Error::message("The review service is down"))
 }
 // ANCHOR_END: message
 
@@ -30,13 +30,13 @@ pub fn stars_in(answer: &str) -> Result<f64> {
 // ANCHOR_END: library
 
 // ANCHOR: field_error
-use cortenql::{ErroneousFieldException, FieldError};
+use cortenql::{ErroneousFieldError, FieldError};
 
 #[resolver]
 async fn excerpt(_: FieldContext<book::Excerpt>) -> FieldResult<book::Excerpt> {
     let mut error = FieldError::new("The publisher does not allow an excerpt");
     error.extensions.insert("code".into(), "NOT_ALLOWED".into());
-    Err(ErroneousFieldException::new(vec![error]).into())
+    Err(ErroneousFieldError::new(vec![error]).into())
 }
 // ANCHOR_END: field_error
 
@@ -53,7 +53,7 @@ impl std::error::Error for NoPrice {}
 
 #[resolver]
 async fn price(_: FieldContext<book::Price>) -> FieldResult<book::Price> {
-    Err(Throwable::for_clients(NoPrice))
+    Err(Error::for_clients(NoPrice))
 }
 // ANCHOR_END: exception
 
@@ -67,7 +67,7 @@ use cortenql::engine::api::error_reporter::Metadata;
 use cortenql::engine::api::resolver_error::GraphQLError;
 
 /// Gives clients a code for `NoPrice`. `None` keeps the default for everything else.
-fn to_client(error: &Throwable, _metadata: &Metadata) -> Option<Vec<GraphQLError>> {
+fn to_client(error: &Error, _metadata: &Metadata) -> Option<Vec<GraphQLError>> {
     error.downcast_ref::<NoPrice>()?;
     let mut error = GraphQLError::new("This book is not for sale yet");
     error.extensions.insert("code".into(), "NO_PRICE".into());

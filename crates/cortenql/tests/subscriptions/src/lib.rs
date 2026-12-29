@@ -56,10 +56,10 @@ async fn measured(ctx: SubscriptionContext<subscription::Measured>) -> Subscript
 async fn countdown(ctx: SubscriptionContext<subscription::Countdown>) -> SubscriptionResult<subscription::Countdown> {
     let from = ctx.arguments().from()?;
     if from > 10 {
-        return Err(Throwable::message("too far away"));
+        return Err(Error::message("too far away"));
     }
     let count = move |count: i32| match (from, count) {
-        (3, 0) => Err(Throwable::message("it fell over")),
+        (3, 0) => Err(Error::message("it fell over")),
         (_, 0) => panic!("it exploded"),
         _ => Ok(count),
     };

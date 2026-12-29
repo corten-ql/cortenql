@@ -6,6 +6,19 @@
 - `into_specification` of a result gives the response like `to_specification`, but moves the data into it and does not copy it. A server that `cortenql new` creates uses it.
 
 ### Changed
+- The names of errors are those of Rust and no longer those of Java. **Breaking**, and the compiler finds each place: replace the names of the table. Messages and what clients read stay as they are.
+
+  | Before | Now |
+  | --- | --- |
+  | `Throwable` | `Error` |
+  | `ErroneousFieldException` | `ErroneousFieldError` |
+  | `IllegalArgumentException` | `InvalidArgumentError` |
+  | `UsageException`, `ResolverException`, `FrameworkException` | `UsageError`, `ResolverError`, `FrameworkError` |
+  | `UnsetFieldException`, `PanicException`, `CancellationException`, `MessageException` | the same with `Error` at the end |
+  | `IllegalStateException::new(text)` | `Error::message(text)` |
+  | `error.class_name()` | `error.type_name()` |
+  | the modules `cortenql_errors::throwable`, `exceptions`, `unset_field_exception` | `error`, `types`, `unset_field` |
+
 - A function with `#[resolver]` is the only way to write a resolver. The traits `FieldResolver`, `BatchFieldResolver`, `NodeResolver`, `BatchNodeResolver` and `SubscriptionResolver` are gone, and so are the methods `with_field`, `with_batch_field`, `with_node`, `with_batch_node` and `with_subscription` of `Resolvers`. **Breaking** if a module implements one of the traits itself: write a function with `#[resolver]` for each field or type. Functions with `#[resolver]` stay as they are.
 - An argument of a connection field that is called like a function of `ConnectionArguments`, such as `validate` or `paging`, gets a getter with an underscore, `validate_()`. Before, the getter took the place of the function: `ctx.arguments().validate()?` read the argument and did not check the page. **Breaking** if a module reads such an argument: add the underscore.
 - `to_offset_limit` and `to_offset_limit_with_total` fail if the default page size is not positive, as `from_list` does. Before, they gave a limit of zero or less.
