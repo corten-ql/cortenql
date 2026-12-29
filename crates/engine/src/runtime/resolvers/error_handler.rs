@@ -1,6 +1,6 @@
 //! Turns the failures of fields into errors for the client.
 //!
-//! Field completion calls the [`CortenQLDataFetcherExceptionHandler`] of the engine when the value of a field is a
+//! Field completion calls the [`FieldErrorHandler`] of the engine when the value of a field is a
 //! failure. The handler returns the errors that the response gets for the field.
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -20,19 +20,19 @@ use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::value::Outcome;
 
 /// Reports every failure, and lets the error builder decide what the client sees.
-pub struct CortenQLDataFetcherExceptionHandler {
+pub struct FieldErrorHandler {
     /// Gets every failure, with metadata about the field and the operation.
     pub error_reporter: Arc<dyn ErrorReporter>,
     /// May turn a failure into errors of its own. If it returns `None`, the defaults below apply.
     pub error_builder: Arc<dyn ResolverErrorBuilder>,
 }
 /// Reports nothing, and has no error builder.
-impl Default for CortenQLDataFetcherExceptionHandler {
+impl Default for FieldErrorHandler {
     fn default() -> Self {
         Self { error_reporter: Arc::new(NoopErrorReporter), error_builder: Arc::new(NoopResolverErrorBuilder) }
     }
 }
-impl CortenQLDataFetcherExceptionHandler {
+impl FieldErrorHandler {
     /// The errors that the response gets for `exception` at the field of `environment`.
     ///
     /// The reporter and the error builder can panic without harm. If something else does, such as the message of an

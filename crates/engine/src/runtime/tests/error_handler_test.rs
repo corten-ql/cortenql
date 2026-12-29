@@ -16,7 +16,7 @@ use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
 use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
-use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
+use crate::runtime::resolvers::error_handler::FieldErrorHandler;
 
 #[derive(Default)]
 struct Reports(Mutex<Vec<(Error, String, Metadata)>>);
@@ -32,7 +32,7 @@ async fn fail(
     error_builder: Arc<dyn ResolverErrorBuilder>,
 ) -> (Vec<GraphQLError>, Error, String, Metadata) {
     let reports = Arc::new(Reports::default());
-    let handler = CortenQLDataFetcherExceptionHandler { error_reporter: reports.clone(), error_builder };
+    let handler = FieldErrorHandler { error_reporter: reports.clone(), error_builder };
     let (failure, handled) = (exception.clone(), Arc::new(Mutex::new(Vec::new())));
     let errors = handled.clone();
     // Handles the exception itself. As the failure of the field it would be wrapped in a `FieldFetchingError`.

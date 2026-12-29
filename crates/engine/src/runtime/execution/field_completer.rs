@@ -289,8 +289,8 @@ pub(crate) fn makes_object_null(
         return Ok(Value::Ready(false));
     }
     // The failure is reported when the object is completed, and not twice.
-    let exception_handler = Arc::default();
-    let constants = Constants { exception_handler, ..Constants::clone(&parameters.constants) };
+    let error_handler = Arc::default();
+    let constants = Constants { error_handler, ..Constants::clone(&parameters.constants) };
     let plan = PlanParameters { error_accumulator: Arc::default(), ..PlanParameters::clone(&parameters.plan) };
     let trial = ExecutionParameters { constants: Arc::new(constants), ..(*parameters.with_plan(plan)).clone() };
     let completed = FetchedField::new(&Arc::new(trial), field)?.complete()?;
@@ -362,7 +362,7 @@ fn handle_failures(
 /// The errors that the handler of the operation makes of a failure.
 fn handle_failure(failure: &Error, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
     let environment = DataFetchingEnvironment::of_failure(parameters)?;
-    Ok(parameters.constants.exception_handler.handle(failure, &environment))
+    Ok(parameters.constants.error_handler.handle(failure, &environment))
 }
 
 /// Adds the failure to the errors of the response, with the path and location of the field. Gives it
