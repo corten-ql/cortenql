@@ -5,8 +5,8 @@
 //! 1. Each module is described by a `module_resolvers::ModuleResolvers`: the fields and node types that
 //!    it resolves, and how to create their executors.
 //! 2. `dispatcher_registry_factory::DispatcherRegistryFactory` creates the executors of all modules, asks the
-//!    checker factory for the checkers of every field and object type, and wraps them into the dispatchers of a
-//!    `DispatcherRegistry`.
+//!    checker factories for the checkers of every field and object type (`combined_checker` makes one of several), and
+//!    wraps them into the dispatchers of a `DispatcherRegistry`.
 //! 3. `executor_validator::validate_executors` then checks every executor and everything that it requires. The
 //!    rules are functions in `resolver_validators`, `checker_validators`, `required_selections_validators` (with
 //!    `required_selection_set_graph` for cycles) and `variable_validators`. `missing_resolver_validator` can also
@@ -23,6 +23,7 @@ use apollo_compiler::ast::OperationType;
 use crate::api::engine_schema::EngineSchema;
 
 pub mod checker_validators;
+mod combined_checker;
 pub mod default_id_validator;
 pub mod dispatcher_registry_factory;
 pub mod executor_validator;
