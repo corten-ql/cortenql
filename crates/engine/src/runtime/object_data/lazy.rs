@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use cortenql_errors::error::{Error, Kind};
 use cortenql_errors::unset_field::UnsetFieldError;
-use futures_util::future::{ready, BoxFuture, FutureExt};
+use futures_util::future::{join_all, ready, BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
 
 use crate::api::caller::Caller;
@@ -258,6 +258,37 @@ impl NodeReference {
         let result = self.call_resolver(selections, context).await;
         resolution.finish(&result);
         result
+    }
+
+    /// Like `resolve_data` for several nodes in the same place, with the results in their order. The resolver gets all
+    /// of them at once, so it must be batching.
+    pub async fn resolve_all(
+        nodes: &[Arc<Self>],
+        selections: &Arc<dyn EngineSelectionSet>,
+        context: &EngineExecutionContextImpl,
+    ) -> Vec<Result<ObjectData, Error>> {
+        let Some(first) = nodes.first() else { return Vec::new() };
+        let is_like_first =
+            |node: &Arc<Self>| node.object_type.name == first.object_type.name && node.caller == first.caller;
+        let resolver = first.resolver().ok().filter(|_| nodes.iter().all(is_like_first));
+        let Some(resolver) = resolver else {
+            return join_all(nodes.iter().map(|node| node.resolve_data(selections, context))).await;
+        };
+        let resolutions: Vec<_> = nodes.iter().map(|node| Resolution::start(node, &context.request)).collect();
+        let context = first.resolver_context(context);
+        let ids = nodes.iter().map(|node| node.id());
+        let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
+        let loaded = resolver.resolve_all(ids, selections, &shared).await;
+        let context = &context;
+        let results = nodes.iter().zip(loaded).zip(resolutions).map(|((node, loaded), resolution)| async move {
+            let result = match loaded {
+                Ok(data) => node.follow(data, selections, context).await,
+                Err(failure) => Err(failure),
+            };
+            resolution.finish(&result);
+            result
+        });
+        join_all(results).await
     }
 
     /// Calls the node resolver of the type, with the creator of the reference as the caller. If the
