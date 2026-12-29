@@ -8,7 +8,7 @@ use cortenql_errors::types::{ErroneousFieldError, FrameworkError, ResolverError,
 
 use super::starwars::*;
 use super::*;
-use crate::api::global_id::GlobalID;
+use crate::api::global_id::GlobalId;
 use crate::api::object::{null_if_the_field_failed, to_object, EngineObjectRef, Object};
 use crate::api::object_builder::ObjectBuilder;
 use crate::api::scalars::BackingData;
@@ -30,7 +30,7 @@ fn values_can_be_read_back() {
         .id(context.global_id_for("4"))
         .title("A New Hope")
         .episode(Episode::NewHope)
-        .director_id(GlobalID::new("5"))
+        .director_id(GlobalId::new("5"))
         .director(luke)
         .characters(vec![r2.into()])
         .rating(8.5)
@@ -38,7 +38,7 @@ fn values_can_be_read_back() {
         .notes(BackingData::new(Notes(vec!["a".into()])))
         .build()
         .unwrap();
-    assert_eq!("GlobalID(Film:4)", format!("{:?}", film.try_id().unwrap()));
+    assert_eq!("GlobalId(Film:4)", format!("{:?}", film.try_id().unwrap()));
     assert_eq!(Some("A New Hope".to_owned()), film.title().unwrap());
     assert_eq!(Some(Episode::NewHope), film.episode().unwrap());
     assert_eq!("5", film.director_id().unwrap().unwrap().internal_id());

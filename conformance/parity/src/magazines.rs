@@ -5,11 +5,11 @@ use crate::support::*;
 use cortenql::batching::batch_by_own_fields;
 
 pub(crate) fn magazine_ref(ctx: &ResolverContext, n: i32) -> Result<Magazine> {
-    ctx.node_ref(&GlobalID::new(format!("m{n}")))
+    ctx.node_ref(&GlobalId::new(format!("m{n}")))
 }
 
 pub(crate) fn pamphlet_ref(ctx: &ResolverContext, n: i32) -> Result<Pamphlet> {
-    ctx.node_ref(&GlobalID::new(format!("p{n}")))
+    ctx.node_ref(&GlobalId::new(format!("p{n}")))
 }
 
 #[resolver]
@@ -194,7 +194,7 @@ async fn query_search(ctx: FieldContext<query::Search>) -> FieldResult<query::Se
 
 #[resolver]
 async fn query_titled(ctx: FieldContext<query::Titled>) -> FieldResult<query::Titled> {
-    let find = |id: GlobalID<Titled>| -> Result<Option<Titled>> {
+    let find = |id: GlobalId<Titled>| -> Result<Option<Titled>> {
         let n = number(id.internal_id());
         Ok(Some(match id.type_name() {
             "Book" => book_ref(&ctx, n)?.into(),

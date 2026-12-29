@@ -2,9 +2,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::api::default_global_id_codec::DefaultGlobalIdCodec;
 use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
-use crate::api::global_id_codec::GlobalIDCodec;
-use crate::api::global_id_codec_default::GlobalIDCodecDefault;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::query_plan::cache::{self, MetricsRecorder};
@@ -39,7 +39,7 @@ pub struct EngineConfiguration {
     /// Several can be combined with `ChainedInstrumentation`.
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Shared by all module APIs, so they can read each other's IDs. The default is the standard format.
-    pub global_id_codec: Arc<dyn GlobalIDCodec>,
+    pub global_id_codec: Arc<dyn GlobalIdCodec>,
     /// What a test wants to see or change.
     #[cfg(test)]
     pub probe: crate::runtime::execution::probe::Probe,
@@ -60,7 +60,7 @@ impl Default for EngineConfiguration {
             query_limits: QueryLimits::default(),
             request_timeout: Some(Duration::from_secs(30)),
             instrumentation: Arc::new(NoInstrumentation),
-            global_id_codec: Arc::new(GlobalIDCodecDefault),
+            global_id_codec: Arc::new(DefaultGlobalIdCodec),
             #[cfg(test)]
             probe: Default::default(),
         }

@@ -26,7 +26,7 @@ mod team {
 
     #[resolver]
     async fn heroes(ctx: FieldContext<query::Heroes>) -> FieldResult<query::Heroes> {
-        let hero = |id: &str| Ok(Some(ctx.node_ref::<Human>(&GlobalID::new(id))?.into()));
+        let hero = |id: &str| Ok(Some(ctx.node_ref::<Human>(&GlobalId::new(id))?.into()));
         ["luke", "leia"].into_iter().map(hero).collect()
     }
 
@@ -253,7 +253,7 @@ mod team_two {
 
     #[resolver]
     async fn latest_film(ctx: FieldContext<statistics::LatestFilm>) -> FieldResult<statistics::LatestFilm> {
-        ctx.node_ref(&GlobalID::new("4")).map(Some)
+        ctx.node_ref(&GlobalId::new("4")).map(Some)
     }
 }
 

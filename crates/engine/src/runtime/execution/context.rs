@@ -28,7 +28,7 @@ use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
-use crate::api::global_id_codec::GlobalIDCodec;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::resolver_metadata::ResolverType;
@@ -76,7 +76,7 @@ pub struct RequestState {
     /// How long the operation can take, including its deferred parts.
     pub timeout: Option<Duration>,
     /// Encodes and decodes global IDs.
-    pub global_id_codec: Arc<dyn GlobalIDCodec>,
+    pub global_id_codec: Arc<dyn GlobalIdCodec>,
     /// The data loaders and results of this request.
     pub caches: RequestCaches,
     /// What a test wants to see or change.
@@ -442,7 +442,7 @@ impl EngineExecutionContext for StandardExecutionContext {
     fn active_schema(&self) -> &EngineSchema {
         &self.request.active_schema
     }
-    fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec> {
+    fn global_id_codec(&self) -> &Arc<dyn GlobalIdCodec> {
         &self.request.global_id_codec
     }
     fn request_context(&self) -> Option<&RequestContext> {

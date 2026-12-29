@@ -6,7 +6,7 @@ use cortenql_engine::api::checker_executor::CheckerExecutorFactory;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::error_reporter::ErrorReporter;
 use cortenql_engine::api::errors::GraphQLBuildError;
-use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec::GlobalIdCodec;
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use cortenql_engine::api::services::Services;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
@@ -235,7 +235,7 @@ impl CortenQLBuilder {
         self
     }
     /// All modules share this codec, so that they understand the IDs of each other.
-    pub fn with_global_id_codec(mut self, codec: Arc<dyn GlobalIDCodec>) -> Self {
+    pub fn with_global_id_codec(mut self, codec: Arc<dyn GlobalIdCodec>) -> Self {
         self.engine_configuration.global_id_codec = codec;
         self
     }

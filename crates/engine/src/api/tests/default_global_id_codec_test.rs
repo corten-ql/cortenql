@@ -1,22 +1,22 @@
 use base64::prelude::{Engine, BASE64_STANDARD};
 use cortenql_errors::error::InvalidArgumentError;
 
-use crate::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
-use crate::api::global_id_codec_default::GlobalIDCodecDefault;
+use crate::api::default_global_id_codec::DefaultGlobalIdCodec;
+use crate::api::global_id_codec::{DecodedGlobalId, GlobalIdCodec};
 
 fn serialize(type_name: &str, local_id: &str) -> String {
-    GlobalIDCodecDefault.serialize(type_name, local_id)
+    DefaultGlobalIdCodec.serialize(type_name, local_id)
 }
 
 fn error(global_id: &str) -> String {
-    let error = GlobalIDCodecDefault.deserialize(global_id).unwrap_err();
+    let error = DefaultGlobalIdCodec.deserialize(global_id).unwrap_err();
     error.downcast_ref::<InvalidArgumentError>().unwrap().0.clone()
 }
 
 #[test]
 fn uses_the_canonical_wire_format() {
     assert_eq!("VXNlcjoxMjM=", serialize("User", "123"));
-    assert_eq!(DecodedGlobalID::new("User", "123"), GlobalIDCodecDefault.deserialize("VXNlcjoxMjM=").unwrap());
+    assert_eq!(DecodedGlobalId::new("User", "123"), DefaultGlobalIdCodec.deserialize("VXNlcjoxMjM=").unwrap());
 }
 
 #[test]
@@ -28,8 +28,8 @@ fn serialize_url_encodes_the_local_id() {
 #[test]
 fn round_trips_reserved_characters_and_unicode() {
     for local_id in ["a:b/c d&e=f%g", "room:東京 +/%?=42", "", "😀"] {
-        let decoded = GlobalIDCodecDefault.deserialize(&serialize("Listing", local_id)).unwrap();
-        assert_eq!(DecodedGlobalID::new("Listing", local_id), decoded);
+        let decoded = DefaultGlobalIdCodec.deserialize(&serialize("Listing", local_id)).unwrap();
+        assert_eq!(DecodedGlobalId::new("Listing", local_id), decoded);
     }
 }
 
@@ -43,8 +43,8 @@ fn rejects_malformed_base64() {
 
 #[test]
 fn accepts_missing_padding() {
-    let decoded = GlobalIDCodecDefault.deserialize("VXNlcjoxMjM").unwrap();
-    assert_eq!(DecodedGlobalID::new("User", "123"), decoded);
+    let decoded = DefaultGlobalIdCodec.deserialize("VXNlcjoxMjM").unwrap();
+    assert_eq!(DecodedGlobalId::new("User", "123"), decoded);
 }
 
 #[test]

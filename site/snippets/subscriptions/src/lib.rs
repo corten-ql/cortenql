@@ -41,7 +41,7 @@ async fn stock_changed(
 ) -> SubscriptionResult<subscription::StockChanged> {
     let isbn = ctx.arguments().isbn()?;
     let sales = stock.sales().filter(move |sold| std::future::ready(*sold == isbn));
-    Ok(sales.map(move |isbn| ctx.node_ref(&GlobalID::new(isbn))).boxed())
+    Ok(sales.map(move |isbn| ctx.node_ref(&GlobalId::new(isbn))).boxed())
 }
 // ANCHOR_END: subscription
 

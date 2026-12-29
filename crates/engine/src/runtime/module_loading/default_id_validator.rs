@@ -9,11 +9,11 @@ use cortenql_graphql::source_location::at;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::errors::GraphQLBuildError;
-use crate::api::global_id_codec::GlobalIDCodec;
+use crate::api::global_id_codec::GlobalIdCodec;
 
 /// Fails if a default value has something else than the ID of the right node where `@idOf` asks for one. Each request
 /// that uses the default would fail.
-pub fn validate_default_ids(schema: &EngineSchema, codec: &dyn GlobalIDCodec) -> Result<(), Error> {
+pub fn validate_default_ids(schema: &EngineSchema, codec: &dyn GlobalIdCodec) -> Result<(), Error> {
     let schema = schema.schema();
     for (owner, input) in input_values(schema) {
         let Some(default) = &input.default_value else { continue };
@@ -30,7 +30,7 @@ pub fn validate_default_ids(schema: &EngineSchema, codec: &dyn GlobalIDCodec) ->
 /// What is wrong with an ID in `value`, which `input` has as its value or as an item of it.
 fn problem(
     schema: &GraphQLSchema,
-    codec: &dyn GlobalIDCodec,
+    codec: &dyn GlobalIdCodec,
     input: &InputValueDefinition,
     value: &Value,
 ) -> Option<String> {

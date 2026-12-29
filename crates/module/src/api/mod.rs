@@ -12,7 +12,7 @@
 //! - [`resolver_context`]: what a resolver gets, [`FieldContext`](resolver_context::FieldContext) and
 //!   [`NodeContext`](resolver_context::NodeContext): arguments, required values, selections, and references to
 //!   nodes.
-//! - [`global_id`]: [`GlobalID`](global_id::GlobalID), the ID of a node.
+//! - [`global_id`]: [`GlobalId`](global_id::GlobalId), the ID of a node.
 //! - [`connection`]: [`ConnectionBuilder`](connection::ConnectionBuilder), which fills in the pages of a
 //!   connection.
 //! - [`selection_set`] and [`batching`]: what a selective resolver can ask about the selections.

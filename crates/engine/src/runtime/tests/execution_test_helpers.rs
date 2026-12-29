@@ -14,6 +14,7 @@ use super::{map, plain_schema};
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use crate::api::coordinate::Coordinate;
+use crate::api::default_global_id_codec::DefaultGlobalIdCodec;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_schema::FullSchema;
@@ -22,7 +23,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
-use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
@@ -181,7 +181,7 @@ impl Setup {
             incremental_execution_enabled: false,
             engine: Arc::new(TestEngine),
             max_argument_bytes: usize::MAX,
-            global_id_codec: Arc::new(GlobalIDCodecDefault),
+            global_id_codec: Arc::new(DefaultGlobalIdCodec),
             caches: Default::default(),
             probe: self.probe.clone(),
         })

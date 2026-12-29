@@ -1,11 +1,11 @@
 // Ported from StandardViaductTest.kt
 use std::sync::Mutex;
 
+use cortenql_engine::api::default_global_id_codec::DefaultGlobalIdCodec;
 use cortenql_engine::api::error_builder::ErrorBuilder;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::api::errors::GraphQLBuildError;
-use cortenql_engine::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
-use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
+use cortenql_engine::api::global_id_codec::{DecodedGlobalId, GlobalIdCodec};
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversError;
 use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::graphql_schema::SchemaProblem;
@@ -42,7 +42,7 @@ async fn resolvers_must_not_be_missing() {
 /// The codec of the service decides what an ID is, so this cannot be found when the schema is compiled.
 #[tokio::test]
 async fn default_values_that_are_no_global_ids_are_refused() {
-    let id = |ty: &str| GlobalIDCodecDefault.serialize(ty, "1");
+    let id = |ty: &str| DefaultGlobalIdCodec.serialize(ty, "1");
     let start = |argument: String, field: String| async move {
         let sdl = format!(
             r#"type Film implements Node @resolver {{ id: ID! }}  type Person implements Node @resolver {{ id: ID! }}
@@ -254,11 +254,11 @@ async fn the_error_builder_decides_how_failures_look() {
 #[tokio::test]
 async fn the_service_decides_what_a_global_id_looks_like() {
     struct Plain;
-    impl GlobalIDCodec for Plain {
+    impl GlobalIdCodec for Plain {
         fn serialize(&self, type_name: &str, local_id: &str) -> String {
             format!("{type_name}-{local_id}")
         }
-        fn deserialize(&self, _: &str) -> Outcome<DecodedGlobalID> {
+        fn deserialize(&self, _: &str) -> Outcome<DecodedGlobalId> {
             unimplemented!()
         }
     }

@@ -24,7 +24,7 @@ async fn mutation_counter(ctx: FieldContext<mutation::Counter>) -> FieldResult<m
 async fn mutation_add_book(ctx: FieldContext<mutation::AddBook>) -> FieldResult<mutation::AddBook> {
     let input = ctx.arguments().input()?;
     Book::builder(&ctx)
-        .id(GlobalID::new("b77"))
+        .id(GlobalId::new("b77"))
         .title(input.title()?)
         .genre(input.genre()?)
         .price(input.price()?)
@@ -48,7 +48,7 @@ async fn mutation_rename(ctx: FieldContext<mutation::Rename>) -> FieldResult<mut
 #[resolver]
 async fn mutation_pipeline(ctx: FieldContext<mutation::Pipeline>) -> FieldResult<mutation::Pipeline> {
     let operation = "mutation($n: Int!, $id: ID!) { a: bump(by: $n) b: bump(by: 2) rename(id: $id, name: \"Piped\") { name displayName(upper: true) } }";
-    let variables = Variables::new().with("n", ctx.arguments().n()?).with("id", GlobalID::<Author>::new("a2"));
+    let variables = Variables::new().with("n", ctx.arguments().n()?).with("id", GlobalId::<Author>::new("a2"));
     let result: Mutation = ctx.mutation(operation, variables).await?;
     let names: Query = ctx.query("{ authors(limit: 2) { name } }", Variables::new()).await?;
     let names = names.try_authors()?.iter().map(|it| Ok(it.try_name()?.show())).collect::<Result<Vec<_>>>()?;
