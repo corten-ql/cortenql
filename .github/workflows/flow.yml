@@ -27,6 +27,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: tools/flow
+      - name: Install gdb, which reads the variables
+        run: sudo apt-get update -q && sudo apt-get install -y gdb
       - name: Format
         run: cargo fmt --check
         working-directory: tools/flow

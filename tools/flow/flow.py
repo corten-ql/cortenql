@@ -122,8 +122,8 @@ def steps(trace, sources):
     return found, addresses
 
 
-def record():
-    """Build the app and the tracer, and run each request in the tracer."""
+def record(sources):
+    """Build the app and the tracer, and run each request in the tracer, and then in gdb to read the variables."""
     subprocess.run(["cargo", "build", "--locked", "--bins"], cwd=HERE, check=True)
     metadata = subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=HERE)
     programs = Path(json.loads(metadata)["target_directory"]) / "debug"
@@ -133,10 +133,33 @@ def record():
         name, title, query = request
         lines = OUT / f"{name}.txt"
         answer = subprocess.check_output([programs / "trace", ROOT, lines, programs / "app", name], timeout=300)
-        return name, title, query, json.loads(answer or "[]"), [hit.split() for hit in lines.read_text().splitlines()]
+        played, addresses = steps(map(str.split, lines.read_text().splitlines()), sources)
+        if not played:
+            sys.exit(f"{name}: no line of CortenQL was recorded")
+        lines.write_text("".join(f"{place} {address}\n" for place, address in addresses.items()))
+        values = lines.with_suffix(".json")
+        command = ["rust-gdb", "-batch", "-ex", f"py LINES, OUT = {str(lines)!r}, {str(values)!r}", "-x", HERE / "values.py"]
+        subprocess.run([*command, "--args", programs / "app", name], check=True, stdout=subprocess.DEVNULL, timeout=300)
+        # Paths of this computer mean nothing to a reader.
+        seen = json.loads(values.read_text().replace(f"{ROOT}/", ""))
+        return name, title, query, json.loads(answer or "[]"), played, seen
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         return list(pool.map(run, json.loads(subprocess.check_output([programs / "app"]))))
+
+
+def variables(function, lines, values):
+    """Return the variables that each line sees. The first line of a function gets the arguments from the next one."""
+    seen = [values[f"{function.file}:{line}"] for line in lines]
+    if lines[0] == function.first and len(lines) > 1:
+        seen[0] = seen[1]
+    return seen
+
+
+def number_of(seen, texts, sets):
+    """Return the number of a set of variables, which has the numbers of its names and values."""
+    numbers = tuple(texts.setdefault(text, len(texts)) for pair in seen.items() for text in pair)
+    return sets.setdefault(numbers, len(sets))
 
 
 def code_of(function, lines):
@@ -190,11 +213,10 @@ def main():
     before = parser.parse_args().before
 
     sources, numbers, shown, requests, flow = {}, {}, [], [], {}
-    for name, title, query, answer, trace in record():
-        played, _ = steps(trace, sources)
-        if not played:
-            sys.exit(f"{name}: no line of CortenQL was recorded")
-        ran = flow[name] = {}
+    # Many lines see the same variables, so each text and each set of variables is there once.
+    texts, sets = {}, {}
+    for name, title, query, answer, played, values in record(sources):
+        ran, shown_steps = flow.setdefault(name, {}), []
         for function, lines in played:
             if function not in numbers:
                 numbers[function] = len(shown)
@@ -206,13 +228,14 @@ def main():
                               "text": text})
             text = sources[function.file][0]
             ran.setdefault(function.key, []).extend(text[line - 1].strip() for line in lines)
-        requests.append({"name": name, "title": title, "query": query, "answer": answer,
-                         "steps": [[numbers[function], lines] for function, lines in played]})
+            seen = [number_of(seen, texts, sets) for seen in variables(function, lines, values)]
+            shown_steps.append([numbers[function], lines, seen])
+        requests.append({"name": name, "title": title, "query": query, "answer": answer, "steps": shown_steps})
 
     changes = compare(flow, json.loads(before.read_text())) if before and before.exists() else None
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     data = {"commit": commit, "boxes": [box[:2] for box in BOXES], "functions": shown, "requests": requests,
-            "changes": changes}
+            "texts": list(texts), "sets": list(sets), "changes": changes}
     page = (HERE / "flow.html").read_text()
     page = page.replace("/*DATA*/", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
     (OUT / "flow.html").write_text(page)
