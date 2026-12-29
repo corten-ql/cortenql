@@ -15,6 +15,7 @@ use super::mock_registry::MockRegistry;
 use super::{map, plain_schema};
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_schema::FullSchema;
@@ -218,9 +219,9 @@ impl Setup {
     }
 }
 
-fn split(coordinate: &str) -> (String, String) {
+fn split(coordinate: &str) -> Coordinate {
     let (type_name, field_name) = coordinate.split_once('.').unwrap();
-    (type_name.into(), field_name.into())
+    Coordinate::new(type_name, field_name)
 }
 
 /// The data of the response, or null.

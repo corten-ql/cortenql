@@ -4,6 +4,7 @@ use std::sync::Arc;
 use cortenql_errors::error::Error;
 
 use super::{assert_contains, schema, TestResolver};
+use crate::api::coordinate::Coordinate;
 use crate::runtime::module_loading::missing_resolver_validator::{
     validate_no_missing_resolvers, MissingResolversException,
 };
@@ -22,7 +23,7 @@ fn validate_schema(sdl: &str, fields: &[&str], nodes: &[&str]) -> Result<(), Err
     let mut registry = DispatcherRegistry::default();
     for field in fields {
         let dispatcher = FieldResolverDispatcher::new(Arc::new(TestResolver::new(field))).unwrap();
-        registry.field_resolvers.insert(("Query".into(), field.to_string()), Arc::new(dispatcher));
+        registry.field_resolvers.insert(Coordinate::new("Query", *field), Arc::new(dispatcher));
     }
     for node in nodes {
         let dispatcher = NodeResolverDispatcher::new(Arc::new(TestResolver::new(node)));

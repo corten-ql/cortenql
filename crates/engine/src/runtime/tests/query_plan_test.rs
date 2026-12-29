@@ -16,6 +16,7 @@ use serde_json::json;
 use super::execution_test_helpers::TestResolver;
 use super::mock_registry::MockRegistry;
 use super::{failure, name, plain_schema, schema, select};
+use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -94,7 +95,7 @@ impl Describe<'_> {
             Selection::Field(field) => {
                 let mut text = format!("{}{condition}", field.result_key);
                 for child in field.child_plans.iter() {
-                    let (type_name, field_name) = &child.origin_coordinate;
+                    let Coordinate { type_name, field_name } = &child.origin_coordinate;
                     let plan = index.get(&child.required_selection_set_id).unwrap();
                     assert_eq!(*plan.parent_type(), child.parent_type);
                     let plan = self.by_id(child.required_selection_set_id, index);
@@ -230,7 +231,7 @@ fn merge() {
     let mut variables_only = SelectionSet::new(name("Query"), Vec::new());
     variables_only.enclosing_variable_references.push(show.clone());
     let mut exclusions_only = SelectionSet::new(name("Query"), Vec::new());
-    exclusions_only.conditionally_excluded_coordinates.insert(("Query".into(), "y".into()));
+    exclusions_only.conditionally_excluded_coordinates.insert(Coordinate::new("Query", "y"));
     let (variables_only, exclusions_only) = (Arc::new(variables_only), Arc::new(exclusions_only));
     let sets = [&new_set("Query", vec![]), &variables_only, &fields, &exclusions_only, &variables_only, &fields]
         .map(Arc::clone);
@@ -370,8 +371,7 @@ fn excluded_coordinates() {
         MockRegistry::default(),
     );
     let excluded = |set: &SelectionSet| -> Vec<String> {
-        let mut all: Vec<_> =
-            set.conditionally_excluded_coordinates.iter().map(|(ty, f)| format!("{ty}.{f}")).collect();
+        let mut all: Vec<_> = set.conditionally_excluded_coordinates.iter().map(Coordinate::to_string).collect();
         all.sort();
         all
     };
@@ -631,7 +631,7 @@ fn dispatchers() -> Arc<DispatcherRegistry> {
         let mut resolver = TestResolver::new(|_, _| async { unreachable!("only planned") });
         resolver.is_selective = is_selective;
         let dispatcher = FieldResolverDispatcher::new(Arc::new(resolver)).unwrap();
-        registry.field_resolvers.insert(("Query".into(), field.into()), Arc::new(dispatcher));
+        registry.field_resolvers.insert(Coordinate::new("Query", field), Arc::new(dispatcher));
     }
     Arc::new(registry)
 }
@@ -641,7 +641,7 @@ fn resolved_by() {
     let mut fixture = Fixture::new("type Query { q: Query, s: Query, x: Query }", MockRegistry::default());
     fixture.parameters.dispatcher_registry = dispatchers();
     let plan = fixture.plan("{ x { x { __typename } } q { x { ... { x { __typename } } } } }");
-    let resolved_by = |field: &Field| field.resolved_by_coordinate.as_ref().map(|(_, field)| field.clone());
+    let resolved_by = |field: &Field| field.resolved_by_coordinate.as_ref().map(|it| it.field_name.clone());
     let below = |found: &Arc<Field>| field(found.selection_set.as_ref().unwrap(), "x").clone();
     let (x, q) = (field(&plan.selection_set, "x"), field(&plan.selection_set, "q"));
     assert_eq!((None, None), (resolved_by(x), resolved_by(&below(x))));

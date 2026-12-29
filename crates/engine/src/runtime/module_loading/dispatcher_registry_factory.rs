@@ -107,7 +107,7 @@ impl DispatcherRegistryFactory {
             warn!("Bootstrapping {module} did not contribute any executors");
         }
         for (coordinate, executor) in fields {
-            let description = format!("field resolver for {}.{}", coordinate.0, coordinate.1);
+            let description = format!("field resolver for {coordinate}");
             let origin = format!("{module} [{}]", executor.metadata().name);
             record_origin(&mut resolvers.field_origins, &coordinate, &description, origin, is_builtin)?;
             resolvers.fields.insert(coordinate, executor);
@@ -130,7 +130,7 @@ impl DispatcherRegistryFactory {
         for object in objects.filter(|object| !object.name.starts_with("__")) {
             for field in object.fields.keys().filter(|field| !field.starts_with("__")) {
                 if let Some(checker) = factory.checker_executor_for_field(schema, &object.name, field)? {
-                    fields.insert((object.name.to_string(), field.to_string()), checker);
+                    fields.insert(Coordinate::new(object.name.as_str(), field.as_str()), checker);
                 }
             }
             if let Some(checker) = factory.checker_executor_for_type(schema, &object.name)? {

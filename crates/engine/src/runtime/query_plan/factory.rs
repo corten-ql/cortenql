@@ -540,7 +540,7 @@ impl<'a> QueryPlanBuilder<'a> {
                 child_plans.push(FieldChildPlan {
                     required_selection_set_id: required.id(),
                     parent_type: self.plan_required(&required, &mut needed)?,
-                    origin_coordinate: (object_type.to_string(), field_name.to_string()),
+                    origin_coordinate: Coordinate::new(object_type.as_str(), field_name.as_str()),
                 });
             }
         }
@@ -577,7 +577,7 @@ impl<'a> QueryPlanBuilder<'a> {
             // A field that is only dropped because of its type may just be in a fragment that can
             // never apply, so its key is not reported as missing.
             if is_drop(&by_directives) {
-                let coordinate = (parent_type.to_string(), field.response_name().to_string());
+                let coordinate = Coordinate::new(parent_type.as_str(), field.response_name().as_str());
                 result.conditionally_excluded_coordinates.insert(coordinate);
             }
             return Ok(());
@@ -589,7 +589,7 @@ impl<'a> QueryPlanBuilder<'a> {
         dependencies.index.add(&needed);
         let has_resolver = parameters.dispatcher_registry.field_resolver(parent_type, &field.name).is_some();
         let resolved_by_coordinate = match has_resolver {
-            true => Some((parent_type.to_string(), field.name.to_string())),
+            true => Some(Coordinate::new(parent_type.as_str(), field.name.as_str())),
             false => scope.resolved_by_coordinate.clone(),
         };
         let mut selection_set = None;
@@ -769,7 +769,7 @@ impl<'a> QueryPlanBuilder<'a> {
             for selection in selections {
                 match selection {
                     ast::Selection::Field(field) => {
-                        let coordinate = (parent_type.to_string(), field.response_name().to_string());
+                        let coordinate = Coordinate::new(parent_type.as_str(), field.response_name().as_str());
                         result.conditionally_excluded_coordinates.insert(coordinate);
                     }
                     ast::Selection::InlineFragment(fragment) => {

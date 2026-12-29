@@ -15,6 +15,7 @@ use cortenql_errors::errors_for_clients;
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
+use crate::api::coordinate::Coordinate;
 use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
@@ -124,7 +125,7 @@ impl DataFetchingEnvironment {
     }
     /// The resolver that resolves this field, possibly as part of an object above it.
     pub fn resolver_metadata(&self) -> Option<&ResolverMetadata> {
-        let (type_name, field_name) = self.field.field().resolved_by_coordinate.as_ref()?;
+        let Coordinate { type_name, field_name } = self.field.field().resolved_by_coordinate.as_ref()?;
         let resolver = self.parameters.request.dispatcher_registry.field_resolver(type_name, field_name)?;
         Some(resolver.resolver_metadata())
     }

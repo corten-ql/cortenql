@@ -10,6 +10,7 @@ use cortenql_graphql::default_schema_factory::DefaultDirective;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 
+use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
@@ -34,7 +35,7 @@ pub fn builtin_modules(schema: &EngineSchema) -> Vec<ModuleResolvers> {
             metadata: ResolverMetadata::new(name, resolver_type, None),
             kind,
         };
-        resolvers.push(((parent.to_string(), field.to_owned()), Arc::new(resolver)));
+        resolvers.push((Coordinate::new(parent.as_str(), field), Arc::new(resolver)));
     };
     if let Some(query) = root_type(schema, OperationType::Query) {
         if query.fields.contains_key("node") {
@@ -44,7 +45,7 @@ pub fn builtin_modules(schema: &EngineSchema) -> Vec<ModuleResolvers> {
             add(&mut query_node, &query.name, "nodes", "query-nodes-resolver", ResolverType::Field, Kind::Nodes);
         }
     }
-    for (parent, field, namespace) in namespace_fields(schema) {
+    for NamespaceField { parent, name: field, namespace } in namespace_fields(schema) {
         let kind = Kind::Namespace(namespace);
         add(&mut namespace_type, &parent, &field, "namespace-type-resolver", ResolverType::Field, kind);
     }
@@ -60,8 +61,17 @@ fn root_type(schema: &EngineSchema, operation_type: OperationType) -> Option<&Gr
     schema.schema().get_object(schema.schema().root_operation(operation_type)?)
 }
 
-/// The fields that lead from the query and mutation types to namespaces, with the types of these.
-fn namespace_fields(schema: &EngineSchema) -> Vec<(Name, Name, GraphQLObjectType)> {
+/// A field that leads to a namespace.
+struct NamespaceField {
+    /// The type that has the field.
+    parent: Name,
+    name: Name,
+    /// The type of the namespace.
+    namespace: GraphQLObjectType,
+}
+
+/// The fields that lead from the query and mutation types to namespaces.
+fn namespace_fields(schema: &EngineSchema) -> Vec<NamespaceField> {
     let directive = DefaultDirective::NamespaceType.directive_name();
     let roots = [OperationType::Mutation, OperationType::Query];
     let mut pending: Vec<_> = roots.into_iter().filter_map(|root| root_type(schema, root)).collect();
@@ -71,7 +81,11 @@ fn namespace_fields(schema: &EngineSchema) -> Vec<(Name, Name, GraphQLObjectType
         for (name, field) in &parent.fields {
             let namespace = schema.schema().get_object(field.ty.inner_named_type());
             let Some(namespace) = namespace.filter(|object| object.directives.has(directive)) else { continue };
-            found.push((parent.name.clone(), name.clone(), namespace.clone()));
+            found.push(NamespaceField {
+                parent: parent.name.clone(),
+                name: name.clone(),
+                namespace: namespace.clone(),
+            });
             if visited.insert(&namespace.name) {
                 pending.push(namespace);
             }
