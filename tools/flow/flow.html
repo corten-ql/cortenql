@@ -84,7 +84,7 @@ button.main { border-color: var(--rust); background: var(--rust); color: #fff; f
   <button id="step">Next function</button>
   <button id="box">Next box</button>
   <button id="change" hidden>Next change</button>
-  <select id="speed" aria-label="Speed"><option value="2">Slow</option><option value="1" selected>Normal speed</option><option value=".3">Fast</option></select>
+  <select id="speed" aria-label="Speed"><option value="2500">Slow</option><option value="1000" selected>Normal speed</option><option value="400">Fast</option></select>
   <label><input type="checkbox" id="small" checked> Small functions too</label>
   <progress id="progress" aria-label="How far the request is"></progress>
   <span class="soft" id="where" role="status"></span>
@@ -195,7 +195,7 @@ function fly(from) {
   const to = boxNow();
   if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const middle = box => { const { x, y, width, height } = box.getBoundingClientRect(); return `translate(${x + width / 2}px, ${y + height / 2}px)`; };
-  $("flight").animate([{ transform: middle(from), opacity: 1 }, { transform: middle(to), opacity: 1 }], { duration: 260 * $("speed").value, easing: "ease-in-out" });
+  $("flight").animate([{ transform: middle(from), opacity: 1 }, { transform: middle(to), opacity: 1 }], { duration: Math.min($("speed").value / 2, 700), easing: "ease-in-out" });
 }
 const boxNow = () => boxes[data.functions[steps[at][0]].box];
 
@@ -220,10 +220,11 @@ function find(wanted) {
 }
 
 function stop() { clearTimeout(timer); timer = undefined; $("play").textContent = "Play"; }
+/** Goes on by one line each time. The speed is the time for a line, in milliseconds. */
 function play() {
   $("play").textContent = "Pause";
   nextLine();
-  timer = $("line").disabled ? stop() : setTimeout(play, 400 * $("speed").value);
+  timer = $("line").disabled ? stop() : setTimeout(play, $("speed").value);
 }
 $("play").onclick = () => timer ? stop() : play();
 $("send").onclick = () => { stop(); go(0); play(); };
