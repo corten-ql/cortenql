@@ -102,22 +102,28 @@ fn check_default_cycles(schema: &Schema) -> Result<(), SchemaProblem> {
 /// Follows default values from field to field.
 struct DefaultCycleSearch<'a> {
     schema: &'a Schema,
-    /// The type and name of the fields whose defaults lead to the current one.
-    path: Vec<(&'a Name, &'a Name)>,
+    /// The fields whose defaults lead to the current one.
+    path: Vec<InputField<'a>>,
     /// The fields whose defaults have an end. Without it, the work can double with each type.
-    finished: HashSet<(&'a Name, &'a Name)>,
+    finished: HashSet<InputField<'a>>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct InputField<'a> {
+    type_name: &'a Name,
+    name: &'a Name,
 }
 
 impl<'a> DefaultCycleSearch<'a> {
     /// Follows the default of `field`, if it has one.
     fn visit(&mut self, type_name: &'a Name, field: &'a InputValueDefinition) -> Result<(), SchemaProblem> {
-        let key = (type_name, &field.name);
+        let key = InputField { type_name, name: &field.name };
         let Some(default) = &field.default_value else { return Ok(()) };
         if self.finished.contains(&key) {
             return Ok(());
         }
         if let Some(start) = self.path.iter().position(|visited| *visited == key) {
-            let fields = self.path[start..].iter().chain([&key]).map(|(ty, name)| format!("{ty}.{name}"));
+            let fields =
+                self.path[start..].iter().chain([&key]).map(|field| format!("{}.{}", field.type_name, field.name));
             return Err(SchemaProblem::new(format!(
                 "The default value of '{type_name}.{}' leads back to itself: {}{}",
                 field.name,

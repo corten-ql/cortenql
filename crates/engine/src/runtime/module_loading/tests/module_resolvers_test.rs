@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::{assert_contains, schema, TestResolver};
+use crate::api::coordinate::Coordinate;
 use crate::api::exceptions::ModuleException;
 use crate::runtime::module_loading::module_resolvers::{is_known_field, is_known_node, ModuleResolvers};
 use crate::runtime::tests::failure;
@@ -32,7 +33,7 @@ fn creates_executors_for_known_entries() {
     let schema = schema(SCHEMA);
     let fields = module.field_resolver_executors(&schema).unwrap();
     let [(coordinate, executor)] = &fields[..] else { panic!("{} executors", fields.len()) };
-    assert_eq!(&("TestType".to_owned(), "aField".to_owned()), coordinate);
+    assert_eq!(&Coordinate::new("TestType", "aField"), coordinate);
     assert_eq!("A", executor.resolver_id());
     let nodes = module.node_resolver_executors(&schema).unwrap();
     let [(type_name, executor)] = &nodes[..] else { panic!("{} executors", nodes.len()) };
@@ -60,7 +61,7 @@ fn filters_by_schema() {
     let schema = schema(SCHEMA);
     let fields =
         [("TestType", "aField"), ("TestType", "missingField"), ("GhostType", "someField"), ("TestInterface", "id")];
-    let known = fields.map(|(type_name, field_name)| is_known_field(&schema, type_name, field_name));
+    let known = fields.map(|(type_name, field_name)| is_known_field(&schema, &Coordinate::new(type_name, field_name)));
     assert_eq!([true, false, false, false], known);
     let nodes = ["TestNode", "GhostType", "TestInterface", "TestType"];
     let nodes = nodes.map(|type_name| is_known_node(&schema, type_name));

@@ -6,6 +6,7 @@ use cortenql_errors::error::Error;
 
 use super::{assert_contains, at, required_with, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::CheckerSelectionSets;
+use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::GraphQLBuildError;
 use crate::api::required_selection_set::RequiredSelectionSet;
@@ -34,7 +35,7 @@ fn check_types(
     let required = |(type_name, selections): (&str, &str)| required_with(type_name, selections, vec![], false);
     let executor =
         TestResolver { object: object.map(required), query: query.map(required), ..TestResolver::new("test") };
-    validate_resolver_selection_types(&resolver_schema(), &(type_name.into(), field.into()), &executor)
+    validate_resolver_selection_types(&resolver_schema(), &Coordinate::new(type_name, field), &executor)
 }
 
 #[test]
@@ -71,7 +72,7 @@ fn mutations_require_no_selections() {
 fn selective_resolvers_of_mutations() {
     let validate = |type_name: &str, is_selective| {
         let executor = TestResolver { is_selective, ..TestResolver::new("test") };
-        validate_mutation_is_not_selective(&resolver_schema(), &(type_name.into(), "updateUser".into()), &executor)
+        validate_mutation_is_not_selective(&resolver_schema(), &Coordinate::new(type_name, "updateUser"), &executor)
     };
     for type_name in ["Mutation", "MutationNamespace"] {
         let error = failure::<GraphQLBuildError>(validate(type_name, true));

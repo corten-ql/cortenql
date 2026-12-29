@@ -98,7 +98,7 @@ impl LazyEngineObjectData {
         match self {
             Self::Node(node) => async move { node.resolve_data(selections, context).await.map(Some) }.boxed(),
             Self::RootField(reference) => {
-                async move { reference.resolve_data(selections, context).await.map(|(data, _)| data) }.boxed()
+                async move { reference.resolve_data(selections, context).await.map(|resolved| resolved.data) }.boxed()
             }
         }
     }
@@ -116,7 +116,7 @@ impl LazyEngineObjectData {
         let mut reference = reference.clone();
         let mut seen = Vec::new();
         loop {
-            let (data, is_of_other_place) = reference.resolve_data(selections, context).await?;
+            let ResolvedRootField { data, is_of_other_place } = reference.resolve_data(selections, context).await?;
             let Some(data) = data else { return Ok(None) };
             match Self::of(&data) {
                 Some(Self::RootField(next)) if is_of_other_place => {
@@ -604,29 +604,37 @@ impl RootFieldReference {
     }
 
     /// Resolves the field with the selections of this place, unless another place did already and it makes no
-    /// difference. Gives `None` if the field is null, and whether the result is that of another place.
+    /// difference.
     async fn resolve_data(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
-    ) -> Result<(Option<ObjectData>, bool), Error> {
+    ) -> Result<ResolvedRootField, Error> {
+        let own = |data| ResolvedRootField { data, is_of_other_place: false };
         if self.is_selective(&context.request)? {
             // The request resolves the field once for equal selections.
-            return Ok((self.resolve(selections, context).await?, false));
+            return Ok(own(self.resolve(selections, context).await?));
         }
         let mut is_resolved = match self.is_resolved.try_lock() {
             Ok(is_resolved) => is_resolved,
             // Another place resolves the field now.
-            Err(_) if is_called(context) => return Ok((self.resolve_alone(selections, context).await?, false)),
+            Err(_) if is_called(context) => return Ok(own(self.resolve_alone(selections, context).await?)),
             Err(_) => self.is_resolved.lock().await,
         };
         if *is_resolved {
-            return Ok((self.result().await?, true));
+            return Ok(ResolvedRootField { data: self.result().await?, is_of_other_place: true });
         }
         let result = self.resolve(selections, context).await;
         *is_resolved = true;
-        Ok((result?, false))
+        Ok(own(result?))
     }
+}
+/// What a root field gave to one of the places that refer to it.
+struct ResolvedRootField {
+    /// `None` if the field is null.
+    data: Option<ObjectData>,
+    /// Whether it was resolved for another place, with the selections of that one.
+    is_of_other_place: bool,
 }
 impl EngineObject for RootFieldReference {
     fn object_type(&self) -> &GraphQLObjectType {

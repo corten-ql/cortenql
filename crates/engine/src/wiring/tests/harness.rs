@@ -16,6 +16,7 @@ use serde_json::Value as JsonValue;
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use crate::api::coordinate::Coordinate;
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{
@@ -683,19 +684,19 @@ impl Module {
         let (fields, nodes, checkers) = Default::default();
         Self { schema, fields, nodes, checkers, has_builtin_resolvers: true, config }
     }
-    fn split(&self, coordinate: &str) -> (String, String) {
+    fn split(&self, coordinate: &str) -> Coordinate {
         let (type_name, field_name) = coordinate.split_once('.').unwrap();
         let object_type = self.schema.schema().get_object(type_name);
         let has_field = object_type.is_some_and(|object_type| object_type.fields.contains_key(field_name));
         assert!(has_field, "{coordinate} is not in the schema");
-        (type_name.into(), field_name.into())
+        Coordinate::new(type_name, field_name)
     }
     pub fn value(self, coordinate: &str, value: impl Into<EngineValue>) -> Self {
         self.field(coordinate, Resolver::value(value))
     }
     /// The field gives an object of its type with these fields.
     pub fn object(self, coordinate: &str, fields: JsonValue) -> Self {
-        let (type_name, field_name) = self.split(coordinate);
+        let Coordinate { type_name, field_name } = self.split(coordinate);
         let object_type = self.schema.schema().get_object(&type_name).unwrap();
         let field_type = object_type.fields[field_name.as_str()].ty.inner_named_type().clone();
         let value = object(&self.schema, &field_type, fields);

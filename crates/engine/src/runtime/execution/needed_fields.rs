@@ -617,7 +617,7 @@ impl<'a> Builder<'a> {
             if todo.plan.is_for_checker && plan.is_for_checker {
                 continue;
             }
-            let of_type = arguments_by_type.iter().find(|it| *it.object_type == *child.origin_coordinate.0);
+            let of_type = arguments_by_type.iter().find(|it| *it.object_type == *child.origin_coordinate.type_name);
             self.add_plan(todo.object, &plan, of_type.map(|it| &it.arguments).or(arguments));
         }
     }

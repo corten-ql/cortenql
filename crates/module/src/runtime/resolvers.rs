@@ -57,12 +57,23 @@ type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Sen
 pub struct Resolvers {
     /// The name of the module, for logs and the attribution of errors.
     name: String,
-    /// The field resolvers, by type and field name.
-    fields: Vec<(String, String, CreateField)>,
-    /// The node resolvers, by type name.
-    nodes: Vec<(String, CreateNode)>,
+    fields: Vec<AddedField>,
+    nodes: Vec<AddedNode>,
     /// Documents of fragments, as they were added.
     named_fragments: Vec<String>,
+}
+/// The resolver of a field.
+#[derive(Clone)]
+struct AddedField {
+    type_name: &'static str,
+    field_name: &'static str,
+    create: CreateField,
+}
+/// The resolver of a node type.
+#[derive(Clone)]
+struct AddedNode {
+    type_name: &'static str,
+    create: CreateNode,
 }
 
 impl Resolvers {
@@ -172,7 +183,7 @@ impl Resolvers {
             })?;
             Ok(Arc::new(executor))
         };
-        self.fields.push((type_name.into(), field_name.into(), Arc::new(create)));
+        self.fields.push(AddedField { type_name, field_name, create: Arc::new(create) });
         self
     }
     /// Keeps how to create the executor of a node resolver.
@@ -181,7 +192,7 @@ impl Resolvers {
             info!("- Adding node resolver for '{}'", T::NAME);
             Arc::new(NodeExecutor::<T, I>::new(invoker.clone(), module.fragments.clone(), module.metadata.clone()))
         };
-        self.nodes.push((T::NAME.into(), Arc::new(create)));
+        self.nodes.push(AddedNode { type_name: T::NAME, create: Arc::new(create) });
         self
     }
 
@@ -198,12 +209,12 @@ impl Resolvers {
         let metadata = ModuleMetadata { name: Some(self.name.clone()) };
         let module = Arc::new(ModuleInfo { fragments: fragments.clone(), metadata });
         let mut resolvers = ModuleResolvers::new(&self.name).with_fragments(fragments);
-        for (type_name, field_name, create) in self.fields {
+        for AddedField { type_name, field_name, create } in self.fields {
             let module = module.clone();
             let create: CreateExecutor<dyn FieldResolverExecutor> = Arc::new(move || create(&module));
             resolvers = resolvers.with_field(type_name, field_name, create);
         }
-        for (type_name, create) in self.nodes {
+        for AddedNode { type_name, create } in self.nodes {
             let module = module.clone();
             resolvers = resolvers.with_node(type_name, Arc::new(move || Ok(create(&module))));
         }
@@ -246,13 +257,13 @@ impl Resolvers {
     /// Fails if two resolvers are for the same field or for the same node type.
     fn check_resolved_once(&self) -> Result<(), Error> {
         let mut fields = HashSet::new();
-        for (type_name, field_name, _) in &self.fields {
+        for AddedField { type_name, field_name, .. } in &self.fields {
             if !fields.insert((type_name, field_name)) {
                 return Err(self.mistake(format!("more than one resolver for {type_name}.{field_name}")));
             }
         }
         let mut nodes = HashSet::new();
-        for (type_name, _) in &self.nodes {
+        for AddedNode { type_name, .. } in &self.nodes {
             if !nodes.insert(type_name) {
                 return Err(self.mistake(format!("more than one resolver for {type_name}")));
             }

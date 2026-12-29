@@ -123,7 +123,11 @@ pub struct Injector<'a> {
     needed: &'a Needed,
     made: RefCell<HashMap<TypeId, Service>>,
     /// The types that are being made, outermost first. Finds services that need each other in a circle.
-    making: RefCell<Vec<(TypeId, &'static str)>>,
+    making: RefCell<Vec<ServiceType>>,
+}
+struct ServiceType {
+    id: TypeId,
+    name: &'static str,
 }
 impl Injector<'_> {
     /// The service of type `T` for a resolver. Used by `#[resolver]`.
@@ -157,7 +161,7 @@ impl Injector<'_> {
         };
         self.check_not_being_made(id, name)?;
 
-        self.making.borrow_mut().push((id, name));
+        self.making.borrow_mut().push(ServiceType { id, name });
         let result = (provider.provide)(self);
         self.making.borrow_mut().pop();
         let service = result?;
@@ -180,10 +184,10 @@ impl Injector<'_> {
     fn check_not_being_made(&self, id: TypeId, name: &str) -> Result<(), Error> {
         let making = self.making.borrow();
         // By ID, because two types can have the same name, for example in two blocks of code.
-        if !making.iter().any(|(making_id, _)| *making_id == id) {
+        if !making.iter().any(|service| service.id == id) {
             return Ok(());
         }
-        let names: Vec<_> = making.iter().map(|(_, name)| *name).collect();
+        let names: Vec<_> = making.iter().map(|service| service.name).collect();
         let circle = names.join(" needs ");
         let message = format!("Provided services need each other in a circle: {circle} needs {name}");
         Err(InvalidArgumentError(message).into())

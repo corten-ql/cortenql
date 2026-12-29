@@ -48,6 +48,12 @@ pub fn selections<T: SelectiveNode>(contexts: &[NodeContext<T>]) -> Result<Selec
     Ok(SelectionSet::any(contexts.iter().map(|context| context.selections())))
 }
 
+/// Selections whose structure was worked out before.
+struct Known<T> {
+    selections: SelectionSet<T>,
+    structure: BTreeSet<SelectionStructure>,
+}
+
 /// Calls `resolve` once for each set of contexts with equal selections, at all depths. See
 /// [`batch_by_custom_grouping`].
 pub async fn batch_by_same_selection<T: SelectiveNode, F>(
@@ -58,14 +64,14 @@ where
     F: Future<Output = Result<NodeResults<T>, Error>>,
 {
     // The nodes of a list have the same selections, and the structure of those takes the most time here.
-    let known = Mutex::new(Vec::<(SelectionSet<T>, BTreeSet<SelectionStructure>)>::new());
+    let known = Mutex::new(Vec::<Known<T>>::new());
     let structure = |selections: &SelectionSet<T>| {
         let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, structure)) = known.iter().find(|(other, _)| other == selections) {
-            return Ok(structure.clone());
+        if let Some(same) = known.iter().find(|known| known.selections == *selections) {
+            return Ok(same.structure.clone());
         }
         let structure = selections.structure()?;
-        known.push((selections.clone(), structure.clone()));
+        known.push(Known { selections: selections.clone(), structure: structure.clone() });
         Ok(structure)
     };
     batch_by_custom_grouping(contexts, structure, resolve).await

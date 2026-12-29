@@ -60,7 +60,7 @@ impl ModuleResolvers {
         field_name: impl Into<String>,
         create: CreateExecutor<dyn FieldResolverExecutor>,
     ) -> Self {
-        self.fields.push(((type_name.into(), field_name.into()), create));
+        self.fields.push((Coordinate::new(type_name, field_name), create));
         self
     }
     /// Adds the resolver of a node type. `create` runs each time the executors are asked for.
@@ -96,12 +96,12 @@ impl ModuleResolvers {
     /// Unknown fields are left out with a warning. Fails if an executor cannot be created, or with a
     /// `ModuleException` if two are for the same field.
     pub fn field_resolver_executors(&self, schema: &EngineSchema) -> Result<FieldExecutors, Error> {
-        let is_known = |((type_name, field_name), _): &&(Coordinate, _)| is_known_field(schema, type_name, field_name);
+        let is_known = |(coordinate, _): &&(Coordinate, _)| is_known_field(schema, coordinate);
         let known = self.fields.iter().filter(is_known);
         let executors = known.map(|(coordinate, create)| Ok((coordinate.clone(), create()?)));
         let executors = executors.collect::<Result<FieldExecutors, Error>>()?;
         check_duplicates(&executors, |first, second| {
-            let ((type_name, field_name), executor) = second;
+            let (Coordinate { type_name, field_name }, executor) = second;
             let (one, other) = (&first.1.metadata().name, &executor.metadata().name);
             format!(
                 "Duplicate resolver for type {type_name} and field {field_name}: {one} and {other} both define this \
@@ -139,20 +139,19 @@ fn ready<E: ?Sized + Send + Sync + 'static>(executor: Arc<E>) -> CreateExecutor<
 }
 
 /// Whether the field is on an object type of the schema. Logs a warning that says why if it is not.
-pub(super) fn is_known_field(schema: &EngineSchema, type_name: &str, field_name: &str) -> bool {
+pub(super) fn is_known_field(schema: &EngineSchema, coordinate: &Coordinate) -> bool {
+    let Coordinate { type_name, field_name } = coordinate;
     let schema = schema.schema();
-    let Some(object) = schema.get_object(type_name) else {
-        if schema.types.contains_key(type_name) {
+    let Some(object) = schema.get_object(type_name.as_str()) else {
+        if schema.types.contains_key(type_name.as_str()) {
             warn!("Found resolver code for type {type_name} which is not a GraphQL Object type.");
         } else {
-            let coordinate = format!("{type_name}.{field_name}");
             warn!("Found resolver code for {coordinate}, but type {type_name} is not defined in the schema.");
         }
         return false;
     };
-    let is_known = object.fields.contains_key(field_name);
+    let is_known = object.fields.contains_key(field_name.as_str());
     if !is_known {
-        let coordinate = format!("{type_name}.{field_name}");
         warn!("Found resolver code for {coordinate}, but field {field_name} is not defined on type {type_name}.");
     }
     is_known

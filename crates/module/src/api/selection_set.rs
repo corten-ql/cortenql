@@ -124,7 +124,13 @@ impl<T> PartialEq for SelectionSet<T> {
 pub struct SelectionStructure {
     type_name: String,
     requested_types: BTreeSet<String>,
-    fields: BTreeSet<(FieldCoordinate, Option<SelectionStructure>)>,
+    fields: BTreeSet<FieldStructure>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct FieldStructure {
+    coordinate: FieldCoordinate,
+    /// What is selected below the field, if it can have selections.
+    below: Option<SelectionStructure>,
 }
 
 /// The structure of one selection set: its type, the types it has selections for, and its fields with the
@@ -153,12 +159,12 @@ fn structure(selections: &dyn EngineSelectionSet, size: &mut usize) -> Result<Se
     for (type_name, field_name) in selected {
         let is_traversable =
             traversable.iter().any(|it| (&it.type_condition, &it.field_name) == (&type_name, &field_name));
-        let inner = if is_traversable {
+        let below = if is_traversable {
             Some(structure(&*selections.selection_set_for_field(&type_name, &field_name)?, size)?)
         } else {
             None
         };
-        fields.insert((FieldCoordinate { type_name, field_name }, inner));
+        fields.insert(FieldStructure { coordinate: FieldCoordinate { type_name, field_name }, below });
     }
     Ok(SelectionStructure { type_name: type_name.to_owned(), requested_types, fields })
 }

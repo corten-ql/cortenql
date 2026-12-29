@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::api::coordinate::Coordinate;
 use crate::api::engine_value::EngineValue;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
@@ -31,7 +32,7 @@ type OnStep = Arc<dyn Fn(Step, &Arc<ExecutionParameters>) -> Outcome<()> + Send 
 #[derive(Clone, Default)]
 pub struct Probe {
     /// The data fetchers to replace, by type and field. Upstream, those of tests are part of the schema.
-    pub fetchers: HashMap<(String, String), Fetcher>,
+    pub fetchers: HashMap<Coordinate, Fetcher>,
     /// Whether no field is written straight into the response, not even one that is only read from memory.
     pub every_field_has_a_result: bool,
     /// The names of fields that a selective resolver is not told about, as if the engine had a mistake there.
@@ -51,7 +52,7 @@ impl Probe {
         environment: &DataFetchingEnvironment,
     ) -> Arc<dyn DataFetcher> {
         let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
-        let own = self.fetchers.get(&(object_type, environment.field.field_name().to_string()));
+        let own = self.fetchers.get(&Coordinate::new(object_type, environment.field.field_name().as_str()));
         own.map_or(fetcher, |own| Arc::new(ProbeFetcher(own.clone())))
     }
 }

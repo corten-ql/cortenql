@@ -347,8 +347,8 @@ fn collected(field: &Arc<Field>, object_type: &Name, ctx: &CollectContext) -> Ar
     let applies = |plan: &FieldChildPlan| {
         let mut roots = [&schema.query, &schema.mutation, &schema.subscription].into_iter().flatten();
         let is_on_type = plan.parent_type == *object_type || roots.any(|root| root.name == plan.parent_type);
-        let (origin_type, origin_field) = &plan.origin_coordinate;
-        let is_for_field = field.field.name == origin_field.as_str() && *object_type == origin_type.as_str();
+        let origin = &plan.origin_coordinate;
+        let is_for_field = field.field.name == origin.field_name.as_str() && *object_type == origin.type_name.as_str();
         is_on_type && is_for_field
     };
     if field.constraints == Constraints::Unconstrained && field.child_plans.iter().all(applies) {

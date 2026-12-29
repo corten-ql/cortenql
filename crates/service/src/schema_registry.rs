@@ -56,7 +56,16 @@ pub struct SchemaRegistry {
     /// The schema with everything, which resolvers use.
     full_schema: FullSchema,
     /// The schemas for clients by ID, each built at most once.
-    schemas: IndexMap<SchemaId, (ScopeConfig, Lazy<EngineSchema>)>,
+    schemas: IndexMap<SchemaId, ClientSchema>,
+}
+struct ClientSchema {
+    scope: ScopeConfig,
+    schema: Lazy<EngineSchema>,
+}
+impl ClientSchema {
+    fn new(scope: &ScopeConfig) -> Self {
+        Self { scope: scope.clone(), schema: Lazy::default() }
+    }
 }
 impl SchemaRegistry {
     /// Reads and builds the full schema, and the schemas for clients unless they are lazy.
@@ -76,7 +85,7 @@ impl SchemaRegistry {
         let scopes = &configuration.scopes;
         let registry = Self {
             full_schema: full_schema.into(),
-            schemas: scopes.iter().map(|scope| (scope.schema_id(), (scope.clone(), Lazy::default()))).collect(),
+            schemas: scopes.iter().map(|scope| (scope.schema_id(), ClientSchema::new(scope))).collect(),
         };
         if !configuration.are_scopes_lazy {
             registry.build_all()?;
@@ -119,7 +128,7 @@ impl SchemaRegistry {
     ///
     /// Fails with a [`SchemaNotFoundException`] if there is no such schema, and with the error of building it.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
-        let (scope, schema) = self.schemas.get(id).ok_or_else(|| SchemaNotFoundException(id.clone()))?;
+        let ClientSchema { scope, schema } = self.schemas.get(id).ok_or_else(|| SchemaNotFoundException(id.clone()))?;
         schema.get_or_create(|| {
             let start = Instant::now();
             let schema = self.build(scope)?;

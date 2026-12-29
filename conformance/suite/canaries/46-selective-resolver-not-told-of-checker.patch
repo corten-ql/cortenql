@@ -10,4 +10,4 @@ A selective resolver is not told about the fields that access checks require.
 +            if plan.is_for_checker {
                  continue;
              }
-             let of_type = arguments_by_type.iter().find(|it| *it.object_type == *child.origin_coordinate.0);
+             let of_type = arguments_by_type.iter().find(|it| *it.object_type == *child.origin_coordinate.type_name);

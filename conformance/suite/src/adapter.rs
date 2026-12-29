@@ -15,6 +15,7 @@ use cortenql_engine::api::checker_executor::{
     CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType,
 };
 use cortenql_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use cortenql_engine::api::coordinate::Coordinate;
 use cortenql_engine::api::engine::Engine;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::{
@@ -150,13 +151,13 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
                 is_batching: spec.is_some_and(|spec| spec.is_batching),
                 is_selective: spec.is_some_and(|spec| spec.is_selective),
             };
-            resolvers.push(((ty.name.clone(), field.name.clone()), Arc::new(resolver)));
+            resolvers.push((Coordinate::new(&ty.name, &field.name), Arc::new(resolver)));
         }
     }
     for name in case.schema.objects().filter(|_| case.is_by_reference) {
         let (shared, metadata) = (shared.clone(), ResolverMetadata::new("conformance", ResolverType::Field, None));
         let referred = Referred { shared, type_name: name.to_owned(), metadata };
-        resolvers.push(((QUERY.to_owned(), format!("{REFERENCE}{name}")), Arc::new(referred)));
+        resolvers.push((Coordinate::new(QUERY, format!("{REFERENCE}{name}")), Arc::new(referred)));
     }
     let mut nodes: NodeExecutors = Vec::new();
     for spec in &case.nodes {

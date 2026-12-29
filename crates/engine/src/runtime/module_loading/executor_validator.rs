@@ -59,7 +59,7 @@ pub fn validate_executors(schema: &EngineSchema, executors: &LoadedExecutors) ->
     // The required selections of a field are those of its checker and its resolver together.
     let mut validated = HashSet::new();
     for (coordinate, executor) in executors.field_checkers {
-        let field = TypeOrFieldCoordinate::field(&coordinate.0, &coordinate.1);
+        let field = TypeOrFieldCoordinate::field(&coordinate.type_name, &coordinate.field_name);
         validate_checker(schema, &field, &**executor)?;
         if requires_selections(executor) && validated.insert(coordinate) {
             required(&field)?;
@@ -76,7 +76,7 @@ pub fn validate_executors(schema: &EngineSchema, executors: &LoadedExecutors) ->
         validate_resolver_selection_types(schema, coordinate, &**executor)?;
         validate_mutation_is_not_selective(schema, coordinate, &**executor)?;
         if executor.has_required_selection_sets() && validated.insert(coordinate) {
-            required(&TypeOrFieldCoordinate::field(&coordinate.0, &coordinate.1))?;
+            required(&TypeOrFieldCoordinate::field(&coordinate.type_name, &coordinate.field_name))?;
         }
     }
     Ok(())

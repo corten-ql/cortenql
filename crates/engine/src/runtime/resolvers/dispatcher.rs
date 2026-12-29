@@ -98,8 +98,8 @@ impl<T> Default for ByCoordinate<T> {
 }
 impl<T> ByCoordinate<T> {
     /// Sets the value of a field, and replaces the one that it had.
-    pub fn insert(&mut self, (type_name, field_name): Coordinate, value: T) {
-        self.0.entry(type_name).or_default().insert(field_name, value);
+    pub fn insert(&mut self, coordinate: Coordinate, value: T) {
+        self.0.entry(coordinate.type_name).or_default().insert(coordinate.field_name, value);
     }
     /// The value of the field, if it has one.
     pub fn get(&self, type_name: &str, field_name: &str) -> Option<&T> {

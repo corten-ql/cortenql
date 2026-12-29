@@ -73,7 +73,7 @@ fn check_name(name: &str) -> Result<()> {
 /// error.
 ///
 /// The manifest of the app is given as text, because Windows does not let anybody read a locked file again.
-fn validate_module(app: &Path, name: &str, manifest: &str, packages: &[(String, String)]) -> Result<()> {
+fn validate_module(app: &Path, name: &str, manifest: &str, packages: &[Package]) -> Result<()> {
     check_dependencies(&parse_manifest(manifest)?, name)?;
     check_workspace(app, manifest)?;
     check_packages(packages, name)?;
@@ -89,8 +89,8 @@ fn module_folder(app: &Path, name: &str) -> PathBuf {
 }
 
 /// Refuses a name that another package of the workspace has.
-fn check_packages(packages: &[(String, String)], name: &str) -> Result<()> {
-    for (package, manifest) in packages {
+fn check_packages(packages: &[Package], name: &str) -> Result<()> {
+    for Package { name: package, manifest } in packages {
         if package == name {
             return Err(format!("the workspace already has a package with the name {name}: {manifest}").into());
         }
@@ -190,9 +190,16 @@ fn check_workspace(app: &Path, manifest: &str) -> Result<()> {
     Err(missing_framework(&app.join("Cargo.toml")))
 }
 
-/// The names and manifests of all packages in the workspace of the app. Cargo refuses two with one name, also if the
+/// A package in the workspace of the app.
+struct Package {
+    name: String,
+    /// The path of its `Cargo.toml`.
+    manifest: String,
+}
+
+/// All packages in the workspace of the app. Cargo refuses two with one name, also if the
 /// app depends on neither. Empty if Cargo cannot read the workspace, which is not the fault of the new module.
-fn packages(app: &Path) -> Vec<(String, String)> {
+fn packages(app: &Path) -> Vec<Package> {
     let mut cargo = Command::new("cargo");
     cargo.args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(app);
     let output = cargo.output().map(|output| output.stdout).unwrap_or_default();
@@ -200,7 +207,7 @@ fn packages(app: &Path) -> Vec<(String, String)> {
     let mut packages = vec![];
     for package in metadata["packages"].as_array().into_iter().flatten() {
         if let (Some(name), Some(manifest)) = (package["name"].as_str(), package["manifest_path"].as_str()) {
-            packages.push((name.to_owned(), manifest.to_owned()));
+            packages.push(Package { name: name.to_owned(), manifest: manifest.to_owned() });
         }
     }
     packages
@@ -236,7 +243,7 @@ fn check_dependencies(manifest: &DocumentMut, name: &str) -> Result<()> {
     if app.is_some_and(is_taken_by) {
         return Err(format!("the app itself has the name {name}").into());
     }
-    for (name_in_code, package) in dependencies(manifest) {
+    for Dependency { name_in_code, package } in dependencies(manifest) {
         if is_taken_by(name_in_code) || package.is_some_and(is_taken_by) {
             return Err(format!("the app already depends on a crate with the name {name}").into());
         }
@@ -247,9 +254,14 @@ fn check_dependencies(manifest: &DocumentMut, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// All dependencies of a package, also those for tests or for one system: the name in the code, and the name of the
-/// package if it is another one.
-fn dependencies(manifest: &DocumentMut) -> Vec<(&str, Option<&str>)> {
+struct Dependency<'a> {
+    name_in_code: &'a str,
+    /// The name of the package, if it is another one.
+    package: Option<&'a str>,
+}
+
+/// All dependencies of a package, also those for tests or for one system.
+fn dependencies(manifest: &DocumentMut) -> Vec<Dependency<'_>> {
     // The tables with dependencies are in the manifest itself, and again in the table of each system.
     let mut places = vec![manifest.as_item()];
     if let Some(systems) = manifest.get("target").and_then(Item::as_table_like) {
@@ -261,8 +273,9 @@ fn dependencies(manifest: &DocumentMut) -> Vec<(&str, Option<&str>)> {
     for place in places {
         for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
             let Some(table) = place.get(kind).and_then(Item::as_table_like) else { continue };
-            for (name, dependency) in table.iter() {
-                found.push((name, dependency.get("package").and_then(Item::as_str)));
+            for (name_in_code, dependency) in table.iter() {
+                let package = dependency.get("package").and_then(Item::as_str);
+                found.push(Dependency { name_in_code, package });
             }
         }
     }
