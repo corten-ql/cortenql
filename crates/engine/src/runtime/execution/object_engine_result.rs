@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::Name;
 use cortenql_errors::error::Error;
@@ -24,6 +24,7 @@ use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::loaded_together::LoadedTogether;
 use crate::runtime::value::{Outcome, Value};
 
 /// Identifies a field of an object: its name, alias and coerced arguments, and whether the value is refused to the client.
@@ -154,6 +155,8 @@ struct Inner {
     field_resolution_state: SetOnce<()>,
     /// What to do when a pending object is resolved.
     when_resolved: Mutex<Vec<WhenResolved>>,
+    /// See [`ObjectEngineResult::loaded`].
+    loaded: OnceLock<Arc<LoadedTogether>>,
 }
 type WhenResolved = Box<dyn FnOnce() + Send>;
 
@@ -190,6 +193,7 @@ impl ObjectEngineResult {
             lazy_resolution_state,
             field_resolution_state,
             when_resolved: Mutex::default(),
+            loaded: OnceLock::new(),
         }))
     }
 
@@ -204,6 +208,14 @@ impl ObjectEngineResult {
     /// selections. This is the data for the selections at this place.
     pub fn data(&self) -> Option<Arc<dyn EngineObjectData>> {
         self.0.data.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+    /// What was loaded for the list that this object is in, if that was tried in one step.
+    pub fn loaded(&self) -> Option<&Arc<LoadedTogether>> {
+        self.0.loaded.get()
+    }
+    /// Sets what [`loaded`](Self::loaded) gives. Must be called before others get the object.
+    pub fn set_loaded(&self, loaded: Arc<LoadedTogether>) {
+        let _ = self.0.loaded.set(loaded);
     }
     /// Whether both are the same object, and not just equal ones.
     pub fn same(&self, other: &Self) -> bool {
@@ -310,6 +322,9 @@ impl ObjectEngineResult {
         let data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner).take();
         let waiting = std::mem::take(&mut *self.0.when_resolved.lock().unwrap_or_else(PoisonError::into_inner));
         drop((cells, data, waiting));
+        if let Some(loaded) = self.loaded() {
+            loaded.clear();
+        }
     }
 
     /// Waits until this object is resolved and gives its failure, if any.

@@ -11,6 +11,7 @@
 //! makes progress while something waits for it. What fetches an object waits for everything below it, and so
 //! keeps all of it going.
 use std::collections::VecDeque;
+use std::pin::pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::Type;
@@ -19,7 +20,7 @@ use apollo_compiler::Name;
 use cortenql_errors::error::{Error, Kind};
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::ParsedSelections;
-use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::future::{select, BoxFuture, Either, FutureExt};
 use serde_json::Value as JsonValue;
 use tokio::sync::SetOnce;
 
@@ -36,7 +37,7 @@ use crate::runtime::execution::field_helpers::{
     result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
-use crate::runtime::execution::loaded_together::LoadedTogether;
+use crate::runtime::execution::loaded_together::{LoadedTogether, What};
 use crate::runtime::execution::object_engine_result::{
     FieldCell, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
@@ -45,7 +46,7 @@ use crate::runtime::execution::plain_fields::{required_in_memory, PlainObject, P
 #[cfg(test)]
 use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
-use crate::runtime::execution::together::{ListOfNodes, Selected};
+use crate::runtime::execution::together::{ListOfObjects, Selected};
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
@@ -819,7 +820,7 @@ pub struct PlainList {
     items: Arc<[EngineValue]>,
     /// The cells, once somebody asked for them.
     cells: OnceLock<Outcome<Arc<[FieldCell]>>>,
-    /// The items that are loaded at once.
+    /// What is loaded for all items at once.
     loaded: Arc<LoadedTogether>,
     /// See `answer_together`.
     answer: OnceLock<Arc<Answer>>,
@@ -965,6 +966,9 @@ impl ResultBuilder {
             return resolve_lazy_object(&self.parameters, object_type, lazy, self.loaded.clone());
         }
         let result = ObjectEngineResult::new(object_type);
+        if let Some(loaded) = &self.loaded {
+            result.set_loaded(loaded.clone());
+        }
         self.parameters.request.add_result(&result);
         result
     }
@@ -1059,15 +1063,13 @@ fn resolve_lazy_object(
     loaded: Option<Arc<LoadedTogether>>,
 ) -> ObjectEngineResult {
     let result = ObjectEngineResult::new_pending(object_type.clone());
+    if let Some(loaded) = &loaded {
+        result.set_loaded(loaded.clone());
+    }
     parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().begin(async move {
-        let known = match loaded {
-            // It can be loaded with the others in its list.
-            Some(loaded) => loaded.find(&lazy.clone().data()).await,
-            None => None,
-        };
-        let data = match known {
+        let data = match find_node(loaded.as_deref(), &lazy).await {
             Some(data) => data.map(Some),
             None => resolve_lazy_data(&parameters, &lazy).await,
         };
@@ -1088,6 +1090,17 @@ fn resolve_lazy_object(
         }
     });
     result
+}
+
+/// The data of a node that was loaded with the others in its list.
+async fn find_node(
+    loaded: Option<&LoadedTogether>,
+    lazy: &LazyEngineObjectData,
+) -> Option<Outcome<Arc<dyn EngineObjectData>>> {
+    match loaded?.find(&What::Data, &lazy.clone().data()).await? {
+        Ok(data) => as_object_data(&data).map(Ok),
+        Err(failure) => Some(Err(failure)),
+    }
 }
 
 /// Resolves a reference with the selections on the current field. Gives `None` if the object turns out to be null.
@@ -1145,7 +1158,7 @@ pub(crate) fn fetch_plain_list(
     in_background(|waiters| fetch_list_items(&cells, &list.item_type, field, parameters, true, waiters))
 }
 
-/// Loads the nodes of a list in one step, and makes the JSON of it. If something is not as it should be, the list
+/// Loads the objects of a list and their fields in one step, and makes the JSON of it. If something is not as it should be, the list
 /// takes the usual way after that, which finds what was loaded.
 ///
 /// `false` if nothing was started, so that the caller has to fetch the items.
@@ -1168,14 +1181,24 @@ fn answer_together(
     let (parameters, field, list) = (parameters.clone(), field.clone(), list.clone());
     let (value, waiters) = (value.clone(), waiters.clone());
     parameters.scope().clone().begin(async move {
-        let json = answer_of_list(&parameters, &field, &list, value).await;
-        if json.is_none() {
-            let fetch = |cells: Arc<[FieldCell]>| {
-                fetch_list_items(&cells, &list.item_type, &field, &parameters, true, &waiters)
-            };
-            waiters.check(list.cells().and_then(fetch));
+        let finish = |json: Option<JsonValue>| {
+            if json.is_none() {
+                let fetch = |cells: Arc<[FieldCell]>| {
+                    fetch_list_items(&cells, &list.item_type, &field, &parameters, true, &waiters)
+                };
+                waiters.check(list.cells().and_then(fetch));
+            }
+            let _ = answer.json.set(Mutex::new(json));
+        };
+        let answering = pin!(answer_of_list(&parameters, &field, &list, value));
+        match select(answering, pin!(list.loaded.failed())).await {
+            Either::Left((json, _)) => finish(json),
+            Either::Right((_, answering)) => {
+                // A failure can be the whole response, so it does not wait for what is still being loaded.
+                finish(None);
+                answering.await;
+            }
         }
-        let _ = answer.json.set(Mutex::new(json));
     });
     true
 }
@@ -1188,12 +1211,12 @@ async fn answer_of_list(
     value: EngineValue,
 ) -> Option<JsonValue> {
     let selected = Selected::new(parameters, field)?;
-    let nodes = ListOfNodes::new(selected, parameters, value, &list.loaded)?;
+    let objects = ListOfObjects::new(selected, parameters, field, value, &list.loaded)?;
     // Whoever has the cells by now can have started to load the items. Whoever gets them later finds what is announced.
     if list.cells.get().is_some() {
         return None;
     }
-    nodes.answer().await
+    objects.answer().await
 }
 
 /// The parameters to execute the fields of an object that a field resolved to. A `@parent` field goes back to the
