@@ -1,10 +1,11 @@
 // Ported from EngineRegistryTest.kt and SchemaConfigurationDeclaredScopesTest.kt
-use cortenql_errors::error::InvalidArgumentError;
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::scoped_schema_builder::SchemaScopingMode;
 
-use super::*;
-use crate::schema_configuration::{scoping_mode, ScopeConfig};
-use crate::schema_registry::SchemaNotFoundError;
+use crate::api::engine_schema::EngineSchema;
+use crate::api::schema_id::SchemaId;
+use crate::wiring::schema_configuration::{scoping_mode, SchemaConfiguration, ScopeConfig};
+use crate::wiring::schema_registry::{SchemaNotFoundError, SchemaRegistry};
 
 const SCOPED: &str = r#"
     extend type Query @scope(to: ["admin", "public"]) { hello: String  hidden: String @inaccessible }
@@ -16,6 +17,12 @@ fn scoped(scope: &str) -> ScopeConfig {
 }
 fn id(scope: &str) -> SchemaId {
     scoped(scope).schema_id()
+}
+fn schemas(configuration: &SchemaConfiguration) -> Result<SchemaRegistry, Error> {
+    SchemaRegistry::new(configuration)
+}
+fn fields_of_query(schema: &EngineSchema) -> Vec<String> {
+    schema.schema().get_object("Query").unwrap().fields.keys().map(ToString::to_string).collect()
 }
 /// The base schema and one for each scope.
 fn with_scopes(sdl: &str, scopes: &[&str]) -> SchemaConfiguration {

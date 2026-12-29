@@ -6,17 +6,17 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
+use crate::api::engine_schema::{EngineSchema, FullSchema};
+use crate::api::schema_id::SchemaId;
+use crate::wiring::schema_factory;
 use apollo_compiler::collections::IndexMap;
-use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
-use cortenql_engine::api::schema_id::SchemaId;
-use cortenql_engine::wiring::schema_factory;
 use cortenql_errors::error::Error;
 use cortenql_errors::errors_for_clients;
 use cortenql_graphql::schema::validation::default_schema_validator::check_schema;
 use cortenql_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 use log::info;
 
-use crate::schema_configuration::{scoping_mode, SchemaConfiguration, SchemaSource, ScopeConfig};
+use crate::wiring::schema_configuration::{scoping_mode, SchemaConfiguration, SchemaSource, ScopeConfig};
 
 /// How many threads build the schemas for clients at startup.
 const WORKERS: usize = 4;

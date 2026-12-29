@@ -39,8 +39,9 @@ pub mod builder;
 pub mod cortenql;
 mod execution_result;
 pub mod graphiql_html;
-pub mod schema_configuration;
-pub mod schema_registry;
+
+// What callers of a service use, which the engine defines.
+pub use cortenql_engine::wiring::{schema_configuration, schema_registry};
 
 #[cfg(test)]
 mod tests;

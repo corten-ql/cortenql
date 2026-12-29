@@ -2,9 +2,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::api::engine_schema::EngineSchema;
+use crate::api::schema_id::{SchemaId, ScopedSchemaId};
 use apollo_compiler::collections::IndexSet;
-use cortenql_engine::api::engine_schema::EngineSchema;
-use cortenql_engine::api::schema_id::{SchemaId, ScopedSchemaId};
 use cortenql_errors::error::Error;
 use cortenql_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 
@@ -14,9 +14,9 @@ use cortenql_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 /// for [`Base`](Self::Base), or `SchemaId::scoped` with the same ID and scopes.
 ///
 /// ```no_run
-/// # use cortenql::prelude::*;
+/// # use cortenql_engine::wiring::schema_configuration::{SchemaConfiguration, ScopeConfig};
 /// # const SCHEMA: &str = "";
-/// # fn example() -> Result<SchemaConfiguration> {
+/// # fn example() -> Result<SchemaConfiguration, cortenql_errors::error::Error> {
 /// # Ok(
 /// SchemaConfiguration::from_sdl(SCHEMA).with_scopes([
 ///     ScopeConfig::scoped("CUSTOMER_API", ["USER"])?,
@@ -81,9 +81,9 @@ pub(crate) enum SchemaSource {
 /// Upstream also has a deprecated way to add prebuilt schemas later.
 ///
 /// ```no_run
-/// # use cortenql::prelude::*;
+/// # use cortenql_engine::wiring::schema_configuration::{SchemaConfiguration, ScopeConfig};
 /// # const SCHEMA: &str = "";
-/// # fn example() -> Result<()> {
+/// # fn example() -> Result<(), cortenql_errors::error::Error> {
 /// // One schema for all clients:
 /// let schema = SchemaConfiguration::from_sdl(SCHEMA);
 ///

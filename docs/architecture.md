@@ -7,9 +7,9 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
 | `cortenql` | what consumers import: the prelude, modules and their composition | codegen, engine, errors, graphql, macros, module, service |
-| `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
+| `service` | startup, the request API | engine, errors |
 | `module` | `api`: resolver traits, contexts, support for generated types. `runtime`: registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros |
-| `engine` | planning, execution, batching, wiring | errors, graphql |
+| `engine` | planning, execution, batching, wiring, the schemas that clients see | errors, graphql |
 | `graphql` | SDL, the schema model, coercion, validation, scopes | errors |
 | `errors` | the shared errors | none |
 | `macros` | `schema!` and `#[resolver]`, which run in the compiler | codegen |

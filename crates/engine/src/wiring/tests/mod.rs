@@ -24,6 +24,7 @@ mod request_timeout_test;
 mod required_selections_test;
 mod root_field_reference_test;
 mod schema_factory_test;
+mod schema_registry_test;
 mod selection_set_test;
 mod selective_engine_test;
 mod selective_field_test;

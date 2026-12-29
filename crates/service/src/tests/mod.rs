@@ -5,7 +5,6 @@ mod cortenql_test;
 mod execution_result_test;
 mod graphiql_html_test;
 mod operation_result_test;
-mod schema_registry_test;
 mod scoped_schema_test;
 
 use std::future::Future;
@@ -180,10 +179,6 @@ async fn messages(cortenql: &CortenQL, id: &SchemaId, query: &str) -> Vec<String
     let result = cortenql.execute(ExecutionInput::new(query), id).await.unwrap();
     assert!(result.data().is_none(), "{:?}", result.data());
     result.errors().iter().map(|error| error.message.clone()).collect()
-}
-
-fn fields_of_query(schema: &EngineSchema) -> Vec<String> {
-    schema.schema().get_object("Query").unwrap().fields.keys().map(ToString::to_string).collect()
 }
 
 /// The data of a response without errors.
