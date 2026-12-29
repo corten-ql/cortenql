@@ -1,6 +1,7 @@
 //! Creates engines. The service creates one factory, and with it an engine for every schema of a scope.
 //!
-//! All engines of a factory share the full schema, the resolvers and the cache of query plans.
+//! All engines of a factory share the full schema, the resolvers and the cache of query plans. Each has a
+//! cache of documents of its own.
 use std::sync::Arc;
 
 use crate::api::engine::Engine;
@@ -8,7 +9,6 @@ use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::runtime::query_plan::cached::CachedQueryPlanFactory;
 use crate::runtime::query_plan::factory::QueryPlanFactory;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
-use crate::wiring::document_provider::{NoOpPreparsedDocumentProvider, PreparsedDocumentProvider};
 use crate::wiring::engine_configuration::EngineConfiguration;
 use crate::wiring::engine_impl::EngineImpl;
 
@@ -38,20 +38,10 @@ impl EngineFactory {
     /// `schema` is the one that clients see. Requests are validated against it, and answers about
     /// the schema come from it.
     pub fn create(&self, schema: EngineSchema) -> Arc<dyn Engine> {
-        self.create_with_document_provider(schema, Arc::new(NoOpPreparsedDocumentProvider))
-    }
-    /// Like [`create`](Self::create), with a provider that can keep parsed and validated documents.
-    /// The provider must not be shared with an engine for another schema.
-    pub fn create_with_document_provider(
-        &self,
-        schema: EngineSchema,
-        document_provider: Arc<dyn PreparsedDocumentProvider>,
-    ) -> Arc<dyn Engine> {
         Arc::new(EngineImpl::new(
             self.config.clone(),
             self.dispatcher_registry.clone(),
             schema,
-            document_provider,
             self.full_schema.clone(),
             self.query_plan_factory.clone(),
         ))

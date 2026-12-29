@@ -43,7 +43,8 @@ use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::{create_selections, create_selections_from_text};
 use crate::runtime::value::Value;
-use crate::wiring::document_provider::{check_introspections, parse_and_validate, PreparsedDocumentProvider};
+use crate::wiring::document_cache::DocumentCache;
+use crate::wiring::document_validation::{check_introspections, parse_and_validate};
 use crate::wiring::engine_configuration::EngineConfiguration;
 
 /// The result of an engine operation.
@@ -61,8 +62,8 @@ struct Shared {
     dispatcher_registry: Arc<DispatcherRegistry>,
     /// The schema that clients see. Operations are validated against it.
     schema: EngineSchema,
-    /// Parses and validates documents, and may cache them.
-    document_provider: Arc<dyn PreparsedDocumentProvider>,
+    /// The valid documents that clients have sent.
+    documents: DocumentCache,
     /// The schema that operations are executed against.
     full_schema: FullSchema,
     /// Builds query plans, and may cache them.
@@ -93,7 +94,6 @@ impl EngineImpl {
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
         schema: EngineSchema,
-        document_provider: Arc<dyn PreparsedDocumentProvider>,
         full_schema: FullSchema,
         query_plan_factory: Arc<dyn QueryPlanFactory>,
     ) -> Self {
@@ -104,11 +104,11 @@ impl EngineImpl {
         let instrumentations = [config.instrumentation.clone()].into_iter().chain(metrics);
         let instrumentation = ChainedInstrumentation::of(instrumentations.collect());
         Self(Arc::new(Shared {
+            documents: DocumentCache::new(config.document_cache_bytes),
             instrumentation,
             config,
             dispatcher_registry,
             schema,
-            document_provider,
             full_schema,
             query_plan_factory,
         }))
@@ -154,12 +154,13 @@ impl EngineImpl {
         self.execute_document(input, instrumentation, &operation, is_incremental, None).await
     }
 
-    /// Gets the document of a request from the provider. The `Err` has all syntax errors and validation errors, and the
-    /// one for introspection that is not allowed.
+    /// The document of a request, from the cache if it is there. The `Err` has all syntax errors and
+    /// validation errors, and the one for introspection that is not allowed.
     fn valid_operation(&self, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
         let shared = &self.0;
-        let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, &shared.config.query_limits, input);
-        let prepared = shared.document_provider.document(input, &parse);
+        let text = input.operation_text();
+        let prepare = || parse_and_validate(&shared.schema, &shared.config.query_limits, text);
+        let prepared = shared.documents.get_or_prepare(text, prepare);
         let mut errors = prepared.errors.to_vec();
         let Some(document) = prepared.document else { return Err(errors) };
         let (is_introspective, introspection_error) = check_introspections(&document, input.operation_name());

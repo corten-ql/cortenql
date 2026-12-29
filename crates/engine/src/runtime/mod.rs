@@ -16,7 +16,7 @@
 //! `cell` (write-once slots that can be awaited), `constraints` (`@skip`, `@include` and type conditions),
 //! `index` (a map that is cheap to merge) and `exceptions` (failures with a path, and their GraphQL errors).
 pub(crate) mod argument_size;
-pub mod cache_weight;
+pub(crate) mod cache_weight;
 pub(crate) mod cell;
 pub(crate) mod constraints;
 pub(crate) mod exceptions;

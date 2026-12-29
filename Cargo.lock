@@ -492,7 +492,6 @@ dependencies = [
  "futures-util",
  "log",
  "metrics-util",
- "moka",
  "serde_json",
  "tokio",
 ]

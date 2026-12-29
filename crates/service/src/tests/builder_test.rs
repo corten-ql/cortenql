@@ -7,13 +7,11 @@ use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
-use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::graphql_schema::SchemaProblem;
 use metrics_util::debugging::DebuggingRecorder;
 
 use super::*;
-use crate::engine_registry::INTERNAL_FULL_SCHEMA;
 
 const FIELD: &str = "extend type Query { field: String @resolver }";
 const QUERY: &str = "{ field }";
@@ -152,24 +150,20 @@ async fn new_code_can_reuse_the_schemas() {
     assert_ne!(schema(&old), schema(&build("other").build().await.unwrap()));
 }
 
+/// A document that is valid for the full schema must not become valid for clients, who do not see all of it.
 #[tokio::test]
-async fn each_engine_has_its_own_document_provider() {
-    let ids = Arc::new(Mutex::new(vec![]));
-    let add = ids.clone();
+async fn each_engine_has_its_own_documents() {
     let module = Module::new("test").value("Query.hidden", json!("value")).value("Query.visible", json!(null));
     let builder =
         module.builder("extend type Query { visible: String @resolver  hidden: String @inaccessible @resolver }");
-    let cortenql = builder.with_document_provider_factory(Arc::new(move |id, schema| {
-        add.lock().unwrap().push((id.clone(), fields_of_query(schema).len()));
-        Arc::new(NoOpPreparsedDocumentProvider)
-    }));
-    let cortenql = cortenql.build().await.unwrap();
-    let errors = messages(&cortenql, &SchemaId::Base, "{ hidden }").await;
-    assert!(errors[0].contains("Field 'hidden' in type 'Query' is undefined"), "{errors:?}");
+    let cortenql = builder.build().await.unwrap();
     let engine = cortenql.engine_registry().full_schema_engine().unwrap();
-    let result = engine.execute(ExecutionInput::new("{ hidden }"), false).await.unwrap();
-    assert_eq!(data(json!({"hidden": "value"})), JsonValue::from(result.to_specification()));
-    assert_eq!([(SchemaId::Base, 1), (INTERNAL_FULL_SCHEMA, 2)], ids.lock().unwrap()[..]);
+    for _ in 0..2 {
+        let result = engine.execute(ExecutionInput::new("{ hidden }"), false).await.unwrap();
+        assert_eq!(data(json!({"hidden": "value"})), JsonValue::from(result.to_specification()));
+        let errors = messages(&cortenql, &SchemaId::Base, "{ hidden }").await;
+        assert!(errors[0].contains("Field 'hidden' in type 'Query' is undefined"), "{errors:?}");
+    }
 }
 
 /// The tests of the engine have the details of each limit. This is about the methods that set them.

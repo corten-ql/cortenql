@@ -26,7 +26,7 @@ graphql-java reports the problem. It has nothing like this.
 
 ## Probable cause
 
-`GraphQLSchema::make_unexecutable_schema` turns the errors of `apollo-compiler` into text with `to_string()`, which draws the source with `ariadne`. For a label in another file than the first one, `ariadne` uses an offset in characters as one in bytes. `Diagnostic::to_json` gives message and place without drawing, as `document_provider.rs` already does.
+`GraphQLSchema::make_unexecutable_schema` turns the errors of `apollo-compiler` into text with `to_string()`, which draws the source with `ariadne`. For a label in another file than the first one, `ariadne` uses an offset in characters as one in bytes. `Diagnostic::to_json` gives message and place without drawing, as `document_validation.rs` already does.
 
 ## Effect on generation
 

@@ -11,56 +11,25 @@ use cortenql_graphql::validation::{validate_document, ValidationError, Validatio
 use crate::api::document_parser::MAX_DEPTH;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
-use crate::api::ExecutionInput;
 use crate::runtime::incremental::directive_validation::validate_incremental_directives;
 use crate::wiring::query_limits::{has_nested_lists, QueryLimits};
 
 /// A parsed document and what is wrong with it. Cheap to clone.
-/// graphql-java: `PreparsedDocumentEntry`.
 #[derive(Debug, Clone)]
-pub struct PreparsedDocument {
+pub(crate) struct CheckedDocument {
     /// `None` if the text could not be parsed.
-    pub document: Option<Arc<Document>>,
+    pub(crate) document: Option<Arc<Document>>,
     /// Syntax errors or validation errors. The operation is executed only if there are none.
-    pub errors: Arc<[GraphQLError]>,
-}
-
-/// Can keep documents, so that they do not have to be parsed and validated for every request. Each
-/// engine needs its own, since documents are validated against its schema.
-/// graphql-java: `PreparsedDocumentProvider`.
-pub trait PreparsedDocumentProvider: Send + Sync {
-    /// `parse_and_validate` only looks at the text of the operation.
-    fn document(
-        &self,
-        input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
-    ) -> PreparsedDocument;
-}
-
-/// Parses every time.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoOpPreparsedDocumentProvider;
-impl PreparsedDocumentProvider for NoOpPreparsedDocumentProvider {
-    fn document(
-        &self,
-        input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
-    ) -> PreparsedDocument {
-        parse_and_validate(input)
-    }
+    pub(crate) errors: Arc<[GraphQLError]>,
 }
 
 /// Parses the operation text and validates the document against `schema`, including the rules for
 /// `@defer` and the limits. What is wrong with the document is in the result.
-pub(crate) fn parse_and_validate(
-    schema: &EngineSchema,
-    limits: &QueryLimits,
-    input: &ExecutionInput,
-) -> PreparsedDocument {
-    let document = match parse(input.operation_text()) {
+pub(crate) fn parse_and_validate(schema: &EngineSchema, limits: &QueryLimits, text: &str) -> CheckedDocument {
+    let document = match parse(text) {
         Ok(document) => document,
         Err(error) => {
-            return PreparsedDocument { document: None, errors: [error].into() };
+            return CheckedDocument { document: None, errors: [error].into() };
         }
     };
     let errors = match limits.check(&document) {
@@ -68,7 +37,7 @@ pub(crate) fn parse_and_validate(
         None => mistakes(schema, &document),
     };
     let errors: Vec<_> = errors.into_iter().map(to_graph_ql_error).collect();
-    PreparsedDocument { errors: errors.into(), document: Some(document) }
+    CheckedDocument { errors: errors.into(), document: Some(document) }
 }
 
 /// What is wrong with a document that is not too large.
@@ -158,7 +127,6 @@ impl Introspections {
 
 /// Whether the operation asks about the schema, with an error if it may not do that. Only queries
 /// may, and only if they ask for nothing else.
-/// Upstream: `IntrospectionRestrictingPreparsedDocumentProvider`.
 pub(crate) fn check_introspections(document: &Document, operation_name: Option<&str>) -> (bool, Option<GraphQLError>) {
     let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
     // Like execution, this takes an empty name for no name. Upstream does not find an operation
