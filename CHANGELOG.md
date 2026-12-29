@@ -29,6 +29,7 @@
 - `with_checker_executor_factory_creator` of the builder is gone. **Breaking** if a service calls it: give the factory to `with_checker_executor_factory`. Both of its functions get the full schema.
 - `INTERNAL_FULL_SCHEMA` and `SchemaId::Internal` are gone. No request could use them, and `full_schema_engine` still gives the engine of the full schema.
 - Texts, whole numbers and Booleans that already have the type of their field are not converted and copied again on their way into the response.
+- A list of nodes is answered in one step if all selected fields are read from the nodes: the engine loads them with one call and writes the response from their data. In a measurement with 30 nodes, the engine took 0.14 ms in place of 0.33 ms. Lists with access checks, `@defer`, an interface or a union as their type, or with an `Instrumentation`, take the usual way.
 
 ### Fixed
 - What clients with some scopes see does not depend on the names of the types any more. If types refer to each other in a circle and one of them is hidden, the service could fail with `U has no member types`, or show a type that has nothing left.

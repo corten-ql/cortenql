@@ -440,7 +440,7 @@ fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed
 fn complete_plain_list(
     field: &Arc<CollectedField>,
     parameters: &Arc<ExecutionParameters>,
-    list: &PlainList,
+    list: &Arc<PlainList>,
     value: &EngineValue,
 ) -> Outcome<Completed> {
     if let Some(plain) = PlainValue::new(parameters, field) {
@@ -449,6 +449,21 @@ fn complete_plain_list(
         }
         // Nothing was started for the items if they looked right.
         fetch_plain_list(parameters, field, list)?;
+    }
+    if list.is_answered_for_another(field) {
+        // Then maybe nobody has fetched the items for this one.
+        fetch_plain_list(parameters, field, list)?;
+    }
+    if let Some(answer) = list.answer_of(field) {
+        let (field, parameters, list) = (field.clone(), parameters.clone(), list.clone());
+        return answer.is_known().and_then(move |()| {
+            if let Some(json) = answer.take() {
+                return Ok(Value::Ready(json.into()));
+            }
+            // Something was wrong, or another place with the same list has the answer already.
+            fetch_plain_list(&parameters, &field, &list)?;
+            complete_list(&field, &parameters, &list.cells()?)
+        });
     }
     complete_list(field, parameters, &list.cells()?)
 }

@@ -87,7 +87,7 @@ impl Shape {
     }
 
     /// The shape of the value of a field, however the field gets it. `None` if something below it is not plain.
-    fn of_value(
+    pub(crate) fn of_value(
         parameters: &ExecutionParameters,
         ty: &Type,
         field: &CollectedField,
@@ -123,7 +123,7 @@ impl Shape {
     }
 
     /// The JSON for a field of `data` that has this shape. Reads the value as `PropertyDataFetcher` does.
-    fn read(
+    pub(crate) fn read(
         &self,
         schema: &GraphQLSchema,
         data: &dyn SyncEngineObjectData,
@@ -170,7 +170,7 @@ impl Shape {
 
 /// Whether every field needs a result: in a child plan (resolvers read the results of its fields), or if the operation
 /// has a `@defer`.
-fn needs_results(parameters: &ExecutionParameters) -> bool {
+pub(crate) fn needs_results(parameters: &ExecutionParameters) -> bool {
     parameters.is_child_plan || parameters.constants.can_deliver_in_parts || every_field_has_a_result(parameters)
 }
 
