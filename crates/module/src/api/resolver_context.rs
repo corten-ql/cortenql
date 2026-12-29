@@ -23,7 +23,7 @@ use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections}
 use cortenql_graphql::selections_parser::{parse_operation_selections, OperationSelections};
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 use cortenql_graphql::values_resolver::coerce_variable_values;
-use cortenql_graphql::variable_usage_info_visitor::collect_variable_definitions;
+use cortenql_graphql::variable_usages::collect_variable_definitions;
 
 use crate::api::context::Context;
 use crate::api::global_id::GlobalID;

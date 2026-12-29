@@ -3,6 +3,11 @@
 //! 2. directive arguments, as in `{ foo @dir(a: $var) }`,
 //! 3. input object fields within 1 or 2, as in `{ foo(a: { b: $var }) }`,
 //! 4. lists within 1 or 2, as in `{ foo(a: [ $var ]) }`.
+//!
+//! The walk goes through everything, including what `@skip` and `@include` would leave out, and follows fragments
+//! whatever their type condition.
+use std::collections::HashSet;
+
 use apollo_compiler::ast::{Argument, Directive, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node, Schema};
@@ -10,7 +15,6 @@ use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::ast_node::AstNode;
 use crate::parsed_selections::FragmentDefinitions;
-use crate::query_traverser::{traverse_query, FieldEnvironment, QueryVisitor};
 
 /// How a variable is used in one place.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -34,7 +38,7 @@ pub type VariableUsages = IndexMap<Name, IndexSet<VariableUsageInfo>>;
 /// Selections that are not in a fragment are taken to be on `type_name`.
 ///
 /// Fails when `type_name` is not an object, interface or union type, when a
-/// field, argument, directive or input field is not in the schema, and with an `InvalidArgumentError`
+/// field, argument, directive or input field is not in the schema, when a fragment is not in `fragments`, and with an `InvalidArgumentError`
 /// when a directive argument has a list where its type is not a list.
 pub fn collect_all_variable_usages<'a>(
     node: impl Into<AstNode<'a>>,
@@ -44,14 +48,13 @@ pub fn collect_all_variable_usages<'a>(
 ) -> Result<VariableUsages, Error> {
     let is_composite =
         |ty: &apollo_compiler::schema::ExtendedType| ty.is_object() || ty.is_interface() || ty.is_union();
-    if !schema.types.get(type_name).is_some_and(is_composite) {
-        return Err(Error::message(format!(
-            "Expected parameter typeName passed to collectAllVariableUsages to be a composite type, was {type_name}"
-        )));
-    }
-    let mut visitor = VariableUsageInfoVisitor { schema, usages: Default::default() };
-    traverse_query(schema, node, type_name, fragments, &mut visitor)?;
-    Ok(visitor.usages)
+    let known = schema.types.get_key_value(type_name).filter(|(_, ty)| is_composite(ty));
+    let Some((type_name, _)) = known else {
+        return Err(Error::message(format!("Expected an object, interface or union type, but it was {type_name}")));
+    };
+    let mut search = Search { schema, fragments, followed: HashSet::new(), usages: VariableUsages::default() };
+    search.node(node.into(), type_name)?;
+    Ok(search.usages)
 }
 
 /// The usages of one variable. See [`collect_all_variable_usages`].
@@ -123,30 +126,14 @@ pub fn combine_input_types(type1: &Type, type2: &Type) -> Result<Type, Error> {
     Ok(if type1.is_non_null() || type2.is_non_null() { combined.non_null() } else { combined })
 }
 
-/// Records a [`VariableUsageInfo`] for every variable in the arguments of the fields and directives that
-/// `traverse_query` visits. Directives on operations and fragment definitions are not looked at.
-struct VariableUsageInfoVisitor<'a> {
+/// Goes through selections and records a [`VariableUsageInfo`] for every variable in the arguments of their fields and
+/// directives. Directives on operations and fragment definitions are not looked at.
+struct Search<'a> {
     schema: &'a Schema,
+    fragments: &'a FragmentDefinitions,
+    /// The names of the fragments so far. Each is only followed once, however often it is spread.
+    followed: HashSet<&'a Name>,
     usages: VariableUsages,
-}
-
-impl QueryVisitor for VariableUsageInfoVisitor<'_> {
-    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
-        let definition = env.field_definition;
-        self.arguments(&env.field.arguments, &definition.arguments, &format!("field '{}'", definition.name), false)
-    }
-
-    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Error> {
-        self.directives(&env.field.directives)
-    }
-
-    fn leave_inline_fragment(&mut self, fragment: &Node<apollo_compiler::ast::InlineFragment>) -> Result<(), Error> {
-        self.directives(&fragment.directives)
-    }
-
-    fn leave_fragment_spread(&mut self, spread: &Node<apollo_compiler::ast::FragmentSpread>) -> Result<(), Error> {
-        self.directives(&spread.directives)
-    }
 }
 
 /// The argument or input field that a value is for.
@@ -169,7 +156,41 @@ impl Target<'_> {
     }
 }
 
-impl VariableUsageInfoVisitor<'_> {
+impl<'a> Search<'a> {
+    /// Records the variables in `node` and below it, whose fields are selected on the type `parent_type`.
+    fn node(&mut self, node: AstNode<'a>, parent_type: &'a Name) -> Result<(), Error> {
+        match node {
+            AstNode::Document(_) | AstNode::Operation(_) | AstNode::SelectionSet(_) => self.children(node, parent_type),
+            AstNode::Field(field) => {
+                let name = &field.name;
+                let unknown = |_| Error::message(format!("Unknown field '{name}' for type {parent_type}"));
+                let definition = self.schema.type_field(parent_type, name).map_err(unknown)?;
+                self.arguments(&field.arguments, &definition.arguments, &format!("field '{name}'"), false)?;
+                self.children(node, definition.ty.inner_named_type())?;
+                self.directives(&field.directives)
+            }
+            AstNode::InlineFragment(fragment) => {
+                self.children(node, fragment.type_condition.as_ref().unwrap_or(parent_type))?;
+                self.directives(&fragment.directives)
+            }
+            AstNode::FragmentSpread(spread) => {
+                let name = &spread.fragment_name;
+                let missing = || Error::message(format!("Missing fragment: {name}"));
+                self.node(AstNode::Fragment(self.fragments.get(name).ok_or_else(missing)?), parent_type)?;
+                self.directives(&spread.directives)
+            }
+            AstNode::Fragment(fragment) if self.followed.insert(&fragment.name) => {
+                self.children(node, &fragment.type_condition)
+            }
+            // A fragment that was followed before, or something that is not a selection.
+            _ => Ok(()),
+        }
+    }
+
+    fn children(&mut self, node: AstNode<'a>, parent_type: &'a Name) -> Result<(), Error> {
+        node.children().into_iter().try_for_each(|child| self.node(child, parent_type))
+    }
+
     /// Records the variables in the arguments of `directives`. Fails for a directive the schema does not define.
     fn directives(&mut self, directives: &[Node<Directive>]) -> Result<(), Error> {
         let schema = self.schema;

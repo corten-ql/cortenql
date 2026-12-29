@@ -2,7 +2,6 @@ mod default_schema_factory_test;
 mod ids_test;
 mod masked_set_test;
 mod parsed_selections_test;
-mod query_traverser_test;
 mod scalars_test;
 mod scope_schema_transformation_test;
 mod scope_visitors_test;

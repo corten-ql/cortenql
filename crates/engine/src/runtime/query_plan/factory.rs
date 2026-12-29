@@ -24,7 +24,7 @@ use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::masked_set::MaskedSet;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::value_extensions::collect_variable_references;
-use cortenql_graphql::variable_usage_info_visitor::collect_variable_definitions;
+use cortenql_graphql::variable_usages::collect_variable_definitions;
 
 use super::{
     Field, FieldChildPlan, FieldTypeChildPlans, FragmentDefinition, FragmentSpread, Fragments, InlineFragment,

@@ -25,8 +25,7 @@
 //! - [`query_size::Measure`] says how large a query is.
 //! - [`selections_parser`] and [`parsed_selections::ParsedSelections`] handle the selections that resolvers
 //!   declare, in shorthand, fragment or operation form.
-//! - [`query_traverser::traverse_query`] walks selections together with their schema types;
-//!   [`variable_usage_info_visitor`], [`defer_usage`] and [`value_extensions`] are searches built on such walks.
+//! - [`variable_usages`], [`defer_usage`] and [`value_extensions`] search through selections.
 //!
 //! # Values
 //!
@@ -44,7 +43,6 @@ pub mod ids;
 pub mod masked_set;
 pub mod parsed_selections;
 pub mod query_size;
-pub mod query_traverser;
 pub mod scalars;
 pub mod schema;
 pub mod schema_files;
@@ -61,7 +59,7 @@ pub mod type_relations;
 pub mod validation;
 pub mod value_extensions;
 pub mod values_resolver;
-pub mod variable_usage_info_visitor;
+pub mod variable_usages;
 
 #[cfg(test)]
 mod tests;
