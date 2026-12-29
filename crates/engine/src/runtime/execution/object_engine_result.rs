@@ -209,7 +209,7 @@ impl ObjectEngineResult {
     pub fn data(&self) -> Option<Arc<dyn EngineObjectData>> {
         self.0.data.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
-    /// What was loaded for the list that this object is in, if that was tried in one step.
+    /// What was loaded for the list that this object is in or below, if that was tried in one step.
     pub fn loaded(&self) -> Option<&Arc<LoadedTogether>> {
         self.0.loaded.get()
     }

@@ -370,7 +370,7 @@ fn resolved_object(value: &EngineValue) -> Option<&Arc<dyn EngineObjectData>> {
 }
 
 /// The value of a plain field, which has no arguments. `None` if the object does not have it.
-fn read_field(data: &dyn SyncEngineObjectData, name: &str, key: &str) -> Result<Option<EngineValue>, Error> {
+pub(crate) fn read_field(data: &dyn SyncEngineObjectData, name: &str, key: &str) -> Result<Option<EngineValue>, Error> {
     data.get_field(name, &JsonMap::new(), key)
 }
 
