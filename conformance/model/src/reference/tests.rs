@@ -191,3 +191,41 @@ fn coerces_input_objects_and_lists() {
         assert!(coerce(ty, value.clone()).is_err(), "{value} as {ty}");
     }
 }
+
+#[test]
+fn fields_of_an_object_in_a_list_can_share_a_call() {
+    use crate::normalize::{compare, Event, Observed};
+    let (root, child) = (ObjectId::root("Query"), ObjectId::new("Child", "1"));
+    let of = |child: &ObjectId| WorldValue::Object(child.clone());
+    let root_fields = [("one", of(&child)), ("list", WorldValue::List(vec![of(&child)]))];
+    let objects = vec![object(&root, &root_fields), object(&child, &[("x", scalar(json!(1)))])];
+    let sdl = "type Query { one: Child, list: [Child] } type Child { x: Int }";
+    let is_accepted = |parent: &str, is_batching: bool, is_selective: bool, calls: usize| {
+        let alias = Selection::Field(FieldSelection { alias: Some("y".into()), ..field("x") });
+        let mut case = query(sdl, objects.clone(), vec![with(parent, vec![leaf("x"), alias])]);
+        let (result, timing, requires) = (Behaviour::World, Timing::Ready, Default::default());
+        let coordinate = "Child.x".into();
+        case.resolvers.push(ResolverSpec { coordinate, result, timing, requires, is_batching, is_selective });
+        let expected = execute(&case);
+        // The fields of the query type always have a resolver.
+        let coordinates = std::iter::once(format!("Query.{parent}")).chain(vec!["Child.x".into(); calls]);
+        let start = |(call, coordinate)| Event::Start { call, coordinate, arguments: JsonMap::new() };
+        let journal = coordinates.enumerate().map(start).collect();
+        compare(&expected, &Observed { data: expected.data.clone(), journal, ..Observed::default() }).is_ok()
+    };
+    assert!(is_accepted("list", true, false, 2));
+    assert!(is_accepted("list", true, false, 1));
+    assert!(!is_accepted("list", true, false, 0));
+    assert!(!is_accepted("list", true, false, 3));
+    // Without a list, a batch or a fixed set of fields, each one has its own.
+    assert!(!is_accepted("one", true, false, 1));
+    assert!(!is_accepted("list", false, false, 1));
+    assert!(!is_accepted("list", true, true, 1));
+}
+
+#[test]
+fn finds_the_list_and_not_a_list_in_the_arguments() {
+    assert_eq!(Some("/q:q{}"), outermost_list("/q:q{}[0][12]/x:x{}[3]"));
+    assert_eq!(Some(r#"/q:q{"a":[1]}"#), outermost_list(r#"/q:q{"a":[1]}[0]"#));
+    assert_eq!(None, outermost_list(r#"/q:q{"a":[[1],2]}/x:x{}"#));
+}

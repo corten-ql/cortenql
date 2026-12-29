@@ -2,7 +2,7 @@
 //!
 //! The data has to be the same text, so the order of keys counts. Errors are compared by path and kind. Their
 //! messages are not, since only the original engine can say what they should be.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as JsonValue;
 
@@ -73,7 +73,7 @@ fn compare_data(expected: &Response, observed: &Observed) -> Result<(), String> 
 /// be missing, but there is at least one.
 fn compare_errors(expected: &Response, observed: &Observed) -> Result<(), String> {
     let print = |(path, kind): &(Path, ErrorKind)| format!("{kind:?} at {:?}", path.to_string());
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for error in &observed.errors {
         if !expected.errors.contains(error) {
             let expected: Vec<_> = expected.errors.iter().map(print).collect();
@@ -98,17 +98,23 @@ fn compare_errors(expected: &Response, observed: &Observed) -> Result<(), String
 }
 
 /// Every resolver is called once for each place in the response, with the right arguments. Calls below a place that
-/// became null can be missing.
+/// became null can be missing. Places can share a call, see [`Call::shared_for`].
 fn compare_calls(expected: &Response, observed: &Observed) -> Result<(), String> {
     let key = |coordinate: &str, arguments: &serde_json::Map<String, JsonValue>| {
         format!("{coordinate} {}", canonical(&JsonValue::Object(arguments.clone())))
     };
     // How many calls are required, and how many are allowed.
     let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut shared = BTreeSet::new();
     let is_kept = |path: &Path| !expected.nulled.iter().any(|nulled| path.is_below(nulled));
-    for Call { paths, coordinate, arguments, is_optional, is_repeatable, generation, .. } in &expected.calls {
-        let count = counts.entry(key(coordinate, arguments)).or_default();
-        let required = usize::from(!is_optional && paths.iter().any(is_kept));
+    for call in &expected.calls {
+        let Call { paths, coordinate, arguments, is_optional, is_repeatable, shared_for, generation, .. } = call;
+        let key = key(coordinate, arguments);
+        let is_required = !is_optional && paths.iter().any(is_kept);
+        // Of those that can share a call, only the first one is required.
+        let is_first = !is_required || shared_for.is_none() || shared.insert((key.clone(), shared_for));
+        let required = usize::from(is_required && is_first);
+        let count = counts.entry(key).or_default();
         let is_node = !coordinate.contains('.') && !coordinate.starts_with("check ");
         if is_node {
             // A node is loaded at most once until a mutation makes the engine forget it. What nothing waits for can go
@@ -154,7 +160,7 @@ fn check_order_of_mutation(expected: &Response, observed: &Observed) -> Result<(
     let is_of_root = |coordinate: &str| coordinate.starts_with("Mutation.");
     let next = expected.calls.iter().filter(|call| !call.is_optional && is_of_root(&call.coordinate));
     let mut next = next.map(|call| call.coordinate.as_str());
-    let mut running = std::collections::BTreeSet::new();
+    let mut running = BTreeSet::new();
     for event in &observed.journal {
         match event {
             Event::Start { call, coordinate, arguments } => {
