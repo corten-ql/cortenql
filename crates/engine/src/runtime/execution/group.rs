@@ -21,7 +21,7 @@ use crate::runtime::execution::collect_fields::CollectedFields;
 use crate::runtime::execution::field_completer::{complete_group, CompletedValue};
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
-use crate::runtime::incremental::defer::{DeferUsageSet, DeliveryGroups};
+use crate::runtime::incremental::defer::{DeferredFields, DeliveryGroups};
 use crate::runtime::value::Outcome;
 
 /// What is left to complete, in the order that it was found. Upstream also lists the groups, which
@@ -87,11 +87,8 @@ impl ExecutionGroupResult {
 
 /// The tasks for the fields of the current object that are not in the current group, one per entry of
 /// `groups`. Fails if a `@defer` usage has no delivery group in the parameters.
-pub(crate) fn execution_groups(
-    parameters: &Arc<ExecutionParameters>,
-    groups: Vec<(DeferUsageSet, CollectedFields)>,
-) -> Outcome<Work> {
-    let tasks = groups.into_iter().map(|(usages, fields)| {
+pub(crate) fn execution_groups(parameters: &Arc<ExecutionParameters>, groups: Vec<DeferredFields>) -> Outcome<Work> {
+    let tasks = groups.into_iter().map(|DeferredFields { usages, fields }| {
         let groups = usages.iter().map(|usage| {
             let group = parameters.defer_map.get(usage).cloned();
             group.ok_or_else(|| internal_error(format!("Missing delivery group for defer usage {usage:?}")))

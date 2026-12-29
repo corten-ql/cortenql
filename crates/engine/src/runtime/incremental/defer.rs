@@ -128,13 +128,21 @@ pub fn filtered_defer_usages(fields: &[FieldDetails]) -> DeferUsageSet {
     usages.iter().filter(is_outermost).cloned().collect()
 }
 
+/// The fields that belong to the same `@defer` usages.
+pub struct DeferredFields {
+    /// The usages.
+    pub usages: DeferUsageSet,
+    /// The fields.
+    pub fields: CollectedFields,
+}
+
 /// Which fields belong to the current group, and which to others (6.4.5).
 #[derive(Default)]
 pub struct ExecutionPlan {
     /// The fields of the current group.
     pub fields: CollectedFields,
     /// No two entries have the same usages.
-    pub new_groups: Vec<(DeferUsageSet, CollectedFields)>,
+    pub new_groups: Vec<DeferredFields>,
 }
 impl ExecutionPlan {
     /// Sorts the collected fields by the usages that they belong to.
@@ -148,12 +156,12 @@ impl ExecutionPlan {
             let group = if usages == *parent_usages {
                 &mut plan.fields
             } else {
-                let known = plan.new_groups.iter().position(|(other, _)| *other == usages);
+                let known = plan.new_groups.iter().position(|group| group.usages == usages);
                 let index = known.unwrap_or_else(|| {
-                    plan.new_groups.push((usages, CollectedFields::default()));
+                    plan.new_groups.push(DeferredFields { usages, fields: CollectedFields::default() });
                     plan.new_groups.len() - 1
                 });
-                &mut plan.new_groups[index].1
+                &mut plan.new_groups[index].fields
             };
             group.insert(key.clone(), field.clone());
         }

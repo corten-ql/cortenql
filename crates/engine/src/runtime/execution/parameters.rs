@@ -210,6 +210,14 @@ struct ChildPlanResults {
     query: ObjectEngineResult,
 }
 
+/// What the variables of a child plan are read from.
+pub struct VariableResults {
+    /// The current object.
+    pub current: ObjectEngineResult,
+    /// The query type.
+    pub query: ObjectEngineResult,
+}
+
 impl ExecutionParameters {
     /// The path of this place in the response.
     pub fn path(&self) -> &ResultPath {
@@ -407,19 +415,15 @@ impl ExecutionParameters {
         }
     }
 
-    /// The current object and the query result that the variables of a child plan are read from.
-    pub fn child_plan_variable_results(
-        &self,
-        plan: &QueryPlan,
-        target: &ChildQueryPlanTarget,
-    ) -> (ObjectEngineResult, ObjectEngineResult) {
+    /// The results that the variables of a child plan are read from.
+    pub fn child_plan_variable_results(&self, plan: &QueryPlan, target: &ChildQueryPlanTarget) -> VariableResults {
         let results = self.child_plan_results(plan, target);
         let current = match target {
             ChildQueryPlanTarget::ResolvedFieldObjectResult { object_result, .. } => object_result.clone(),
             ChildQueryPlanTarget::IsolatedRootResults { .. } => results.current,
             _ => self.current_object_engine_result.clone(),
         };
-        (current, results.query)
+        VariableResults { current, query: results.query }
     }
     /// The results that a child plan with this target writes to and reads the query type from. A plan
     /// on the query type always writes to the query results.
