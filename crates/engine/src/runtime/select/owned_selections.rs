@@ -11,7 +11,7 @@ use cortenql_graphql::validation::TOO_LARGE;
 
 use super::extensions::typename_syntax;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
-use super::selection_set::{EngineSelectionSetImpl, FieldSelection};
+use super::selection_set::{FieldSelection, ParsedSelectionSet};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::resolver_metadata::ResolverType;
@@ -30,7 +30,7 @@ pub fn project_owned_selections(
     resolver_type: ResolverType,
 ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
     let any: &dyn Any = &**selection_set;
-    let selections = any.downcast_ref::<EngineSelectionSetImpl>();
+    let selections = any.downcast_ref::<ParsedSelectionSet>();
     let selections = selections.or_else(|| any.downcast_ref::<ProjectedEngineSelectionSet>().map(|set| set.source()));
     let Some(selections) = selections else {
         return Err(Error::message("Cannot project selections of another engine"));
@@ -71,7 +71,7 @@ impl Owner<'_> {
     }
 
     /// The owned part of `set`. Empty if `set` is on an object type that another resolver resolves.
-    fn project(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Error> {
+    fn project(&self, set: &ParsedSelectionSet, top_level: bool) -> Result<ParsedSelectionSet, Error> {
         self.size.set(self.size.get() + 1 + set.field_selections().len());
         if self.size.get() > MAX_TOLD_FIELDS {
             return Err(Error::message(TOO_LARGE));
@@ -92,7 +92,7 @@ impl Owner<'_> {
 
     /// The owned part of selections on an interface or union: one inline fragment for each object
     /// type that the resolver owns and that has selections.
-    fn project_abstract(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Error> {
+    fn project_abstract(&self, set: &ParsedSelectionSet, top_level: bool) -> Result<ParsedSelectionSet, Error> {
         let mut branches = Vec::new();
         for object_type in self.schema.rels().possible_object_types(set.type_condition())?.iter() {
             if self.ends_at(object_type, top_level) {
@@ -121,7 +121,7 @@ impl Owner<'_> {
     /// abstract type is left.
     fn project_field(
         &self,
-        set: &EngineSelectionSetImpl,
+        set: &ParsedSelectionSet,
         selection: &FieldSelection,
         object_type: &Name,
         top_level: bool,
@@ -148,7 +148,7 @@ impl Owner<'_> {
     }
 
     /// The selections as text. Never empty, because that would not be valid.
-    fn valid_selections(&self, set: &EngineSelectionSetImpl) -> Result<Vec<Selection>, Error> {
+    fn valid_selections(&self, set: &ParsedSelectionSet) -> Result<Vec<Selection>, Error> {
         let fields = set.field_selections();
         if fields.is_empty() {
             Ok(vec![Selection::Field(typename_syntax())])

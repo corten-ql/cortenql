@@ -4,7 +4,7 @@
 //! set selects, as an `EngineSelectionSet` (the trait is in `api`). This module has its
 //! implementations:
 //!
-//! - [`EngineSelectionSetImpl`] is made from parsed text and variables. It flattens fragments
+//! - [`ParsedSelectionSet`] is made from parsed text and variables. It flattens fragments
 //!   into a list of fields with type conditions and applies `@skip` and `@include`.
 //! - [`ProjectedEngineSelectionSet`] wraps one of those that was narrowed to an object type, and
 //!   adds an index for lookups by result key and field name.
@@ -25,5 +25,5 @@ pub use create::{create_selections, create_selections_from_text};
 pub use extensions::*;
 pub use owned_selections::project_owned_selections;
 pub use projected_engine_selection_set::ProjectedEngineSelectionSet;
-pub use selection_set::EngineSelectionSetImpl;
+pub use selection_set::ParsedSelectionSet;
 pub(crate) use selection_set::{directives_of, is_composite};

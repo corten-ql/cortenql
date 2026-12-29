@@ -142,7 +142,7 @@ enum Base {
     /// A generated type, by its Rust name.
     Generated(String),
     /// With the type of the node.
-    GlobalID(String),
+    GlobalId(String),
 }
 
 /// Appends a line to the code of a generator.
@@ -264,7 +264,7 @@ impl<'a> Generator<'a> {
         match base {
             Base::Fixed(text) => text.clone(),
             Base::Generated(name) => format!("{prefix}{name}"),
-            Base::GlobalID(node) => format!("{api}::global_id::GlobalID<{prefix}{node}>"),
+            Base::GlobalId(node) => format!("{api}::global_id::GlobalId<{prefix}{node}>"),
         }
     }
     /// The Rust type of a value.
@@ -317,7 +317,7 @@ impl<'a> Generator<'a> {
         }
         if name == "ID" {
             if let Some(target) = global_id_target(parent, field) {
-                return Base::GlobalID(self.names[target].clone());
+                return Base::GlobalId(self.names[target].clone());
             }
         }
         self.scalar_or_generated(&field.ty)
@@ -334,7 +334,7 @@ impl<'a> Generator<'a> {
     fn input_base(&self, field: &InputValueDefinition) -> Base {
         if *field.ty.inner_named_type() == "ID" {
             if let Some(target) = id_of(&field.directives) {
-                return Base::GlobalID(self.names[target].clone());
+                return Base::GlobalId(self.names[target].clone());
             }
         }
         self.scalar_or_generated(&field.ty)

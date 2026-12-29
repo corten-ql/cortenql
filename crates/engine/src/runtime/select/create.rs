@@ -4,7 +4,7 @@ use std::sync::Arc;
 use cortenql_errors::error::Error;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
-use super::selection_set::EngineSelectionSetImpl;
+use super::selection_set::ParsedSelectionSet;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::selections_parser::parse_selections;
@@ -17,7 +17,7 @@ pub fn create_selections(
     selections: ParsedSelections,
     variables: JsonMap,
 ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
-    Ok(Arc::new(EngineSelectionSetImpl::create(selections, variables, schema.clone())?))
+    Ok(Arc::new(ParsedSelectionSet::create(selections, variables, schema.clone())?))
 }
 
 /// Like [`create_selections`], from text. `selections` is either a list of fields or a document of fragments.

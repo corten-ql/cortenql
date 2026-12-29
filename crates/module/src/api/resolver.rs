@@ -297,7 +297,7 @@ pub type NodeResult<T> = Result<T, Error>;
 ///     news: &BookNews,
 /// ) -> SubscriptionResult<subscription::BookChanged> {
 ///     let changes = news.changes(ctx.arguments().id()?);
-///     Ok(changes.map(move |id| ctx.node_ref(&GlobalID::new(id))).boxed())
+///     Ok(changes.map(move |id| ctx.node_ref(&GlobalId::new(id))).boxed())
 /// }
 /// # fn main() {}
 /// ```

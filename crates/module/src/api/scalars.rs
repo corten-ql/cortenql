@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `Int`, `Short`, `Byte`, `Long` | [`i32`], [`i16`], [`i8`], [`i64`] |
 //! | `Float`, `Boolean`, `String` | [`f64`], [`bool`], [`String`] |
-//! | `ID` | [`GlobalID`] for the ID of a node, and [`String`] otherwise |
+//! | `ID` | [`GlobalId`] for the ID of a node, and [`String`] otherwise |
 //! | `Date`, `DateTime`, `Time` | [`NaiveDate`], [`DateTime<Utc>`], [`OffsetTime`] |
 //! | `BigInteger`, `BigDecimal` | [`BigInteger`], [`BigDecimal`] |
 //! | `JSON` and unknown scalars | [`serde_json::Value`] |
@@ -24,7 +24,7 @@ use cortenql_graphql::temporal::{format_time, parse_date, parse_date_time, parse
 use serde_json::{Number, Value};
 
 use crate::api::context::Context;
-use crate::api::global_id::GlobalID;
+use crate::api::global_id::GlobalId;
 use crate::api::input_value::InputValue;
 use crate::api::output_value::{usage_error, OutputValue};
 use crate::api::reflect::NodeOutput;
@@ -232,7 +232,7 @@ impl OutputValue for Value {
     }
 }
 
-impl<T: NodeOutput> InputValue for GlobalID<T> {
+impl<T: NodeOutput> InputValue for GlobalId<T> {
     fn from_json(context: &Context, ty: &Type, value: &Value) -> Result<Self, Error> {
         context.deserialize_global_id(&parse::<String>(ty, value)?)
     }
@@ -240,7 +240,7 @@ impl<T: NodeOutput> InputValue for GlobalID<T> {
         Ok(context.serialize_global_id(&self).into())
     }
 }
-impl<T: NodeOutput> OutputValue for GlobalID<T> {
+impl<T: NodeOutput> OutputValue for GlobalId<T> {
     type NonNull = Self;
 
     fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {

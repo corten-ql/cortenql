@@ -212,8 +212,8 @@ impl SyncEngineObjectData for SharedSync {
     fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Error> {
         self.sync().get_field(field_name, arguments, key)
     }
-    fn get_selections(&self) -> Result<Vec<String>, Error> {
-        self.sync().get_selections()
+    fn selections(&self) -> Result<Vec<String>, Error> {
+        self.sync().selections()
     }
 }
 

@@ -10,7 +10,7 @@ use crate::api::support::node_batch::{execute_node_batch, NodeBatchContext};
 use cortenql_engine::api::batch_execution_context::invocation_context_for;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::EngineObjectData;
-use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec::GlobalIdCodec;
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_engine::api::JsonMap;
@@ -104,7 +104,7 @@ fn check_requested_id(
     node: &Arc<dyn EngineObjectData>,
     requested: &str,
     type_name: &str,
-    codec: &dyn GlobalIDCodec,
+    codec: &dyn GlobalIdCodec,
 ) -> Result<(), Error> {
     // Without an ID, there is nothing to compare.
     let Some(id) = id_of(node) else { return Ok(()) };
@@ -123,7 +123,7 @@ fn id_of(node: &Arc<dyn EngineObjectData>) -> Option<String> {
 }
 
 /// Whether both are the ID of the same object. One ID can be written in several ways.
-fn is_same_id(id: &str, requested: &str, codec: &dyn GlobalIDCodec) -> bool {
+fn is_same_id(id: &str, requested: &str, codec: &dyn GlobalIdCodec) -> bool {
     if id == requested {
         return true;
     }

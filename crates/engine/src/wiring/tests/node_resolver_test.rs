@@ -276,8 +276,8 @@ async fn the_node_resolver_is_the_caller_of_the_resolvers_below_it() {
 
 #[tokio::test]
 async fn builtin_resolvers_find_nodes_by_global_id() {
-    let codec = crate::api::global_id_codec_default::GlobalIDCodecDefault;
-    let id = |type_name| crate::api::global_id_codec::GlobalIDCodec::serialize(&codec, type_name, "7");
+    let codec = crate::api::default_global_id_codec::DefaultGlobalIdCodec;
+    let id = |type_name| crate::api::global_id_codec::GlobalIdCodec::serialize(&codec, type_name, "7");
     let sdl = "type Baz implements Node { id: ID! x: Int } type Other { x: Int }";
     let runner = module(sdl).node("Baz", Calls::default().resolver(|_| Ok(json!({"x": 1})))).engine();
     let baz = id("Baz");
@@ -302,8 +302,8 @@ async fn builtin_resolvers_find_nodes_by_global_id() {
 /// The resolver of a hidden type must not run for a client, and the error must not tell that there is such a type.
 #[tokio::test]
 async fn clients_cannot_ask_for_nodes_of_hidden_types() {
-    let codec = crate::api::global_id_codec_default::GlobalIDCodecDefault;
-    let id = |type_name| crate::api::global_id_codec::GlobalIDCodec::serialize(&codec, type_name, "7");
+    let codec = crate::api::default_global_id_codec::DefaultGlobalIdCodec;
+    let id = |type_name| crate::api::global_id_codec::GlobalIdCodec::serialize(&codec, type_name, "7");
     let visible = "extend type Query { own: String required: String } type Baz implements Node { id: ID! }";
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
@@ -352,8 +352,8 @@ async fn clients_cannot_ask_for_nodes_of_hidden_types() {
 /// Like a hidden type, for a type that the client sees, but not that it is a node.
 #[tokio::test]
 async fn a_node_type_that_is_no_node_for_the_client_is_hidden() {
-    let codec = crate::api::global_id_codec_default::GlobalIDCodecDefault;
-    let id = crate::api::global_id_codec::GlobalIDCodec::serialize(&codec, "Hidden", "7");
+    let codec = crate::api::default_global_id_codec::DefaultGlobalIdCodec;
+    let id = crate::api::global_id_codec::GlobalIdCodec::serialize(&codec, "Hidden", "7");
     let selection = format!(r#"node(id: "{id}") {{ id }}"#);
     let rest = "type Baz implements Node { id: ID! } type Hidden";
     let sdl = |hidden| format!("extend type Query {{ required: String }} {rest} {hidden} {{ id: ID! }}");

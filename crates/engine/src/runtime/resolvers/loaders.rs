@@ -29,7 +29,7 @@ use crate::api::variable_definitions::VariableFromArgumentDefinitions;
 use crate::api::variables_resolver::from_selection_set_variables;
 use crate::api::JsonMap;
 use crate::dataloader::loader::{BatchLoader, CallId, DataLoader, Loaded};
-use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
+use crate::runtime::execution::context::{BatchContexts, StandardExecutionContext};
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
 use crate::runtime::instrumentation::ResolverCall;
@@ -58,12 +58,12 @@ fn batch_context<K: Clone + Eq + Hash>(
     let keys: Vec<_> = batch.keys().cloned().collect();
     for context in batch.values_mut() {
         if is_batching {
-            let own = EngineExecutionContextImpl::of(context)?;
+            let own = StandardExecutionContext::of(context)?;
             if own.is_in_part() {
                 *context = Arc::new(own.clone().outside_of_part());
             }
         }
-        EngineExecutionContextImpl::of(context)?.set_call(call);
+        StandardExecutionContext::of(context)?.set_call(call);
     }
     let first = batch.values().next().cloned();
     let first = first.ok_or_else(|| internal_error("A batch must have keys"))?;
@@ -75,14 +75,14 @@ fn batch_context<K: Clone + Eq + Hash>(
         true => BatchContexts { shared: Some(first.clone()), ..BatchContexts::default() },
         false => batch_contexts(batch.into_iter().collect()),
     };
-    let context = EngineExecutionContextImpl::of(&first)?.for_batch(contexts);
+    let context = StandardExecutionContext::of(&first)?.for_batch(contexts);
     context.set_call(call);
     Ok((keys, Arc::new(context)))
 }
 
 /// The call whose resolver executes the selections that this context is in.
 fn caller(context: &Context) -> Option<CallId> {
-    EngineExecutionContextImpl::of(context).ok()?.execution.as_ref()?.plan.for_call
+    StandardExecutionContext::of(context).ok()?.execution.as_ref()?.plan.for_call
 }
 
 /// Calls `batch_resolve` of a field resolver for the selectors of one batch.
@@ -115,7 +115,7 @@ impl BatchLoader for FieldBatchLoader {
     /// How many operations the field is within. The batch waits for the required data of all its items. If a resolver
     /// needs an operation for that, and the operation needs this field too, both would wait for each other in one batch.
     fn group(&self, context: &Context) -> usize {
-        let context = EngineExecutionContextImpl::of(context).ok();
+        let context = StandardExecutionContext::of(context).ok();
         context.and_then(|context| context.execution.as_ref()).map_or(0, |place| place.plan.operation_depth)
     }
     /// Each item has a selector of its own, so nothing would be found.
@@ -222,8 +222,8 @@ impl NodeDataLoader {
 fn resolver_context(
     context: &Context,
     attribution: &ExecutionAttribution,
-) -> Result<Arc<EngineExecutionContextImpl>, Error> {
-    Ok(Arc::new(EngineExecutionContextImpl::of(context)?.clone().with_attribution(attribution.clone())))
+) -> Result<Arc<StandardExecutionContext>, Error> {
+    Ok(Arc::new(StandardExecutionContext::of(context)?.clone().with_attribution(attribution.clone())))
 }
 
 /// Runs the resolver of a field through the loader of the request, and the instrumentation around it.
@@ -390,7 +390,7 @@ impl FieldResolverDispatcher {
 ///
 /// Fails if there is no object. Nobody sees the field then, and reading the object would fail for the whole batch.
 async fn wait_for_object(
-    context: &EngineExecutionContextImpl,
+    context: &StandardExecutionContext,
     required: &dyn EngineObjectDataFactory,
 ) -> Result<(), Error> {
     let Some(parameters) = &context.execution else { return Ok(()) };

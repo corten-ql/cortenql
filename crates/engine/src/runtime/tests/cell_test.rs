@@ -22,7 +22,7 @@ async fn write_then_read() {
 async fn read_then_write() {
     let cell = Cell::default();
     let (first, second) = (cell.get_value(0), cell.get_value(1));
-    assert!(first.get_completed().is_err());
+    assert!(first.completed().is_err());
     cell.compute_if_absent(|| Ok([Ready("raw"), Ready("check")])).unwrap();
     assert_eq!("raw", first.wait().await.unwrap());
     assert_eq!("check", second.wait().await.unwrap());

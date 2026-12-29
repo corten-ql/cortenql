@@ -7,9 +7,9 @@ use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
 use super::selective_helpers::*;
+use crate::api::default_global_id_codec::DefaultGlobalIdCodec;
 use crate::api::engine_value::EngineValue;
-use crate::api::global_id_codec::GlobalIDCodec;
-use crate::api::global_id_codec_default::GlobalIDCodecDefault;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 
 /// `Foo` nodes with those of the fields that are selected.
@@ -438,7 +438,7 @@ async fn id_of_a_node_is_known() {
 
 #[tokio::test]
 async fn builtin_node_fields() {
-    let id = |type_name| GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "id");
+    let id = |type_name| GlobalIdCodec::serialize(&DefaultGlobalIdCodec, type_name, "id");
     let (foo, bar) = (id("Foo"), id("Bar"));
     let giving_x = |type_name: &'static str, x: i64| {
         selective_node(type_name, move |_, selections| Ok(pick(selections, type_name, json!({ "x": x }))))

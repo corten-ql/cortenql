@@ -1,9 +1,9 @@
 // Ported from InputLikeBaseTest.kt and InputTypeFactoryTest.kt
-use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec::GlobalIdCodec;
 
 use super::starwars::*;
 use super::*;
-use crate::api::global_id::GlobalID;
+use crate::api::global_id::GlobalId;
 use crate::api::input::{from_data, Arguments, InputObject};
 use crate::api::input_value::InputValue;
 
@@ -24,14 +24,14 @@ fn defaults_are_only_for_missing_fields() {
 
 #[test]
 fn values_are_kept_in_their_internal_form() {
-    let ids = vec![GlobalID::<Droid>::new("r2").cast()];
+    let ids = vec![GlobalId::<Droid>::new("r2").cast()];
     let nested = SearchFilter::builder(&context()).text("b").build().unwrap();
     let filter = SearchFilter::builder(&context()).text("a").episode(Episode::Empire).ids(ids).nested(nested.clone());
     let filter = filter.build().unwrap();
     let id = context().global_id_string_for::<Droid>("r2");
     let expected = json!({ "text": "a", "episode": "EMPIRE", "ids": [id], "nested": { "text": "b" } });
     assert_eq!(&map(expected), filter.base().data());
-    assert_eq!("GlobalID(Droid:r2)", format!("{:?}", filter.ids().unwrap().unwrap()[0]));
+    assert_eq!("GlobalId(Droid:r2)", format!("{:?}", filter.ids().unwrap().unwrap()[0]));
     assert_eq!(Some(nested), filter.nested().unwrap());
 }
 
@@ -49,7 +49,7 @@ fn required_fields() {
 #[test]
 fn one_of_inputs_need_exactly_one_value() {
     let input = || RenameFilmInput::builder(&context());
-    let by_id = RenameById::builder(&context()).id(GlobalID::new("1")).title("a").build().unwrap();
+    let by_id = RenameById::builder(&context()).id(GlobalId::new("1")).title("a").build().unwrap();
     assert!(input().title("a").build().is_ok());
     for wrong in [input(), input().title("a").by_id(by_id), input().title("a").by_id(None), input().title(None)] {
         assert_usage_error("Failed to build RenameFilmInput", wrong.build());
@@ -81,9 +81,9 @@ fn wrong_values_fail_when_they_are_read() {
 
 #[test]
 fn an_id_must_be_of_the_type_that_is_expected() {
-    let text = |type_name: &str| GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "1");
+    let text = |type_name: &str| GlobalIdCodec::serialize(&DefaultGlobalIdCodec, type_name, "1");
     let film = |type_name: &str| context().deserialize_global_id::<Film>(&text(type_name));
-    assert_eq!(GlobalID::new("1"), film("Film").unwrap());
+    assert_eq!(GlobalId::new("1"), film("Film").unwrap());
     for other in ["Droid", "Statistics", "Character", "Nothing"] {
         assert_usage_error(&format!("is an ID of the type {other} and not of Film"), film(other));
     }

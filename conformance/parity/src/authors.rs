@@ -17,7 +17,7 @@ pub(crate) fn name_of(ctx: &Context, n: i32) -> Option<String> {
 }
 
 pub(crate) fn author_ref(ctx: &ResolverContext, n: i32) -> Result<Author> {
-    ctx.node_ref(&GlobalID::new(format!("a{n}")))
+    ctx.node_ref(&GlobalId::new(format!("a{n}")))
 }
 
 pub(crate) fn author(ctx: &ResolverContext, id: &str) -> Result<Author> {
@@ -40,12 +40,12 @@ pub(crate) fn author(ctx: &ResolverContext, id: &str) -> Result<Author> {
         Some(author_ref(ctx, n)?.into()),
     ];
     Author::builder(ctx)
-        .id(GlobalID::new(id))
+        .id(GlobalId::new(id))
         .name(name_of(ctx, n))
         .email(format!("{id}@x.org"))
         .born(NaiveDate::from_ymd_opt(1950 + n, n as u32, 10 + n as u32))
         .genres((0..n % 3).map(|it| genre(n + it)).collect::<Vec<_>>())
-        .rival_id((!is_last).then(|| GlobalID::new(format!("a{}", n + 1))))
+        .rival_id((!is_last).then(|| GlobalId::new(format!("a{}", n + 1))))
         .rival(if is_last { None } else { Some(author_ref(ctx, n + 1)?) })
         .favorite(favorite)
         .liked(liked)
@@ -166,7 +166,7 @@ async fn query_author(ctx: FieldContext<query::Author>) -> FieldResult<query::Au
 async fn query_authors(ctx: FieldContext<query::Authors>) -> FieldResult<query::Authors> {
     let (ids, limit) = (ctx.arguments().ids()?, ctx.arguments().limit()?);
     log(&ctx, format!("Query.authors {} {}", ids.show(), limit.show()));
-    let ids = ids.unwrap_or_else(|| (1..=AUTHORS).map(|it| GlobalID::new(format!("a{it}"))).collect());
+    let ids = ids.unwrap_or_else(|| (1..=AUTHORS).map(|it| GlobalId::new(format!("a{it}"))).collect());
     let limit = limit.unwrap_or(99);
     if limit < 0 {
         return argument(format!("Requested element count {limit} is less than zero."));

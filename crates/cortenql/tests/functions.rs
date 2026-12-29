@@ -29,7 +29,7 @@ fn titles() -> Titles {
 // The generated code has a parameter for the context too, which must not hide the function.
 #[resolver]
 async fn context(ctx: FieldContext<query::Featured>) -> FieldResult<query::Featured> {
-    ctx.node_ref(&GlobalID::new("0"))
+    ctx.node_ref(&GlobalId::new("0"))
 }
 
 // Has the name of a parameter of other resolvers, and a parameter with the name of a function.
@@ -37,7 +37,7 @@ async fn context(ctx: FieldContext<query::Featured>) -> FieldResult<query::Featu
 async fn book(ctx: FieldContext<query::Book>, titles: &Titles) -> FieldResult<query::Book> {
     let id = ctx.arguments().id()?;
     assert!(id.parse::<usize>().is_ok_and(|id| id < titles.0.len()));
-    ctx.node_ref(&GlobalID::new(id))
+    ctx.node_ref(&GlobalId::new(id))
 }
 
 #[resolver]
@@ -47,7 +47,7 @@ async fn book_node(contexts: BatchNodeContext<Book>, Titles(titles): &Titles) ->
         Book::builder(ctx)
             .id(ctx.id().clone())
             .title(title)
-            .author(ctx.node_ref::<Author>(&GlobalID::new("a"))?)
+            .author(ctx.node_ref::<Author>(&GlobalId::new("a"))?)
             .build()
     })
 }

@@ -23,7 +23,7 @@ async fn book_node(ctx: NodeContext<Book>) -> NodeResult<Book> {
 /// Refers to a book by its ID, without loading it.
 #[resolver]
 async fn book_by_isbn(ctx: FieldContext<query::BookByIsbn>) -> FieldResult<query::BookByIsbn> {
-    let id = GlobalID::new(ctx.arguments().isbn()?);
+    let id = GlobalId::new(ctx.arguments().isbn()?);
     ctx.node_ref(&id).map(Some)
 }
 // ANCHOR_END: reference

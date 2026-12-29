@@ -24,7 +24,7 @@ use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
-use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_helpers::ResolvedVariables;
 use crate::runtime::execution::introspection;
 use crate::runtime::execution::object_engine_result::LazyResolutionResult;
@@ -114,7 +114,7 @@ impl DataFetchingEnvironment {
         let _ = self.known_object.set(object);
     }
     /// The engine execution context of this field.
-    pub fn context_impl(&self) -> EngineExecutionContextImpl {
+    pub fn context_impl(&self) -> StandardExecutionContext {
         let mut context = self.parameters.engine_execution_context();
         context.field_path = Some(self.path().clone());
         context

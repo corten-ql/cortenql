@@ -40,7 +40,7 @@ Fields without a resolver have no hook. The engine writes them straight into the
 
 ## Metrics and logs
 
-`with_meter_registry` counts and times what the engine does, with the crate `metrics`: each request, each operation, and the resolver of each field. For the log lines of the framework there is nothing to set up. It uses the crate `log`, so any logger works.
+`with_metrics_recorder` counts and times what the engine does, with the crate `metrics`: each request, each operation, and the resolver of each field. For the log lines of the framework there is nothing to set up. It uses the crate `log`, so any logger works.
 
 > [!NOTE]
 > This trait is in `cortenql::engine` and not in the prelude. It follows the engine closely, so expect it to change.

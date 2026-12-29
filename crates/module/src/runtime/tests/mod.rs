@@ -14,13 +14,13 @@ mod subquery_test;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
-use crate::api::global_id::GlobalID;
+use crate::api::global_id::GlobalId;
 use crate::api::resolver::*;
 use crate::api::resolver_context::{FieldContext, NodeContext};
 use crate::api::{Error, Result};
+use cortenql_engine::api::default_global_id_codec::DefaultGlobalIdCodec;
 use cortenql_engine::api::execution_input::ExecutionInput;
-use cortenql_engine::api::global_id_codec::GlobalIDCodec;
-use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
+use cortenql_engine::api::global_id_codec::GlobalIdCodec;
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_service::builder::CortenQLBuilder;
 use cortenql_service::cortenql::CortenQL;
@@ -178,7 +178,7 @@ fn causes(error: Error) -> String {
 }
 
 fn global_id(type_name: &str, id: &str) -> String {
-    GlobalIDCodecDefault.serialize(type_name, id)
+    DefaultGlobalIdCodec.serialize(type_name, id)
 }
 
 /// What resolvers have seen, in order.

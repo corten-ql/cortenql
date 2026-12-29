@@ -24,7 +24,7 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
-use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_helpers::{collect_context, engine_selection_set, find_required_plan};
 use crate::runtime::execution::loaded_together::{Announced, LoadedTogether, What};
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
@@ -270,7 +270,7 @@ impl<'a> ListOfObjects<'a> {
 
 /// One call of the node resolver, for all nodes.
 struct NodeLoad {
-    context: EngineExecutionContextImpl,
+    context: StandardExecutionContext,
     selections: Arc<dyn EngineSelectionSet>,
     nodes: Vec<Arc<NodeReference>>,
     announced: Announced,

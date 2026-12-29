@@ -43,7 +43,7 @@ impl<T: Show> Show for Vec<T> {
     }
 }
 
-impl<T> Show for GlobalID<T> {
+impl<T> Show for GlobalId<T> {
     fn show(&self) -> String {
         format!("{}:{}", self.type_name(), self.internal_id())
     }

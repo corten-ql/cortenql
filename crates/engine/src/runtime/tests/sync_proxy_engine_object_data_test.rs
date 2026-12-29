@@ -33,7 +33,7 @@ async fn values_and_failures() {
         assert!(failure.same(&value.unwrap_err()));
     }
     assert!(data.is_present("failed"));
-    assert_eq!(["x", "empty", "failed"], data.get_selections().unwrap()[..]);
+    assert_eq!(["x", "empty", "failed"], data.selections().unwrap()[..]);
     assert_eq!(["x", "empty", "failed"], data.fetch_selections().await.unwrap()[..]);
     assert_eq!("Query", data.object_type().name.as_str());
     assert!(format!("{data:?}").starts_with("SyncProxyEngineObjectData(type=Query, data={"));

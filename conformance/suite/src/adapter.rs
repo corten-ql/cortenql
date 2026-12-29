@@ -389,7 +389,7 @@ fn read_all(data: &dyn SyncEngineObjectData) -> Result<JsonValue, Error> {
             value => Ok(value.to_json().unwrap_or_else(|| panic!("a resolver cannot read {value:?}"))),
         }
     }
-    let fields = data.get_selections()?.into_iter().map(|key| Ok((key.clone(), read(data.get(&key)?)?)));
+    let fields = data.selections()?.into_iter().map(|key| Ok((key.clone(), read(data.get(&key)?)?)));
     fields.collect::<Result<_, Error>>().map(JsonValue::Object)
 }
 
@@ -579,7 +579,7 @@ impl SyncEngineObjectData for Object {
     fn is_present(&self, selection: &str) -> bool {
         self.is_plain(selection)
     }
-    fn get_selections(&self) -> Result<Vec<String>, Error> {
+    fn selections(&self) -> Result<Vec<String>, Error> {
         Ok(self.fields())
     }
 }

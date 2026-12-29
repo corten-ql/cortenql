@@ -1,6 +1,6 @@
 //! The selection set that is made from text.
 //!
-//! `EngineSelectionSetImpl` holds the selections of one level as a flat list of fields. Fragments
+//! `ParsedSelectionSet` holds the selections of one level as a flat list of fields. Fragments
 //! are resolved when it is created, each field keeps the type condition it was selected under and
 //! the `@skip` and `@include` conditions that apply to it, and fields that are certainly dropped
 //! are only remembered by their result key. The selections below a field stay as syntax until
@@ -161,9 +161,9 @@ type Excluded = IndexMap<Name, IndexSet<Name>>;
 /// applied as soon as their variables are known. Selections below a field are only looked at when
 /// they are asked for. Cheap to clone.
 #[derive(Clone)]
-pub struct EngineSelectionSetImpl(Arc<Inner>);
+pub struct ParsedSelectionSet(Arc<Inner>);
 
-/// The state of an `EngineSelectionSetImpl`.
+/// The state of an `ParsedSelectionSet`.
 #[derive(Clone)]
 struct Inner {
     /// The type that the selections are on.
@@ -199,7 +199,7 @@ impl<T> Clone for Derived<T> {
     }
 }
 
-impl EngineSelectionSetImpl {
+impl ParsedSelectionSet {
     /// The selections on the type they were parsed for, with these values for variables.
     ///
     /// Fails if the type has no selections, or if a fragment is missing or cyclic.
@@ -611,7 +611,7 @@ fn collect_dropped<'a>(
 
 /// Equal if they have the same type, fields, requested types, constraints and context. The
 /// excluded keys are not compared.
-impl PartialEq for EngineSelectionSetImpl {
+impl PartialEq for ParsedSelectionSet {
     fn eq(&self, other: &Self) -> bool {
         let (a, b) = (&*self.0, &*other.0);
         Arc::ptr_eq(&self.0, &other.0)
@@ -634,7 +634,7 @@ impl PartialEq for Context {
     }
 }
 
-impl EngineSelectionSet for EngineSelectionSetImpl {
+impl EngineSelectionSet for ParsedSelectionSet {
     fn type_name(&self) -> &str {
         &self.0.type_name
     }

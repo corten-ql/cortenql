@@ -29,8 +29,8 @@ use crate::runtime::cache_weight::{plan_weight, text_key, Weighed};
 /// How many bytes of plans the default `QueryPlanCache` keeps: those of about 5,000 small queries.
 pub const DEFAULT_MAXIMUM_BYTES: u64 = 128 * 1024 * 1024;
 
-/// Where metrics go. Kotlin: `MeterRegistry`.
-pub type MeterRegistry = Arc<dyn Recorder + Send + Sync>;
+/// Where metrics go.
+pub type MetricsRecorder = Arc<dyn Recorder + Send + Sync>;
 
 /// Builds each plan once and keeps the ones that are used most.
 ///
@@ -78,9 +78,9 @@ impl Default for QueryPlanCache {
 
 impl QueryPlanCache {
     /// A cache that keeps plans of documents and subqueries up to about `maximum_bytes`, and reports
-    /// metrics to `meter_registry` if there is one. A larger plan is not kept at all.
-    pub fn new(meter_registry: Option<MeterRegistry>, maximum_bytes: u64) -> Self {
-        let stats = Arc::new(QueryPlanCacheStats { meter_registry, ..Default::default() });
+    /// metrics to `metrics_recorder` if there is one. A larger plan is not kept at all.
+    pub fn new(metrics_recorder: Option<MetricsRecorder>, maximum_bytes: u64) -> Self {
+        let stats = Arc::new(QueryPlanCacheStats { metrics_recorder, ..Default::default() });
         let listener_stats = stats.clone();
         let cache = Cache::builder()
             .max_capacity(maximum_bytes)
@@ -238,7 +238,7 @@ pub const CACHE_SIZE_METRIC_NAME: &str = "cortenql.query_plan.cache.size";
 #[derive(Default)]
 pub struct QueryPlanCacheStats {
     /// Where the metrics go. Without it only the counts below are kept.
-    meter_registry: Option<MeterRegistry>,
+    metrics_recorder: Option<MetricsRecorder>,
     hits: AtomicU64,
     misses: AtomicU64,
     evictions: AtomicU64,
@@ -268,7 +268,7 @@ impl QueryPlanCacheStats {
 
     /// Adds one to this counter metric, if there is a registry.
     fn increment(&self, key: Key) {
-        if let Some(registry) = &self.meter_registry {
+        if let Some(registry) = &self.metrics_recorder {
             registry.register_counter(&key, &METADATA).increment(1);
         }
     }
@@ -285,7 +285,7 @@ impl QueryPlanCacheStats {
         let duration = start.elapsed();
         let result = if loaded.is_ok() { "success" } else { "failure" };
         self.increment(with_result(CACHE_LOADS_METRIC_NAME, result));
-        if let Some(registry) = &self.meter_registry {
+        if let Some(registry) = &self.metrics_recorder {
             let key = with_result(CACHE_LOAD_DURATION_METRIC_NAME, result);
             registry.register_histogram(&key, &METADATA).record(duration);
         }
@@ -296,7 +296,7 @@ impl QueryPlanCacheStats {
         if cause.was_evicted() {
             self.evictions.fetch_add(1, Ordering::Relaxed);
             self.increment(Key::from_static_name(CACHE_EVICTIONS_METRIC_NAME));
-            if let Some(registry) = &self.meter_registry {
+            if let Some(registry) = &self.metrics_recorder {
                 let key = Key::from_static_name(CACHE_EVICTION_WEIGHT_METRIC_NAME);
                 registry.register_counter(&key, &METADATA).increment(weight.into());
             }
@@ -304,7 +304,7 @@ impl QueryPlanCacheStats {
     }
     /// Reports the number of cached plans.
     fn record_size(&self, size: u64) {
-        if let Some(registry) = &self.meter_registry {
+        if let Some(registry) = &self.metrics_recorder {
             let key = Key::from_static_name(CACHE_SIZE_METRIC_NAME);
             registry.register_gauge(&key, &METADATA).set(size as f64);
         }

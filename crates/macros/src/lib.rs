@@ -127,7 +127,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// async fn create_user(ctx: FieldContext<mutation::CreateUser>, database: &Database) -> FieldResult<mutation::CreateUser> {
 ///     let input = ctx.arguments().input()?;
 ///     let id = database.add(&input.firstname()?, &input.lastname()?);
-///     ctx.node_ref(&GlobalID::new(id))
+///     ctx.node_ref(&GlobalId::new(id))
 /// }
 /// # fn main() {}
 /// ```

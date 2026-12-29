@@ -12,7 +12,7 @@ use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::execution_input::RequestContext;
 use crate::api::fragment::Fragment;
-use crate::api::global_id_codec::GlobalIDCodec;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::JsonMap;
 
@@ -38,7 +38,7 @@ impl EngineExecutionContext for StubContext {
     fn active_schema(&self) -> &EngineSchema {
         unimplemented!()
     }
-    fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec> {
+    fn global_id_codec(&self) -> &Arc<dyn GlobalIdCodec> {
         unimplemented!()
     }
     fn request_context(&self) -> Option<&RequestContext> {

@@ -112,10 +112,10 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
     }
 
     /// The result of a value that is ready. Fails with an `InternalError` if it is still pending.
-    pub fn get_completed(&self) -> Outcome<T> {
+    pub fn completed(&self) -> Outcome<T> {
         self.clone().into_completed()
     }
-    /// Like `get_completed`, for a value that is not needed any more.
+    /// Like `completed`, for a value that is not needed any more.
     pub fn into_completed(self) -> Outcome<T> {
         match self.settled() {
             Ready(value) => Ok(value),

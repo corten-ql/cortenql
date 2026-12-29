@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use cortenql_errors::error::{Error, InvalidArgumentError};
 
-use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{children_of_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::ScopeDirectiveParser;
 use crate::scoped_schema_builder::{SchemaScopingMode, SchemaView, ScopedSchemaBuilder};
@@ -44,7 +44,7 @@ fn assert_query_fields(schema: &GraphQLSchema, present: &[&str], absent: &[&str]
 fn print(schema: &GraphQLSchema) -> String {
     let mut types: Vec<String> = Vec::new();
     for (name, ty) in schema.types.iter().filter(|(_, ty)| !ty.is_built_in() && !ty.is_scalar()) {
-        let mut members: Vec<String> = get_children_for_type(ty)
+        let mut members: Vec<String> = children_of_type(ty)
             .unwrap()
             .iter()
             .map(|child| match child {

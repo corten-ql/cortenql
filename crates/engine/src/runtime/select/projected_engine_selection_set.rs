@@ -1,6 +1,6 @@
 //! A selection set on an object type, which knows the names of its fields.
 //!
-//! `EngineSelectionSetImpl` checks for every question whether a selection applies to the type. When it is narrowed
+//! `ParsedSelectionSet` checks for every question whether a selection applies to the type. When it is narrowed
 //! to an object type, which is what resolvers mostly work with, all of them do, and it is wrapped in this.
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use apollo_compiler::Name;
 use cortenql_errors::error::Error;
 
 use super::field_selection_directives::FieldSelectionDirectives;
-use super::selection_set::{no_selection, EngineSelectionSetImpl, FieldSelection};
+use super::selection_set::{no_selection, FieldSelection, ParsedSelectionSet};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, FieldDirectives};
 use crate::api::fragment::Fragment;
@@ -24,20 +24,20 @@ use crate::api::JsonMap;
 #[derive(Clone)]
 pub struct ProjectedEngineSelectionSet {
     /// The selections, narrowed to the object type.
-    source: EngineSelectionSetImpl,
+    source: ParsedSelectionSet,
     /// The names of all selected fields.
     field_names: Arc<HashSet<Name>>,
 }
 
 impl ProjectedEngineSelectionSet {
     /// `source` must be on an object type and only have selections that apply to it.
-    pub(crate) fn new(source: EngineSelectionSetImpl) -> Self {
+    pub(crate) fn new(source: ParsedSelectionSet) -> Self {
         let field_names = source.field_selections().iter().map(|selection| selection.field.name.clone()).collect();
         Self { source, field_names: Arc::new(field_names) }
     }
 
     /// The selection set that this was made from.
-    pub(crate) fn source(&self) -> &EngineSelectionSetImpl {
+    pub(crate) fn source(&self) -> &ParsedSelectionSet {
         &self.source
     }
 

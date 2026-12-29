@@ -4,8 +4,8 @@
 use std::fs;
 
 use cortenql_conformance::corpus::{directory, Known};
-use cortenql_engine::api::global_id_codec::GlobalIDCodec;
-use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
+use cortenql_engine::api::default_global_id_codec::DefaultGlobalIdCodec;
+use cortenql_engine::api::global_id_codec::GlobalIdCodec;
 use cortenql_module::api::support::offset_cursor_codec as cursor;
 use proptest::prelude::*;
 use serde::Deserialize;
@@ -28,8 +28,8 @@ fn golden() {
     let mut different = Vec::new();
     for Row { operation, input, output } in rows {
         let actual = match (operation.as_str(), &input[..]) {
-            ("encode_id", [type_name, id]) => Some(vec![GlobalIDCodecDefault.serialize(type_name, id)]),
-            ("decode_id", [id]) => GlobalIDCodecDefault.deserialize(id).ok().map(|id| vec![id.type_name, id.local_id]),
+            ("encode_id", [type_name, id]) => Some(vec![DefaultGlobalIdCodec.serialize(type_name, id)]),
+            ("decode_id", [id]) => DefaultGlobalIdCodec.deserialize(id).ok().map(|id| vec![id.type_name, id.local_id]),
             ("encode_cursor", [offset]) => {
                 cursor::encode_with(UPSTREAM_PREFIX, offset.parse().expect("a number")).ok().map(|c| vec![c])
             }
@@ -50,7 +50,7 @@ proptest! {
 
     #[test]
     fn an_id_is_read_again(type_name in "[_A-Za-z][_0-9A-Za-z]{0,9}", id in any::<String>()) {
-        let decoded = GlobalIDCodecDefault.deserialize(&GlobalIDCodecDefault.serialize(&type_name, &id)).unwrap();
+        let decoded = DefaultGlobalIdCodec.deserialize(&DefaultGlobalIdCodec.serialize(&type_name, &id)).unwrap();
         prop_assert_eq!((type_name, id), (decoded.type_name, decoded.local_id));
     }
     #[test]
@@ -63,7 +63,7 @@ proptest! {
     #[test]
     fn any_text_is_decoded_or_refused(text in any::<String>(), base64 in "[-_+/=A-Za-z0-9]{0,24}") {
         for text in [text, base64] {
-            let _ = GlobalIDCodecDefault.deserialize(&text);
+            let _ = DefaultGlobalIdCodec.deserialize(&text);
             prop_assert_eq!(cursor::is_valid(&text), cursor::decode(&text).is_ok());
         }
     }

@@ -75,7 +75,7 @@ impl EngineObjectData for ResolvedEngineObjectData {
         ready(self.get(selection)).boxed()
     }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
-        ready(self.get_selections()).boxed()
+        ready(self.selections()).boxed()
     }
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
         Some(self)
@@ -104,7 +104,7 @@ impl SyncEngineObjectData for ResolvedEngineObjectData {
         let selection = find_selection(&self.renamed, (field_name, arguments), key, is_plain);
         Ok(selection.and_then(|selection| self.data.get(selection)).cloned())
     }
-    fn get_selections(&self) -> Result<Vec<String>, Error> {
+    fn selections(&self) -> Result<Vec<String>, Error> {
         Ok(self.data.keys().cloned().collect())
     }
 }

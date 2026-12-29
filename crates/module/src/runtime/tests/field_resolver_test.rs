@@ -74,7 +74,7 @@ async fn input_objects_tell_apart_null_missing_and_default() {
     assert_eq!(json!({ "a": [], "b": [] }), data(module, &query).await);
     let expected = [
         json!([10, null, false, "JEDI", true, null, null]),
-        json!([3, null, true, null, true, ["GlobalID(Droid:r2)"], "x"]),
+        json!([3, null, true, null, true, ["GlobalId(Droid:r2)"], "x"]),
     ];
     assert_eq!(expected, log.take()[..]);
 }

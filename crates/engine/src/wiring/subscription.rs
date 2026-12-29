@@ -14,17 +14,17 @@ use crate::api::ExecutionInput;
 use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::value::Outcome;
-use crate::wiring::engine_impl::{EngineImpl, Operation};
+use crate::wiring::standard_engine::{Operation, StandardEngine};
 
 /// A subscription that started. Dropping it ends the stream of its resolver.
 struct Subscription {
-    engine: EngineImpl,
+    engine: StandardEngine,
     input: ExecutionInput,
     operation: Operation,
     events: Events,
 }
 
-impl EngineImpl {
+impl StandardEngine {
     /// Calls the resolver of the subscription. Gives an ordinary result with the errors if that did not succeed, or if
     /// the instrumentation refused the operation.
     pub(super) async fn start_subscription(
@@ -58,7 +58,7 @@ impl Subscription {
 
 /// Executes the operation for one event, within the instrumentation, as for a request.
 async fn execute_event(
-    engine: &EngineImpl,
+    engine: &StandardEngine,
     input: &ExecutionInput,
     operation: &Operation,
     step: Arc<SubscriptionStep>,

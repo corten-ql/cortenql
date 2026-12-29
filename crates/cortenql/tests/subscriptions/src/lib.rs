@@ -29,7 +29,7 @@ async fn book_changed(
     news: &BookNews,
 ) -> SubscriptionResult<subscription::BookChanged> {
     let changes = news.changes(ctx.arguments().id()?);
-    Ok(changes.map(move |id| ctx.node_ref(&GlobalID::new(id))).boxed())
+    Ok(changes.map(move |id| ctx.node_ref(&GlobalId::new(id))).boxed())
 }
 
 #[resolver]
@@ -68,7 +68,7 @@ async fn countdown(ctx: SubscriptionContext<subscription::Countdown>) -> Subscri
 
 #[resolver]
 async fn book(ctx: FieldContext<query::Book>) -> FieldResult<query::Book> {
-    ctx.node_ref(&GlobalID::new(ctx.arguments().id()?)).map(Some)
+    ctx.node_ref(&GlobalId::new(ctx.arguments().id()?)).map(Some)
 }
 #[resolver]
 async fn book_node(ctx: NodeContext<Book>, loads: &Loads) -> NodeResult<Book> {

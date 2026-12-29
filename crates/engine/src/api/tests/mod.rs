@@ -1,4 +1,5 @@
 mod checker_test;
+mod default_global_id_codec_test;
 mod document_parser_test;
 mod engine_data_reader_test;
 mod engine_schema_test;
@@ -11,7 +12,6 @@ mod execution_input_test;
 mod execution_result_test;
 mod executors_test;
 mod fragment_test;
-mod global_id_codec_default_test;
 mod input_value_reader_test;
 mod required_selection_set_support_test;
 mod required_selection_set_test;

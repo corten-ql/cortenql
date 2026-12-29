@@ -17,7 +17,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::object_data::lazy::NodeReference;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::NodeResolverDispatcher;
@@ -56,7 +56,7 @@ impl NodeResolverExecutor for Resolver {
 
 struct Node {
     data: Arc<NodeReference>,
-    context: EngineExecutionContextImpl,
+    context: StandardExecutionContext,
 }
 const SDL: &str = "type Query { empty: Int } type Test { id: ID! name: String age: Int nickname: String }";
 
@@ -72,7 +72,7 @@ impl Node {
         Self::with(registry)
     }
     fn with(registry: DispatcherRegistry) -> Self {
-        let context = EngineExecutionContextImpl::new(Setup::new(SDL).request_state());
+        let context = StandardExecutionContext::new(Setup::new(SDL).request_state());
         let object_type = context.full_schema().schema().get_object("Test").unwrap().clone();
         Self { data: Arc::new(NodeReference::new("testID", object_type, Arc::new(registry), None)), context }
     }
