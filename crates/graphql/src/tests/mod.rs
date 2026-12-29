@@ -1,13 +1,13 @@
 mod default_schema_factory_test;
+mod definition_filter_test;
 mod ids_test;
 mod masked_set_test;
 mod parsed_selections_test;
 mod scalars_test;
+mod scope_filter_test;
 mod scope_schema_transformation_test;
-mod scope_visitors_test;
 mod scoped_schema_builder_test;
 mod source_location_test;
-mod transformations_visitor_test;
 mod type_definition_registry_test;
 mod type_relations_test;
 mod validation_test;

@@ -24,8 +24,6 @@ pub const SHAPE_OF_TYPENAME: &str = "shape_of_typename";
 /// A variable of another type is an item of a list that is given for a `JSON`. The constant is also in the message of
 /// `validity::check_document`.
 pub const VARIABLE_IN_LIST_OF_JSON: &str = "variable_in_list_of_json";
-/// A view of some scopes loses a circle of types. `tests/schemas.rs` then accepts that there is no view.
-pub const LOST_CIRCLE: &str = "lost_circle";
 /// An operation gives a field the key that a required field has, though it is another one.
 pub const SAME_KEY: &str = "same_key";
 /// There is a selective resolver, and an object fails when a field with objects is read.
@@ -50,7 +48,6 @@ pub const EXCLUDABLE: &[&str] = &[
     NULL_FOR_ONE_OF,
     SHAPE_OF_TYPENAME,
     VARIABLE_IN_LIST_OF_JSON,
-    LOST_CIRCLE,
     SAME_KEY,
     FAILING_FIELD_IN_SELECTIVE_RESULT,
     DIFFERENT_ARGUMENTS_IN_SELECTIVE_RESULT,

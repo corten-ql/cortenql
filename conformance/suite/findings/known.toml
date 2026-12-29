@@ -47,12 +47,6 @@ examples = [
 ]
 
 [[finding]]
-id = "011-scopes-in-a-circle"
-title = "Whether a scoped view exists can depend on the names of types, if these refer to each other in a circle"
-examples = ["circle: ABU"]
-excludes = ["lost_circle"]
-
-[[finding]]
 id = "014-same-key"
 title = "The Kotlin engine loses the error of a required field if its key is the one of the field that requires it"
 examples = ["jvm: 014-same-key"]

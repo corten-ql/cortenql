@@ -1,6 +1,6 @@
-//! Applies [`SchemaTransformations`] to a schema.
+//! Applies a [`VisibleSchema`] to the definitions of a schema.
 //!
-//! This is the last step of building a schema view: the visitors of `scope_visitors` decide what stays, and
+//! This is the last step of building a schema view: `scope_filter` decides what stays, and
 //! the functions here rewrite the `TypeDefinitionRegistry` accordingly. `scoped_schema_builder` then assembles
 //! the result into a schema.
 use std::collections::HashSet;
@@ -10,7 +10,7 @@ use apollo_compiler::{Name, Node};
 
 use crate::graphql_schema::{ChildKey, SchemaChild};
 use crate::scope_directive_parser::members;
-use crate::scope_visitors::SchemaTransformations;
+use crate::scope_filter::VisibleSchema;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 /// Rebuilds the schema from its filtered definitions. Each member stays in the definition or
@@ -18,24 +18,21 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 #[cfg(test)]
 pub(crate) fn transform_schema(
     schema: &crate::graphql_schema::GraphQLSchema,
-    transformations: &SchemaTransformations,
+    visible: &VisibleSchema,
 ) -> Result<crate::graphql_schema::GraphQLSchema, cortenql_errors::error::Error> {
-    let registry = transform_registry(schema.registry(), transformations);
+    let registry = transform_registry(schema.registry(), visible);
     crate::graphql_schema::GraphQLSchema::make_view(registry)
 }
 
-/// A copy of `registry` with the transformations applied.
+/// A copy of `registry` with only what is visible.
 ///
 /// Removed types go, with their extensions, their wiring as root types, and the arguments of directives
 /// and fields that have their type. Each remaining type keeps the members listed for it, except those that
 /// refer to a removed type. A member stays in the definition or extension that declared it, a listed
 /// member that nothing declared goes to the base definition, and an extension left with neither members
 /// nor directives is dropped. Types without changes are not touched.
-pub(crate) fn transform_registry(
-    registry: &TypeDefinitionRegistry,
-    transformations: &SchemaTransformations,
-) -> TypeDefinitionRegistry {
-    let removed = &transformations.types_to_remove;
+pub(crate) fn transform_registry(registry: &TypeDefinitionRegistry, visible: &VisibleSchema) -> TypeDefinitionRegistry {
+    let removed = &visible.removed_types;
     let mut registry = registry.clone();
     registry.types_mut().retain(|name, _| !removed.contains(name));
     registry.extensions_mut().retain(|name, _| !removed.contains(name));
@@ -45,7 +42,7 @@ pub(crate) fn transform_registry(
             retain_arguments(&mut directive.make_mut().arguments, removed);
         }
     }
-    for (name, children) in &transformations.element_children {
+    for (name, children) in &visible.members {
         let Some(definition) = registry.types_mut().get(name).cloned() else { continue };
         let extensions = registry.type_extensions(name).to_vec();
         let retained: HashSet<ChildKey> = children

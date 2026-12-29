@@ -3,7 +3,7 @@
 //! [`GraphQLSchema`] is made from a `TypeDefinitionRegistry` and keeps it, so both views are available: the
 //! validated `apollo-compiler` schema with extensions folded in, and the definitions as they were written.
 //! [`SchemaChild`] and [`get_children_for_type`] list the members of a type for the scope filtering in
-//! `scope_visitors`.
+//! `scope_filter`.
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::Deref;

@@ -13,7 +13,6 @@ use cortenql_conformance::corpus::Known;
 use cortenql_conformance::property::check_by;
 use cortenql_conformance::runtime::{on_one_thread, without_panic, NoAnswer, Service};
 use cortenql_conformance_model::case::{Case, SchemaSpec, TypeKind};
-use cortenql_conformance_model::gen::exclusion::LOST_CIRCLE;
 use cortenql_conformance_model::gen::{schemas, Draw, GenConfig};
 use cortenql_conformance_model::normalize::compare;
 use cortenql_conformance_model::reference::{self, ErrorKind};
@@ -229,7 +228,7 @@ fn loses_required_field(schema: &SchemaSpec, view: &SchemaSpec) -> bool {
         hidden.any(|field| field.ty.is_non_null() && field.default.is_none())
     })
 }
-fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static str, String> {
+fn judge_scopes(case: &Case, number: u64) -> Result<&'static str, String> {
     let mut draw = Draw::new(number);
     let scoping = Scoping::generate(&case.schema, &mut draw);
     let selected = scope::some(&Scopes::from(SCOPES), 0.3, &mut draw);
@@ -266,7 +265,6 @@ fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static 
         (Ok(actual), _) => actual,
         // Nothing is left that could be a schema.
         (Err(_), Err(_)) => return Ok("no_view"),
-        (Err(_), Ok(_)) if is_excluded && scoping.loses_circle(&case.schema, &selected) => return Ok("lost_circle"),
         (Err(error), Ok(_)) => return Err(with_schema(format!("there is a view, but: {error}"))),
     };
     let view = shape(&actual, &case.schema);
@@ -307,8 +305,7 @@ fn leads_nowhere(member: &str, view: &Shape, expected: &Shape) -> bool {
 #[test]
 fn scopes() {
     let required = [("a_part", 15), ("broken_rule", 3), ("no_view", 1)];
-    let is_excluded = Known::load().excluded().contains(LOST_CIRCLE);
-    let judge = |case: &Case, number| judge_scopes(case, number, is_excluded).map(|feature| [feature]);
+    let judge = |case: &Case, number| judge_scopes(case, number).map(|feature| [feature]);
     check_by("scopes", GenConfig::default(), &required, judge, |_| String::new());
 }
 
@@ -362,10 +359,9 @@ fn clients_with_scopes() {
     check_by("client", GenConfig::default(), &[("allowed", 10), ("hidden", 4)], judge, |_| String::new());
 }
 
-/// `U` only leads to `A`, which leads to nothing that is visible. With other names `U` is removed as well.
+/// `U` only leads to `A`, which leads to nothing that is visible. The names must not matter.
 #[test]
 fn scopes_in_a_circle() {
-    let mut different = Vec::new();
     for names in [["A", "B", "U"], ["U", "B", "A"]] {
         let [a, b, u] = names;
         let sdl = format!(
@@ -376,11 +372,10 @@ fn scopes_in_a_circle() {
         let schema = adapter::schema_of(&spec, sdl).expect("it is valid");
         let mode = SchemaScopingMode::scope_aware(SCOPES).expect("these are scopes");
         let view = SchemaView::scoped(["internal"]).expect("it is a scope");
-        if let Err(error) = ScopedSchemaBuilder::new(schema.schema().clone(), mode).build(&view) {
-            different.push((names.concat(), error.to_string()));
-        }
+        let visible = ScopedSchemaBuilder::new(schema.schema().clone(), mode).build(&view);
+        let visible = visible.unwrap_or_else(|error| panic!("{names:?}: {error}"));
+        assert!(names.iter().all(|name| !visible.types.contains_key(*name)), "{names:?}");
     }
-    Known::load().compare("circle: ", &different);
 }
 
 /// Wrong text gives an error, whatever characters it has.
