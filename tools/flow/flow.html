@@ -123,16 +123,11 @@ const $ = id => document.getElementById(id);
 /** A new element with a class and a text. */
 const element = (tag, name = "", text = "") => Object.assign(document.createElement(tag), { className: name, textContent: text });
 
-// The boxes follow each other in the picture as they do in most requests.
-const boxes = {};
-for (const id of ["check", "plan", "fetch", "call", "batch", "app", "answer"]) {
-  boxes[id] = element("div", "box", data.boxes.find(([other]) => other === id)[1]);
-  boxes[id].append(element("span"));
-  $("boxes").append(boxes[id]);
-}
 for (const [number, { title }] of data.requests.entries()) $("request").append(new Option(title, number));
 
-let request, steps, at, line, timer;
+let request, boxes, steps, at, line, timer;
+/** The start of the app has other boxes than a request. */
+const boxOf = number => boxes[data.functions[number].box[request.query ? "request" : "start"]];
 const changed = () => data.changes?.[request.name] ?? [[], [], []];
 const isChanged = ([number]) => { const [added, other] = changed(), { file, name } = data.functions[number]; return [...added, ...other].includes(`${file} ${name}`); };
 const plain = text => text.replaceAll("`", "").replace(/\n+/g, "\n");
@@ -143,6 +138,9 @@ function choose() {
   stop();
   request = data.requests[$("request").value];
   steps = request.steps.filter(step => $("small").checked || data.functions[step[0]].last - data.functions[step[0]].first > 4 || isChanged(step));
+  boxes = data.boxes[request.query ? "request" : "start"].map(name => element("div", "box", name));
+  for (const box of boxes) box.append(element("span"));
+  $("boxes").replaceChildren(...boxes);
   $("change").hidden = !steps.some(isChanged);
   $("send").textContent = request.query ? "Send" : "Start";
   $("progress").max = steps.length;
@@ -157,16 +155,16 @@ function show() {
   $("previous").disabled = !at;
   for (const id of ["line", "step", "play"]) $(id).disabled = isEnd;
   $("progress").value = at + 1;
-  for (const box of Object.values(boxes)) { box.classList.remove("now"); box.lastChild.textContent = "\u00a0"; }
+  for (const box of boxes) { box.classList.remove("now"); box.lastChild.textContent = "\u00a0"; }
   // The last function of each box.
-  for (const [number] of steps.slice(0, at + 1)) boxes[data.functions[number].box].lastChild.textContent = data.functions[number].name.split("::").pop();
+  for (const [number] of steps.slice(0, at + 1)) boxOf(number).lastChild.textContent = data.functions[number].name.split("::").pop();
   const [number, lines, , callers] = steps[at], code = data.functions[number];
-  boxes[code.box].classList.add("now");
-  if (innerWidth < 1000) $("boxes").scrollLeft = boxes[code.box].offsetLeft - innerWidth / 3;
+  boxOf(number).classList.add("now");
+  if (innerWidth < 1000) $("boxes").scrollLeft = boxOf(number).offsetLeft - innerWidth / 3;
   $("where").textContent = isEnd ? "This is the end." : `Step ${at + 1} of ${steps.length}, line ${line + 1} of ${lines.length}`;
   $("name").textContent = code.name;
   $("short").textContent = plain(code.doc).split("\n")[0];
-  $("type").textContent = code.typeDoc ? `${code.name.split("::")[0]}: ${sentence(code.typeDoc)}` : boxes[code.box].firstChild.textContent;
+  $("type").textContent = code.typeDoc ? `${code.name.split("::")[0]}: ${sentence(code.typeDoc)}` : boxOf(number).firstChild.textContent;
   $("place").textContent = `${code.file.split("/").pop()}:${lines[line]}`;
   $("place").title = code.file;
   $("place").href = `https://github.com/corten-ql/cortenql/blob/${data.commit}/${code.file}#L${lines[line]}`;
@@ -300,7 +298,7 @@ function fly(from) {
   const middle = box => { const { x, y, width, height } = box.getBoundingClientRect(); return `translate(${x + width / 2}px, ${y + height / 2}px)`; };
   $("flight").animate([{ transform: middle(from), opacity: 1 }, { transform: middle(to), opacity: 1 }], { duration: Math.min($("speed").value / 2, 700), easing: "ease-in-out" });
 }
-const boxNow = () => boxes[data.functions[steps[at][0]].box];
+const boxNow = () => boxOf(steps[at][0]);
 
 /** Goes to a step. */
 function go(step, toLine = 0) {
