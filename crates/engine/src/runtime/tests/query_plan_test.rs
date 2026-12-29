@@ -35,8 +35,8 @@ use crate::runtime::query_plan::factory::{
     QueryPlanFactory,
 };
 use crate::runtime::query_plan::{
-    flatten_index, Field, FragmentSpread, InlineFragment, NoChildPlans, QueryPlan, QueryPlanIndex, Selection,
-    SelectionSet, SelectionVariableReference, VariableUse,
+    flatten_index, Field, FragmentSpread, InlineFragment, QueryPlan, QueryPlanIndex, Selection, SelectionSet,
+    SelectionVariableReference, VariableUse,
 };
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
@@ -104,7 +104,7 @@ impl Describe<'_> {
                 let field_type = field.selection_set.as_ref().map(|set| &set.parent_type);
                 let types = field_type.map(|ty| self.schema.rels().possible_object_types(ty).unwrap());
                 let plans = types.into_iter().flat_map(|types| types.iter());
-                let plans: Vec<_> = plans.flat_map(|ty| field.field_type_child_plans.plans_for(ty).unwrap()).collect();
+                let plans: Vec<_> = plans.flat_map(|ty| field.plans_for_type_checkers(ty).unwrap()).collect();
                 if !plans.is_empty() {
                     let index = index.merge(&flatten_index(&plans));
                     let ids = plans.iter().map(|plan| plan.required_selection_set_id.unwrap());
@@ -185,7 +185,7 @@ fn new_field(key: &str, selection_set: Option<Arc<SelectionSet>>) -> Selection {
         field: syntax.into(),
         selection_set,
         child_plans: Arc::default(),
-        field_type_child_plans: Arc::new(NoChildPlans),
+        type_checker_plans: None,
         resolved_by_coordinate: None,
         variable_references: Vec::new(),
     }))
@@ -569,14 +569,14 @@ fn plans_for_type_checkers() {
                type Y implements Node { id: Int, y: Int, z: Int }";
     let registry = MockRegistry::default().type_checker("X", "id", vec![]).type_checker("Y", "z", vec![]);
     let plan = Fixture::new(sdl, registry).plan("{ n { y } }");
-    let plans = &field(&plan.selection_set, "n").field_type_child_plans;
+    let node = field(&plan.selection_set, "n");
     for (type_name, key) in [("X", "id"), ("Y", "z")] {
-        let plans = plans.plans_for(type_name).unwrap();
+        let plans = node.plans_for_type_checkers(type_name).unwrap();
         assert_eq!(1, plans.len());
         assert_eq!(plans[0].selection_set.parent_type, type_name);
         field(&plans[0].selection_set, key);
     }
-    assert!(plans.plans_for("Query").unwrap().is_empty());
+    assert!(node.plans_for_type_checkers("Query").unwrap().is_empty());
 }
 
 #[test]
@@ -722,7 +722,7 @@ fn cached_required_plans() {
     let registry = MockRegistry::default().type_checker("X", "y { z }", vec![]);
     let fixture = Fixture::new("type Query { x: X, w: X } type X { y: X, z: Int }", registry);
     let plan = fixture.build(&factory, "{ x { z } w { z } }");
-    let type_plan = |set: &SelectionSet, key| field(set, key).field_type_child_plans.plans_for("X").unwrap().remove(0);
+    let type_plan = |set: &SelectionSet, key| field(set, key).plans_for_type_checkers("X").unwrap().remove(0);
     let x = type_plan(&plan.selection_set, "x");
     assert!(Arc::ptr_eq(&x, &type_plan(&plan.selection_set, "w")));
     assert!(Arc::ptr_eq(&x, &type_plan(&x.selection_set, "y")));
@@ -752,8 +752,8 @@ fn plans_are_freed() {
         let key = DocumentKey::Operation(None);
         let plan = build_document_plan(&fixture.parameters, &document("{ x { z } }"), &key, None, &Arc::default());
         let plan = plan.unwrap();
-        let checker = field(&plan.selection_set, "x").field_type_child_plans.plans_for("X").unwrap().remove(0);
-        let nested = field(&checker.selection_set, "y").field_type_child_plans.plans_for("X").unwrap().remove(0);
+        let checker = field(&plan.selection_set, "x").plans_for_type_checkers("X").unwrap().remove(0);
+        let nested = field(&checker.selection_set, "y").plans_for_type_checkers("X").unwrap().remove(0);
         vec![Arc::downgrade(&plan), Arc::downgrade(&checker), Arc::downgrade(&nested)]
     };
     assert!(observe().iter().all(|plan| plan.upgrade().is_none()));
@@ -761,7 +761,7 @@ fn plans_are_freed() {
     let fixture = Fixture::new(sdl, registry());
     let required = fixture.parameters.registry.for_type_checker("X").remove(0);
     let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
-    let again = field(&plan.selection_set, "y").field_type_child_plans.plans_for("X").unwrap();
+    let again = field(&plan.selection_set, "y").plans_for_type_checkers("X").unwrap();
     assert_eq!(Some(required.id()), again[0].required_selection_set_id);
 }
 

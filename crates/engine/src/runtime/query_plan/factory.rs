@@ -27,8 +27,8 @@ use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::variable_usages::collect_variable_definitions;
 
 use super::{
-    Field, FieldChildPlan, FieldTypeChildPlans, FragmentDefinition, FragmentSpread, Fragments, InlineFragment,
-    NoChildPlans, QueryPlan, QueryPlanIndex, Selection, SelectionSet, SelectionVariableReference, VariableUse,
+    Field, FieldChildPlan, FragmentDefinition, FragmentSpread, Fragments, InlineFragment, QueryPlan, QueryPlanIndex,
+    Selection, SelectionSet, SelectionVariableReference, VariableUse,
 };
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
@@ -337,21 +337,27 @@ fn build_required_plan(
     }))
 }
 
-/// Builds the plans for type checkers when they are needed.
-struct LazyChildPlans {
+/// Builds the plans for the type checkers of a field's value when they are needed.
+///
+/// They are not built with the plan of the field, because an interface can have many
+/// implementations, while execution only needs the one that a field resolved to.
+pub struct TypeCheckerPlans {
     parameters: Parameters,
     /// The set to look the plans up in and to add them to.
     plans: PlansHandle,
 }
-/// How `LazyChildPlans` refers to the set of plans it uses.
+/// How `TypeCheckerPlans` refers to the set of plans it uses.
 enum PlansHandle {
     /// For the plan of a document, which is not in the set itself.
     Owned(Arc<RequiredPlans>),
     /// For a plan that is in the set. If nothing keeps the set anymore, the plans are built again.
     InSet(Weak<RequiredPlans>),
 }
-impl FieldTypeChildPlans for LazyChildPlans {
-    fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
+impl TypeCheckerPlans {
+    /// The plans of what the type checkers of `object_type` require. Empty if it has none.
+    ///
+    /// Fails if a plan cannot be built.
+    pub(super) fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
         let required = self.parameters.registry.for_type_checker(object_type);
         if required.is_empty() {
             return Ok(Vec::new());
@@ -403,7 +409,7 @@ struct QueryPlanBuilder<'a> {
     /// The required selection sets that this plan is a part of.
     building: &'a mut Vec<RequiredSelectionSetId>,
     /// Shared by all fields of the plan whose value can be an object.
-    lazy_child_plans: Arc<dyn FieldTypeChildPlans>,
+    type_checker_plans: Arc<TypeCheckerPlans>,
     /// The child plans of the fields so far with all plans that they need, by the parent type and name of the field. A
     /// query can select a field many times, and there is a child plan for each type that implements an interface.
     child_plans: HashMap<(Name, Name), (Arc<[FieldChildPlan]>, QueryPlanIndex)>,
@@ -438,7 +444,7 @@ impl<'a> QueryPlanBuilder<'a> {
             resolver_by_variable: variables_resolvers.iter().flat_map(by_variable).collect(),
             required_plans,
             building,
-            lazy_child_plans: Arc::new(LazyChildPlans { parameters: parameters.clone(), plans }),
+            type_checker_plans: Arc::new(TypeCheckerPlans { parameters: parameters.clone(), plans }),
             child_plans: HashMap::new(),
             planned_fragments: IndexMap::default(),
             active_fragments: Vec::new(),
@@ -604,17 +610,13 @@ impl<'a> QueryPlanBuilder<'a> {
             selection_set = Some(Arc::new(self.selection_set(&field.selection_set, &below, dependencies)?));
         }
         let can_be_object = find_composite_type(schema, field_type).is_some();
-        let field_type_child_plans: Arc<dyn FieldTypeChildPlans> = match can_be_object {
-            true => self.lazy_child_plans.clone(),
-            false => Arc::new(NoChildPlans),
-        };
         result.selections.push(Selection::Field(Arc::new(Field {
             result_key: field.response_name().clone(),
             constraints,
             field: field.clone(),
             selection_set,
             child_plans,
-            field_type_child_plans,
+            type_checker_plans: can_be_object.then(|| self.type_checker_plans.clone()),
             resolved_by_coordinate,
             variable_references,
         })));
