@@ -1,9 +1,9 @@
-//! [`Throwable`], the error value of CortenQL, and its [`Kind`].
+//! [`Error`], the error value of CortenQL, and its [`Kind`].
 //!
-//! A [`Throwable`] holds any Rust error, and next to it what the framework has to know: the kind, and the failure that
+//! An [`Error`] holds any Rust error, and next to it what the framework has to know: the kind, and the failure that
 //! led to it. It is the cheaply clonable value stored in results, cells and error lists.
 use std::any::Any;
-use std::error::Error;
+use std::error::Error as StdError;
 use std::fmt;
 use std::sync::Arc;
 
@@ -21,18 +21,18 @@ pub enum Kind {
 }
 
 /// The error value of CortenQL. Every fallible call of the framework and every resolver returns
-/// `Result<T, Throwable>`.
+/// `Result<T, Error>`.
 ///
-/// Any Rust error becomes one with `?`, both your own types and those of other libraries. Use [`Throwable::message`] if
-/// a text is enough. A resolver that fails with a `Throwable` fails its field, not the request.
+/// Any Rust error becomes one with `?`, both your own types and those of other libraries. Use [`Error::message`] if
+/// a text is enough. A resolver that fails with an `Error` fails its field, not the request.
 ///
-/// Clients only read what was written for them: the text of [`Throwable::message`], and errors in
-/// [`Throwable::for_clients`]. The text of any other error can have the name of a table or of a server. Clients get
+/// Clients only read what was written for them: the text of [`Error::message`], and errors in
+/// [`Error::for_clients`]. The text of any other error can have the name of a table or of a server. Clients get
 /// `The field could not be loaded.` for it, and the log has the rest.
 ///
 /// ```
 /// # use std::fmt;
-/// # use cortenql_errors::throwable::Throwable;
+/// # use cortenql_errors::error::Error;
 /// #[derive(Debug)]
 /// struct NegativePrice(f64);
 /// impl fmt::Display for NegativePrice {
@@ -42,9 +42,9 @@ pub enum Kind {
 /// }
 /// impl std::error::Error for NegativePrice {}
 ///
-/// fn parse_price(text: &str) -> Result<f64, Throwable> {
+/// fn parse_price(text: &str) -> Result<f64, Error> {
 ///     if text.is_empty() {
-///         return Err(Throwable::message("The price is missing"));
+///         return Err(Error::message("The price is missing"));
 ///     }
 ///     // An error of another library:
 ///     let price: f64 = text.parse()?;
@@ -64,10 +64,10 @@ pub enum Kind {
 /// ```
 ///
 /// `Display` shows the message. `Debug` is for logs, and also shows the name of the error type and the chain of causes. A
-/// `Throwable` dereferences to its message. Two values are equal only if they are the same error, not if they look the
+/// `Error` dereferences to its message. Two values are equal only if they are the same error, not if they look the
 /// same.
 #[derive(Clone)]
-pub struct Throwable(Arc<Failure>);
+pub struct Error(Arc<Failure>);
 
 struct Failure {
     kind: Kind,
@@ -77,23 +77,23 @@ struct Failure {
     error: Box<dyn Held>,
 }
 
-/// What a [`Throwable`] can hold.
+/// What an [`Error`] can hold.
 trait Held: Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn message(&self) -> &(dyn fmt::Display + 'static);
-    fn source(&self) -> Option<&(dyn Error + 'static)>;
+    fn source(&self) -> Option<&(dyn StdError + 'static)>;
     fn class_name(&self) -> &'static str;
 }
 /// Any Rust error, which knows its own source.
 struct Foreign<E>(E);
-impl<E: Error + Send + Sync + 'static> Held for Foreign<E> {
+impl<E: StdError + Send + Sync + 'static> Held for Foreign<E> {
     fn as_any(&self) -> &dyn Any {
         &self.0
     }
     fn message(&self) -> &(dyn fmt::Display + 'static) {
         &self.0
     }
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
         self.0.source()
     }
     fn class_name(&self) -> &'static str {
@@ -101,7 +101,7 @@ impl<E: Error + Send + Sync + 'static> Held for Foreign<E> {
     }
 }
 /// An error of the framework. The cause is in the [`Failure`]. Clients can read the message, so it must not have the text
-/// of its cause, only the [`client_message`](Throwable::client_message).
+/// of its cause, only the [`client_message`](Error::client_message).
 struct Own<T>(T);
 impl<T: fmt::Display + Send + Sync + 'static> Held for Own<T> {
     fn as_any(&self) -> &dyn Any {
@@ -110,7 +110,7 @@ impl<T: fmt::Display + Send + Sync + 'static> Held for Own<T> {
     fn message(&self) -> &(dyn fmt::Display + 'static) {
         &self.0
     }
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
         None
     }
     fn class_name(&self) -> &'static str {
@@ -124,55 +124,55 @@ fn class_name<T>() -> &'static str {
     base.rsplit("::").next().unwrap_or(base)
 }
 
-impl Throwable {
+impl Error {
     /// Wraps any error. The same as `error.into()`, and as what `?` does.
-    pub fn new(error: impl Error + Send + Sync + 'static) -> Self {
+    pub fn new(error: impl StdError + Send + Sync + 'static) -> Self {
         Self::foreign(error, false)
     }
 
     /// Wraps an error whose message clients may read.
-    pub fn for_clients(error: impl Error + Send + Sync + 'static) -> Self {
+    pub fn for_clients(error: impl StdError + Send + Sync + 'static) -> Self {
         Self::foreign(error, true)
     }
 
-    fn foreign(error: impl Error + Send + Sync + 'static, is_for_clients: bool) -> Self {
+    fn foreign(error: impl StdError + Send + Sync + 'static, is_for_clients: bool) -> Self {
         let error = Box::new(Foreign(error));
         Self(Arc::new(Failure { kind: Kind::Resolver, is_attributed: false, is_for_clients, cause: None, error }))
     }
 
     /// Wraps any error.
-    #[deprecated(note = "`?` does this now, and so does `Throwable::new`")]
-    pub fn from_error(error: impl Error + Send + Sync + 'static) -> Self {
+    #[deprecated(note = "`?` does this now, and so does `Error::new`")]
+    pub fn from_error(error: impl StdError + Send + Sync + 'static) -> Self {
         Self::new(error)
     }
 
     /// An error with only a message, which clients read.
     pub fn message(message: impl Into<String>) -> Self {
-        Self::for_clients(MessageException(message.into()))
+        Self::for_clients(MessageError(message.into()))
     }
 
     /// An error of the framework with a kind and a cause.
     ///
-    /// For a type that does not implement [`Error`]. Such a type can have its own `From` for `Throwable`, which calls
+    /// For a type that does not implement [`std::error::Error`]. Such a type can have its own `From` for `Error`, which calls
     /// this. For all others, `From` is there already and gives them [`Kind::Resolver`].
     pub fn of_kind(
         kind: Kind,
         error: impl fmt::Display + Send + Sync + 'static,
-        cause: impl Into<Option<Throwable>>,
+        cause: impl Into<Option<Error>>,
     ) -> Self {
         Self::own(kind, kind == Kind::Internal, cause.into(), error)
     }
 
     /// Like [`of_kind`](Self::of_kind), for an error that already names who failed. See
     /// [`is_attributed`](Self::is_attributed).
-    pub fn attributed(kind: Kind, error: impl fmt::Display + Send + Sync + 'static, cause: Throwable) -> Self {
+    pub fn attributed(kind: Kind, error: impl fmt::Display + Send + Sync + 'static, cause: Error) -> Self {
         Self::own(kind, true, Some(cause), error)
     }
 
     fn own(
         kind: Kind,
         is_attributed: bool,
-        cause: Option<Throwable>,
+        cause: Option<Error>,
         error: impl fmt::Display + Send + Sync + 'static,
     ) -> Self {
         let error = Box::new(Own(error));
@@ -191,7 +191,7 @@ impl Throwable {
     }
 
     /// The failure of CortenQL that led to this one, if there is one.
-    pub fn cause(&self) -> Option<&Throwable> {
+    pub fn cause(&self) -> Option<&Error> {
         self.0.cause.as_ref().map(|cause| &cause.0)
     }
 
@@ -225,21 +225,21 @@ impl Throwable {
         self.downcast_ref::<T>().is_some()
     }
 
-    /// Whether both values are the same error, that is, clones of one `Throwable`.
-    pub fn same(&self, other: &Throwable) -> bool {
+    /// Whether both values are the same error, that is, clones of one `Error`.
+    pub fn same(&self, other: &Error) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
 /// The message of the error, without the name of its type.
-impl fmt::Display for Throwable {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.error.message().fmt(f)
     }
 }
 
 /// The class name and the message, followed by ` caused by ` and each cause in turn.
-impl fmt::Debug for Throwable {
+impl fmt::Debug for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {self}", self.class_name())?;
         if let Some(cause) = self.cause() {
@@ -249,24 +249,24 @@ impl fmt::Debug for Throwable {
     }
 }
 
-/// Errors compare by identity, see [`Throwable::same`].
-impl PartialEq for Throwable {
+/// Errors compare by identity, see [`Error::same`].
+impl PartialEq for Error {
     fn eq(&self, other: &Self) -> bool {
         self.same(other)
     }
 }
-impl Eq for Throwable {}
+impl Eq for Error {}
 
-/// This is what makes `?` work on any error. It is also why `Throwable` is not an [`Error`] itself: Rust has a
+/// This is what makes `?` work on any error. It is also why `Error` is not a [`std::error::Error`] itself: Rust has a
 /// conversion of each type into itself, and this one must not be a second one.
-impl<E: Error + Send + Sync + 'static> From<E> for Throwable {
+impl<E: StdError + Send + Sync + 'static> From<E> for Error {
     fn from(error: E) -> Self {
         Self::new(error)
     }
 }
 
-/// A [`Throwable`] where Rust wants an [`Error`].
-struct ErrorOf(Throwable);
+/// An [`Error`] where Rust wants a [`std::error::Error`].
+struct ErrorOf(Error);
 impl fmt::Display for ErrorOf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.0, f)
@@ -277,159 +277,149 @@ impl fmt::Debug for ErrorOf {
         fmt::Debug::fmt(&self.0, f)
     }
 }
-impl Error for ErrorOf {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
+impl StdError for ErrorOf {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
         let Failure { cause, error, .. } = &*self.0 .0;
-        cause.as_ref().map(|cause| cause as &(dyn Error + 'static)).or_else(|| error.source())
+        cause.as_ref().map(|cause| cause as &(dyn StdError + 'static)).or_else(|| error.source())
     }
 }
 /// For `?` in a function that returns Rust's general error type, such as `main`.
-impl From<Throwable> for Box<dyn Error + Send + Sync> {
-    fn from(throwable: Throwable) -> Self {
-        Box::new(ErrorOf(throwable))
+impl From<Error> for Box<dyn StdError + Send + Sync> {
+    fn from(error: Error) -> Self {
+        Box::new(ErrorOf(error))
     }
 }
-impl From<Throwable> for Box<dyn Error> {
-    fn from(throwable: Throwable) -> Self {
-        Box::new(ErrorOf(throwable))
+impl From<Error> for Box<dyn StdError> {
+    fn from(error: Error) -> Self {
+        Box::new(ErrorOf(error))
     }
 }
 
-/// Lets errors of the framework become a [`Throwable`] whose message clients may read. These types do not implement
-/// [`Error`], because then they would be errors like those of any library.
+/// Lets errors of the framework become an [`Error`] whose message clients may read. These types do not implement
+/// [`std::error::Error`], because then they would be errors like those of any library.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! errors_for_clients {
     ($($name:ty),* $(,)?) => {
-        $(impl From<$name> for $crate::throwable::Throwable {
+        $(impl From<$name> for $crate::error::Error {
             fn from(error: $name) -> Self {
-                Self::of_kind($crate::throwable::Kind::Resolver, error, None)
+                Self::of_kind($crate::error::Kind::Resolver, error, None)
             }
         })*
     };
 }
 
-/// A plain error with a message and no classification. Created by [`Throwable::message`].
+/// A plain error with a message and no classification. Created by [`Error::message`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MessageException(pub String);
-impl fmt::Display for MessageException {
+pub struct MessageError(pub String);
+impl fmt::Display for MessageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
-impl Error for MessageException {}
+impl StdError for MessageError {}
 
 /// A panic in module code, caught by the wrappers for module calls. Holds the message of the panic.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PanicException(pub String);
-impl PanicException {
+pub struct PanicError(pub String);
+impl PanicError {
     /// Turns the payload of a caught panic into an error. A payload that is not a string gets a fixed message.
-    pub fn from_payload(payload: Box<dyn Any + Send>) -> Throwable {
+    pub fn from_payload(payload: Box<dyn Any + Send>) -> Error {
         let message = payload
             .downcast_ref::<&'static str>()
             .map(|s| (*s).to_owned())
             .or_else(|| payload.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "panic with a non-string payload".to_owned());
-        Throwable::new(PanicException(message))
+        Error::new(PanicError(message))
     }
 }
-impl fmt::Display for PanicException {
+impl fmt::Display for PanicError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
-impl Error for PanicException {}
+impl StdError for PanicError {}
 
 /// The work was cancelled. The wrappers keep it apart from failures where cancellation must stay visible.
 #[derive(Debug, Clone)]
-pub struct CancellationException {
+pub struct CancellationError {
     /// Why the work was cancelled.
     pub message: String,
     /// The failure that led to the cancellation, if there is one.
-    pub cause: Option<Throwable>,
+    pub cause: Option<Error>,
 }
-impl CancellationException {
+impl CancellationError {
     /// A cancellation with a message and no cause.
     pub fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), cause: None }
     }
 }
-impl fmt::Display for CancellationException {
+impl fmt::Display for CancellationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl From<CancellationException> for Throwable {
-    fn from(error: CancellationException) -> Self {
+impl From<CancellationError> for Error {
+    fn from(error: CancellationError) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Cancelled, error, cause)
     }
 }
 
-macro_rules! jvm_exception {
-    ($($(#[$doc:meta])* $name:ident,)*) => {
-        $($(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub struct $name(pub String);
-        impl $name {
-            /// Creates the error from its message.
-            pub fn new(message: impl Into<String>) -> Self {
-                Self(message.into())
-            }
-        }
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(&self.0)
-            }
-        }
-        errors_for_clients!($name);)*
-    };
+/// An argument or input is invalid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidArgumentError(pub String);
+impl InvalidArgumentError {
+    /// Creates the error from its message.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
 }
-jvm_exception! {
-    /// An argument or input is invalid.
-    IllegalArgumentException,
-    /// A value is not in the state that the call needs.
-    IllegalStateException,
+impl fmt::Display for InvalidArgumentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
+errors_for_clients!(InvalidArgumentError);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::exceptions::UsageException;
+    use crate::types::UsageError;
 
     #[test]
     fn any_error_becomes_one() {
-        let number = |text: &str| -> Result<i32, Throwable> { Ok(text.parse::<i32>()?) };
+        let number = |text: &str| -> Result<i32, Error> { Ok(text.parse::<i32>()?) };
         let error = number("x").unwrap_err();
         assert_eq!((Kind::Resolver, false), (error.kind(), error.is_attributed()));
         assert!(error.is::<std::num::ParseIntError>());
         assert_eq!("invalid digit found in string", error.to_string());
         assert_eq!("ParseIntError: invalid digit found in string", format!("{error:?}"));
 
-        let usage: Throwable = UsageException::new("misuse", Some(error.clone())).into();
+        let usage: Error = UsageError::new("misuse", Some(error.clone())).into();
         assert_eq!(Kind::Usage, usage.kind());
         assert!(usage.cause().unwrap().same(&error));
     }
 
     #[test]
     fn clients_only_read_what_is_for_them() {
-        let secret = || Throwable::from(std::io::Error::other("secret"));
+        let secret = || Error::from(std::io::Error::other("secret"));
         assert_eq!("The field could not be loaded.", secret().client_message().to_string());
         assert_eq!("secret", secret().to_string());
-        let own = Throwable::for_clients(std::io::Error::other("sold out"));
+        let own = Error::for_clients(std::io::Error::other("sold out"));
         assert_eq!(("sold out", false), (&*own.client_message().to_string(), own.has_hidden_message()));
 
         // The framework adds a message of its own. The log still has the reason.
-        let usage: Throwable = UsageException::new("misuse", Some(secret())).into();
+        let usage: Error = UsageError::new("misuse", Some(secret())).into();
         assert_eq!(("misuse", true), (&*usage.client_message().to_string(), usage.has_hidden_message()));
         assert!(format!("{usage:?}").contains("secret"));
     }
 
     #[test]
     fn it_becomes_any_error_with_its_sources() {
-        let io = std::io::Error::other(MessageException("disk".into()));
-        let top: Throwable = UsageException::new("misuse", Some(io.into())).into();
-        let main = || -> Result<(), Box<dyn Error>> { Err(top)? };
+        let io = std::io::Error::other(MessageError("disk".into()));
+        let top: Error = UsageError::new("misuse", Some(io.into())).into();
+        let main = || -> Result<(), Box<dyn StdError>> { Err(top)? };
         let error = main().unwrap_err();
         let chain = std::iter::successors(Some(&*error), |error| (*error).source());
         let texts: Vec<_> = chain.map(|error| error.to_string()).collect();

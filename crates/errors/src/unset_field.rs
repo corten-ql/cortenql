@@ -1,11 +1,11 @@
-//! [`UnsetFieldException`]: module code read a field of an object that was not set.
+//! [`UnsetFieldError`]: module code read a field of an object that was not set.
 //
-// Ported from core/shared/errors/src/main/kotlin/viaduct/errors/UnsetFieldException.kt
+// Ported from core/shared/errors/src/main/kotlin/viaduct/errors/UnsetFieldError.kt
 use std::fmt;
 
-use crate::throwable::{Kind, Throwable};
+use crate::error::{Error, Kind};
 
-/// What [`UnsetFieldException`] needs to know about an object type.
+/// What [`UnsetFieldError`] needs to know about an object type.
 /// The GraphQL crate sits above this one, so it supplies the implementation.
 pub trait ObjectTypeInfo {
     /// The name of the GraphQL type.
@@ -14,16 +14,16 @@ pub trait ObjectTypeInfo {
     fn has_field(&self, field_name: &str) -> bool;
 }
 
-/// Raised when module code reads a field that was not set. A `UsageException`
+/// Raised when module code reads a field that was not set. A `UsageError`
 /// upstream, so it has the same kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnsetFieldException {
+pub struct UnsetFieldError {
     /// The name of the GraphQL type that contains the unset field.
     pub type_name: String,
     message: String,
 }
 
-impl UnsetFieldException {
+impl UnsetFieldError {
     /// Creates the error for reading `field_name` of `object_type`.
     ///
     /// The message names the field as `Type.field`, or as an aliased field if the type has no field with this
@@ -40,13 +40,13 @@ impl UnsetFieldException {
     }
 }
 
-impl fmt::Display for UnsetFieldException {
+impl fmt::Display for UnsetFieldError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl From<UnsetFieldException> for Throwable {
-    fn from(error: UnsetFieldException) -> Self {
+impl From<UnsetFieldError> for Error {
+    fn from(error: UnsetFieldError) -> Self {
         Self::of_kind(Kind::Usage, error, None)
     }
 }
@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn message_for_field_selection_and_details() {
-        let m = |f, d| UnsetFieldException::new(f, &Foo, d).to_string();
+        let m = |f, d| UnsetFieldError::new(f, &Foo, d).to_string();
         assert_eq!("Attempted to access field Foo.x but it was not set", m("x", None));
         assert_eq!("Attempted to access aliased field y but it was not set", m("y", None));
         assert_eq!("Attempted to access field Foo.x but it was not set: why", m("x", Some("why")));
