@@ -34,7 +34,7 @@ use crate::runtime::execution::step_info::{ExecutionStepInfo, SharedArguments};
 use crate::runtime::incremental::defer::{DeferMap, DeferUsageSet, GroupIds};
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
-use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 /// How many operations of resolvers can be within each other. One that has no end would take all memory.
 const MAX_OPERATION_DEPTH: usize = 100;
@@ -105,7 +105,7 @@ pub struct Constants {
     /// What is selected on the fields, as their resolvers see it.
     pub resolver_selections: Arc<ResolverSelections>,
     /// Turns the failure of a data fetcher into GraphQL errors.
-    pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
+    pub exception_handler: Arc<CortenQLDataFetcherExceptionHandler>,
 }
 
 /// The operation of the client. Upstream: graphql-java's `ExecutionContext`.

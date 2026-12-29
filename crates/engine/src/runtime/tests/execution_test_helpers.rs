@@ -36,7 +36,7 @@ use crate::runtime::execution::{execute, OperationRequest};
 use crate::runtime::instrumentation::NoInstrumentation;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
-use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::value::{Outcome, Value};
 
@@ -80,7 +80,7 @@ pub struct Setup {
     pub variables: JsonValue,
     pub operation_name: Option<String>,
     pub root: JsonValue,
-    pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
+    pub exception_handler: Arc<CortenQLDataFetcherExceptionHandler>,
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     pub missing_field_errors_enabled: bool,
     /// The state of the last request.
@@ -96,7 +96,7 @@ impl Setup {
             variables: json!({}),
             operation_name: None,
             root: json!({}),
-            exception_handler: Arc::new(SimpleDataFetcherExceptionHandler),
+            exception_handler: Arc::default(),
             missing_field_reporter: Arc::new(NoopErrorReporter),
             missing_field_errors_enabled: false,
             last_request: Mutex::default(),

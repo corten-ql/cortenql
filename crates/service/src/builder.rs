@@ -7,7 +7,7 @@ use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::error_reporter::ErrorReporter;
 use cortenql_engine::api::errors::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
-use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
+use cortenql_engine::api::resolver_error_builder::ResolverErrorBuilder;
 use cortenql_engine::api::services::Services;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::module_loading::default_id_validator::validate_default_ids;
@@ -15,7 +15,6 @@ use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::Dispa
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
 use cortenql_engine::runtime::query_plan::cache::MeterRegistry;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
-use cortenql_engine::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
@@ -60,7 +59,6 @@ type ModuleSource = Arc<dyn Fn(&Services) -> Result<Vec<ModuleResolvers>, Error>
 #[derive(Clone)]
 pub struct CortenQLBuilder {
     engine_configuration: EngineConfiguration,
-    resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
     schema_configuration: Option<SchemaConfiguration>,
     /// Replaces the scopes of the schema configuration.
     scopes: Option<Vec<ScopeConfig>>,
@@ -78,7 +76,6 @@ impl Default for CortenQLBuilder {
     fn default() -> Self {
         Self {
             engine_configuration: EngineConfiguration::default(),
-            resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
             schema_configuration: None,
             scopes: None,
             modules: Vec::new(),
@@ -216,7 +213,7 @@ impl CortenQLBuilder {
     }
     /// Turns failures of resolvers into the errors of the response.
     pub fn with_resolver_error_builder(mut self, builder: Arc<dyn ResolverErrorBuilder>) -> Self {
-        self.resolver_error_builder = builder;
+        self.engine_configuration.resolver_error_builder = builder;
         self
     }
     /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
@@ -296,12 +293,7 @@ impl CortenQLBuilder {
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let dispatcher_registry = self.create_dispatcher_registry(&full_schema).map_err(to_build_error)?;
 
-        let mut configuration = self.engine_configuration;
-        configuration.data_fetcher_exception_handler = Arc::new(CortenQLDataFetcherExceptionHandler {
-            error_reporter: configuration.resolver_error_reporter.clone(),
-            error_builder: self.resolver_error_builder,
-        });
-        let engine_factory = EngineFactory::new(full_schema, configuration, dispatcher_registry);
+        let engine_factory = EngineFactory::new(full_schema, self.engine_configuration, dispatcher_registry);
         let engines = EngineRegistry::new(schemas, move |schema| engine_factory.create(schema));
         Ok(CortenQL::new(engines))
     }

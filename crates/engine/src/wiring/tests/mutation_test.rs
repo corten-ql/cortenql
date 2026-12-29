@@ -9,8 +9,6 @@ use serde_json::{json, Value};
 use super::harness::*;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::error_reporter::Metadata;
-use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
-use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 const SDL: &str = "extend type Query { product: Product stock: Int shop: Shop }
     type Shop { stock: Int }
@@ -104,11 +102,7 @@ async fn run_mutations(query: &str, in_parts: bool) -> (Value, Vec<String>, Vec<
     let (ran, reported) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
     let reports = reported.clone();
     let report = move |error: &Error, _: &str, _: &Metadata| reports.lock().unwrap().push(error.to_string());
-    let handler = CortenQLDataFetcherExceptionHandler {
-        error_reporter: Arc::new(report),
-        error_builder: Arc::new(NoopResolverErrorBuilder),
-    };
-    let mut module = module(&sdl).config(|config| config.data_fetcher_exception_handler = Arc::new(handler));
+    let mut module = module(&sdl).config(|config| config.resolver_error_reporter = Arc::new(report));
     for type_name in ["Mutation", "Admin"] {
         for name in ["ok", "no", "fails", "late", "denied", "maybe", "items", "box", "strictBox"] {
             let ran = ran.clone();

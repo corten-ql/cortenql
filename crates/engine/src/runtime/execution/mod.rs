@@ -93,7 +93,7 @@ use crate::runtime::instrumentation::OperationCall;
 use crate::runtime::query_plan::builder::{DocumentKey, Parameters};
 use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::query_plan::QueryPlan;
-use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 use crate::runtime::value::{Outcome, Value};
 
 /// An operation that is valid for the active schema of the request.
@@ -113,7 +113,7 @@ pub struct OperationRequest {
     /// Has the plan of the operation, or builds it.
     pub plan_cache: Arc<QueryPlanCache>,
     /// Turns the failures of data fetchers into errors of the response.
-    pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
+    pub exception_handler: Arc<CortenQLDataFetcherExceptionHandler>,
 }
 
 /// How many bytes of arguments every operation can have, however small it is.

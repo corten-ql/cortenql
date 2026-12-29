@@ -42,6 +42,7 @@ use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::builder::Parameters;
 use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 use crate::runtime::select::{create_selections, create_selections_from_text};
 use crate::runtime::value::Value;
 use crate::wiring::document_cache::DocumentCache;
@@ -69,6 +70,8 @@ struct Shared {
     full_schema: FullSchema,
     /// Builds query plans, and may cache them.
     query_plan_cache: Arc<QueryPlanCache>,
+    /// Turns the failure of a field into the errors of the response.
+    exception_handler: Arc<CortenQLDataFetcherExceptionHandler>,
     /// The configured instrumentation, and in it the one for metrics if there is a meter registry.
     instrumentation: Arc<dyn Instrumentation>,
 }
@@ -106,6 +109,10 @@ impl EngineImpl {
         let instrumentation = ChainedInstrumentation::of(instrumentations.collect());
         Self(Arc::new(Shared {
             documents: DocumentCache::new(config.document_cache_bytes),
+            exception_handler: Arc::new(CortenQLDataFetcherExceptionHandler {
+                error_reporter: config.resolver_error_reporter.clone(),
+                error_builder: config.resolver_error_builder.clone(),
+            }),
             instrumentation,
             config,
             dispatcher_registry,
@@ -196,7 +203,7 @@ impl EngineImpl {
             variables: input.variables().clone(),
             root: EngineValue::Null,
             plan_cache: shared.query_plan_cache.clone(),
-            exception_handler: shared.config.data_fetcher_exception_handler.clone(),
+            exception_handler: shared.exception_handler.clone(),
         })
         .await
     }

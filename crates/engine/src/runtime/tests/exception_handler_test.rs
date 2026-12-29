@@ -8,7 +8,7 @@ use cortenql_errors::types::{
 };
 use serde_json::{json, Value as JsonValue};
 
-use super::execution_test_helpers::{error, Setup};
+use super::execution_test_helpers::{error, value, Setup};
 use crate::api::error_reporter::{ErrorReporter, Metadata};
 use crate::api::errors::SubqueryExecutionError;
 use crate::api::graphql_error::GraphQLError;
@@ -16,9 +16,7 @@ use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
 use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
-use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
-use crate::runtime::value::Outcome;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 #[derive(Default)]
 struct Reports(Mutex<Vec<(Error, String, Metadata)>>);
@@ -28,29 +26,26 @@ impl ErrorReporter for Reports {
     }
 }
 
-/// Passes on this exception itself. A failure of a data fetcher would be wrapped in a `FieldFetchingError`.
-struct Unwrapped(Error, CortenQLDataFetcherExceptionHandler);
-impl DataFetcherExceptionHandler for Unwrapped {
-    fn handle(&self, _: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
-        self.1.handle(&self.0, environment)
-    }
-}
-
 /// The errors of a field that fails, and what was reported.
 async fn fail(
     exception: &Error,
     error_builder: Arc<dyn ResolverErrorBuilder>,
 ) -> (Vec<GraphQLError>, Error, String, Metadata) {
     let reports = Arc::new(Reports::default());
-    let failure = exception.clone();
-    let mut setup = Setup::new("type Query { field: String }").fetch("Query.field", move |_| Err(failure.clone()));
     let handler = CortenQLDataFetcherExceptionHandler { error_reporter: reports.clone(), error_builder };
-    setup.exception_handler = Arc::new(Unwrapped(exception.clone(), handler));
-    let result = setup.run("query Operation { alias: field }").await;
+    let (failure, handled) = (exception.clone(), Arc::new(Mutex::new(Vec::new())));
+    let errors = handled.clone();
+    // Handles the exception itself. As the failure of the field it would be wrapped in a `FieldFetchingError`.
+    let setup = Setup::new("type Query { field: String }").fetch("Query.field", move |environment| {
+        *errors.lock().unwrap() = handler.handle(&failure, environment);
+        value(json!(null))
+    });
+    setup.data("query Operation { alias: field }").await;
+    let errors = std::mem::take(&mut *handled.lock().unwrap());
     let mut reports = std::mem::take(&mut *reports.0.lock().unwrap());
     assert_eq!(1, reports.len());
     let (exception, message, metadata) = reports.remove(0);
-    (result.errors, exception, message, metadata)
+    (errors, exception, message, metadata)
 }
 fn paths(errors: &[GraphQLError]) -> Vec<String> {
     errors.iter().map(|error| error.path.as_ref().unwrap().to_string()).collect()
@@ -81,15 +76,16 @@ async fn ordinary_failures() {
 
 /// The message of the panic is only logged, because it can have what the handler was to hide.
 #[tokio::test]
-async fn a_handler_that_panics() {
+async fn a_failure_whose_message_panics() {
+    #[derive(Debug)]
     struct Panics;
-    impl DataFetcherExceptionHandler for Panics {
-        fn handle(&self, _: &Error, _: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+    impl std::fmt::Display for Panics {
+        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             panic!("secret")
         }
     }
-    let mut setup = Setup::new("type Query { field: String }").fetch("Query.field", |_| Err(error("hidden")));
-    setup.exception_handler = Arc::new(Panics);
+    cortenql_errors::errors_for_clients!(Panics);
+    let setup = Setup::new("type Query { field: String }").fetch("Query.field", |_| Err(Panics.into()));
     let errors = setup.run("{ field }").await.errors;
     let messages: Vec<_> = errors.iter().map(|error| &*error.message).collect();
     assert_eq!(["Exception while fetching data (/field) : The exception handler panicked"], messages[..]);
@@ -164,10 +160,9 @@ async fn errors_of_other_fields() {
     let located = FieldError { path: Some(path), extensions: extensions.clone(), ..FieldError::new("located") };
     let exception = ErroneousFieldError::new(vec![located, FieldError::new("plain")]).into();
     let (errors, ..) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
-    // The response has them in the order of their paths.
-    assert_eq!(["plain", "located"], [&*errors[0].message, &*errors[1].message]);
-    assert_eq!(["/alias", "/list[1]"], paths(&errors)[..]);
-    assert_eq!(Some(extensions), errors[1].extensions);
+    assert_eq!(["located", "plain"], [&*errors[0].message, &*errors[1].message]);
+    assert_eq!(["/list[1]", "/alias"], paths(&errors)[..]);
+    assert_eq!(Some(extensions), errors[0].extensions);
 
     let (errors, ..) = fail(&ErroneousFieldError::new(Vec::new()).into(), Arc::new(NoopResolverErrorBuilder)).await;
     assert_eq!("The field failed without saying why", errors[0].message);
@@ -186,8 +181,8 @@ async fn built_errors() {
     let own_path = BuiltError { path: Some(vec!["x".into(), 2.into()]), ..BuiltError::new("one") };
     let builder = || Arc::new(Builder(vec![own_path.clone(), BuiltError::new("two")]));
     let (errors, reported, ..) = fail(&error("known"), builder()).await;
-    assert_eq!(["two", "one"], [&*errors[0].message, &*errors[1].message]);
-    assert_eq!(["/alias", "/x[2]"], paths(&errors)[..]);
+    assert_eq!(["one", "two"], [&*errors[0].message, &*errors[1].message]);
+    assert_eq!(["/x[2]", "/alias"], paths(&errors)[..]);
     assert!(reported.to_string().contains("known"));
 
     let (errors, ..) = fail(&error("other"), builder()).await;
