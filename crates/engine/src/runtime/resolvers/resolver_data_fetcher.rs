@@ -15,7 +15,9 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::runtime::execution::field_helpers::{engine_selection_set, VariableSource};
+use crate::runtime::execution::loaded_together::What;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
+use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::runtime::resolvers::dispatcher::EngineObjectDataFactory;
@@ -46,6 +48,9 @@ async fn resolve(
     resolver: Option<Arc<Caller>>,
 ) -> Outcome<EngineValue> {
     let parameters = &environment.parameters;
+    if let Some(value) = loaded_together(&environment).await {
+        return value;
+    }
     let mut context = environment.context_impl();
     context.current_resolver = resolver;
     let source = VariableSource {
@@ -72,6 +77,15 @@ async fn resolve(
     let arguments = environment.shared_arguments().clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
     dispatcher.resolve(arguments, object_value, query_value, selected, &context).await
+}
+
+/// The value, if the resolver was already called for all objects of a list, and this is one of them.
+async fn loaded_together(environment: &DataFetchingEnvironment) -> Option<Outcome<EngineValue>> {
+    let parameters = &environment.parameters;
+    let loaded = parameters.current_object_engine_result.loaded()?;
+    let field_name = parameters.field().ok()?.field_name().clone();
+    let what = What::Field(field_name, environment.shared_arguments().clone());
+    loaded.find(&what, &as_object_data(&parameters.source)?).await
 }
 
 /// The required selections with the values of their variables, or `None` if nothing is required.
