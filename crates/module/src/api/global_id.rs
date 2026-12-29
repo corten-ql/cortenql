@@ -1,4 +1,4 @@
-//! [`GlobalID`]: the ID of a node, which says what type the node has.
+//! [`GlobalId`]: the ID of a node, which says what type the node has.
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -31,32 +31,32 @@ use crate::api::reflect::{NodeObject, NodeOutput};
 /// ) -> FieldResult<mutation::CreateUser> {
 ///     let input = ctx.arguments().input()?;
 ///     let id = database.add(&input.firstname()?, &input.lastname()?);
-///     ctx.node_ref(&GlobalID::new(id))
+///     ctx.node_ref(&GlobalId::new(id))
 /// }
 /// # fn main() {}
 /// ```
-pub struct GlobalID<T> {
+pub struct GlobalId<T> {
     type_name: String,
     internal_id: String,
     marker: PhantomData<fn() -> T>,
 }
-impl<T: NodeObject> GlobalID<T> {
+impl<T: NodeObject> GlobalId<T> {
     /// The ID of the node of the object type `T` with this internal ID.
     pub fn new(internal_id: impl Into<String>) -> Self {
         Self::of_type(T::NAME, internal_id)
     }
 }
-impl<T: NodeOutput> GlobalID<T> {
+impl<T: NodeOutput> GlobalId<T> {
     /// An ID whose type name need not be that of `T`, as for an interface.
     pub(crate) fn of_type(type_name: impl Into<String>, internal_id: impl Into<String>) -> Self {
         Self { type_name: type_name.into(), internal_id: internal_id.into(), marker: PhantomData }
     }
     /// The same ID as that of an interface of the type, or the other way around.
-    pub fn cast<U: NodeOutput>(self) -> GlobalID<U> {
-        GlobalID::of_type(self.type_name, self.internal_id)
+    pub fn cast<U: NodeOutput>(self) -> GlobalId<U> {
+        GlobalId::of_type(self.type_name, self.internal_id)
     }
 }
-impl<T> GlobalID<T> {
+impl<T> GlobalId<T> {
     /// The name of the object type of the node.
     pub fn type_name(&self) -> &str {
         &self.type_name
@@ -68,24 +68,24 @@ impl<T> GlobalID<T> {
 }
 
 // Derived implementations would ask the same of `T`.
-impl<T> Clone for GlobalID<T> {
+impl<T> Clone for GlobalId<T> {
     fn clone(&self) -> Self {
         Self { type_name: self.type_name.clone(), internal_id: self.internal_id.clone(), marker: PhantomData }
     }
 }
-impl<T> PartialEq for GlobalID<T> {
+impl<T> PartialEq for GlobalId<T> {
     fn eq(&self, other: &Self) -> bool {
         (&self.type_name, &self.internal_id) == (&other.type_name, &other.internal_id)
     }
 }
-impl<T> Eq for GlobalID<T> {}
-impl<T> Hash for GlobalID<T> {
+impl<T> Eq for GlobalId<T> {}
+impl<T> Hash for GlobalId<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         (&self.type_name, &self.internal_id).hash(state);
     }
 }
-impl<T> fmt::Debug for GlobalID<T> {
+impl<T> fmt::Debug for GlobalId<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "GlobalID({}:{})", self.type_name, self.internal_id)
+        write!(f, "GlobalId({}:{})", self.type_name, self.internal_id)
     }
 }

@@ -115,7 +115,7 @@ impl<T> ByCoordinate<T> {
     }
 }
 
-/// Finds the dispatchers. Kotlin: `DispatcherRegistry.Impl`. The default has none.
+/// Finds the dispatchers. The default has none.
 #[derive(Default)]
 pub struct DispatcherRegistry {
     /// Resolvers by the coordinate of their field.

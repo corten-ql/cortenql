@@ -9,7 +9,7 @@ use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::wiring::engine_configuration::EngineConfiguration;
-use crate::wiring::engine_impl::EngineImpl;
+use crate::wiring::standard_engine::StandardEngine;
 
 /// Creates the engines of a service, one for each schema that clients can see.
 pub struct EngineFactory {
@@ -30,14 +30,14 @@ impl EngineFactory {
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
     ) -> Self {
-        let plan_cache = QueryPlanCache::new(config.meter_registry.clone(), config.query_plan_cache_bytes);
+        let plan_cache = QueryPlanCache::new(config.metrics_recorder.clone(), config.query_plan_cache_bytes);
         Self { full_schema, config, dispatcher_registry, query_plan_cache: Arc::new(plan_cache) }
     }
 
     /// `schema` is the one that clients see. Requests are validated against it, and answers about
     /// the schema come from it.
     pub fn create(&self, schema: EngineSchema) -> Arc<dyn Engine> {
-        Arc::new(EngineImpl::new(
+        Arc::new(StandardEngine::new(
             self.config.clone(),
             self.dispatcher_registry.clone(),
             schema,

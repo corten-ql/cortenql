@@ -2,7 +2,7 @@
 //!
 //! [`GraphQLSchema`] is made from a `TypeDefinitionRegistry` and keeps it, so both views are available: the
 //! validated `apollo-compiler` schema with extensions folded in, and the definitions as they were written.
-//! [`SchemaChild`] and [`get_children_for_type`] list the members of a type for the scope filtering in
+//! [`SchemaChild`] and [`children_of_type`] list the members of a type for the scope filtering in
 //! `scope_filter`.
 use std::collections::HashSet;
 use std::fmt;
@@ -391,7 +391,7 @@ impl SchemaChild {
 }
 
 /// Fields before interfaces. `None` for scalars, which have no members.
-pub fn get_children_for_type(ty: &ExtendedType) -> Option<Vec<SchemaChild>> {
+pub fn children_of_type(ty: &ExtendedType) -> Option<Vec<SchemaChild>> {
     Some(match ty {
         ExtendedType::Scalar(_) => return None,
         ExtendedType::Object(t) => fields_and_interfaces(&t.fields, &t.implements_interfaces),

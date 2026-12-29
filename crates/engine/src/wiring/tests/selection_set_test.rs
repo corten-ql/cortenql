@@ -20,7 +20,7 @@ async fn resolved_selections_are_read_without_waiting() {
     });
     let selections = Resolver::new(|call| async move {
         let data = call.run_query("name age", json!({})).await?;
-        let mut selections: Vec<_> = data.get_selections()?.into_iter().collect();
+        let mut selections: Vec<_> = data.selections()?.into_iter().collect();
         selections.sort();
         Ok(json!(selections.join(",")))
     });

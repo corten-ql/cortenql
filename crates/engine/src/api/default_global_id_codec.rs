@@ -6,7 +6,7 @@ use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_errors::types::shortened;
 use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
-use crate::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
+use crate::api::global_id_codec::{DecodedGlobalId, GlobalIdCodec};
 
 /// Writes padding. Reading is as lenient as `java.util.Base64`: padding may be left out and
 /// unused bits are ignored.
@@ -19,14 +19,14 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
 
 /// The standard format: Base64 of `<type name>:<URL-encoded local ID>`.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct GlobalIDCodecDefault;
+pub struct DefaultGlobalIdCodec;
 
-impl GlobalIDCodec for GlobalIDCodecDefault {
+impl GlobalIdCodec for DefaultGlobalIdCodec {
     fn serialize(&self, type_name: &str, local_id: &str) -> String {
         BASE64.encode(format!("{type_name}:{}", form_encode(local_id)))
     }
 
-    fn deserialize(&self, global_id: &str) -> Result<DecodedGlobalID, Error> {
+    fn deserialize(&self, global_id: &str) -> Result<DecodedGlobalId, Error> {
         decode(global_id).map_err(|reason| {
             let message = format!("Failed to deserialize GlobalID: \"{}\". {reason}", shortened(global_id));
             InvalidArgumentError(message).into()
@@ -35,7 +35,7 @@ impl GlobalIDCodec for GlobalIDCodecDefault {
 }
 
 /// Decodes a global ID, or says why it is malformed.
-fn decode(global_id: &str) -> Result<DecodedGlobalID, String> {
+fn decode(global_id: &str) -> Result<DecodedGlobalId, String> {
     // Java rejects padding that is there but incomplete.
     if global_id.ends_with('=') && !global_id.len().is_multiple_of(4) {
         return Err("Input byte array has wrong 4-byte ending unit".to_owned());
@@ -50,7 +50,7 @@ fn decode(global_id: &str) -> Result<DecodedGlobalID, String> {
             shortened(global_id),
         ));
     };
-    Ok(DecodedGlobalID::new(type_name, form_decode(local_id)?))
+    Ok(DecodedGlobalId::new(type_name, form_decode(local_id)?))
 }
 
 /// The characters that an HTML form escapes. Clients keep the IDs, so this must not change.

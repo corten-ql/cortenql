@@ -23,7 +23,7 @@ use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::dataloader::loader::CallId;
 use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
-use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
+use crate::runtime::execution::context::{RequestState, StandardExecutionContext};
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::field_helpers::ResolverSelections;
@@ -266,8 +266,8 @@ impl ExecutionParameters {
         self.field.as_ref().ok_or_else(|| internal_error("Expected parameters.field to be non-null."))
     }
     /// The context for the module code that runs at this place.
-    pub fn engine_execution_context(self: &Arc<Self>) -> EngineExecutionContextImpl {
-        EngineExecutionContextImpl::for_execution(self.clone())
+    pub fn engine_execution_context(self: &Arc<Self>) -> StandardExecutionContext {
+        StandardExecutionContext::for_execution(self.clone())
     }
     /// Whether this is the name of the query type of the schema.
     pub fn is_query_type(&self, type_name: &str) -> bool {

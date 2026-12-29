@@ -22,7 +22,7 @@ use crate::api::JsonMap;
 pub type SyncValueGetter =
     Arc<dyn Fn() -> BoxFuture<'static, Result<Arc<dyn SyncEngineObjectData>, Error>> + Send + Sync>;
 
-/// One input of a field resolver. Kotlin: `FieldResolverExecutor.Selector`.
+/// One input of a field resolver.
 pub struct FieldSelector {
     /// The coerced arguments of the field.
     pub arguments: Arc<JsonMap>,

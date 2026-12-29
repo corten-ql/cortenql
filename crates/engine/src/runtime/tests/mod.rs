@@ -26,6 +26,7 @@ mod selection_set_extensions_test;
 mod selection_set_test;
 mod sync_engine_object_data_factory_test;
 mod sync_proxy_engine_object_data_test;
+mod together_below_test;
 mod together_test;
 mod traversal_test;
 mod value_test;
@@ -48,7 +49,7 @@ use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 use serde_json::{json, Value as JsonValue};
 
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::select::EngineSelectionSetImpl;
+use crate::runtime::select::ParsedSelectionSet;
 
 /// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.
 pub(crate) fn schema(sdl: &str) -> EngineSchema {
@@ -69,9 +70,9 @@ pub(crate) fn map(value: JsonValue) -> JsonMap {
     }
 }
 
-fn select(schema: &EngineSchema, type_name: &str, selections: &str, variables: JsonValue) -> EngineSelectionSetImpl {
+fn select(schema: &EngineSchema, type_name: &str, selections: &str, variables: JsonValue) -> ParsedSelectionSet {
     let parsed = parse_selections(type_name, selections).unwrap();
-    EngineSelectionSetImpl::create(parsed, map(variables), schema.clone()).unwrap()
+    ParsedSelectionSet::create(parsed, map(variables), schema.clone()).unwrap()
 }
 
 fn selection(type_condition: &str, field_name: &str, selection_name: &str) -> EngineSelection {

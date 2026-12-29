@@ -9,7 +9,7 @@ use apollo_compiler::Node;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use crate::definition_filter::transform_registry;
-use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{children_of_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::{is_inaccessible_child, ScopeDirectiveParser};
 use crate::scope_filter::{check_types_of_directives, members_for_everybody, members_in_scopes, VisibleSchema};
@@ -145,7 +145,7 @@ fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &S
         SchemaScopeValidationError::new(message, full.registry().source_location(input.location())).into()
     };
     for (type_name, ty) in &visible.types {
-        let Some(members) = get_children_for_type(ty) else { continue };
+        let Some(members) = children_of_type(ty) else { continue };
         for member in members {
             let SchemaChild::Field(field) = member else { continue };
             let Ok(definition) = full.type_field(type_name, &field.name) else { continue };
@@ -168,5 +168,5 @@ fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &S
 
 /// Whether any type has an inaccessible field. Without one the base view is the input schema.
 fn has_inaccessible_fields(schema: &GraphQLSchema) -> bool {
-    schema.types.values().filter_map(get_children_for_type).flatten().any(|child| is_inaccessible_child(&child))
+    schema.types.values().filter_map(children_of_type).flatten().any(|child| is_inaccessible_child(&child))
 }

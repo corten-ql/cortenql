@@ -75,7 +75,7 @@ impl App {
         let Self(service) = self;
         let answer = async {
             if line["defer"] == true {
-                let payloads = service.reactive_execute(input.build()?, &schema).collect::<Vec<_>>().await;
+                let payloads = service.execute_stream(input.build()?, &schema).collect::<Vec<_>>().await;
                 let payloads = payloads.into_iter().map(|payload| Ok(payload?.to_specification()));
                 return Ok(json!({ "payloads": payloads.collect::<Result<Vec<_>>>()? }));
             }

@@ -1,6 +1,6 @@
 //! The engine as the service and module APIs see it: it executes operations, and selections for resolvers.
 //!
-//! `wiring::engine_impl` has the implementation. A resolver reaches its engine through the
+//! `wiring::standard_engine` has the implementation. A resolver reaches its engine through the
 //! `EngineExecutionContext`.
 use cortenql_errors::error::Error;
 use futures_util::future::BoxFuture;

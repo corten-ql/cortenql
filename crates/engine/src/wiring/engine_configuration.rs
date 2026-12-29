@@ -2,12 +2,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::api::default_global_id_codec::DefaultGlobalIdCodec;
 use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
-use crate::api::global_id_codec::GlobalIDCodec;
-use crate::api::global_id_codec_default::GlobalIDCodecDefault;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
-use crate::runtime::query_plan::cache::{self, MeterRegistry};
+use crate::runtime::query_plan::cache::{self, MetricsRecorder};
 use crate::wiring::document_cache;
 use crate::wiring::query_limits::QueryLimits;
 
@@ -24,7 +24,7 @@ pub struct EngineConfiguration {
     /// May turn the failure of a field into errors of its own. The default never does.
     pub resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
     /// For the cache of query plans, and for the time that requests, operations and fields with a resolver take.
-    pub meter_registry: Option<MeterRegistry>,
+    pub metrics_recorder: Option<MetricsRecorder>,
     /// About how much memory the cache of documents of each engine may take, in bytes.
     pub document_cache_bytes: u64,
     /// About how much memory the cache of query plans may take, in bytes.
@@ -37,7 +37,7 @@ pub struct EngineConfiguration {
     /// Several can be combined with `ChainedInstrumentation`.
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Shared by all module APIs, so they can read each other's IDs. The default is the standard format.
-    pub global_id_codec: Arc<dyn GlobalIDCodec>,
+    pub global_id_codec: Arc<dyn GlobalIdCodec>,
     /// What a test wants to see or change.
     #[cfg(test)]
     pub probe: crate::runtime::execution::probe::Probe,
@@ -49,13 +49,13 @@ impl Default for EngineConfiguration {
             error_details_enabled: false,
             resolver_error_reporter: Arc::new(NoopErrorReporter),
             resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
-            meter_registry: None,
+            metrics_recorder: None,
             document_cache_bytes: document_cache::DEFAULT_MAXIMUM_BYTES,
             query_plan_cache_bytes: cache::DEFAULT_MAXIMUM_BYTES,
             query_limits: QueryLimits::default(),
             request_timeout: Some(Duration::from_secs(30)),
             instrumentation: Arc::new(NoInstrumentation),
-            global_id_codec: Arc::new(GlobalIDCodecDefault),
+            global_id_codec: Arc::new(DefaultGlobalIdCodec),
             #[cfg(test)]
             probe: Default::default(),
         }

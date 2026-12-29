@@ -11,12 +11,12 @@ use super::harness::*;
 use super::selective_helpers::*;
 use crate::api::batch_execution_context::invocation_context_for;
 use crate::api::caller::Caller;
+use crate::api::default_global_id_codec::DefaultGlobalIdCodec;
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType};
 use crate::api::engine_selection_set::EngineSelection;
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
-use crate::api::global_id_codec::GlobalIDCodec;
-use crate::api::global_id_codec_default::GlobalIDCodecDefault;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::resolver_error::GraphQLError;
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
 use crate::wiring::engine_configuration::EngineConfiguration;
@@ -311,7 +311,7 @@ async fn returned_fields_with_resolvers_are_ignored() {
 
 #[tokio::test]
 async fn required_selections_of_the_actual_type() {
-    let id = |type_name| GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "1");
+    let id = |type_name| GlobalIdCodec::serialize(&DefaultGlobalIdCodec, type_name, "1");
     let calls = Count::default();
     let count = calls.clone();
     let node = |type_name: &'static str| {

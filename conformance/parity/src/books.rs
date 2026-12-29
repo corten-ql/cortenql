@@ -13,7 +13,7 @@ pub struct StatsData {
 }
 
 pub(crate) fn book_ref(ctx: &ResolverContext, n: i32) -> Result<Book> {
-    ctx.node_ref(&GlobalID::new(format!("b{n}")))
+    ctx.node_ref(&GlobalId::new(format!("b{n}")))
 }
 
 pub(crate) fn book(ctx: &ResolverContext, id: &str) -> Result<Book> {
@@ -31,7 +31,7 @@ pub(crate) fn book(ctx: &ResolverContext, id: &str) -> Result<Book> {
     let related: Option<Vec<Titled>> =
         if n > 10 { None } else { Some(vec![book_ref(ctx, n + 1)?.into(), magazine_ref(ctx, 1 + n % 4)?.into()]) };
     Book::builder(ctx)
-        .id(GlobalID::new(id))
+        .id(GlobalId::new(id))
         .title(format!("Book {n}"))
         .genre(genre(n))
         .price((n % 4 != 0).then_some(n as f64 * 1.25))

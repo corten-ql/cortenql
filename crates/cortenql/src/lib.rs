@@ -7,7 +7,7 @@
 //!
 //! - [`CortenQL`]: the service. [`CortenQL::builder`] gives a [`CortenQLBuilder`], which takes a
 //!   [`SchemaConfiguration`] and the modules, and `build()` validates both. It executes requests with `execute`,
-//!   which gives an [`OperationResult`], and with `reactive_execute`. A request is an [`ExecutionInput`] and the
+//!   which gives an [`OperationResult`], and with `execute_stream`. A request is an [`ExecutionInput`] and the
 //!   [`SchemaId`] of the schema it runs against.
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
 //! - [`module!`]: makes a crate a module of the service, with the schema in its folder `schema` and all its
@@ -28,7 +28,7 @@
 //!   `Batch` in front of its name, and [`Batch`](prelude::Batch) makes the results.
 //! - [`SubscriptionContext`](prelude::SubscriptionContext) and [`SubscriptionResult`](prelude::SubscriptionResult): the
 //!   same for a subscription, whose resolver returns a stream of events.
-//! - [`GlobalID`](prelude::GlobalID) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
+//! - [`GlobalId`](prelude::GlobalId) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
 //!   lists with pages.
 //! - [`Error`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
 //!   the request.
@@ -70,10 +70,10 @@ pub use cortenql_module::runtime::registration::Services;
 pub use cortenql_module::runtime::resolver;
 pub use cortenql_module::runtime::resolvers;
 pub use cortenql_module::runtime::resolvers::{load_modules, Resolvers};
+pub use cortenql_service::api::default_global_id_codec::DefaultGlobalIdCodec;
 pub use cortenql_service::api::execution_input::ExecutionInput;
 pub use cortenql_service::api::execution_result::OperationResult;
-pub use cortenql_service::api::global_id_codec::GlobalIDCodec;
-pub use cortenql_service::api::global_id_codec_default::GlobalIDCodecDefault;
+pub use cortenql_service::api::global_id_codec::GlobalIdCodec;
 pub use cortenql_service::api::schema_id::SchemaId;
 pub use cortenql_service::builder::CortenQLBuilder;
 pub use cortenql_service::cortenql::CortenQL;
@@ -84,7 +84,7 @@ pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfi
 pub mod prelude {
     pub use cortenql_module::api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
     pub use cortenql_module::api::context::Context;
-    pub use cortenql_module::api::global_id::GlobalID;
+    pub use cortenql_module::api::global_id::GlobalId;
     pub use cortenql_module::api::input::{ConnectionArguments, NoArguments};
     pub use cortenql_module::api::resolver::{
         Batch, BatchFieldContext, BatchFieldResult, BatchNodeContext, BatchNodeResult, BatchObjectValues, FieldResult,

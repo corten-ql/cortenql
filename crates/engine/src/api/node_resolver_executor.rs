@@ -13,7 +13,7 @@ use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::resolver_metadata::ResolverMetadata;
 
-/// One input of a node resolver. Kotlin: `NodeResolverExecutor.Selector`.
+/// One input of a node resolver.
 #[derive(Clone)]
 pub struct NodeSelector {
     /// The serialized global ID.

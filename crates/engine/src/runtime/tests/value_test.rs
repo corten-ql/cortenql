@@ -21,7 +21,7 @@ fn pending() -> (oneshot::Sender<Outcome<i32>>, Value<i32>) {
 
 #[test]
 fn ready_values() {
-    assert_eq!(1, Ready(1).get_completed().unwrap());
+    assert_eq!(1, Ready(1).completed().unwrap());
     assert_eq!(Ready(6), Ready(2).map(|v| Ok(v * 3)).unwrap());
     assert_eq!(Ready(6), Ready(2).and_then(|v| Ok(Ready(v * 3))).unwrap());
     assert_eq!(Ready(2), Ready(2).or_else(|_| panic!("not failed")).unwrap());
@@ -46,7 +46,7 @@ fn failed_values() {
     let error = test_failure();
     let failed = Failed::<i32>(error.clone());
     assert_eq!(failed, Value::from_outcome(Err(error)));
-    failure::<TestError>(failed.get_completed());
+    failure::<TestError>(failed.completed());
     assert_eq!(failed, failed.clone().map(|_| -> Outcome<i32> { panic!("failed") }).unwrap());
     assert_eq!(failed, failed.clone().and_then(|_| -> Outcome<Value<i32>> { panic!("failed") }).unwrap());
     assert_eq!(Ready(2), failed.clone().or_else(|_| Ok(Ready(2))).unwrap());
@@ -60,7 +60,7 @@ fn failed_values() {
 #[tokio::test]
 async fn pending_values() {
     let (complete, value) = pending();
-    failure::<InternalError>(value.get_completed());
+    failure::<InternalError>(value.completed());
     let derived = [
         value.clone().map(|v| Ok(v * 3)).unwrap(),
         value.clone().and_then(|v| Ok(Ready(v * 3))).unwrap(),
@@ -83,7 +83,7 @@ async fn pending_values() {
     }
     assert_eq!(2, not_failed.wait().await.unwrap());
     // What is derived from a value that is done is ready at once.
-    assert_eq!(2, value.get_completed().unwrap());
+    assert_eq!(2, value.completed().unwrap());
     assert_eq!(Ready(6), value.map(|v| Ok(v * 3)).unwrap());
 }
 

@@ -9,5 +9,5 @@ Of several scopes only the last one counts.
 -            in_scope.extend(metadata.elements_for_scopes.get(scope).into_iter().flatten());
 +            in_scope = metadata.elements_for_scopes.get(scope).into_iter().flatten().collect();
          }
-         let mut members = get_children_for_type(ty).unwrap_or_default();
+         let mut members = children_of_type(ty).unwrap_or_default();
          members.retain(|member| in_scope.contains(&member.key()));

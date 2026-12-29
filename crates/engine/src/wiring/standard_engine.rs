@@ -54,7 +54,7 @@ type Outcome<T> = Result<T, Error>;
 
 /// Cheap to clone. Create it with an [`EngineFactory`](crate::wiring::engine_factory::EngineFactory).
 #[derive(Clone)]
-pub struct EngineImpl(Arc<Shared>);
+pub struct StandardEngine(Arc<Shared>);
 
 /// What the clones of an engine share.
 struct Shared {
@@ -91,7 +91,7 @@ impl Operation {
     }
 }
 
-impl EngineImpl {
+impl StandardEngine {
     /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for metrics runs within
     /// the configured one, so it does not measure that.
     pub(crate) fn new(
@@ -101,8 +101,8 @@ impl EngineImpl {
         full_schema: FullSchema,
         query_plan_cache: Arc<QueryPlanCache>,
     ) -> Self {
-        let metrics = config.meter_registry.clone().map(|meter_registry| {
-            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(meter_registry));
+        let metrics = config.metrics_recorder.clone().map(|metrics_recorder| {
+            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(metrics_recorder));
             metrics
         });
         let instrumentations = [config.instrumentation.clone()].into_iter().chain(metrics);
@@ -547,7 +547,7 @@ fn subquery_failure(message: impl Into<String>) -> Error {
     SubqueryExecutionError::new(message, None).into()
 }
 
-impl Engine for EngineImpl {
+impl Engine for StandardEngine {
     fn schema(&self) -> &EngineSchema {
         &self.0.schema
     }
@@ -560,7 +560,7 @@ impl Engine for EngineImpl {
     }
 }
 
-impl RuntimeEngine for EngineImpl {
+impl RuntimeEngine for StandardEngine {
     fn resolve_selection_set<'a>(
         &'a self,
         parameters: &'a Arc<ExecutionParameters>,

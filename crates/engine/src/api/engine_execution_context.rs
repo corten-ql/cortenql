@@ -15,7 +15,7 @@ use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
-use crate::api::global_id_codec::GlobalIDCodec;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::JsonMap;
@@ -38,7 +38,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
     /// introspection operation, so that questions about the schema get what the client may see.
     fn active_schema(&self) -> &EngineSchema;
     /// Shared by all module APIs, so they can read each other's IDs.
-    fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec>;
+    fn global_id_codec(&self) -> &Arc<dyn GlobalIdCodec>;
     /// The value that the service attached to the request, if any.
     fn request_context(&self) -> Option<&RequestContext>;
     /// The fragments, variables and attribution that apply to the current field.

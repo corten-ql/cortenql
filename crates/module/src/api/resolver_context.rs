@@ -26,7 +26,7 @@ use cortenql_graphql::values_resolver::coerce_variable_values;
 use cortenql_graphql::variable_usages::collect_variable_definitions;
 
 use crate::api::context::Context;
-use crate::api::global_id::GlobalID;
+use crate::api::global_id::GlobalId;
 use crate::api::input::Arguments;
 use crate::api::object::{to_object, EngineObjectRef, Object};
 use crate::api::output_value::usage_error;
@@ -159,11 +159,11 @@ impl ResolverContext {
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
     /// #[resolver]
     /// async fn user(ctx: FieldContext<query::User>) -> FieldResult<query::User> {
-    ///     ctx.node_ref(&GlobalID::new(ctx.arguments().id()?))
+    ///     ctx.node_ref(&GlobalId::new(ctx.arguments().id()?))
     /// }
     /// # fn main() {}
     /// ```
-    pub fn node_ref<T: NodeObject>(&self, id: &GlobalID<T>) -> Result<T, Error> {
+    pub fn node_ref<T: NodeObject>(&self, id: &GlobalId<T>) -> Result<T, Error> {
         handle_framework_errors(&format!("nodeRef({})", id.type_name()), || {
             let object_type = self.object_type(id.type_name())?;
             let node = self.0.engine.create_node_reference(&self.serialize_global_id(id), &object_type);
@@ -459,7 +459,7 @@ pub struct NodeContext<T>(Arc<NodeInner<T>>);
 /// The shared content of a [`NodeContext`].
 struct NodeInner<T> {
     resolver: ResolverContext,
-    id: GlobalID<T>,
+    id: GlobalId<T>,
     selections: Arc<dyn EngineSelectionSet>,
 }
 
@@ -498,7 +498,7 @@ impl<T: NodeObject> NodeContext<T> {
         Ok(Self(Arc::new(NodeInner { resolver, id, selections: selector.selections.clone() })))
     }
     /// The ID of the node to load. Use `internal_id()` for the key of the module's own data.
-    pub fn id(&self) -> &GlobalID<T> {
+    pub fn id(&self) -> &GlobalId<T> {
         &self.0.id
     }
 }

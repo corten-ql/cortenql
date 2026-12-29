@@ -9,7 +9,7 @@ use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::error::Error;
 
-use crate::graphql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{children_of_type, ChildKey, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::{is_inaccessible_child, ScopeDirectiveParser};
 
@@ -54,7 +54,7 @@ fn is_useful(member: &SchemaChild, owner: &Name, removed_types: &HashSet<Name>) 
 /// All members of the types of a schema, without the types that GraphQL itself defines.
 pub(crate) fn all_members(schema: &GraphQLSchema) -> Members {
     let types = schema.types.iter().filter(|(_, ty)| !ty.is_built_in());
-    types.filter_map(|(name, ty)| Some((name.clone(), get_children_for_type(ty)?))).collect()
+    types.filter_map(|(name, ty)| Some((name.clone(), children_of_type(ty)?))).collect()
 }
 
 /// All members except the inaccessible fields.
@@ -81,7 +81,7 @@ pub(crate) fn members_in_scopes(
         for scope in scopes {
             in_scope.extend(metadata.elements_for_scopes.get(scope).into_iter().flatten());
         }
-        let mut members = get_children_for_type(ty).unwrap_or_default();
+        let mut members = children_of_type(ty).unwrap_or_default();
         members.retain(|member| in_scope.contains(&member.key()));
         visible.insert(name.clone(), members);
     }
@@ -115,6 +115,6 @@ pub(crate) fn check_types_of_directives(
 
 /// The types that the members of a type refer to.
 fn types_below(ty: &ExtendedType) -> Vec<Name> {
-    let members = get_children_for_type(ty).unwrap_or_default();
+    let members = children_of_type(ty).unwrap_or_default();
     members.iter().filter_map(SchemaChild::referenced_type).cloned().collect()
 }

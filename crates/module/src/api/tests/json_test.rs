@@ -4,7 +4,7 @@ use cortenql_engine::runtime::select::create_selections_from_text;
 
 use super::starwars::*;
 use super::*;
-use crate::api::global_id::GlobalID;
+use crate::api::global_id::GlobalId;
 use crate::api::input::InputObject;
 use crate::api::json::*;
 use crate::api::object::{EngineObjectRef, Object};
@@ -21,8 +21,8 @@ fn select<T: GraphQLType>(selections: &str) -> SelectionSet<T> {
 #[test]
 fn objects_become_json_and_back() {
     let context = context();
-    let luke = Human::builder(&context).id(GlobalID::new("1")).name(None).scores(vec![Some(vec![1]), None]);
-    let film = Film::builder(&context).title("A").episode(Episode::Jedi).director_id(GlobalID::new("5"));
+    let luke = Human::builder(&context).id(GlobalId::new("1")).name(None).scores(vec![Some(vec![1]), None]);
+    let film = Film::builder(&context).title("A").episode(Episode::Jedi).director_id(GlobalId::new("5"));
     let film = film.characters(vec![luke.build().unwrap().into()]).rating(1.5).notes(None).build().unwrap();
     let json = object_to_json(&context, film).unwrap();
     let [film_director, luke] = ["5", "1"].map(|id| context.global_id_string_for::<Human>(id));

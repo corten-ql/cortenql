@@ -64,7 +64,7 @@ impl SyncEngineObjectData for Unreadable {
     fn is_present(&self, selection: &str) -> bool {
         selection != "c"
     }
-    fn get_selections(&self) -> Result<Vec<String>, Error> {
+    fn selections(&self) -> Result<Vec<String>, Error> {
         unreachable!()
     }
 }

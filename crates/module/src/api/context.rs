@@ -5,11 +5,11 @@ use std::sync::Arc;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::GraphQLObjectType;
 use cortenql_engine::api::engine_schema::EngineSchema;
-use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec::GlobalIdCodec;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_errors::types::{shortened, UsageError};
 
-use crate::api::global_id::GlobalID;
+use crate::api::global_id::GlobalId;
 use crate::api::reflect::{NodeObject, NodeOutput};
 
 /// What generated types need to convert values: the full schema, the codec of global IDs, and the context of
@@ -23,7 +23,7 @@ pub struct Context(Arc<Inner>);
 /// The shared content of a [`Context`].
 struct Inner {
     schema: EngineSchema,
-    codec: Arc<dyn GlobalIDCodec>,
+    codec: Arc<dyn GlobalIdCodec>,
     request_context: Option<Arc<dyn Any + Send + Sync>>,
 }
 
@@ -31,7 +31,7 @@ impl Context {
     /// A context from its parts. `request_context` is what the service attached to the request, if anything.
     pub fn new(
         schema: EngineSchema,
-        codec: Arc<dyn GlobalIDCodec>,
+        codec: Arc<dyn GlobalIdCodec>,
         request_context: Option<Arc<dyn Any + Send + Sync>>,
     ) -> Self {
         Self(Arc::new(Inner { schema, codec, request_context }))
@@ -63,17 +63,17 @@ impl Context {
     pub fn request_context<T: Any>(&self) -> Option<&T> {
         self.0.request_context.as_deref()?.downcast_ref()
     }
-    /// The global ID of the node of type `T` with this internal ID. The same as `GlobalID::new`, with the type
+    /// The global ID of the node of type `T` with this internal ID. The same as `GlobalId::new`, with the type
     /// inferred from where the ID is used.
-    pub fn global_id_for<T: NodeObject>(&self, internal_id: impl Into<String>) -> GlobalID<T> {
-        GlobalID::new(internal_id)
+    pub fn global_id_for<T: NodeObject>(&self, internal_id: impl Into<String>) -> GlobalId<T> {
+        GlobalId::new(internal_id)
     }
     /// The text that clients see for the ID of the node of type `T` with this internal ID.
     pub fn global_id_string_for<T: NodeObject>(&self, internal_id: &str) -> String {
         self.0.codec.serialize(T::NAME, internal_id)
     }
     /// The text that clients see for a global ID, made by the codec of the service.
-    pub fn serialize_global_id<T: NodeOutput>(&self, id: &GlobalID<T>) -> String {
+    pub fn serialize_global_id<T: NodeOutput>(&self, id: &GlobalId<T>) -> String {
         self.0.codec.serialize(id.type_name(), id.internal_id())
     }
     /// Reads the text of a global ID.
@@ -81,7 +81,7 @@ impl Context {
     /// Fails with a `UsageError` if the text is not a global ID, or not one of a `T`: its type must be `T`, or
     /// implement it if `T` is an interface. A client can send any ID, so without this check the internal ID of an author
     /// could be taken for that of a book.
-    pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalID<T>, Error> {
+    pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalId<T>, Error> {
         let decoded = self.0.codec.deserialize(text).map_err(|e| {
             if e.is::<InvalidArgumentError>() {
                 UsageError::new(format!("Invalid GlobalID: \"{}\"", shortened(text)), Some(e)).into()
@@ -100,7 +100,7 @@ impl Context {
             let message = format!("Invalid GlobalID: \"{text}\" is an ID of the type {actual} and not of {expected}");
             return Err(UsageError::new(message, None).into());
         }
-        Ok(GlobalID::of_type(decoded.type_name, decoded.local_id))
+        Ok(GlobalId::of_type(decoded.type_name, decoded.local_id))
     }
     /// The object type with this name in the full schema. Fails if there is none.
     pub(crate) fn object_type(&self, name: &str) -> Result<GraphQLObjectType, Error> {

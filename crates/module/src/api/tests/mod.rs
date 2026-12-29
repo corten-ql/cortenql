@@ -8,7 +8,7 @@ mod selection_set_test;
 use cortenql_errors::error::Kind;
 use std::sync::{Arc, LazyLock};
 
-use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
+use cortenql_engine::api::default_global_id_codec::DefaultGlobalIdCodec;
 use cortenql_engine::api::JsonMap;
 use cortenql_engine::wiring::schema_factory::from_sdl;
 use serde_json::{json, Value as JsonValue};
@@ -25,7 +25,7 @@ pub mod starwars {
 }
 
 fn context_for(sdl: &str) -> Context {
-    Context::new(from_sdl(sdl).unwrap(), Arc::new(GlobalIDCodecDefault), None)
+    Context::new(from_sdl(sdl).unwrap(), Arc::new(DefaultGlobalIdCodec), None)
 }
 const SDL: &str = include_str!("../../../../codegen/testdata/starwars.graphqls");
 fn context() -> Context {

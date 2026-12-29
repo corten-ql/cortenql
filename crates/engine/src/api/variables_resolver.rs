@@ -96,7 +96,7 @@ impl VariablesResolver for Const {
     }
 }
 
-/// A resolver for values that are already known. Kotlin: `VariablesResolver.const`.
+/// A resolver for values that are already known.
 pub fn constant(variables: JsonMap) -> Arc<dyn VariablesResolver> {
     if variables.is_empty() {
         Arc::new(Empty)

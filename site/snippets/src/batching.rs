@@ -32,7 +32,7 @@ impl Database {
 
 #[resolver]
 async fn books_by_isbn(ctx: FieldContext<query::BooksByIsbn>) -> FieldResult<query::BooksByIsbn> {
-    ctx.arguments().isbns()?.into_iter().map(|isbn| ctx.node_ref(&GlobalID::new(isbn))).collect()
+    ctx.arguments().isbns()?.into_iter().map(|isbn| ctx.node_ref(&GlobalId::new(isbn))).collect()
 }
 
 // ANCHOR: node

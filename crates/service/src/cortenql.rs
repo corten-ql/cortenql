@@ -136,7 +136,7 @@ impl CortenQL {
     /// result of the one before it was, and each is executed like a new request: it sees new data, and the access
     /// checks run again. The stream ends with the events, with the first of them that is an `Err`, or when the check
     /// of the subscription field refuses one.
-    pub fn reactive_execute(
+    pub fn execute_stream(
         &self,
         execution_input: ExecutionInput,
         schema_id: &SchemaId,
@@ -149,7 +149,7 @@ impl CortenQL {
 
     /// The scopes that occur in `@scope` directives of the schema `schema_id`, without `*`. Fails if the service
     /// has no such schema.
-    pub fn get_applied_scopes(&self, schema_id: &SchemaId) -> Result<BTreeSet<String>, Error> {
+    pub fn applied_scopes(&self, schema_id: &SchemaId) -> Result<BTreeSet<String>, Error> {
         Ok(scopes_of(&self.schema(schema_id)?))
     }
 

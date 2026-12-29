@@ -4,7 +4,7 @@
 //!
 //! - [`cortenql::CortenQL`]: the service. [`CortenQL::builder`] starts a
 //!   [`builder::CortenQLBuilder`], and `build()` loads and validates the schema and the resolvers. `execute` gives a
-//!   complete result, or if the input allows it one whose parts arrive later (`@defer`). `reactive_execute` gives
+//!   complete result, or if the input allows it one whose parts arrive later (`@defer`). `execute_stream` gives
 //!   such parts as a stream from the start.
 //! - [`schema_configuration::SchemaConfiguration`] and [`schema_configuration::ScopeConfig`]: where the schema
 //!   comes from, and which schemas clients can use.

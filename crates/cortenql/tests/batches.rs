@@ -9,7 +9,7 @@ mod schema {
 
 #[resolver]
 async fn books(ctx: FieldContext<query::Books>) -> FieldResult<query::Books> {
-    (1..=ctx.arguments().limit()?).map(|id| ctx.node_ref(&GlobalID::new(id.to_string()))).collect()
+    (1..=ctx.arguments().limit()?).map(|id| ctx.node_ref(&GlobalId::new(id.to_string()))).collect()
 }
 
 #[resolver]

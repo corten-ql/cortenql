@@ -16,8 +16,8 @@ use cortenql::engine::api::selections_parser::parse_selections;
 use cortenql::engine::api::variables_resolver::from_selection_set_variables;
 use cortenql::engine::api::JsonMap;
 use cortenql::errors::error::Error;
-use cortenql::GlobalIDCodec;
-use cortenql::GlobalIDCodecDefault;
+use cortenql::DefaultGlobalIdCodec;
+use cortenql::GlobalIdCodec;
 use futures_util::future::BoxFuture;
 use futures_util::future::{ready, FutureExt};
 use serde_json::Value;
@@ -152,5 +152,5 @@ pub(crate) fn read(data: &Data, field: &str) -> Result<Value> {
 }
 
 pub(crate) fn local_id(data: &Data) -> Result<String> {
-    Ok(GlobalIDCodecDefault.deserialize(read(data, "id")?.as_str().unwrap())?.local_id)
+    Ok(DefaultGlobalIdCodec.deserialize(read(data, "id")?.as_str().unwrap())?.local_id)
 }

@@ -46,7 +46,7 @@ use crate::runtime::execution::plain_fields::{required_in_memory, PlainObject, P
 #[cfg(test)]
 use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
-use crate::runtime::execution::together::{ListOfObjects, Selected};
+use crate::runtime::execution::together::{FieldValues, Selected};
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
@@ -855,6 +855,11 @@ impl ResultBuilder {
     fn new(parameters: &Arc<ExecutionParameters>) -> Self {
         Self { parameters: parameters.clone(), loaded: None }
     }
+    /// What was loaded for the list that the value is in or below.
+    fn loaded(&self) -> Option<Arc<LoadedTogether>> {
+        self.loaded.as_ref().or_else(|| self.parameters.current_object_engine_result.loaded()).cloned()
+    }
+
     /// Builds the result for a value of type `ty`. `is_item` tells whether the value is in a list.
     fn build(&self, ty: &Type, mut fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
         // From here on, everybody reads the reference that this request uses, and nobody has to look for it again.
@@ -915,7 +920,7 @@ impl ResultBuilder {
         if !is_plain {
             return Ok(EngineResult::List(self.cells(item_type, items)?));
         }
-        let loaded = self.loaded.clone().unwrap_or_default();
+        let loaded = self.loaded().unwrap_or_default();
         Ok(EngineResult::PlainList(Arc::new(PlainList {
             builder: Self { loaded: Some(loaded.clone()), ..self.clone() },
             item_type: item_type.clone(),
@@ -965,11 +970,11 @@ impl ResultBuilder {
     /// A reference that still has to be resolved gives a pending store.
     fn object(&self, object_type: GraphQLObjectType, fetched: &FetchedValue) -> ObjectEngineResult {
         if let Some(lazy) = as_object_data(&fetched.value).as_ref().and_then(LazyEngineObjectData::of) {
-            return resolve_lazy_object(&self.parameters, object_type, lazy, self.loaded.clone());
+            return resolve_lazy_object(&self.parameters, object_type, lazy, self.loaded());
         }
         let result = ObjectEngineResult::new(object_type);
-        if let Some(loaded) = &self.loaded {
-            result.set_loaded(loaded.clone());
+        if let Some(loaded) = self.loaded() {
+            result.set_loaded(loaded);
         }
         self.parameters.request.add_result(&result);
         result
@@ -1160,7 +1165,7 @@ pub(crate) fn fetch_plain_list(
     in_background(|waiters| fetch_list_items(&cells, &list.item_type, field, parameters, true, waiters))
 }
 
-/// Loads the objects of a list and their fields in one step, and makes the JSON of it. If something is not as it should be, the list
+/// Loads everything below a list in one step, and makes the JSON of it. If something is not as it should be, the list
 /// takes the usual way after that, which finds what was loaded.
 ///
 /// `false` if nothing was started, so that the caller has to fetch the items.
@@ -1213,12 +1218,12 @@ async fn answer_of_list(
     value: EngineValue,
 ) -> Option<JsonValue> {
     let selected = Selected::new(parameters, field)?;
-    let objects = ListOfObjects::new(selected, parameters, field, value, &list.loaded)?;
+    let values = FieldValues::new(selected, parameters, field, &parameters.step_info.ty, vec![value], &list.loaded)?;
     // Whoever has the cells by now can have started to load the items. Whoever gets them later finds what is announced.
     if list.cells.get().is_some() {
         return None;
     }
-    objects.answer().await
+    values.answer().await?.pop()
 }
 
 /// The parameters to execute the fields of an object that a field resolved to. A `@parent` field goes back to the

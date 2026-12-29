@@ -71,7 +71,7 @@ fn invalid(message: String) -> Error {
 /// ) -> FieldResult<query::AllCharactersConnection> {
 ///     CharactersConnection::builder(&ctx)
 ///         .from_list(ctx.arguments(), characters.all(), DEFAULT_PAGE_SIZE, |(id, name)| {
-///             Character::builder(&ctx).id(GlobalID::new(id)).name(name).build().map(Some)
+///             Character::builder(&ctx).id(GlobalId::new(id)).name(name).build().map(Some)
 ///         })
 ///         .build()
 ///         .map(Some)

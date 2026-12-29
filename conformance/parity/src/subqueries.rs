@@ -34,7 +34,7 @@ async fn query_via_provider(ctx: FieldContext<query::ViaProvider>) -> FieldResul
     ctx.query_value().await?.try_author()?.map(|it| it.try_display_name()).transpose()
 }
 async fn author_and_case(ctx: VariablesContext<QueryViaProviderArguments>) -> Result<Variables> {
-    let id = Variables::new().with("id", GlobalID::<Author>::new("a2"));
+    let id = Variables::new().with("id", GlobalId::<Author>::new("a2"));
     Ok(match ctx.arguments().kind()?.as_deref() {
         Some("up") => id.with("up", true),
         Some("null") => id.with("up", None::<bool>),

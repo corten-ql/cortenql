@@ -2,7 +2,7 @@
 //!
 //! `RequestState` holds what every part of a request shares: the schemas, the registry of resolvers, the
 //! settings and the caches of data loaders. `ExecutionParameters` (see `parameters`) refer to it from every
-//! place of the execution. `EngineExecutionContextImpl` is the `EngineExecutionContext` that resolvers get:
+//! place of the execution. `StandardExecutionContext` is the `EngineExecutionContext` that resolvers get:
 //! the request state plus, once execution has started, the parameters of the place that it was made for.
 //! `RuntimeEngine` is the way back from such a context into the engine, for selections that a resolver
 //! executes itself.
@@ -28,7 +28,7 @@ use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
-use crate::api::global_id_codec::GlobalIDCodec;
+use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::resolver_metadata::ResolverType;
@@ -76,7 +76,7 @@ pub struct RequestState {
     /// How long the operation can take, including its deferred parts.
     pub timeout: Option<Duration>,
     /// Encodes and decodes global IDs.
-    pub global_id_codec: Arc<dyn GlobalIDCodec>,
+    pub global_id_codec: Arc<dyn GlobalIdCodec>,
     /// The data loaders and results of this request.
     pub caches: RequestCaches,
     /// What a test wants to see or change.
@@ -290,7 +290,7 @@ pub trait RuntimeEngine: Send + Sync {
 /// Upstream has a wrapper that adds the inputs of a batch. Here these are an optional part of the same
 /// context. Cheap to clone.
 #[derive(Clone)]
-pub struct EngineExecutionContextImpl {
+pub struct StandardExecutionContext {
     /// The request that this context belongs to.
     pub request: Arc<RequestState>,
     /// The place of the execution that this context is for. `None` before execution starts; then the
@@ -319,7 +319,7 @@ pub struct BatchContexts {
     pub shared: Option<Arc<dyn EngineExecutionContext>>,
 }
 
-impl EngineExecutionContextImpl {
+impl StandardExecutionContext {
     /// A context for a request whose execution has not started.
     pub fn new(request: Arc<RequestState>) -> Self {
         Self {
@@ -432,7 +432,7 @@ async fn counted<T>(operation: BoxFuture<'_, Result<T, Error>>) -> Result<T, Err
     result
 }
 
-impl EngineExecutionContext for EngineExecutionContextImpl {
+impl EngineExecutionContext for StandardExecutionContext {
     fn full_schema(&self) -> &FullSchema {
         &self.request.full_schema
     }
@@ -442,7 +442,7 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
     fn active_schema(&self) -> &EngineSchema {
         &self.request.active_schema
     }
-    fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec> {
+    fn global_id_codec(&self) -> &Arc<dyn GlobalIdCodec> {
         &self.request.global_id_codec
     }
     fn request_context(&self) -> Option<&RequestContext> {

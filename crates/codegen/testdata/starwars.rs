@@ -106,11 +106,11 @@ impl Film {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Film>>> {
+    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalId<Film>>> {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Film>> {
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalId<Film>> {
         self.0.try_read("id", None)
     }
     #[cfg_attr(not(doctest), doc = "Never empty.")]
@@ -139,11 +139,11 @@ impl Film {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn director_id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Human>>> {
+    pub fn director_id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalId<Human>>> {
         self.0.read("directorId", None)
     }
     /// Like [`director_id`](Self::director_id), but gives the failure if there was one.
-    pub fn try_director_id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Human>>> {
+    pub fn try_director_id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalId<Human>>> {
         self.0.try_read("directorId", None)
     }
     /// The field `director`.
@@ -226,7 +226,7 @@ impl Film {
 }
 impl FilmBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalID<Film>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalId<Film>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
@@ -241,7 +241,7 @@ impl FilmBuilder {
         self
     }
     /// Sets the field `directorId`.
-    pub fn director_id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<Option<::cortenql_module::api::global_id::GlobalID<Human>>>) -> Self {
+    pub fn director_id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<Option<::cortenql_module::api::global_id::GlobalId<Human>>>) -> Self {
         self.0.put("directorId", value.into_field());
         self
     }
@@ -291,13 +291,13 @@ impl ::cortenql_module::api::resolver::UnbatchedNode for Film {}
 pub mod film {
     ::cortenql_module::api::graphql_fields! {
         /// The field `id` of [`Film`](super::Film).
-        pub Id: super::Film, "id" => ::cortenql_module::api::global_id::GlobalID<super::Film>;
+        pub Id: super::Film, "id" => ::cortenql_module::api::global_id::GlobalId<super::Film>;
         /// The field `title` of [`Film`](super::Film).
         pub Title: super::Film, "title" => ::std::string::String;
         /// The field `episode` of [`Film`](super::Film).
         pub Episode: super::Film, "episode" => Option<super::Episode>;
         /// The field `directorId` of [`Film`](super::Film).
-        pub DirectorId: super::Film, "directorId" => Option<::cortenql_module::api::global_id::GlobalID<super::Human>>;
+        pub DirectorId: super::Film, "directorId" => Option<::cortenql_module::api::global_id::GlobalId<super::Human>>;
         /// The field `director` of [`Film`](super::Film).
         pub Director: super::Film, "director" => Option<super::Human>, composite super::Human;
         /// The field `characters` of [`Film`](super::Film).
@@ -374,11 +374,11 @@ impl Character {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Character>>> {
+    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalId<Character>>> {
         self.base().read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Character>> {
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalId<Character>> {
         self.base().try_read("id", None)
     }
     /// The field `name`.
@@ -397,7 +397,7 @@ impl Character {
 pub mod character {
     ::cortenql_module::api::graphql_fields! {
         /// The field `id` of [`Character`](super::Character).
-        pub Id: super::Character, "id" => ::cortenql_module::api::global_id::GlobalID<super::Character>;
+        pub Id: super::Character, "id" => ::cortenql_module::api::global_id::GlobalId<super::Character>;
         /// The field `name` of [`Character`](super::Character).
         pub Name: super::Character, "name" => Option<::std::string::String>;
         /// The name of the object type, for selections.
@@ -414,11 +414,11 @@ impl Human {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Human>>> {
+    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalId<Human>>> {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Human>> {
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalId<Human>> {
         self.0.try_read("id", None)
     }
     /// The field `name`.
@@ -468,7 +468,7 @@ impl Human {
 }
 impl HumanBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalID<Human>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalId<Human>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
@@ -504,7 +504,7 @@ impl ::cortenql_module::api::resolver::SelectiveNode for Human {}
 pub mod human {
     ::cortenql_module::api::graphql_fields! {
         /// The field `id` of [`Human`](super::Human).
-        pub Id: super::Human, "id" => ::cortenql_module::api::global_id::GlobalID<super::Human>;
+        pub Id: super::Human, "id" => ::cortenql_module::api::global_id::GlobalId<super::Human>;
         /// The field `name` of [`Human`](super::Human).
         pub Name: super::Human, "name" => Option<::std::string::String>;
         /// The field `friends` of [`Human`](super::Human).
@@ -527,11 +527,11 @@ impl Droid {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Droid>>> {
+    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalId<Droid>>> {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Droid>> {
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalId<Droid>> {
         self.0.try_read("id", None)
     }
     /// The field `name`.
@@ -559,7 +559,7 @@ impl Droid {
 }
 impl DroidBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalID<Droid>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalId<Droid>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
@@ -584,7 +584,7 @@ impl ::cortenql_module::api::resolver::UnbatchedNode for Droid {}
 pub mod droid {
     ::cortenql_module::api::graphql_fields! {
         /// The field `id` of [`Droid`](super::Droid).
-        pub Id: super::Droid, "id" => ::cortenql_module::api::global_id::GlobalID<super::Droid>;
+        pub Id: super::Droid, "id" => ::cortenql_module::api::global_id::GlobalId<super::Droid>;
         /// The field `name` of [`Droid`](super::Droid).
         pub Name: super::Droid, "name" => Option<::std::string::String>;
         /// The field `function` of [`Droid`](super::Droid).
@@ -632,7 +632,7 @@ impl SearchFilter {
         self.0.read("episode")
     }
     /// The value of `ids`.
-    pub fn ids(&self) -> ::cortenql_module::api::Result<Option<Vec<::cortenql_module::api::global_id::GlobalID<Character>>>> {
+    pub fn ids(&self) -> ::cortenql_module::api::Result<Option<Vec<::cortenql_module::api::global_id::GlobalId<Character>>>> {
         self.0.read("ids")
     }
     /// The value of `nested`.
@@ -652,7 +652,7 @@ impl SearchFilterBuilder {
         self
     }
     /// Sets the field `ids`.
-    pub fn ids(mut self, value: impl ::cortenql_module::api::output_value::IntoField<Option<Vec<::cortenql_module::api::global_id::GlobalID<Character>>>>) -> Self {
+    pub fn ids(mut self, value: impl ::cortenql_module::api::output_value::IntoField<Option<Vec<::cortenql_module::api::global_id::GlobalId<Character>>>>) -> Self {
         self.0.put("ids", value.into_field());
         self
     }
@@ -718,7 +718,7 @@ pub mod rename_film_input {
 }
 impl RenameById {
     /// The value of `id`.
-    pub fn id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Film>> {
+    pub fn id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalId<Film>> {
         self.0.read("id")
     }
     /// The value of `title`.
@@ -728,7 +728,7 @@ impl RenameById {
 }
 impl RenameByIdBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalID<Film>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalId<Film>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
@@ -1399,11 +1399,11 @@ impl Node {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalID<Node>>> {
+    pub fn id(&self) -> ::cortenql_module::api::Result<Option<::cortenql_module::api::global_id::GlobalId<Node>>> {
         self.base().read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Node>> {
+    pub fn try_id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalId<Node>> {
         self.base().try_read("id", None)
     }
 }
@@ -1411,7 +1411,7 @@ impl Node {
 pub mod node {
     ::cortenql_module::api::graphql_fields! {
         /// The field `id` of [`Node`](super::Node).
-        pub Id: super::Node, "id" => ::cortenql_module::api::global_id::GlobalID<super::Node>;
+        pub Id: super::Node, "id" => ::cortenql_module::api::global_id::GlobalId<super::Node>;
         /// The name of the object type, for selections.
         pub Typename: super::Node, "__typename";
     }
@@ -1584,13 +1584,13 @@ pub mod query {
 }
 impl QueryFilmArguments {
     /// The value of `id`.
-    pub fn id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Film>> {
+    pub fn id(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalId<Film>> {
         self.0.read("id")
     }
 }
 impl QueryFilmArgumentsBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalID<Film>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_module::api::output_value::IntoField<::cortenql_module::api::global_id::GlobalId<Film>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }

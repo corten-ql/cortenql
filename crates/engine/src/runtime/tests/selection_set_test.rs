@@ -1,4 +1,4 @@
-// Ported from EngineSelectionSetImplTest.kt. Cases of the same method share a test.
+// Ported from ParsedSelectionSetTest.kt. Cases of the same method share a test.
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::ast_node::parse_document;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
@@ -8,7 +8,7 @@ use super::{failure, map, schema, select, selection, type_fields};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::selections_parser::parse_selections;
-use crate::runtime::select::EngineSelectionSetImpl;
+use crate::runtime::select::ParsedSelectionSet;
 
 pub const SDL: &str = "
     type Struct { int: Int }
@@ -18,22 +18,22 @@ pub const SDL: &str = "
     union FooUnion = Foo
     type Baz implements Node { id: ID! }";
 
-fn mk(type_name: &str, selections: &str) -> EngineSelectionSetImpl {
+fn mk(type_name: &str, selections: &str) -> ParsedSelectionSet {
     mk_vars(type_name, selections, json!({}))
 }
-fn mk_vars(type_name: &str, selections: &str, variables: serde_json::Value) -> EngineSelectionSetImpl {
+fn mk_vars(type_name: &str, selections: &str, variables: serde_json::Value) -> ParsedSelectionSet {
     select(&schema(SDL), type_name, selections, variables)
 }
-fn mk_sdl(type_name: &str, selections: &str, sdl: &str) -> EngineSelectionSetImpl {
+fn mk_sdl(type_name: &str, selections: &str, sdl: &str) -> ParsedSelectionSet {
     select(&schema(sdl), type_name, selections, json!({}))
 }
 
-fn try_create(type_name: &str, selections: &str, keep_fragments: bool) -> Result<EngineSelectionSetImpl, Error> {
+fn try_create(type_name: &str, selections: &str, keep_fragments: bool) -> Result<ParsedSelectionSet, Error> {
     let mut parsed = parse_selections(type_name, selections).unwrap();
     if !keep_fragments {
         parsed.fragments = FragmentDefinitions::default();
     }
-    EngineSelectionSetImpl::create(parsed, map(json!({})), schema(SDL))
+    ParsedSelectionSet::create(parsed, map(json!({})), schema(SDL))
 }
 
 /// Compares the selections as syntax, so layout does not matter.
@@ -457,7 +457,7 @@ fn equality() {
     let schema = schema(SDL);
     let parsed = parse_selections("Node", "id ... on Foo { int }").unwrap();
     let create =
-        |schema: &EngineSchema| EngineSelectionSetImpl::create(parsed.clone(), map(json!({})), schema.clone()).unwrap();
+        |schema: &EngineSchema| ParsedSelectionSet::create(parsed.clone(), map(json!({})), schema.clone()).unwrap();
     assert!(create(&schema).is_equal(&create(&schema)));
     assert!(!create(&schema).is_equal(&create(&super::schema(SDL))));
     // The same text in another document is not the same selection, since its fragments can be different.
