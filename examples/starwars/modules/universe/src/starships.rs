@@ -107,7 +107,7 @@ async fn all_starships(
     starships: &StarshipsById,
 ) -> FieldResult<query::AllStarships> {
     let starships = starships.iter().take(page_size(ctx.arguments().limit()?)?);
-    starships.map(|(id, data)| starship_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    starships.map(|(id, data)| starship_from(&ctx, id, data)).collect()
 }
 
 /// Fetches one item more than needed, to know whether there is another page.

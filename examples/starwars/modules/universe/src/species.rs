@@ -99,7 +99,7 @@ async fn species_node(contexts: BatchNodeContext<Species>, species: &SpeciesById
 #[resolver]
 async fn all_species(ctx: FieldContext<query::AllSpecies>, species: &SpeciesById) -> FieldResult<query::AllSpecies> {
     let species = species.iter().take(page_size(ctx.arguments().limit()?)?);
-    species.map(|(id, data)| species_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    species.map(|(id, data)| species_from(&ctx, id, data)).collect()
 }
 
 /// Pages in both directions, and makes the edges itself.
@@ -156,7 +156,7 @@ async fn special_abilities(
 ) -> FieldResult<species::SpecialAbilities> {
     let id = ctx.object_value().await?.id_or_throw()?;
     let species = species.get(id.internal_id());
-    Ok(species.map(|it| strings(it.extras.special_abilities).into_iter().map(Some).collect()))
+    Ok(species.map(|it| strings(it.extras.special_abilities)).unwrap_or_default())
 }
 
 #[resolver(object = "id")]

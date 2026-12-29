@@ -27,7 +27,7 @@ type Starship implements Node @scope(to: ["default"]) @resolver {
   """
   The manufacturers of this starship.
   """
-  manufacturers: [String]
+  manufacturers: [String!]!
 
   """
   The cost of this starship new, in galactic credits.
@@ -95,7 +95,7 @@ extend type Query @scope(to: ["default"]) {
   """
   All starships
   """
-  allStarships(limit: Int): [Starship] @resolver
+  allStarships(limit: Int): [Starship!]! @resolver
 
   """
   All starships as a paginated connection using forward pagination (Relay-style).
@@ -117,7 +117,7 @@ Demonstrates the @connection directive with ForwardConnectionArguments and the f
 """
 type StarshipsConnection @connection @scope(to: ["default"]) {
   "List of starship edges."
-  edges: [StarshipEdge]
+  edges: [StarshipEdge!]!
   "Pagination information."
   pageInfo: PageInfo!
 }
@@ -127,7 +127,7 @@ An edge in a StarshipsConnection.
 """
 type StarshipEdge @edge @scope(to: ["default"]) {
   "The starship at the end of the edge."
-  node: Starship
+  node: Starship!
   "A cursor for pagination."
   cursor: String!
 }

@@ -27,7 +27,7 @@ type Vehicle implements Node @scope(to: ["default"]) @resolver {
   """
   The manufacturers of this vehicle.
   """
-  manufacturers: [String]
+  manufacturers: [String!]!
 
   """
   The cost of this vehicle new, in Galactic Credits.
@@ -80,5 +80,5 @@ extend type Query @scope(to: ["default"]) {
   """
   All vehicles
   """
-  allVehicles(limit: Int): [Vehicle] @resolver
+  allVehicles(limit: Int): [Vehicle!]! @resolver
 }

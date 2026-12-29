@@ -77,5 +77,5 @@ async fn all_vehicles(
     vehicles: &VehiclesById,
 ) -> FieldResult<query::AllVehicles> {
     let vehicles = vehicles.iter().take(page_size(ctx.arguments().limit()?)?);
-    vehicles.map(|(id, data)| vehicle_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    vehicles.map(|(id, data)| vehicle_from(&ctx, id, data)).collect()
 }

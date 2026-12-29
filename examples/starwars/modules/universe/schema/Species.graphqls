@@ -36,13 +36,13 @@ type Species implements Node @scope(to: ["default", "extras"]) @resolver(isBatch
   The common eye colors for this species, empty if this species does not typically
   have eyes.
   """
-  eyeColors: [String]
+  eyeColors: [String!]!
 
   """
   The common hair colors for this species, empty if this species does not
   typically have hair.
   """
-  hairColors: [String]
+  hairColors: [String!]!
 
   """
   The language commonly spoken by this species.
@@ -68,7 +68,7 @@ type Species implements Node @scope(to: ["default", "extras"]) @resolver(isBatch
 extend type Species @scope(to: ["extras"]) {
   culturalNotes: String @resolver
   rarityLevel: String @resolver
-  specialAbilities: [String] @resolver
+  specialAbilities: [String!]! @resolver
   technologicalLevel: String @resolver
 }
 
@@ -76,7 +76,7 @@ extend type Query @scope(to: ["default"]) {
   """
   All species
   """
-  allSpecies(limit: Int): [Species] @resolver
+  allSpecies(limit: Int): [Species!]! @resolver
 
   """
   All species as a paginated connection supporting both forward and backward pagination.
@@ -103,7 +103,7 @@ Demonstrates the @connection directive with MultidirectionalConnectionArguments 
 """
 type SpeciesConnection @connection @scope(to: ["default"]) {
   "List of species edges."
-  edges: [SpeciesEdge]
+  edges: [SpeciesEdge!]!
   "Pagination information."
   pageInfo: PageInfo!
 }
@@ -113,7 +113,7 @@ An edge in a SpeciesConnection.
 """
 type SpeciesEdge @edge @scope(to: ["default"]) {
   "The species at the end of the edge."
-  node: Species
+  node: Species!
   "A cursor for pagination."
   cursor: String!
 }
