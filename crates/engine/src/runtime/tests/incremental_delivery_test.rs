@@ -14,7 +14,7 @@ use super::work_graph_test::{describe, done, failed, group, group_at, labels};
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
-use crate::runtime::exceptions::FieldCompletionException;
+use crate::runtime::exceptions::FieldCompletionError;
 use crate::runtime::execution::field_completer::CompletedValue;
 use crate::runtime::execution::group::{to_result, ExecutionGroupResult, ExecutionGroupTask};
 use crate::runtime::incremental::defer::{DeliveryGroup, DeliveryGroups, GroupIds};
@@ -220,7 +220,7 @@ fn values_outside_of_their_group() {
 
 #[test]
 fn results_of_groups() {
-    let null = || Error::from(FieldCompletionException { errors: vec![], cause: None });
+    let null = || Error::from(FieldCompletionError { errors: vec![], cause: None });
     let errors = vec![GraphQLError::new("no")];
     let completed = || CompletedValue { json: json!({ "x": 1 }), work: vec![task(&[&group("a", None)]).1] };
     let result = to_result(Ok(completed()), errors.clone()).unwrap();

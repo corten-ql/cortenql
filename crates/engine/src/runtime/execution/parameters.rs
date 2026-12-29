@@ -17,7 +17,7 @@ use crate::api::engine_execution_context::FieldExecutionScope;
 use crate::api::engine_object_data::{EngineObject, GraphQLObjectType};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::SubqueryExecutionException;
+use crate::api::exceptions::SubqueryExecutionError;
 use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
@@ -251,7 +251,7 @@ impl ExecutionParameters {
                 "Resolvers started more than {maximum} operations within each other. Probably a resolver leads to \
                  itself, through `ctx.query`, `ctx.mutation` or a reference to a field"
             );
-            return Err(SubqueryExecutionException::new(message, None).into());
+            return Err(SubqueryExecutionError::new(message, None).into());
         }
         Ok(self.with_plan(PlanParameters { operation_depth, ..PlanParameters::clone(&self.plan) }))
     }

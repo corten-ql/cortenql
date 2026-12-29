@@ -16,7 +16,7 @@ use futures_util::future::{ready, BoxFuture, FutureExt};
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::FieldErrorsException;
+use crate::api::exceptions::FieldErrors;
 use crate::api::resolved_engine_object_data::{find_selection, RenamedSelection, RenamedSelections, TypeInfo};
 use crate::api::JsonMap;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
@@ -134,17 +134,17 @@ pub struct Reader<'a> {
 ///
 /// The client gets this error, so the message does not name the field. The client may not even know that it exists.
 #[derive(Debug)]
-pub struct UnreadableException {
+pub struct UnreadableError {
     /// What is wrong with the value.
     pub reason: Error,
 }
-impl fmt::Display for UnreadableException {
+impl fmt::Display for UnreadableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("A required value could not be read")
     }
 }
-impl From<UnreadableException> for Error {
-    fn from(error: UnreadableException) -> Self {
+impl From<UnreadableError> for Error {
+    fn from(error: UnreadableError) -> Self {
         let cause = error.reason.clone();
         Self::of_kind(Kind::Resolver, error, cause)
     }
@@ -270,10 +270,10 @@ impl Reader<'_> {
         // A field that was not executed is a failure here, and not a null.
         let result = raw_result(cell.fetch(RAW_VALUE_SLOT).await?)?;
         if let Some(missing) = &result.missing {
-            return Err(UnreadableException { reason: missing.clone() }.into());
+            return Err(UnreadableError { reason: missing.clone() }.into());
         }
         if !result.errors.is_empty() {
-            return Err(FieldErrorsException { errors: result.errors.clone() }.into());
+            return Err(FieldErrors { errors: result.errors.clone() }.into());
         }
         Ok(result)
     }
@@ -351,7 +351,7 @@ fn null_of(state: &SelectionState, ty: &Type) -> Result<EngineValue, Error> {
     }
     let name = &state.definition.name;
     let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
-    Err(UnreadableException { reason: Error::message(reason) }.into())
+    Err(UnreadableError { reason: Error::message(reason) }.into())
 }
 
 /// The definition of a field and the selections on it, if its type can have them.

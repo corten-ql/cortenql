@@ -45,7 +45,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
     fn field_scope(&self) -> &FieldExecutionScope;
 
     /// Executes selections on a root type and waits for all their fields. Fails with a
-    /// `SubqueryExecutionException` before execution starts, if the schema does not have the root
+    /// `SubqueryExecutionError` before execution starts, if the schema does not have the root
     /// type, or if a field cannot be resolved.
     fn resolve_selection_set<'a>(
         &'a self,

@@ -45,7 +45,7 @@ impl Fragment {
             self.find_definition().map_err(|cause| {
                 let text = self.document();
                 let message = format!("Error when parsing fragment: {}. Fragment string:\n\n=====\n{text}", cause);
-                FragmentException { message, cause }.into()
+                FragmentError { message, cause }.into()
             })
         });
         result.as_ref().map_err(Clone::clone)
@@ -134,17 +134,17 @@ impl From<Document> for FragmentSource {
 
 /// A [`Fragment`] has no usable definition.
 #[derive(Debug, Clone)]
-pub struct FragmentException {
+pub struct FragmentError {
     message: String,
     cause: Error,
 }
-impl std::fmt::Display for FragmentException {
+impl std::fmt::Display for FragmentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl From<FragmentException> for Error {
-    fn from(error: FragmentException) -> Self {
+impl From<FragmentError> for Error {
+    fn from(error: FragmentError) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)
     }

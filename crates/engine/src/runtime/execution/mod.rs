@@ -151,7 +151,7 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
     };
     match delivered.from_request(request.boxed()).await {
         // Nothing was delivered yet, so the client gets an ordinary result.
-        Err(failure) if failure.is::<RequestTimeoutException>() => Ok(timeout_result()),
+        Err(failure) if failure.is::<RequestTimeoutError>() => Ok(timeout_result()),
         result => result,
     }
 }
@@ -195,13 +195,13 @@ const REQUEST_TOO_LONG: &str = "The request took too long.";
 
 /// The request took longer than it may.
 #[derive(Debug, Clone, Copy)]
-struct RequestTimeoutException;
-impl fmt::Display for RequestTimeoutException {
+struct RequestTimeoutError;
+impl fmt::Display for RequestTimeoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(REQUEST_TOO_LONG)
     }
 }
-errors_for_clients!(RequestTimeoutException);
+errors_for_clients!(RequestTimeoutError);
 
 /// Stops the work of an operation when the time is over. Dropping the work cancels all of it.
 ///
@@ -215,7 +215,7 @@ async fn within<T>(
     tokio::time::timeout(timeout, work).await.unwrap_or_else(|_| {
         let name = operation_name.unwrap_or("without a name");
         log::error!("The operation {name} was stopped, because it took longer than {timeout:?}");
-        Err(RequestTimeoutException.into())
+        Err(RequestTimeoutError.into())
     })
 }
 

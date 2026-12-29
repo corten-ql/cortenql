@@ -8,7 +8,7 @@ use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_errors::error::Error;
 use log::info;
 
-use crate::schema_registry::{Lazy, SchemaNotFoundException, SchemaRegistry};
+use crate::schema_registry::{Lazy, SchemaNotFoundError, SchemaRegistry};
 
 /// Creates the engine for a schema.
 type CreateEngine = Box<dyn Fn(EngineSchema) -> Arc<dyn Engine> + Send + Sync>;
@@ -40,10 +40,10 @@ impl EngineRegistry {
 
     /// The engine of a schema, created at the first call. Creating it builds the schema if it is lazy.
     ///
-    /// Fails with a [`SchemaNotFoundException`] if there is no such schema, and with the error of the schema if it
+    /// Fails with a [`SchemaNotFoundError`] if there is no such schema, and with the error of the schema if it
     /// can not be built. After a failure the next call tries again.
     pub fn engine(&self, id: &SchemaId) -> Result<Arc<dyn Engine>, Error> {
-        let engine = self.engines.get(id).ok_or_else(|| SchemaNotFoundException(id.clone()))?;
+        let engine = self.engines.get(id).ok_or_else(|| SchemaNotFoundError(id.clone()))?;
         engine.get_or_create(|| {
             info!("Initializing engine for schema ID {id}");
             Ok((self.create_engine)(self.schemas.schema(id)?))

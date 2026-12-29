@@ -1,7 +1,7 @@
 // Ported from ObjectBaseTest.kt, ViaductObjectBuilderTest.kt, DynamicValueBuilderTypeCheckerTest.kt and
 // EODBuilderWrapperTest.kt
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_engine::api::exceptions::FieldErrorsException;
+use cortenql_engine::api::exceptions::FieldErrors;
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use cortenql_errors::error::CancellationError;
 use cortenql_errors::types::{ErroneousFieldError, FrameworkError, ResolverError, UsageError};
@@ -63,7 +63,7 @@ fn failed_fields() {
     let framework = |cause| FrameworkError::new("Film.title", Some(cause)).into();
     let resolver: Error = ResolverError::new(plain(), "Film.title").into();
     let errors: Error = ErroneousFieldError::new(Vec::new()).into();
-    let raised: Error = FieldErrorsException { errors: Vec::new() }.into();
+    let raised: Error = FieldErrors { errors: Vec::new() }.into();
     for failure in [resolver, errors, raised] {
         assert_eq!(Ok(()), failed(failure.clone()));
         assert_eq!(Ok(()), failed(framework(failure)));

@@ -84,7 +84,7 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
     }
 
     /// Writes what `block` returns, unless the cell has been claimed before. If `block` fails, the failure is
-    /// returned, and both slots become a [`CellComputeException`]. They do so too if it panics.
+    /// returned, and both slots become a [`CellComputeError`]. They do so too if it panics.
     pub fn compute_if_absent(&self, block: impl FnOnce() -> Outcome<Slots<T>>) -> Outcome<()> {
         let write = || {
             let [raw, check] = block()?;
@@ -118,9 +118,9 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
     pub fn set(&self, slot: usize, value: Value<T>) {
         let _ = self.slot(slot).set(value);
     }
-    /// Sets both slots to a [`CellComputeException`] with this cause.
+    /// Sets both slots to a [`CellComputeError`] with this cause.
     fn fail(&self, cause: Error) {
-        let failure = Error::from(CellComputeException(cause));
+        let failure = Error::from(CellComputeError(cause));
         self.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
         self.set(ACCESS_CHECK_SLOT, Value::Failed(failure));
     }
@@ -136,14 +136,14 @@ impl<T: Clone + Send + Sync + 'static> Drop for FailOnDrop<'_, T> {
 
 /// What readers of a cell get if it could not be written. The failure of the writer is its cause.
 #[derive(Debug, Clone)]
-pub struct CellComputeException(Error);
-impl fmt::Display for CellComputeException {
+pub struct CellComputeError(Error);
+impl fmt::Display for CellComputeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Cell.compute block failed")
     }
 }
-impl From<CellComputeException> for Error {
-    fn from(error: CellComputeException) -> Self {
+impl From<CellComputeError> for Error {
+    fn from(error: CellComputeError) -> Self {
         let cause = error.0.clone();
         Self::of_kind(Kind::Resolver, error, cause)
     }

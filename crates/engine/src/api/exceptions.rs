@@ -40,9 +40,9 @@ exception_with_cause! {
     /// The schema is malformed, so the server cannot start.
     GraphQLBuildError,
     /// A selection that a resolver asked for could not be planned or resolved.
-    SubqueryExecutionException,
+    SubqueryExecutionError,
     /// One module could not be loaded. The engine logs it and loads the others.
-    ModuleException,
+    ModuleError,
 }
 
 impl GraphQLBuildError {
@@ -52,7 +52,7 @@ impl GraphQLBuildError {
     }
 }
 
-impl SubqueryExecutionException {
+impl SubqueryExecutionError {
     /// The query plan for the selections could not be built. The message has the reason, since a response only shows
     /// the message.
     pub fn query_plan_build_failed(cause: Error) -> Self {
@@ -74,14 +74,14 @@ impl SubqueryExecutionException {
 
 /// A resolver read a field that has errors. A data failure, not a mistake in the code.
 #[derive(Debug, Clone, PartialEq)]
-pub struct FieldErrorsException {
+pub struct FieldErrors {
     /// The errors of the field. The message joins their messages with `; `.
     pub errors: Vec<GraphQLError>,
 }
-impl fmt::Display for FieldErrorsException {
+impl fmt::Display for FieldErrors {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let messages: Vec<_> = self.errors.iter().map(|error| error.message.as_str()).collect();
         f.write_str(&messages.join("; "))
     }
 }
-errors_for_clients!(FieldErrorsException);
+errors_for_clients!(FieldErrors);

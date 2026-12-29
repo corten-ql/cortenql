@@ -17,6 +17,8 @@
   | `UnsetFieldException`, `PanicException`, `CancellationException`, `MessageException` | the same with `Error` at the end |
   | `IllegalStateException::new(text)` | `Error::message(text)` |
   | `error.class_name()` | `error.type_name()` |
+  | `FieldErrorsException` | `FieldErrors` |
+  | `SchemaNotFoundException`, `MissingResolversException`, `ModuleException` and all others of the engine and the service | the same with `Error` at the end |
   | the modules `cortenql_errors::throwable`, `exceptions`, `unset_field_exception` | `error`, `types`, `unset_field` |
 
 - The strict getters of generated types begin with `try_` and no longer end in `_or_throw`, because nothing is thrown in Rust: `film.title_or_throw()` is `film.try_title()`, and `get_or_throw`, `get_alias_or_throw` and `read_or_throw` are `try_get`, `try_get_alias` and `try_read`. They return what they did. **Breaking**, and the compiler finds each place.

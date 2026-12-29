@@ -58,30 +58,30 @@ macro_rules! exception_at_path {
 exception_at_path! {
     /// A failure that does not come from a data fetcher, but from the engine, an instrumentation or
     /// the coercion of a result.
-    InternalEngineException, "CORTENQL_INTERNAL_ENGINE_EXCEPTION", of_kind
+    InternalEngineError, "CORTENQL_INTERNAL_ENGINE_EXCEPTION", of_kind
 }
 exception_at_path! {
     /// A failure of a data fetcher, usually a resolver.
-    FieldFetchingException, "CORTENQL_FIELD_FETCHING_EXCEPTION", attributed
+    FieldFetchingError, "CORTENQL_FIELD_FETCHING_EXCEPTION", attributed
 }
 
-impl InternalEngineException {
+impl InternalEngineError {
     /// The wrapped exception. Wrapping it twice is a mistake, and gives an `InternalError`.
     pub fn wrap(cause: Error, path: ResultPath, location: Option<SourceLocation>) -> Error {
         if cause.is::<Self>() {
-            return InternalError::new("InternalEngineException should not be recursively applied").into();
+            return InternalError::new("InternalEngineError should not be recursively applied").into();
         }
         Self { path, location, cause }.into()
     }
     /// Wraps everything but exceptions that already know where they occurred.
     pub fn wrap_unless_located(cause: Error, path: &ResultPath, location: Option<SourceLocation>) -> Error {
-        if cause.is::<FieldFetchingException>() || cause.is::<Self>() {
+        if cause.is::<FieldFetchingError>() || cause.is::<Self>() {
             return cause;
         }
         Self { path: path.clone(), location, cause }.into()
     }
 }
-impl FieldFetchingException {
+impl FieldFetchingError {
     /// The wrapped exception. One that is wrapped for this path already stays as it is: a resolver can pass on the
     /// failure of its own `ctx.query`, where a field can have the same path.
     pub fn wrap(cause: Error, path: ResultPath, location: Option<SourceLocation>) -> Error {
@@ -113,10 +113,10 @@ pub fn unwrap_concurrency_wrappers(exception: &Error) -> &Error {
     unwrap_exception(exception, &|e| e.kind() == Kind::Cancelled)
 }
 /// The exception that a resolver actually failed with: the cause below cancellations and the wrappers
-/// `ResolverError` and `FieldFetchingException`.
+/// `ResolverError` and `FieldFetchingError`.
 pub fn unwrap_exception_for_error(exception: &Error) -> &Error {
     unwrap_exception(exception, &|e| {
-        e.kind() == Kind::Cancelled || e.is::<ResolverError>() || e.is::<FieldFetchingException>()
+        e.kind() == Kind::Cancelled || e.is::<ResolverError>() || e.is::<FieldFetchingError>()
     })
 }
 /// Follows the causes while `is_wrapper` holds. Stops at a wrapper that has no cause.
@@ -131,21 +131,21 @@ fn unwrap_exception<'a>(exception: &'a Error, is_wrapper: &dyn Fn(&Error) -> boo
 
 /// A field could not be completed.
 #[derive(Debug, Clone)]
-pub struct FieldCompletionException {
+pub struct FieldCompletionError {
     /// The errors for the response.
     pub errors: Vec<GraphQLError>,
     /// What went wrong. Its message is the message of this exception.
     pub cause: Option<Error>,
 }
-impl FieldCompletionException {
+impl FieldCompletionError {
     /// Turns the cause into an error for the field of `parameters`.
     ///
-    /// An `InternalEngineException` keeps its own path and location. A scalar that cannot be serialized gives
+    /// An `InternalEngineError` keeps its own path and location. A scalar that cannot be serialized gives
     /// a "Can't serialize value" error without locations. Everything else is reported as an internal engine
     /// failure there.
     pub fn at(cause: Error, location: Option<SourceLocation>, parameters: &ExecutionParameters) -> Self {
         let path = parameters.path();
-        let error = if let Some(internal) = cause.downcast_ref::<InternalEngineException>() {
+        let error = if let Some(internal) = cause.downcast_ref::<InternalEngineError>() {
             internal.to_graph_ql_error(parameters)
         } else if let Some(coercing) = serialize_failure(&cause) {
             GraphQLError {
@@ -154,7 +154,7 @@ impl FieldCompletionException {
                 ..GraphQLError::new(format!("Can't serialize value ({path}) : {}", coercing.message))
             }
         } else {
-            InternalEngineException { path: path.clone(), location, cause: cause.clone() }.to_graph_ql_error(parameters)
+            InternalEngineError { path: path.clone(), location, cause: cause.clone() }.to_graph_ql_error(parameters)
         };
         Self { errors: vec![error], cause: Some(cause) }
     }
@@ -163,13 +163,13 @@ impl FieldCompletionException {
 fn serialize_failure(cause: &Error) -> Option<&CoercionError> {
     cause.downcast_ref().filter(|coercing: &&CoercionError| coercing.stage == CoercionStage::Serialize)
 }
-impl fmt::Display for FieldCompletionException {
+impl fmt::Display for FieldCompletionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.cause.iter().try_for_each(|cause| cause.client_message().fmt(f))
     }
 }
-impl From<FieldCompletionException> for Error {
-    fn from(error: FieldCompletionException) -> Self {
+impl From<FieldCompletionError> for Error {
+    fn from(error: FieldCompletionError) -> Self {
         let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)
     }
@@ -177,11 +177,11 @@ impl From<FieldCompletionException> for Error {
 
 /// A field that cannot be null is null, so the object around it has to be null.
 #[derive(Debug, Clone)]
-pub struct NonNullableFieldWasNullException {
+pub struct NonNullableFieldWasNullError {
     /// The field that is null: its path, its type and its parent.
     pub step_info: Arc<ExecutionStepInfo>,
 }
-impl NonNullableFieldWasNullException {
+impl NonNullableFieldWasNullError {
     /// The error for the response, at the path of the field and without locations.
     pub fn to_graph_ql_error(&self) -> GraphQLError {
         GraphQLError {
@@ -192,7 +192,7 @@ impl NonNullableFieldWasNullException {
         }
     }
 }
-impl fmt::Display for NonNullableFieldWasNullException {
+impl fmt::Display for NonNullableFieldWasNullError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let ExecutionStepInfo { path, parent, .. } = &*self.step_info;
         // The root path is empty in graphql-java's messages too.
@@ -209,4 +209,4 @@ impl fmt::Display for NonNullableFieldWasNullException {
         }
     }
 }
-errors_for_clients!(NonNullableFieldWasNullException);
+errors_for_clients!(NonNullableFieldWasNullError);

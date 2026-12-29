@@ -8,5 +8,5 @@ The engine panics when a resolver fails, and goes on.
      fetched.map(to_fetched_value).map_err(|failure| {
 +        let _ = std::panic::catch_unwind(|| panic!("canary"));
          let location = field_location(parameters, field);
-         FieldFetchingException::wrap(failure, parameters.path().clone(), location)
+         FieldFetchingError::wrap(failure, parameters.path().clone(), location)
      })

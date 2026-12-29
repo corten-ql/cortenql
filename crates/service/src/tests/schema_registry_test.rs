@@ -6,7 +6,7 @@ use cortenql_graphql::scoped_schema_builder::SchemaScopingMode;
 
 use super::*;
 use crate::schema_configuration::{scoping_mode, ScopeConfig};
-use crate::schema_registry::SchemaNotFoundException;
+use crate::schema_registry::SchemaNotFoundError;
 
 const SCOPED: &str = r#"
     extend type Query @scope(to: ["admin", "public"]) { hello: String  hidden: String @inaccessible }
@@ -47,7 +47,7 @@ fn only_configured_schemas_exist() {
         (other, "Scoped(id=public-schema, scopeIds=[admin])"),
     ] {
         let error = schemas.schema(&missing).unwrap_err();
-        assert_eq!(Some(&SchemaNotFoundException(missing)), error.downcast_ref());
+        assert_eq!(Some(&SchemaNotFoundError(missing)), error.downcast_ref());
         assert_eq!(format!("No schema registered for schema ID: {text}"), error.to_string());
     }
 }
@@ -122,5 +122,5 @@ fn each_schema_has_one_engine() {
     assert_eq!(ids.len() + 1, created.load(SeqCst));
 
     let missing = SchemaId::scoped("nonexistent", ["test"]).unwrap();
-    assert!(engines.engine(&missing).err().unwrap().is::<SchemaNotFoundException>());
+    assert!(engines.engine(&missing).err().unwrap().is::<SchemaNotFoundError>());
 }

@@ -20,7 +20,7 @@ use crate::builder::CortenQLBuilder;
 use crate::engine_registry::EngineRegistry;
 use crate::execution_result::{partial_result, standard_result};
 use crate::schema_configuration::scopes_of;
-use crate::schema_registry::SchemaNotFoundException;
+use crate::schema_registry::SchemaNotFoundError;
 
 /// A service with its schemas and engines. Cheap to clone.
 ///
@@ -61,7 +61,7 @@ impl CortenQL {
     }
     /// The schema that requests with this ID run against, as clients see it.
     ///
-    /// Fails with a [`SchemaNotFoundException`] if there is no such schema.
+    /// Fails with a [`SchemaNotFoundError`] if there is no such schema.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Error> {
         self.engine_registry.schemas().schema(id)
     }
@@ -108,7 +108,7 @@ impl CortenQL {
     ) -> Result<OperationResult, Error> {
         let engine = match self.engine_registry.engine(schema_id) {
             Ok(engine) => engine,
-            Err(error) if error.is::<SchemaNotFoundException>() => {
+            Err(error) if error.is::<SchemaNotFoundError>() => {
                 return Ok(OperationResult::complete(schema_not_found(schema_id)));
             }
             Err(error) => return Err(error),
@@ -163,7 +163,7 @@ impl CortenQL {
         let only = |result| stream::once(ready(Ok(result))).boxed();
         let engine = match self.engine_registry.engine(id) {
             Ok(engine) => engine,
-            Err(error) if error.is::<SchemaNotFoundException>() => {
+            Err(error) if error.is::<SchemaNotFoundError>() => {
                 return Ok(only(ExecutionResult::Standard(schema_not_found(id))));
             }
             Err(error) => return Err(error),

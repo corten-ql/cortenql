@@ -17,7 +17,7 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEn
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::api::exceptions::SubqueryExecutionException;
+use crate::api::exceptions::SubqueryExecutionError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
@@ -234,7 +234,7 @@ impl EngineImpl {
         })
     }
 
-    /// The query or mutation type of the full schema. Fails with a `SubqueryExecutionException` if the
+    /// The query or mutation type of the full schema. Fails with a `SubqueryExecutionError` if the
     /// schema has none.
     fn root_type(&self, operation_type: OperationType) -> Outcome<&GraphQLObjectType> {
         let (root, name) = match operation_type {
@@ -252,7 +252,7 @@ impl EngineImpl {
     /// fields. Without it they get a new result. The fields of a mutation run one after the other, and
     /// what they require of the query type goes into a query result of their own.
     ///
-    /// Fails with a `SubqueryExecutionException` if the selections are not on the root type, or if the
+    /// Fails with a `SubqueryExecutionError` if the selections are not on the root type, or if the
     /// plan or a field fails.
     async fn resolve_selections(
         &self,
@@ -295,7 +295,7 @@ impl EngineImpl {
             let scope = child.scope().clone();
             scope.run_part(|part| start_fetching(child.in_scope(part), mode).wait()).await
         };
-        fetched.map_err(SubqueryExecutionException::field_resolution_failed)?;
+        fetched.map_err(SubqueryExecutionError::field_resolution_failed)?;
 
         let error_message = format!(
             "add it to the selection set provided to Context.{context_method}() in order to access it from the result"
@@ -321,7 +321,7 @@ impl EngineImpl {
             )?;
             parent.for_child_plan(&plan, Arc::new(selection_set.variables()?), target)
         };
-        build().map_err(|failure| SubqueryExecutionException::query_plan_build_failed(failure).into())
+        build().map_err(|failure| SubqueryExecutionError::query_plan_build_failed(failure).into())
     }
 
     /// The parameters for planning the selections of resolvers, against the full schema.
@@ -534,9 +534,9 @@ fn is_in_mutation(parameters: &ExecutionParameters) -> bool {
     parameters.field.is_some() && is_mutation_or_subscription_field(parameters).unwrap_or(false)
 }
 
-/// A `SubqueryExecutionException` without a cause.
+/// A `SubqueryExecutionError` without a cause.
 fn subquery_failure(message: impl Into<String>) -> Error {
-    SubqueryExecutionException::new(message, None).into()
+    SubqueryExecutionError::new(message, None).into()
 }
 
 impl Engine for EngineImpl {

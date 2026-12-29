@@ -5,7 +5,7 @@ use cortenql_engine::api::engine_object_data::{
     EngineObject, EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
 };
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_engine::api::exceptions::FieldErrorsException;
+use cortenql_engine::api::exceptions::FieldErrors;
 use cortenql_engine::api::resolved_engine_object_data::TypeInfo;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_errors::types::{
@@ -64,7 +64,7 @@ impl From<EngineObjectRef> for EngineValue {
 pub(crate) fn null_if_the_field_failed<T>(failure: Error) -> Result<Option<T>, Error> {
     let mut current = Some(&failure);
     while let Some(e) = current {
-        if e.is::<ResolverError>() || e.is::<ErroneousFieldError>() || e.is::<FieldErrorsException>() {
+        if e.is::<ResolverError>() || e.is::<ErroneousFieldError>() || e.is::<FieldErrors>() {
             return Ok(None);
         }
         current = if e.is_attributed() { e.cause() } else { None };

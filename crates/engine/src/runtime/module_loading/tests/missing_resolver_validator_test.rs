@@ -6,7 +6,7 @@ use cortenql_errors::error::Error;
 use super::{assert_contains, schema, TestResolver};
 use crate::api::coordinate::Coordinate;
 use crate::runtime::module_loading::missing_resolver_validator::{
-    validate_no_missing_resolvers, MissingResolversException,
+    validate_no_missing_resolvers, MissingResolversError,
 };
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
@@ -34,8 +34,8 @@ fn validate_schema(sdl: &str, fields: &[&str], nodes: &[&str]) -> Result<(), Err
 }
 
 fn missing(fields: &[&str], nodes: &[&str]) -> (Vec<String>, Vec<String>, Error) {
-    let error = failure::<MissingResolversException>(validate(fields, nodes));
-    let MissingResolversException { fields, nodes, .. } = error.downcast_ref().cloned().unwrap();
+    let error = failure::<MissingResolversError>(validate(fields, nodes));
+    let MissingResolversError { fields, nodes, .. } = error.downcast_ref().cloned().unwrap();
     (fields, nodes, error)
 }
 
@@ -62,7 +62,7 @@ fn fields_that_would_always_be_null() {
         "extend type Query { plain: Int, given: Int, shop: Shop } extend type Mutation { remove: Item, shop: Shops }
         type Shop @namespaceType { open: Boolean, item: Item @resolver, up: Query @parent } type Shops @namespaceType { close: Boolean! }
         type Item { name: String }";
-    let error = failure::<MissingResolversException>(validate_schema(sdl, &["given"], &[]));
+    let error = failure::<MissingResolversError>(validate_schema(sdl, &["given"], &[]));
     let fields =
         "always be null, because nothing gives them a value: Mutation.remove, Query.plain, Shop.open, Shops.close.";
     assert_contains(&error, &["Fields without resolvers: Shop.item.", fields]);

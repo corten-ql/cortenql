@@ -12,13 +12,13 @@ use cortenql_errors::types::{is_module_error, ErroneousFieldError, FrameworkErro
 use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::error_reporter::{ErrorReporter, Metadata};
-use crate::api::exceptions::ModuleException;
+use crate::api::exceptions::ModuleError;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 use crate::api::resolver_error_builder::ResolverErrorBuilder;
 use crate::api::result_path::ResultPath;
 use crate::runtime::exceptions::{
-    message_for_client, unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException,
+    message_for_client, unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingError,
 };
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::value::Outcome;
@@ -83,7 +83,7 @@ impl CortenQLDataFetcherExceptionHandler {
     ///
     /// 1. what the error builder makes of it, with the path of the field where the builder gave none. If the builder
     ///    panics, an error that says so, without the failure that it may have wanted to hide;
-    /// 2. the error that a `FieldFetchingException` carries;
+    /// 2. the error that a `FieldFetchingError` carries;
     /// 3. one error per field error of an `ErroneousFieldError`, if it has any;
     /// 4. one error with the message if it is for clients, and the metadata as extensions.
     fn errors(
@@ -100,7 +100,7 @@ impl CortenQLDataFetcherExceptionHandler {
         if let Some(errors) = built {
             return errors.into_iter().map(|error| error_of_builder(error, environment)).collect();
         }
-        if let Some(fetching) = exception.downcast_ref::<FieldFetchingException>() {
+        if let Some(fetching) = exception.downcast_ref::<FieldFetchingError>() {
             return vec![fetching.to_graph_ql_error(&environment.parameters)];
         }
         if let Some(erroneous) = exception.downcast_ref::<ErroneousFieldError>() {
@@ -165,7 +165,7 @@ fn metadata(exception: &Error, environment: &DataFetchingEnvironment) -> Metadat
     let resolver_failure = exception.downcast_ref::<ResolverError>();
     let is_framework_error = if exception.is::<FrameworkError>() || exception.is::<InternalError>() {
         Some(true)
-    } else if resolver_failure.is_some() || is_module_error(exception) || exception.is::<ModuleException>() {
+    } else if resolver_failure.is_some() || is_module_error(exception) || exception.is::<ModuleError>() {
         Some(false)
     } else {
         None

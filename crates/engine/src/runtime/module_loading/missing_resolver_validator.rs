@@ -18,7 +18,7 @@ use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &DispatcherRegistry) -> Result<(), Error> {
     let schema = schema.schema();
     let directive = DefaultDirective::Resolver.directive_name();
-    let mut missing = MissingResolversException::default();
+    let mut missing = MissingResolversError::default();
     let objects = schema.types.values().filter_map(|ty| ty.as_object());
     for object in objects.filter(|object| !object.name.starts_with("__")) {
         if object.directives.has(directive) && registry.node_resolver(&object.name).is_none() {
@@ -35,7 +35,7 @@ pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &Dispatche
             }
         }
     }
-    if missing == MissingResolversException::default() {
+    if missing == MissingResolversError::default() {
         return Ok(());
     }
     missing.fields.sort();
@@ -77,7 +77,7 @@ fn is_namespace(schema: &Schema, type_name: &Name) -> bool {
 
 /// Some fields or node types with `@resolver` have no resolver. All of them are listed, sorted by name.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct MissingResolversException {
+pub struct MissingResolversError {
     /// Like `Type.field`.
     pub fields: Vec<String>,
     /// Like `Type.field`: the fields that would always be null, because they have no `@resolver` either.
@@ -85,7 +85,7 @@ pub struct MissingResolversException {
     /// The names of the object types without a node resolver.
     pub nodes: Vec<String>,
 }
-impl fmt::Display for MissingResolversException {
+impl fmt::Display for MissingResolversError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Missing resolver implementations for @resolver-annotated schema elements. ")?;
         if !self.fields.is_empty() {
@@ -104,4 +104,4 @@ impl fmt::Display for MissingResolversException {
         Ok(())
     }
 }
-impl std::error::Error for MissingResolversException {}
+impl std::error::Error for MissingResolversError {}

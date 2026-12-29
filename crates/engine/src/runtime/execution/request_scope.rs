@@ -223,7 +223,7 @@ impl RequestScope {
             let _running = running;
             let guarded = AssertUnwindSafe(future).catch_unwind();
             if let Some(Err(payload)) = unless_cancelled(token, guarded).await {
-                let failure = FatalCancellationException(PanicError::from_payload(payload));
+                let failure = FatalCancellationError(PanicError::from_payload(payload));
                 let _ = request.0.failure.set(failure.into());
                 request.0.token.cancel();
             }
@@ -257,14 +257,14 @@ impl Drop for CancelPartOnDrop {
 
 /// The cancellation of a scope in which a task panicked. The panic is its cause.
 #[derive(Debug, Clone)]
-pub struct FatalCancellationException(Error);
-impl fmt::Display for FatalCancellationException {
+pub struct FatalCancellationError(Error);
+impl fmt::Display for FatalCancellationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Fatal asynchronous failure. Cancelling request scope.")
     }
 }
-impl From<FatalCancellationException> for Error {
-    fn from(error: FatalCancellationException) -> Self {
+impl From<FatalCancellationError> for Error {
+    fn from(error: FatalCancellationError) -> Self {
         let cause = error.0.clone();
         Self::of_kind(Kind::Cancelled, error, cause)
     }

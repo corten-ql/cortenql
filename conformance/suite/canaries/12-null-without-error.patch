@@ -5,7 +5,7 @@ No error says that a non-null field was null.
 @@ -413,7 +413,6 @@
              return Ok(Value::Ready(value));
          }
-         let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
+         let failure = NonNullableFieldWasNullError { step_info: parameters.step_info.clone() };
 -        parameters.plan.error_accumulator.add(failure.to_graph_ql_error());
          Ok(match propagates_nulls {
              true => Value::Failed(failure.into()),
