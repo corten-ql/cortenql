@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::Node;
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::InternalError;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::{json, Value};
 
@@ -138,7 +138,7 @@ async fn the_failure_of_a_denied_field_is_reported() {
     ] {
         let reports = Arc::new(Mutex::new(Vec::new()));
         let reported = reports.clone();
-        let report = move |failure: &Throwable, _: &str, _: &Metadata| {
+        let report = move |failure: &Error, _: &str, _: &Metadata| {
             reported.lock().unwrap().push(failure.to_string());
         };
         let handler = CortenQLDataFetcherExceptionHandler {
@@ -261,7 +261,7 @@ async fn a_checker_that_panics_only_fails_what_it_guards() {
 #[tokio::test]
 async fn the_response_can_have_the_whole_failure() {
     for (failure, expected) in [
-        (Throwable::from(std::io::Error::other("no user")), "Error: no user"),
+        (Error::from(std::io::Error::other("no user")), "Error: no user"),
         (InternalError::new("no result").into(), "Internal error: no result"),
     ] {
         let resolver = Resolver::new(move |_| ready(Err::<Value, _>(failure.clone())));
@@ -337,8 +337,8 @@ async fn checkers_read_query_fields_with_variables() {
 async fn errors_of_checkers_are_reported_and_built() {
     let reported = Arc::new(Mutex::new(Vec::new()));
     let reports = reported.clone();
-    let report = move |error: &Throwable, _: &str, _: &Metadata| reports.lock().unwrap().push(error.to_string());
-    let build = |error: &Throwable, _: &Metadata| {
+    let report = move |error: &Error, _: &str, _: &Metadata| reports.lock().unwrap().push(error.to_string());
+    let build = |error: &Error, _: &Metadata| {
         let extensions = map(json!({"type": "FOO"}));
         Some(vec![GraphQLError { message: error.to_string(), path: None, locations: None, extensions }])
     };

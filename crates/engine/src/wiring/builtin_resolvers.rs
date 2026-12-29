@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::OperationType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::default_schema_factory::DefaultDirective;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
@@ -100,17 +100,13 @@ struct BuiltinResolver {
 }
 impl BuiltinResolver {
     /// The value of the field for these arguments.
-    fn resolve(
-        &self,
-        arguments: &JsonMap,
-        context: &Arc<dyn EngineExecutionContext>,
-    ) -> Result<EngineValue, Throwable> {
+    fn resolve(&self, arguments: &JsonMap, context: &Arc<dyn EngineExecutionContext>) -> Result<EngineValue, Error> {
         match &self.kind {
             Kind::Node => node_reference(arguments.get("id"), context),
             Kind::Nodes => {
                 let Some(JsonValue::Array(ids)) = arguments.get("ids") else {
                     let message = "Expected 'ids' argument to be a list. This should never occur.";
-                    return Err(IllegalArgumentException(message.into()).into());
+                    return Err(InvalidArgumentError(message.into()).into());
                 };
                 // A client can have an old ID, which must not cost it the other nodes.
                 let node = |id| node_reference(Some(id), context).unwrap_or_else(FailedItem::value);
@@ -129,8 +125,8 @@ impl BuiltinResolver {
 /// Fails if the ID is not a string, cannot be decoded, or names a type that is not an object type
 /// that implements `Node`. If the client asks for the node, a type that it does not see is like one that does not
 /// exist: its resolver does not run, and the error does not tell that there is such a type.
-fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionContext>) -> Result<EngineValue, Throwable> {
-    let failure = |message: String| Throwable::from(IllegalArgumentException(message));
+fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionContext>) -> Result<EngineValue, Error> {
+    let failure = |message: String| Error::from(InvalidArgumentError(message));
     let Some(JsonValue::String(id)) = id else {
         let id = id.map_or("null".to_owned(), JsonValue::to_string);
         return Err(failure(format!("Expected GlobalID \"{id}\" to be a string. This should never occur.")));
@@ -177,7 +173,7 @@ impl FieldResolverExecutor for BuiltinResolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+    ) -> BoxFuture<'a, Result<FieldResults, Error>> {
         let results = selectors.iter().map(|selector| (selector.clone(), self.resolve(&selector.arguments, context)));
         ready(Ok(results.collect())).boxed()
     }

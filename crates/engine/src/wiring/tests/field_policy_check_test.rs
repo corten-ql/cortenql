@@ -111,7 +111,7 @@ async fn a_resolver_that_needs_a_denied_field_fails_with_the_denial() {
     assert_eq!(vec!["/policy/denied", "/policy/hard"], paths);
     for error in &result.errors {
         assert!(error.message.contains("detail denied"), "{}", error.message);
-        assert!(!error.message.contains("FrameworkException"), "{}", error.message);
+        assert!(!error.message.contains("FrameworkError"), "{}", error.message);
         let is_framework_error = error.extensions.as_ref().and_then(|extensions| extensions.get("isFrameworkError"));
         assert_ne!(Some("true"), is_framework_error.map(|value| value.to_string()).as_deref());
     }

@@ -2,8 +2,8 @@
 // SelectiveNodeExecutionContractTest.kt
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::exceptions::ResolverException;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::ResolverError;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
@@ -50,11 +50,11 @@ async fn checkers_need_fields_of_the_source() {
 }
 
 /// Reports failures, and gives the one with `message` an error type.
-fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Throwable>>>, CortenQLDataFetcherExceptionHandler) {
+fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Error>>>, CortenQLDataFetcherExceptionHandler) {
     let reported = Arc::new(Mutex::new(Vec::new()));
     let reports = reported.clone();
-    let report = move |error: &Throwable, _: &str, _: &Metadata| reports.lock().unwrap().push(error.clone());
-    let build = move |error: &Throwable, _: &Metadata| {
+    let report = move |error: &Error, _: &str, _: &Metadata| reports.lock().unwrap().push(error.clone());
+    let build = move |error: &Error, _: &Metadata| {
         (error.to_string() == message).then(|| {
             let extensions = map(json!({ "errorType": "NOT_FOUND", "fatal": false }));
             vec![GraphQLError { message: message.into(), path: None, locations: None, extensions }]
@@ -65,14 +65,14 @@ fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Throwable>>>, CortenQLDa
 
 #[tokio::test]
 async fn failures_are_classified_by_the_embedder() {
-    let assert_classified = |result: &crate::api::execution_result::ExecutionResult, reported: &[Throwable]| {
+    let assert_classified = |result: &crate::api::execution_result::ExecutionResult, reported: &[Error]| {
         let extensions = result.errors[0].extensions.clone().unwrap();
         assert_eq!((json!("NOT_FOUND"), json!(false)), (extensions["errorType"].clone(), extensions["fatal"].clone()));
         assert_eq!((1, 1), (result.errors.len(), reported.len()));
         assert_eq!("not found", reported[0].to_string());
     };
     // Runtimes of modules say which resolver failed.
-    let not_found = || Throwable::from(ResolverException::new(failure("not found"), "Foo"));
+    let not_found = || Error::from(ResolverError::new(failure("not found"), "Foo"));
     for source in SOURCES {
         for query in ["{ foo { x } }", "{ foo { __typename } }"] {
             let (reported, handler) = classifying("not found");

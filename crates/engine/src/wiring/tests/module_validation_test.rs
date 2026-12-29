@@ -1,7 +1,7 @@
 // Ported from the cases about invalid modules in RequiredSelectionsContract.kt, FromFieldVariablesContract.kt,
 // BasicFeatureExecutionContract.kt, VariablesResolverContract.kt, ResolverValidationContract.kt and
 // CycleDetectorFeatureTest.kt. Invalid syntax is tested with `parse_selections`.
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::{json, Value};
 use std::any::Any;
 
@@ -18,7 +18,7 @@ fn invalid<E: Any>(
     object: &str,
     query: &str,
     variables: &[SelectionSetVariable],
-) -> Throwable {
+) -> Error {
     let type_name = coordinate.split('.').next().unwrap();
     let resolver = Resolver::value(json!(0)).selecting(type_name, object, query, variables).unwrap();
     let error = module(sdl).field(coordinate, resolver).invalid();

@@ -4,7 +4,7 @@
 //! parsed and validated only once.
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::result_of_module_call_async;
+use cortenql_errors::types::result_of_module_call_async;
 use futures_util::future::FutureExt;
 use futures_util::stream::{self, StreamExt};
 

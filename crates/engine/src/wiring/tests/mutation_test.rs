@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::{json, Value};
 
 use super::harness::*;
@@ -103,7 +103,7 @@ async fn run_mutations(query: &str, in_parts: bool) -> (Value, Vec<String>, Vec<
     );
     let (ran, reported) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
     let reports = reported.clone();
-    let report = move |error: &Throwable, _: &str, _: &Metadata| reports.lock().unwrap().push(error.to_string());
+    let report = move |error: &Error, _: &str, _: &Metadata| reports.lock().unwrap().push(error.to_string());
     let handler = CortenQLDataFetcherExceptionHandler {
         error_reporter: Arc::new(report),
         error_builder: Arc::new(NoopResolverErrorBuilder),

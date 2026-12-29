@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::join_all;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
@@ -411,7 +411,7 @@ async fn a_resolver_stops_waiting_for_its_query() {
         });
         let reports = Arc::new(Mutex::new(Vec::new()));
         let reported = reports.clone();
-        let report = move |failure: &Throwable, _: &str, metadata: &Metadata| {
+        let report = move |failure: &Error, _: &str, metadata: &Metadata| {
             reported.lock().unwrap().push(format!("{:?}: {failure}", metadata.field_name));
         };
         let handler = CortenQLDataFetcherExceptionHandler {
