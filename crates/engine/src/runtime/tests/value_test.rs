@@ -1,6 +1,6 @@
 // Ported from ValueTest.kt, with tests of the same method combined.
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::InternalError;
 use futures_util::future::FutureExt;
 use tokio::sync::oneshot;
 
@@ -8,7 +8,7 @@ use super::{failure, TestException};
 use crate::runtime::value::Value::{self, Failed, Pending, Ready};
 use crate::runtime::value::{cancellation, Outcome};
 
-fn test_failure() -> Throwable {
+fn test_failure() -> Error {
     TestException.into()
 }
 /// A pending value, and what completes it.
@@ -36,7 +36,7 @@ fn callback_failures_of_ready_values() {
     failure::<TestException>(Ready(2).map(|_| Err::<i32, _>(test_failure())));
     failure::<TestException>(Ready(2).and_then(|_| Err::<Value<i32>, _>(test_failure())));
     failure::<TestException>(Ready(2).then(|_| Err::<Value<i32>, _>(test_failure())));
-    let failed = || Failed::<i32>(Throwable::message("original"));
+    let failed = || Failed::<i32>(Error::message("original"));
     failure::<TestException>(failed().or_else(|_| Err(test_failure())));
     failure::<TestException>(failed().then(|_| Err::<Value<i32>, _>(test_failure())));
 }

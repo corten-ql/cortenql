@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use cortenql_errors::throwable::{CancellationException, Kind, MessageException, Throwable};
+use cortenql_errors::error::{CancellationError, Error, Kind, MessageError};
 use tokio::sync::Notify;
 
 use super::failure;
@@ -38,8 +38,8 @@ impl Work {
         self.stopped.load(Ordering::SeqCst)
     }
 }
-fn error(message: &str) -> Throwable {
-    Throwable::message(message)
+fn error(message: &str) -> Error {
+    Error::message(message)
 }
 async fn in_time<T>(future: impl std::future::Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), future).await.expect("hangs")
@@ -48,7 +48,7 @@ async fn in_time<T>(future: impl std::future::Future<Output = T>) -> T {
 #[tokio::test]
 async fn work_stops_when_the_request_ends() {
     let results: [fn() -> Outcome<&'static str>; 3] =
-        [|| Ok("success"), || Err(error("execution failed")), || Err(CancellationException::new("self-cancel").into())];
+        [|| Ok("success"), || Err(error("execution failed")), || Err(CancellationError::new("self-cancel").into())];
     for result in results {
         let (direct, nested) = (Work::default(), Work::default());
         let (first, second) = (direct.clone(), nested.clone());
@@ -193,7 +193,7 @@ async fn a_request_within_a_request() {
         Err::<(), _>(error("done"))
     }))
     .await;
-    failure::<MessageException>(result);
+    failure::<MessageError>(result);
     assert!(work.is_stopped());
 }
 

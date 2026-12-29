@@ -1,5 +1,5 @@
 // Ported from EngineSelectionSetImplTest.kt. Cases of the same method share a test.
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::ast_node::parse_document;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use serde_json::json;
@@ -28,7 +28,7 @@ fn mk_sdl(type_name: &str, selections: &str, sdl: &str) -> EngineSelectionSetImp
     select(&schema(sdl), type_name, selections, json!({}))
 }
 
-fn try_create(type_name: &str, selections: &str, keep_fragments: bool) -> Result<EngineSelectionSetImpl, Throwable> {
+fn try_create(type_name: &str, selections: &str, keep_fragments: bool) -> Result<EngineSelectionSetImpl, Error> {
     let mut parsed = parse_selections(type_name, selections).unwrap();
     if !keep_fragments {
         parsed.fragments = FragmentDefinitions::default();
@@ -77,11 +77,11 @@ fn create_with_variables() {
 #[test]
 fn create_fails_for_bad_fragments() {
     let cyclic = "fragment A on Node { ... B } fragment B on Node { ... A } fragment Main on Node { ... A }";
-    failure::<IllegalArgumentException>(try_create("Node", cyclic, true).map(|_| ()));
-    failure::<IllegalArgumentException>(try_create("Node", "... MissingFragment", true).map(|_| ()));
+    failure::<InvalidArgumentError>(try_create("Node", cyclic, true).map(|_| ()));
+    failure::<InvalidArgumentError>(try_create("Node", "... MissingFragment", true).map(|_| ()));
     let active = "fragment Main on Foo { id ... FooFrag } fragment FooFrag on Foo { int }";
-    failure::<IllegalArgumentException>(try_create("Foo", active, false).map(|_| ()));
-    failure::<IllegalArgumentException>(try_create("ID", "id", true).map(|_| ()));
+    failure::<InvalidArgumentError>(try_create("Foo", active, false).map(|_| ()));
+    failure::<InvalidArgumentError>(try_create("ID", "id", true).map(|_| ()));
 }
 
 /// Unused fragments may have been removed from the document.
@@ -110,7 +110,7 @@ fn add_variables() {
     for selections in ["id @skip(if:$var)", "... @skip(if:$var) { id }", fragment] {
         assert!(mk("Foo", selections).add_variables(&map(json!({ "var": true }))).unwrap().is_empty());
     }
-    let error = failure::<IllegalArgumentException>(added.add_variables(&map(json!({ "var": 1 }))));
+    let error = failure::<InvalidArgumentError>(added.add_variables(&map(json!({ "var": 1 }))));
     assert_eq!("cannot rebind variable with key var", error.to_string());
 }
 
@@ -336,7 +336,7 @@ fn selection_set_for_field() {
     let skipped = mk("Foo", "__typename @skip(if:true)");
     assert_below_field(&skipped, "Foo", "foo", &[]);
     for field in ["__typename", "int", "bar", "unknown"] {
-        failure::<IllegalArgumentException>(skipped.selection_set_for_field("Foo", field));
+        failure::<InvalidArgumentError>(skipped.selection_set_for_field("Foo", field));
     }
     assert_below_field(&mk("Foo", "foo { int }"), "Foo", "foo", &["int"]);
     assert_below_field(&mk("Foo", "s1:foo { int } s2:foo { id }"), "Foo", "foo", &["id", "int"]);
@@ -354,7 +354,7 @@ fn selection_set_for_field() {
     assert_below_field(&*nested, "Foo", "foo", &["bar"]);
 
     let unrelated = "type Bar { x: Int } type Foo { bar: Bar } type Foo2 { bar: Bar }";
-    failure::<IllegalArgumentException>(mk_sdl("Foo", "bar { x }", unrelated).selection_set_for_field("Foo2", "bar"));
+    failure::<InvalidArgumentError>(mk_sdl("Foo", "bar { x }", unrelated).selection_set_for_field("Foo2", "bar"));
 }
 
 #[test]
@@ -381,8 +381,8 @@ fn selection_set_for_selection() {
     let sdl = "extend type Query { x: Int, y: Int, q: Query }";
     let has = |selections: &dyn EngineSelectionSet, name: &str| selections.contains_selection("Query", name).unwrap();
     let skipped = mk_sdl("Query", "x @skip(if:true)", sdl);
-    failure::<IllegalArgumentException>(skipped.selection_set_for_selection("Query", "q"));
-    failure::<IllegalArgumentException>(mk_sdl("Query", "x", sdl).selection_set_for_selection("Query", "x"));
+    failure::<InvalidArgumentError>(skipped.selection_set_for_selection("Query", "q"));
+    failure::<InvalidArgumentError>(mk_sdl("Query", "x", sdl).selection_set_for_selection("Query", "x"));
     for (selections, name, selected) in
         [("q { x }, u:q { y }", "q", "x"), ("a:q { x }, b:q { y }", "a", "x"), ("a:q { x }, b:q { y }", "b", "y")]
     {
@@ -441,8 +441,8 @@ fn selection_set_for_type() {
         assert_eq!(expected, type_fields(&*projected), "{selections} on {target}");
     }
     let foo = mk("Foo", "__typename");
-    failure::<IllegalArgumentException>(foo.selection_set_for_type("Baz"));
-    failure::<IllegalArgumentException>(foo.selection_set_for_type("ID"));
+    failure::<InvalidArgumentError>(foo.selection_set_for_type("Baz"));
+    failure::<InvalidArgumentError>(foo.selection_set_for_type("ID"));
     assert!(foo.is_equal(&*foo.selection_set_for_type("Foo").unwrap()));
 
     let sdl = "interface AbstractFoo { x: Int } type Foo implements Node & AbstractFoo { id: ID!, x: Int }";
@@ -557,7 +557,7 @@ fn resolve_selection() {
     let query = mk_sdl("Query", "x, y:x", "extend type Query { x: Int }");
     assert_eq!(selection("Query", "x", "x"), query.resolve_selection("Query", "x").unwrap());
     assert_eq!(selection("Query", "x", "y"), query.resolve_selection("Query", "y").unwrap());
-    let error = failure::<IllegalArgumentException>(query.resolve_selection("Query", "z"));
+    let error = failure::<InvalidArgumentError>(query.resolve_selection("Query", "z"));
     assert_eq!("No selection found for selectionName `z`", error.to_string());
 
     let sdl = "interface Iface { x: Int } type Foo implements Iface { x:Int, y: Int }";

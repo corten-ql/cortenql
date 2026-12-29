@@ -1,6 +1,6 @@
 // Ported from EngineSelectionSetFactoryImplTest.kt. The tests that create selections from a
 // DataFetchingEnvironment need an execution context and come with it.
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use serde_json::json;
 
 use super::{failure, map, plain_schema};
@@ -33,7 +33,7 @@ fn from_text() {
 #[test]
 fn invalid_text() {
     for (type_name, text) in [("Query", ""), ("UnknownType", "__typename"), ("Query", "{")] {
-        failure::<IllegalArgumentException>(create_selections_from_text(&schema(), type_name, text, map(json!({}))));
+        failure::<InvalidArgumentError>(create_selections_from_text(&schema(), type_name, text, map(json!({}))));
     }
 }
 
@@ -47,5 +47,5 @@ fn from_parsed() {
     let selections = create_selections(&schema(), skipped, map(json!({ "skipIf": true }))).unwrap();
     assert!(!selections.contains_field("Query", "__typename").unwrap());
     let other = parse_selections("Other", "__typename").unwrap();
-    failure::<IllegalArgumentException>(create_selections(&schema(), other, map(json!({}))));
+    failure::<InvalidArgumentError>(create_selections(&schema(), other, map(json!({}))));
 }

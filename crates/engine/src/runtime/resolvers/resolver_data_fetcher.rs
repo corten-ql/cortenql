@@ -5,7 +5,7 @@
 //! dispatcher of the resolver in the request scope.
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
@@ -92,7 +92,7 @@ pub(crate) const OBJECT_VALUE_MESSAGE: &str =
 /// What a resolver requires, if all of it was in memory.
 struct KnownData(Arc<dyn SyncEngineObjectData>);
 impl EngineObjectDataFactory for KnownData {
-    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Error>> {
         ready(Ok(self.0.clone())).boxed()
     }
     fn known(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
@@ -110,7 +110,7 @@ struct RequiredData {
     error_message: &'static str,
 }
 impl EngineObjectDataFactory for RequiredData {
-    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Error>> {
         async move {
             let reader = Reader { error_message: self.error_message, skip_access_check: false };
             let data = reader.read(&self.result, self.selections.as_ref()).await?;

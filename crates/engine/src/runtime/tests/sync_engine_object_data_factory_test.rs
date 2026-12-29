@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::error;
@@ -70,12 +70,12 @@ async fn read(
     reader.read(object, Some(&selections)).await.unwrap()
 }
 /// Reads one field of `Query`.
-async fn read_x(reader: &Reader<'_>, raw: Slot, check: Slot) -> Result<EngineValue, Throwable> {
+async fn read_x(reader: &Reader<'_>, raw: Slot, check: Slot) -> Result<EngineValue, Error> {
     let schema = schema(SDL);
     let object = object(&schema, "Query", vec![(key("x"), raw, check)]);
     read(reader, &object, &schema, "x").await.get("x")
 }
-fn json_of(value: Result<EngineValue, Throwable>) -> JsonValue {
+fn json_of(value: Result<EngineValue, Error>) -> JsonValue {
     value.unwrap().to_json().unwrap()
 }
 fn child_of(data: &dyn SyncEngineObjectData, name: &str) -> Arc<dyn EngineObjectData> {

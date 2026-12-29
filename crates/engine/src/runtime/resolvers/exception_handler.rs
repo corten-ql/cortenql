@@ -7,10 +7,8 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::{
-    is_module_error, ErroneousFieldException, FrameworkException, InternalError, ResolverException,
-};
-use cortenql_errors::throwable::{PanicException, Throwable};
+use cortenql_errors::error::{Error, PanicError};
+use cortenql_errors::types::{is_module_error, ErroneousFieldError, FrameworkError, InternalError, ResolverError};
 use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::error_reporter::{ErrorReporter, Metadata};
@@ -28,7 +26,7 @@ use crate::runtime::value::Outcome;
 /// graphql-java: `DataFetcherExceptionHandler`.
 pub trait DataFetcherExceptionHandler: Send + Sync {
     /// The errors that the response gets for `exception` at the field of `environment`. `Err` if the handler fails.
-    fn handle(&self, exception: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>>;
+    fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>>;
 }
 
 /// Makes one error with the message of the failure, at the path and location of the field.
@@ -36,7 +34,7 @@ pub trait DataFetcherExceptionHandler: Send + Sync {
 /// Used if another handler fails.
 pub struct SimpleDataFetcherExceptionHandler;
 impl DataFetcherExceptionHandler for SimpleDataFetcherExceptionHandler {
-    fn handle(&self, exception: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+    fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
         let exception = unwrap_concurrency_wrappers(exception);
         let path = environment.path();
         Ok(vec![environment.error(format!(
@@ -54,7 +52,7 @@ pub struct CortenQLDataFetcherExceptionHandler {
     pub error_builder: Arc<dyn ResolverErrorBuilder>,
 }
 impl DataFetcherExceptionHandler for CortenQLDataFetcherExceptionHandler {
-    fn handle(&self, exception: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+    fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
         // The outer exceptions say where the failure comes from, the innermost what it is.
         let metadata = metadata(unwrap_concurrency_wrappers(exception), environment);
         let exception = unwrap_exception_for_error(exception);
@@ -68,13 +66,13 @@ impl DataFetcherExceptionHandler for CortenQLDataFetcherExceptionHandler {
 /// that only names `what`. The client can see that error, but the panic can have the message that the code was to hide.
 pub(crate) fn guard_error_handling<T>(what: &str, block: impl FnOnce() -> T) -> Outcome<T> {
     catch_unwind(AssertUnwindSafe(block)).map_err(|payload| {
-        log::error!("{what} panicked: {}", PanicException::from_payload(payload));
-        Throwable::message(format!("{what} panicked"))
+        log::error!("{what} panicked: {}", PanicError::from_payload(payload));
+        Error::message(format!("{what} panicked"))
     })
 }
 
 /// Reports a failure. A panic of the reporter is only logged, because the response does not depend on it.
-pub(crate) fn report(reporter: &dyn ErrorReporter, failure: &Throwable, message: &str, metadata: &Metadata) {
+pub(crate) fn report(reporter: &dyn ErrorReporter, failure: &Error, message: &str, metadata: &Metadata) {
     let report = || reporter.report_resolver_error(failure, message, metadata);
     // The guard has logged it.
     let _ = guard_error_handling("The error reporter", report);
@@ -86,11 +84,11 @@ impl CortenQLDataFetcherExceptionHandler {
     /// 1. what the error builder makes of it, with the path of the field where the builder gave none. If the builder
     ///    panics, an error that says so, without the failure that it may have wanted to hide;
     /// 2. the error that a `FieldFetchingException` carries;
-    /// 3. one error per field error of an `ErroneousFieldException`, if it has any;
+    /// 3. one error per field error of an `ErroneousFieldError`, if it has any;
     /// 4. one error with the message if it is for clients, and the metadata as extensions.
     fn errors(
         &self,
-        exception: &Throwable,
+        exception: &Error,
         environment: &DataFetchingEnvironment,
         metadata: &Metadata,
     ) -> Vec<GraphQLError> {
@@ -105,7 +103,7 @@ impl CortenQLDataFetcherExceptionHandler {
         if let Some(fetching) = exception.downcast_ref::<FieldFetchingException>() {
             return vec![fetching.to_graph_ql_error(&environment.parameters)];
         }
-        if let Some(erroneous) = exception.downcast_ref::<ErroneousFieldException>() {
+        if let Some(erroneous) = exception.downcast_ref::<ErroneousFieldError>() {
             // Without an error, the client could not tell the failure from a null.
             if !erroneous.field_errors.is_empty() {
                 return erroneous.field_errors.iter().map(|error| error_of_field(error, environment)).collect();
@@ -131,11 +129,8 @@ fn error_of_builder(
     }
 }
 
-/// One of the errors of an `ErroneousFieldException`, for the response.
-fn error_of_field(
-    error: &cortenql_errors::exceptions::FieldError,
-    environment: &DataFetchingEnvironment,
-) -> GraphQLError {
+/// One of the errors of an `ErroneousFieldError`, for the response.
+fn error_of_field(error: &cortenql_errors::types::FieldError, environment: &DataFetchingEnvironment) -> GraphQLError {
     let path = error.path.as_ref().map(|path| path.iter().map(to_segment).collect());
     GraphQLError {
         path: Some(path_or_own(path, environment)),
@@ -155,10 +150,10 @@ fn path_or_own(path: Option<Vec<PathSegment>>, environment: &DataFetchingEnviron
 }
 
 /// Converts a path segment of `cortenql_errors` to the one of the engine API.
-fn to_segment(segment: &cortenql_errors::exceptions::PathSegment) -> PathSegment {
+fn to_segment(segment: &cortenql_errors::types::PathSegment) -> PathSegment {
     match segment {
-        cortenql_errors::exceptions::PathSegment::Key(key) => PathSegment::Key(key.clone()),
-        cortenql_errors::exceptions::PathSegment::Index(index) => PathSegment::Index(*index),
+        cortenql_errors::types::PathSegment::Key(key) => PathSegment::Key(key.clone()),
+        cortenql_errors::types::PathSegment::Index(index) => PathSegment::Index(*index),
     }
 }
 
@@ -166,9 +161,9 @@ fn to_segment(segment: &cortenql_errors::exceptions::PathSegment) -> PathSegment
 ///
 /// `is_framework_error` is `Some(true)` for a framework exception, `Some(false)` for a failure of a resolver or a
 /// module, and `None` if neither is known.
-fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Metadata {
-    let resolver_failure = exception.downcast_ref::<ResolverException>();
-    let is_framework_error = if exception.is::<FrameworkException>() || exception.is::<InternalError>() {
+fn metadata(exception: &Error, environment: &DataFetchingEnvironment) -> Metadata {
+    let resolver_failure = exception.downcast_ref::<ResolverError>();
+    let is_framework_error = if exception.is::<FrameworkError>() || exception.is::<InternalError>() {
         Some(true)
     } else if resolver_failure.is_some() || is_module_error(exception) || exception.is::<ModuleException>() {
         Some(false)
@@ -182,7 +177,7 @@ fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Met
         parent_type: Some(environment.parent_type().name.to_string()),
         operation_name: parameters.constants.operation.operation_name.clone(),
         is_framework_error,
-        resolvers: resolver_failure.map(ResolverException::resolvers),
+        resolvers: resolver_failure.map(ResolverError::resolvers),
         execution_path: Some(environment.path().to_vec()),
         source_location: definition
             .location()

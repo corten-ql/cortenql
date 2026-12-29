@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use super::TypeOrFieldCoordinate;
 use crate::api::exceptions::GraphQLBuildError;
@@ -73,7 +73,7 @@ impl RequiredSelectionSetGraph {
     }
 
     /// Fails with the first cycle that is found. Its path starts and ends with the same coordinate.
-    pub fn assert_acyclic(&self) -> Result<(), Throwable> {
+    pub fn assert_acyclic(&self) -> Result<(), Error> {
         let mut search = Search { graph: self, path: Vec::new(), visited: HashSet::new() };
         for &node in self.resolvers.values().chain(self.checkers.values()).flatten() {
             if let Some(cycle) = search.find_cycle(node) {

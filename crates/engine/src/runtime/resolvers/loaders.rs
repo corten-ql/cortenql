@@ -11,7 +11,7 @@ use std::pin::pin;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{join, select, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
@@ -53,7 +53,7 @@ fn batch_context<K: Clone + Eq + Hash>(
     call: CallId,
     is_batching: bool,
     batch_contexts: impl FnOnce(HashMap<K, Context>) -> BatchContexts,
-) -> Result<(Vec<K>, Context), Throwable> {
+) -> Result<(Vec<K>, Context), Error> {
     let keys: Vec<_> = batch.keys().cloned().collect();
     for context in batch.values_mut() {
         if is_batching {
@@ -85,7 +85,7 @@ struct FieldBatchLoader(Arc<dyn FieldResolverExecutor>);
 impl BatchLoader for FieldBatchLoader {
     type Key = Arc<FieldSelector>;
     /// A failure of the resolver is a value here, so that it is kept like one.
-    type Value = Result<EngineValue, Throwable>;
+    type Value = Result<EngineValue, Error>;
     type Context = Context;
     type CacheKey = ();
 
@@ -136,10 +136,10 @@ impl FieldDataLoader {
     ///
     /// `Err` is the failure of the resolver, or of the batch that the selector was in. Also fails
     /// if the resolver returned no result for the selector.
-    pub async fn load(&self, selector: Arc<FieldSelector>, context: &Context) -> Result<EngineValue, Throwable> {
+    pub async fn load(&self, selector: Arc<FieldSelector>, context: &Context) -> Result<EngineValue, Error> {
         let result = self.loader.load(selector, context.clone()).await?;
         result.unwrap_or_else(|| {
-            Err(Throwable::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
+            Err(Error::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
         })
     }
 }
@@ -150,7 +150,7 @@ struct NodeBatchLoader {
 }
 impl BatchLoader for NodeBatchLoader {
     type Key = NodeSelector;
-    type Value = Result<ObjectData, Throwable>;
+    type Value = Result<ObjectData, Error>;
     type Context = Context;
     /// The global ID of the node, and what is selected on it if the resolver is selective.
     type CacheKey = (String, Option<Arc<dyn EngineSelectionSet>>);
@@ -190,11 +190,10 @@ impl NodeDataLoader {
     ///
     /// `Err` is the failure of the resolver, or of the batch that the node was in. Also fails if the
     /// resolver returned no result for the selector.
-    pub async fn load(&self, selector: NodeSelector, context: &Context) -> Result<ObjectData, Throwable> {
+    pub async fn load(&self, selector: NodeSelector, context: &Context) -> Result<ObjectData, Error> {
         let id = selector.id.clone();
         let result = self.0.load(selector, context.clone()).await?;
-        result
-            .unwrap_or_else(|| Err(Throwable::message(format!("Received null NodeDataLoader value for node ID: {id}"))))
+        result.unwrap_or_else(|| Err(Error::message(format!("Received null NodeDataLoader value for node ID: {id}"))))
     }
 }
 
@@ -202,7 +201,7 @@ impl NodeDataLoader {
 fn resolver_context(
     context: &Context,
     attribution: &ExecutionAttribution,
-) -> Result<Arc<EngineExecutionContextImpl>, Throwable> {
+) -> Result<Arc<EngineExecutionContextImpl>, Error> {
     Ok(Arc::new(EngineExecutionContextImpl::of(context)?.clone().with_attribution(attribution.clone())))
 }
 
@@ -221,7 +220,7 @@ impl FieldResolverDispatcher {
     /// Wraps `resolver`, and binds the variables that it takes from arguments into its required selection sets.
     ///
     /// Fails if a variable from an argument is not declared correctly.
-    pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Result<Self, Throwable> {
+    pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Result<Self, Error> {
         let arguments = resolver.argument_variables();
         let adapt = |required: Option<&Arc<RequiredSelectionSet>>| {
             required.map(|required| with_argument_variables(required, arguments)).transpose()
@@ -242,7 +241,7 @@ impl FieldResolverDispatcher {
 fn with_argument_variables(
     required: &Arc<RequiredSelectionSet>,
     arguments: &VariableFromArgumentDefinitions,
-) -> Result<Arc<RequiredSelectionSet>, Throwable> {
+) -> Result<Arc<RequiredSelectionSet>, Error> {
     if arguments.variables.is_empty() {
         return Ok(required.clone());
     }
@@ -289,7 +288,7 @@ impl FieldResolverDispatcher {
         query_value: Arc<dyn EngineObjectDataFactory>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
         context: &'a Context,
-    ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+    ) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
             let context = resolver_context(context, &self.attribution)?;
             let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
@@ -334,16 +333,14 @@ impl FieldResolverDispatcher {
 async fn wait_for_object(
     context: &EngineExecutionContextImpl,
     required: &dyn EngineObjectDataFactory,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let Some(parameters) = &context.execution else { return Ok(()) };
     let object = &parameters.current_object_engine_result;
     // The resolver gets the failure of what it requires when it reads that.
     select(pin!(object.resolution().wait()), required.create()).await;
     match object.resolution() {
         Value::Failed(failure) => Err(failure),
-        Value::Ready(LazyResolutionResult::Null) => {
-            Err(Throwable::message("There is no object to resolve the field for"))
-        }
+        Value::Ready(LazyResolutionResult::Null) => Err(Error::message("There is no object to resolve the field for")),
         Value::Ready(LazyResolutionResult::Value) | Value::Pending(_) => Ok(()),
     }
 }
@@ -385,7 +382,7 @@ impl NodeResolverDispatcher {
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,
         context: &'a Context,
-    ) -> BoxFuture<'a, Result<ObjectData, Throwable>> {
+    ) -> BoxFuture<'a, Result<ObjectData, Error>> {
         async move {
             let context = resolver_context(context, &self.attribution)?;
             let resolver = ResolverCall {
@@ -402,7 +399,7 @@ impl NodeResolverDispatcher {
             match context.request.instrumentation.around_resolver(resolver, load.boxed()).await? {
                 EngineValue::Object(data) => Ok(data),
                 other => {
-                    Err(Throwable::message(format!("Expected the instrumentation to return an object, got {other:?}")))
+                    Err(Error::message(format!("Expected the instrumentation to return an object, got {other:?}")))
                 }
             }
         }

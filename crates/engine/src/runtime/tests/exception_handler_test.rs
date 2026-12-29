@@ -2,11 +2,10 @@
 // errors are those of the response.
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::exceptions::{
-    ErroneousFieldException, FieldError, FrameworkException, InternalError, PathSegment as ErrorPathSegment,
-    ResolverException,
+use cortenql_errors::error::Error;
+use cortenql_errors::types::{
+    ErroneousFieldError, FieldError, FrameworkError, InternalError, PathSegment as ErrorPathSegment, ResolverError,
 };
-use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{error, Setup};
@@ -22,26 +21,26 @@ use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionH
 use crate::runtime::value::Outcome;
 
 #[derive(Default)]
-struct Reports(Mutex<Vec<(Throwable, String, Metadata)>>);
+struct Reports(Mutex<Vec<(Error, String, Metadata)>>);
 impl ErrorReporter for Reports {
-    fn report_resolver_error(&self, exception: &Throwable, message: &str, metadata: &Metadata) {
+    fn report_resolver_error(&self, exception: &Error, message: &str, metadata: &Metadata) {
         self.0.lock().unwrap().push((exception.clone(), message.into(), metadata.clone()));
     }
 }
 
 /// Passes on this exception itself. A failure of a data fetcher would be wrapped in a `FieldFetchingException`.
-struct Unwrapped(Throwable, CortenQLDataFetcherExceptionHandler);
+struct Unwrapped(Error, CortenQLDataFetcherExceptionHandler);
 impl DataFetcherExceptionHandler for Unwrapped {
-    fn handle(&self, _: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+    fn handle(&self, _: &Error, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
         self.1.handle(&self.0, environment)
     }
 }
 
 /// The errors of a field that fails, and what was reported.
 async fn fail(
-    exception: &Throwable,
+    exception: &Error,
     error_builder: Arc<dyn ResolverErrorBuilder>,
-) -> (Vec<GraphQLError>, Throwable, String, Metadata) {
+) -> (Vec<GraphQLError>, Error, String, Metadata) {
     let reports = Arc::new(Reports::default());
     let failure = exception.clone();
     let mut setup = Setup::new("type Query { field: String }").fetch("Query.field", move |_| Err(failure.clone()));
@@ -85,7 +84,7 @@ async fn ordinary_failures() {
 async fn a_handler_that_panics() {
     struct Panics;
     impl DataFetcherExceptionHandler for Panics {
-        fn handle(&self, _: &Throwable, _: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+        fn handle(&self, _: &Error, _: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
             panic!("secret")
         }
     }
@@ -100,8 +99,8 @@ async fn a_handler_that_panics() {
 #[tokio::test]
 async fn failures_of_resolvers_and_of_the_framework() {
     let actual = error("foo");
-    let inner = ResolverException::new(actual.clone(), "Human.name").into();
-    let outer = ResolverException::new(inner, "Starship.pilot").into();
+    let inner = ResolverError::new(actual.clone(), "Human.name").into();
+    let outer = ResolverError::new(inner, "Starship.pilot").into();
     let (errors, reported, _, metadata) = fail(&outer, Arc::new(NoopResolverErrorBuilder)).await;
     assert!(actual.same(&reported));
     assert_eq!("foo", errors[0].message);
@@ -113,7 +112,7 @@ async fn failures_of_resolvers_and_of_the_framework() {
     });
 
     // What caused a failure of the framework is not its own message.
-    let framework: Throwable = FrameworkException::new("foo", Some(error("bar"))).into();
+    let framework: Error = FrameworkError::new("foo", Some(error("bar"))).into();
     let (errors, reported, _, metadata) = fail(&framework, Arc::new(NoopResolverErrorBuilder)).await;
     assert!(framework.same(&reported));
     assert_eq!("foo", errors[0].message);
@@ -124,14 +123,14 @@ async fn failures_of_resolvers_and_of_the_framework() {
 /// The client must not see how the engine works, wherever the failure comes from.
 #[tokio::test]
 async fn mistakes_of_the_engine_do_not_tell_the_client_what_happened() {
-    let internal: Throwable = InternalError::new("secret").into();
+    let internal: Error = InternalError::new("secret").into();
     let place = || ResultPath::root().segment("field");
     for exception in [
         internal.clone(),
-        ResolverException::new(internal.clone(), "Test.field").into(),
+        ResolverError::new(internal.clone(), "Test.field").into(),
         FieldFetchingException::wrap(internal.clone(), place(), None),
         InternalEngineException::wrap(internal.clone(), place(), None),
-        FrameworkException::new(format!("Reading failed: {internal}"), Some(internal.clone())).into(),
+        FrameworkError::new(format!("Reading failed: {internal}"), Some(internal.clone())).into(),
         SubqueryExecutionException::field_resolution_failed(internal.clone()).into(),
     ] {
         let (errors, ..) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
@@ -147,7 +146,7 @@ async fn mistakes_of_the_engine_do_not_tell_the_client_what_happened() {
 #[tokio::test]
 async fn nested_failures() {
     let actual = error("actual");
-    let resolver = ResolverException::new(actual.clone(), "Test.field").into();
+    let resolver = ResolverError::new(actual.clone(), "Test.field").into();
     let place = || ResultPath::root().segment("elsewhere");
     let fetching = FieldFetchingException::wrap(resolver, place(), None);
     let (errors, reported, _, metadata) = fail(&fetching, Arc::new(NoopResolverErrorBuilder)).await;
@@ -163,14 +162,14 @@ async fn errors_of_other_fields() {
     let path = vec![ErrorPathSegment::Key("list".into()), ErrorPathSegment::Index(1)];
     let extensions = json!({ "code": 1 }).as_object().unwrap().clone();
     let located = FieldError { path: Some(path), extensions: extensions.clone(), ..FieldError::new("located") };
-    let exception = ErroneousFieldException::new(vec![located, FieldError::new("plain")]).into();
+    let exception = ErroneousFieldError::new(vec![located, FieldError::new("plain")]).into();
     let (errors, ..) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
     // The response has them in the order of their paths.
     assert_eq!(["plain", "located"], [&*errors[0].message, &*errors[1].message]);
     assert_eq!(["/alias", "/list[1]"], paths(&errors)[..]);
     assert_eq!(Some(extensions), errors[1].extensions);
 
-    let (errors, ..) = fail(&ErroneousFieldException::new(Vec::new()).into(), Arc::new(NoopResolverErrorBuilder)).await;
+    let (errors, ..) = fail(&ErroneousFieldError::new(Vec::new()).into(), Arc::new(NoopResolverErrorBuilder)).await;
     assert_eq!("The field failed without saying why", errors[0].message);
 }
 
@@ -179,7 +178,7 @@ async fn built_errors() {
     /// Gives these errors for failures with the message `known`.
     struct Builder(Vec<BuiltError>);
     impl ResolverErrorBuilder for Builder {
-        fn exception_to_graph_ql_error(&self, exception: &Throwable, metadata: &Metadata) -> Option<Vec<BuiltError>> {
+        fn exception_to_graph_ql_error(&self, exception: &Error, metadata: &Metadata) -> Option<Vec<BuiltError>> {
             assert_eq!(Some("field"), metadata.field_name.as_deref());
             (exception.to_string().contains("known")).then(|| self.0.clone())
         }
@@ -199,7 +198,7 @@ async fn built_errors() {
 #[test]
 fn exceptions_are_not_wrapped_twice() {
     let place = || ResultPath::root().segment("a");
-    let is_mistake = |exception: Throwable| exception.is::<InternalError>();
+    let is_mistake = |exception: Error| exception.is::<InternalError>();
     let fetching = FieldFetchingException::wrap(error("x"), place(), None);
     assert!(fetching.is::<FieldFetchingException>() && fetching.is_attributed());
     let twice = FieldFetchingException::wrap(fetching.clone(), place(), None);

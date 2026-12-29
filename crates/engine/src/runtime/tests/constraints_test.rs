@@ -1,7 +1,7 @@
 // Ported from ConstraintsTest.kt. Tests that check one rule in several steps are combined.
 use apollo_compiler::ast::{Argument, Directive, Value};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::masked_set::MaskedSet;
 use serde_json::json;
 
@@ -100,7 +100,7 @@ fn conditional_directives() {
     assert_eq!(None, conditional_directive_variable_name(&include_if(true)).unwrap());
     assert_eq!(None, conditional_directive_variable_name(&custom).unwrap());
     assert_eq!(Unconstrained, of(&[custom]));
-    failure::<IllegalArgumentException>(Unconstrained.with_directive(&directive("skip", Value::Null)));
+    failure::<InvalidArgumentError>(Unconstrained.with_directive(&directive("skip", Value::Null)));
 }
 
 #[test]

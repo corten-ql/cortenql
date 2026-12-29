@@ -5,8 +5,8 @@ use std::sync::{Arc, Weak};
 
 use apollo_compiler::ast::{self, Document};
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
+use cortenql_errors::types::InternalError;
 use cortenql_graphql::ast_node::parse_document;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::BoxFuture;
@@ -239,7 +239,7 @@ fn merge() {
     assert_eq!(vec![show.clone(), show], merged.enclosing_variable_references);
     assert_eq!(exclusions_only.conditionally_excluded_coordinates, merged.conditionally_excluded_coordinates);
     assert!(Arc::ptr_eq(&fields, &SelectionSet::merge(std::slice::from_ref(&fields), &schema).unwrap()));
-    failure::<IllegalArgumentException>(SelectionSet::merge(&[], &schema));
+    failure::<InvalidArgumentError>(SelectionSet::merge(&[], &schema));
 
     let concrete = new_set("A", vec![]);
     for type_name in ["Node", "U"] {
@@ -522,7 +522,7 @@ impl VariablesResolver for CountingResolver {
         &'a self,
         _: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+    ) -> BoxFuture<'a, Result<JsonMap, Error>> {
         unreachable!()
     }
 }

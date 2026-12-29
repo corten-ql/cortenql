@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::{ExtendedType, InterfaceType};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use log::warn;
 
 use super::executor_validator::{validate_executors, LoadedExecutors};
@@ -54,7 +54,7 @@ impl DispatcherRegistryFactory {
         schema: &EngineSchema,
         modules: &[ModuleResolvers],
         builtin_modules: &[ModuleResolvers],
-    ) -> Result<Arc<DispatcherRegistry>, Throwable> {
+    ) -> Result<Arc<DispatcherRegistry>, Error> {
         let mut resolvers = CollectedResolvers::default();
         for module in modules {
             self.add_module(&mut resolvers, module, false, schema)?;
@@ -93,7 +93,7 @@ impl DispatcherRegistryFactory {
         module: &ModuleResolvers,
         is_builtin: bool,
         schema: &EngineSchema,
-    ) -> Result<(), Throwable> {
+    ) -> Result<(), Error> {
         let fields = module.field_resolver_executors(schema);
         let executors = fields.and_then(|fields| Ok((fields, module.node_resolver_executors(schema)?)));
         let (fields, nodes) = match executors {
@@ -122,7 +122,7 @@ impl DispatcherRegistryFactory {
     }
 
     /// The checkers that the factory has for the fields and object types of the schema, without introspection.
-    fn checkers(&self, schema: &EngineSchema) -> Result<(FieldCheckers, TypeCheckers), Throwable> {
+    fn checkers(&self, schema: &EngineSchema) -> Result<(FieldCheckers, TypeCheckers), Error> {
         let factory = &self.checker_executor_factory;
         let (mut fields, mut types) = (IndexMap::default(), IndexMap::default());
         let objects = schema.schema().types.values().filter_map(|ty| ty.as_object());
@@ -145,7 +145,7 @@ impl DispatcherRegistryFactory {
     ///
     /// Values always have an object type, so the engine never looks for a checker of the others. The object of a root
     /// type is not the value of a field, and only those are checked.
-    fn check_that_checkers_run(&self, schema: &EngineSchema) -> Result<(), Throwable> {
+    fn check_that_checkers_run(&self, schema: &EngineSchema) -> Result<(), Error> {
         let schema_definition = &schema.schema().schema_definition;
         let roots = [&schema_definition.query, &schema_definition.mutation, &schema_definition.subscription];
         for root in roots.into_iter().flatten() {
@@ -168,17 +168,17 @@ impl DispatcherRegistryFactory {
     }
 
     /// Whether the factory has a checker for the type.
-    fn has_type_checker(&self, schema: &EngineSchema, type_name: &str) -> Result<bool, Throwable> {
+    fn has_type_checker(&self, schema: &EngineSchema, type_name: &str) -> Result<bool, Error> {
         Ok(self.checker_executor_factory.checker_executor_for_type(schema, type_name)?.is_some())
     }
 
     /// Fails if the type groups mutations and has a checker.
-    fn check_is_no_checked_namespace(&self, schema: &EngineSchema, type_name: &str) -> Result<(), Throwable> {
+    fn check_is_no_checked_namespace(&self, schema: &EngineSchema, type_name: &str) -> Result<(), Error> {
         if !schema.is_mutation_namespace_type(type_name) || !self.has_type_checker(schema, type_name)? {
             return Ok(());
         }
         // The object of a type is only checked once the field has it, and its fields have started by then.
-        Err(IllegalArgumentException(format!(
+        Err(InvalidArgumentError(format!(
             "The access check for the type {type_name} would only run after its mutations. Check the field that \
              leads to it, or its fields, instead."
         ))
@@ -186,7 +186,7 @@ impl DispatcherRegistryFactory {
     }
 
     /// Fails if an interface or a union has a checker. `kind` says which of them it is.
-    fn check_is_unchecked(&self, schema: &EngineSchema, kind: &str, type_name: &str) -> Result<(), Throwable> {
+    fn check_is_unchecked(&self, schema: &EngineSchema, kind: &str, type_name: &str) -> Result<(), Error> {
         if self.has_type_checker(schema, type_name)? {
             return Err(never_runs(&format!("the {kind} {type_name}"), "Check its object types instead."));
         }
@@ -194,7 +194,7 @@ impl DispatcherRegistryFactory {
     }
 
     /// Fails if a field of the interface has a checker.
-    fn check_fields_are_unchecked(&self, schema: &EngineSchema, interface: &InterfaceType) -> Result<(), Throwable> {
+    fn check_fields_are_unchecked(&self, schema: &EngineSchema, interface: &InterfaceType) -> Result<(), Error> {
         let name = &interface.name;
         for field in interface.fields.keys() {
             if self.checker_executor_factory.checker_executor_for_field(schema, name, field)?.is_some() {
@@ -207,8 +207,8 @@ impl DispatcherRegistryFactory {
 }
 
 /// The error for a checker that the engine would never call. `instead` says what to do about it.
-fn never_runs(what: &str, instead: &str) -> Throwable {
-    IllegalArgumentException(format!("The access check for {what} would never run. {instead}")).into()
+fn never_runs(what: &str, instead: &str) -> Error {
+    InvalidArgumentError(format!("The access check for {what} would never run. {instead}")).into()
 }
 
 /// The registry with a dispatcher for each executor.
@@ -216,7 +216,7 @@ fn new_registry(
     resolvers: &CollectedResolvers,
     field_checkers: &FieldCheckers,
     type_checkers: &TypeCheckers,
-) -> Result<DispatcherRegistry, Throwable> {
+) -> Result<DispatcherRegistry, Error> {
     let mut registry = DispatcherRegistry::default();
     for (coordinate, executor) in &resolvers.fields {
         let dispatcher = FieldResolverDispatcher::new(executor.clone())?;
@@ -259,7 +259,7 @@ fn record_origin<K: Hash + Eq + Clone>(
     description: &str,
     origin: String,
     is_builtin: bool,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let message = match origins.get(key) {
         None => {
             origins.insert(key.clone(), origin);
@@ -271,5 +271,5 @@ fn record_origin<K: Hash + Eq + Clone>(
         ),
         Some(previous) => format!("Duplicate {description}: registrations from {previous} and {origin}."),
     };
-    Err(IllegalArgumentException(message).into())
+    Err(InvalidArgumentError(message).into())
 }

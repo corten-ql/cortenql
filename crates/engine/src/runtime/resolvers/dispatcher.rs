@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::result_of_module_call_async;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::result_of_module_call_async;
 use futures_util::future::{try_join_all, BoxFuture};
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
@@ -23,7 +23,7 @@ use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDi
 /// Creates the object that a resolver or a checker reads its required selections from.
 pub trait EngineObjectDataFactory: Send + Sync {
     /// Waits for the required selections and returns them as an object that can be read synchronously.
-    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Error>>;
     /// The object, if there is nothing to wait for.
     fn known(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
         None
@@ -53,10 +53,10 @@ impl CheckerDispatcher {
         object_data: &IndexMap<String, Arc<dyn EngineObjectDataFactory>>,
         context: &Arc<dyn EngineExecutionContext>,
         checker_type: CheckerType,
-    ) -> Result<CheckerResult, Throwable> {
+    ) -> Result<CheckerResult, Error> {
         let create = object_data
             .iter()
-            .map(|(key, factory)| async move { Ok::<_, Throwable>((key.clone(), factory.create().await?)) });
+            .map(|(key, factory)| async move { Ok::<_, Error>((key.clone(), factory.create().await?)) });
         let object_data = try_join_all(create).await?.into_iter().collect();
         // The inner block also covers a checker that panics before it returns its future.
         result_of_module_call_async(async {

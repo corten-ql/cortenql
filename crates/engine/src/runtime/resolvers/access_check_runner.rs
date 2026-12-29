@@ -8,7 +8,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::ExtendedType;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::checker_executor::CheckerType;
@@ -212,7 +212,7 @@ struct CheckerData {
     required: Option<Arc<RequiredSelectionSet>>,
 }
 impl EngineObjectDataFactory for CheckerData {
-    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Error>> {
         async move {
             let (source, required) = (&self.source, self.required.as_ref());
             let selections = match required {

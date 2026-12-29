@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use super::checker_validators::{
     validate_checker_is_not_on_parent_field, validate_checker_selection_types,
@@ -51,7 +51,7 @@ pub(super) fn required_at(
 /// Validates field checkers, then type checkers and field resolvers, each with what it requires.
 ///
 /// Stops at the first failure.
-pub fn validate_executors(schema: &EngineSchema, executors: &LoadedExecutors) -> Result<(), Throwable> {
+pub fn validate_executors(schema: &EngineSchema, executors: &LoadedExecutors) -> Result<(), Error> {
     let required = |coordinate: &TypeOrFieldCoordinate| validate_required(schema, coordinate, executors.registry);
     let requires_selections =
         |executor: &Arc<dyn CheckerExecutor>| executor.required_selection_sets().values().any(Option::is_some);
@@ -87,7 +87,7 @@ fn validate_checker(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     executor: &dyn CheckerExecutor,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     validate_checker_selection_types(schema, coordinate, executor)?;
     validate_checker_selects_no_parent_fields(schema, coordinate, executor)?;
     validate_checker_is_not_on_parent_field(schema, coordinate)
@@ -98,7 +98,7 @@ fn validate_required(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     registry: &dyn RequiredSelectionSetRegistry,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let all = required_at(registry, coordinate);
     validate_no_defer(coordinate, &all)?;
     validate_against_schema(schema, coordinate, &all)?;

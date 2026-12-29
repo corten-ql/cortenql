@@ -1,7 +1,7 @@
 // Ported from MissingResolverValidatorTest.kt
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use super::{assert_contains, schema, TestResolver};
 use crate::runtime::module_loading::missing_resolver_validator::{
@@ -15,10 +15,10 @@ const SCHEMA: &str = "extend type Query { zebra: String @resolver, alpha: String
     type User @resolver { id: ID!, plain: Int }";
 
 /// Validates with resolvers for these fields of `Query`, and for these nodes.
-fn validate(fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
+fn validate(fields: &[&str], nodes: &[&str]) -> Result<(), Error> {
     validate_schema(SCHEMA, fields, nodes)
 }
-fn validate_schema(sdl: &str, fields: &[&str], nodes: &[&str]) -> Result<(), Throwable> {
+fn validate_schema(sdl: &str, fields: &[&str], nodes: &[&str]) -> Result<(), Error> {
     let mut registry = DispatcherRegistry::default();
     for field in fields {
         let dispatcher = FieldResolverDispatcher::new(Arc::new(TestResolver::new(field))).unwrap();
@@ -32,7 +32,7 @@ fn validate_schema(sdl: &str, fields: &[&str], nodes: &[&str]) -> Result<(), Thr
     validate_no_missing_resolvers(&schema(sdl), &registry)
 }
 
-fn missing(fields: &[&str], nodes: &[&str]) -> (Vec<String>, Vec<String>, Throwable) {
+fn missing(fields: &[&str], nodes: &[&str]) -> (Vec<String>, Vec<String>, Error) {
     let error = failure::<MissingResolversException>(validate(fields, nodes));
     let MissingResolversException { fields, nodes, .. } = error.downcast_ref().cloned().unwrap();
     (fields, nodes, error)

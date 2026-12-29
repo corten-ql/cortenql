@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use cortenql_errors::exceptions::InternalError;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
+use cortenql_errors::types::InternalError;
 use serde_json::json;
 
 use super::{failure, key, key_with, object_type, plain_schema, TestException};
@@ -120,7 +120,7 @@ async fn pending_objects() {
     write(&failed, &test, &value, SlotValue::Checker(CheckerResult::Success));
     assert_raw(&value, &failed.fetch(&test, RAW_VALUE_SLOT).await.unwrap());
 
-    let cause = Throwable::new(TestException);
+    let cause = Error::new(TestException);
     failed.resolve_exceptionally(cause.clone()).unwrap();
     failed.resolve_exceptionally(cause.clone()).unwrap();
     for slot in [RAW_VALUE_SLOT, ACCESS_CHECK_SLOT] {
@@ -164,7 +164,7 @@ fn objects_are_resolved_once() {
 
 pub(super) struct Denied;
 impl CheckerError for Denied {
-    fn error(&self) -> Throwable {
+    fn error(&self) -> Error {
         TestException.into()
     }
     fn is_error_for_resolver(&self, context: &CheckerResultContext) -> bool {
@@ -177,7 +177,7 @@ impl CheckerError for Denied {
 }
 struct Bypass;
 impl FieldDirectives for Bypass {
-    fn has_directive(&self, name: &str, _: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Throwable> {
+    fn has_directive(&self, name: &str, _: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Error> {
         Ok(name == "bypassPolicyCheck")
     }
 }

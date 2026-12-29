@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 
 use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
@@ -21,10 +21,10 @@ struct Executors(HashMap<String, TestResolver>);
 /// The ID of a resolver that can not be created, because of a mistake in the engine.
 const BROKEN: &str = "Query.broken";
 impl Executors {
-    fn find(&self, id: &str) -> Result<Arc<TestResolver>, Throwable> {
+    fn find(&self, id: &str) -> Result<Arc<TestResolver>, Error> {
         match self.0.get(id) {
             Some(resolver) => Ok(Arc::new(resolver.clone())),
-            None if id == BROKEN => Err(IllegalArgumentException("Test exception".into()).into()),
+            None if id == BROKEN => Err(InvalidArgumentError("Test exception".into()).into()),
             None => Err(ModuleException::new("Test exception", None).into()),
         }
     }
@@ -68,7 +68,7 @@ impl CheckerExecutorFactory for Checkers {
         _: &EngineSchema,
         type_name: &str,
         field_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         assert!(!type_name.starts_with("__") && !field_name.starts_with("__"), "{type_name}.{field_name}");
         Ok(self.find(&format!("{type_name}.{field_name}")))
     }
@@ -76,7 +76,7 @@ impl CheckerExecutorFactory for Checkers {
         &self,
         _: &EngineSchema,
         type_name: &str,
-    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         Ok(self.find(type_name))
     }
 }
@@ -84,7 +84,7 @@ impl CheckerExecutorFactory for Checkers {
 const SCHEMA: &str = "type Foo implements Node { id: ID!, a: Int, b: Int }
     extend type Query { foo: Foo }";
 
-fn create(modules: &[ModuleResolvers]) -> Result<Arc<DispatcherRegistry>, Throwable> {
+fn create(modules: &[ModuleResolvers]) -> Result<Arc<DispatcherRegistry>, Error> {
     let schema = schema(SCHEMA);
     DispatcherRegistryFactory::default().create(&schema, modules, &[])
 }
@@ -128,26 +128,23 @@ fn modules_that_can_not_be_loaded_are_skipped() {
 
     let schema = schema("extend type Query { broken: Int }");
     let broken = module_of("broken", &[BROKEN], Executors::default());
-    failure::<IllegalArgumentException>(DispatcherRegistryFactory::default().create(&schema, &[broken], &[]));
+    failure::<InvalidArgumentError>(DispatcherRegistryFactory::default().create(&schema, &[broken], &[]));
 }
 
 #[test]
 fn two_resolvers_for_the_same_coordinate() {
     let modules = |id: &str| [module("test/one", resolvers(&[id])), module("test/two", resolvers(&[id]))];
-    let error = failure::<IllegalArgumentException>(create(&modules("Foo.a")));
+    let error = failure::<InvalidArgumentError>(create(&modules("Foo.a")));
     let origins = ["module 'test/one' [Foo.a]", "module 'test/two' [Foo.a]"];
     assert_contains(&error, &["Duplicate field resolver for Foo.a: registrations from module "]);
     assert_contains(&error, &origins);
-    let error = failure::<IllegalArgumentException>(create(&modules("Foo")));
+    let error = failure::<InvalidArgumentError>(create(&modules("Foo")));
     assert_contains(&error, &["Duplicate node resolver for Foo"]);
 
     let schema = schema(SCHEMA);
     let [module, builtin] = modules("Foo.a");
-    let error = failure::<IllegalArgumentException>(DispatcherRegistryFactory::default().create(
-        &schema,
-        &[module],
-        &[builtin],
-    ));
+    let error =
+        failure::<InvalidArgumentError>(DispatcherRegistryFactory::default().create(&schema, &[module], &[builtin]));
     assert_contains(&error, &["Cannot replace built-in field resolver for Foo.a: registration from module "]);
 }
 
@@ -160,7 +157,7 @@ fn default_validation_of_resolvers() {
     let schema = schema(sdl);
     let check = |resolvers| DispatcherRegistryFactory::default().create(&schema, &[module("test", resolvers)], &[]);
     let defer = check(vec![TestResolver::requiring("Foo.a", "... on Foo @defer { b }")]);
-    assert_contains(&failure::<IllegalArgumentException>(defer), &["@defer", "Foo.a"]);
+    assert_contains(&failure::<InvalidArgumentError>(defer), &["@defer", "Foo.a"]);
     let selective = TestResolver { is_selective: true, ..TestResolver::new("StayFooMutations.doThing") };
     let selective = failure::<GraphQLBuildError>(check(vec![selective]));
     assert_contains(&selective, &["isSelective", "StayFooMutations.doThing"]);
@@ -213,7 +210,7 @@ fn checkers_that_would_never_run_are_refused() {
     ] {
         let checker_executor_factory = Checkers::one(coordinate, TestChecker::default());
         let factory = DispatcherRegistryFactory { checker_executor_factory, ..Default::default() };
-        let error = failure::<IllegalArgumentException>(factory.create(&schema, &[], &[]));
+        let error = failure::<InvalidArgumentError>(factory.create(&schema, &[], &[]));
         assert_contains(&error, &[&format!("The access check for {expected} would never run.")]);
     }
 }
@@ -233,7 +230,7 @@ fn checkers_of_types_that_group_mutations_are_refused() {
             &[],
         )
     };
-    let error = failure::<IllegalArgumentException>(create("Shop"));
+    let error = failure::<InvalidArgumentError>(create("Shop"));
     assert_contains(&error, &["The access check for the type Shop would only run after its mutations."]);
     for allowed in ["Info", "Mutation.shop", "Shop.close"] {
         create(allowed).unwrap();

@@ -2,7 +2,7 @@
 // CheckerSelectionSetsAreProperlyTypedTest.kt and CheckerSelectionSetsDoNotSelectParentFieldsTest.kt
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 
 use super::{assert_contains, at, required_with, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::CheckerSelectionSets;
@@ -30,7 +30,7 @@ fn check_types(
     (type_name, field): (&str, &str),
     object: Option<(&str, &str)>,
     query: Option<(&str, &str)>,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let required = |(type_name, selections): (&str, &str)| required_with(type_name, selections, vec![], false);
     let executor =
         TestResolver { object: object.map(required), query: query.map(required), ..TestResolver::new("test") };
@@ -115,7 +115,7 @@ fn parent_schema() -> EngineSchema {
          type Company { name: String, owner: User }",
     )
 }
-fn check_parents(required: &[(&str, &str, &str)]) -> Result<(), Throwable> {
+fn check_parents(required: &[(&str, &str, &str)]) -> Result<(), Error> {
     validate_checker_selects_no_parent_fields(&parent_schema(), &at("User"), &TestChecker::requiring(required))
 }
 

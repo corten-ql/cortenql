@@ -11,7 +11,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{Directive, FieldDefinition, InputValueDefinition, Selection, Type, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
@@ -39,7 +39,7 @@ struct Subject<'a> {
 }
 impl Subject<'_> {
     /// The error for this variable.
-    fn invalid(&self, reason: impl fmt::Display) -> Throwable {
+    fn invalid(&self, reason: impl fmt::Display) -> Error {
         let Self { coordinate, variable } = self;
         let kind = if coordinate.field_name.is_some() { "field" } else { "type" };
         let message = format!("Invalid configuration for {kind} `{coordinate}` variable `{variable}`: {reason}");
@@ -56,13 +56,13 @@ fn variables_of<T: VariablesResolver>(required: &RequiredSelectionSet) -> impl I
 /// value of a custom scalar, where any type fits.
 ///
 /// Fails if the usages cannot be collected.
-fn variable_usages(schema: &EngineSchema, required: &RequiredSelectionSet) -> Result<VariableUsages, Throwable> {
+fn variable_usages(schema: &EngineSchema, required: &RequiredSelectionSet) -> Result<VariableUsages, Error> {
     let ParsedSelections { type_name, selections, fragments } = required.selections();
     let usages = collect_all_variable_usages(AstNode::SelectionSet(selections), schema.schema(), type_name, fragments);
     let mut usages = usages.map_err(|cause| {
         let attribution = required.attribution().and_then(ExecutionAttribution::to_tag_string).unwrap_or_default();
         let message = format!("Variable usage collection failed for RSS with attribution {attribution}: {cause}");
-        Throwable::message(message)
+        Error::message(message)
     })?;
     usages.values_mut().for_each(|usages| usages.retain(|usage| !usage.in_scalar));
     Ok(usages)
@@ -74,7 +74,7 @@ pub fn validate_variables_from_arguments(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     // Types have no arguments, and fields that do not exist are for other validators.
     let Some(field_name) = &coordinate.field_name else { return Ok(()) };
     let Ok(field) = schema.schema().type_field(&coordinate.type_name, field_name) else { return Ok(()) };
@@ -110,7 +110,7 @@ fn source_type(
     subject: &Subject,
     path: &[String],
     field: &FieldDefinition,
-) -> Result<TypeInfo, Throwable> {
+) -> Result<TypeInfo, Error> {
     let (first, rest) = path.split_first().expect("FromArgument has no empty path");
     let argument = field.arguments.iter().find(|argument| argument.name == first.as_str());
     let argument = argument.ok_or_else(|| subject.invalid(format!("Argument '{first}' does not exist.")))?;
@@ -135,7 +135,7 @@ fn input_field_in<'a>(
     ty: &Type,
     segment: &str,
     before: &str,
-) -> Result<&'a InputValueDefinition, Throwable> {
+) -> Result<&'a InputValueDefinition, Error> {
     if ty.is_list() {
         return Err(subject.invalid(format!(
             "Cannot traverse through list type at path segment '{before}'. \
@@ -163,7 +163,7 @@ pub fn validate_variables_from_fields(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     // The checker of a field does not see the variables and selections of the resolver.
     let (of_checker, of_resolver): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|required| required.for_checker());
     validate_together(schema, coordinate, &of_resolver)?;
@@ -179,7 +179,7 @@ fn variable_type(
     subject: &Subject,
     mut selections: Arc<dyn EngineSelectionSet>,
     path: &[String],
-) -> Result<TypeInfo, Throwable> {
+) -> Result<TypeInfo, Error> {
     let (last, parents) = path.split_last().expect("FromField has no empty path");
     // The object that the path starts from always exists.
     let mut nullable = false;
@@ -205,27 +205,22 @@ fn selection_of_segment(
     selections: &dyn EngineSelectionSet,
     segment: &str,
     path: &[String],
-) -> Result<EngineSelection, Throwable> {
+) -> Result<EngineSelection, Error> {
     let selection = selections.selections().into_iter().find(|selection| selection.selection_name == segment);
     selection.ok_or_else(|| subject.invalid(format!("No selection found for {segment} in path [{}]", path.join(", "))))
 }
 
 /// The type of the field that is selected. Fails if the schema does not have the field.
-fn type_of_selection(schema: &EngineSchema, selection: &EngineSelection) -> Result<Type, Throwable> {
+fn type_of_selection(schema: &EngineSchema, selection: &EngineSelection) -> Result<Type, Error> {
     let (type_condition, field_name) = (&selection.type_condition, &selection.field_name);
     match schema.schema().type_field(type_condition, field_name) {
         Ok(field) => Ok(field.ty.clone()),
-        Err(_) => Err(IllegalArgumentException(format!("Unknown field: {type_condition}.{field_name}")).into()),
+        Err(_) => Err(InvalidArgumentError(format!("Unknown field: {type_condition}.{field_name}")).into()),
     }
 }
 
 /// Fails if the path would go through a list.
-fn check_is_no_list(
-    subject: &Subject,
-    selection: &EngineSelection,
-    ty: &Type,
-    path: &[String],
-) -> Result<(), Throwable> {
+fn check_is_no_list(subject: &Subject, selection: &EngineSelection, ty: &Type, path: &[String]) -> Result<(), Error> {
     if !ty.is_list() {
         return Ok(());
     }
@@ -235,12 +230,7 @@ fn check_is_no_list(
 }
 
 /// Fails if the path would end at something else than a scalar or an enum.
-fn check_is_scalar_or_enum(
-    schema: &EngineSchema,
-    subject: &Subject,
-    ty: &Type,
-    path: &[String],
-) -> Result<(), Throwable> {
+fn check_is_scalar_or_enum(schema: &EngineSchema, subject: &Subject, ty: &Type, path: &[String]) -> Result<(), Error> {
     let definition = schema.schema().types.get(ty.inner_named_type());
     if definition.is_some_and(|definition| definition.is_scalar() || definition.is_enum()) {
         return Ok(());
@@ -255,7 +245,7 @@ fn check_type_condition_holds(
     subject: &Subject,
     selections: &dyn EngineSelectionSet,
     selection: &EngineSelection,
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let relation = relation(selections, schema, selection)?;
     if !matches!(relation, GraphQLTypeRelation::Coparent | GraphQLTypeRelation::WiderThan) {
         return Ok(());
@@ -272,7 +262,7 @@ fn validate_together(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let mut sources: IndexMap<&str, Source> = IndexMap::default();
     for variable in all.iter().flat_map(|required| variables_of::<FromField>(required)) {
         let subject = Subject { coordinate, variable: variable.name() };
@@ -290,7 +280,7 @@ fn selection_set_with_value<'a>(
     subject: &Subject,
     variable: &FromField,
     all: &'a [Arc<RequiredSelectionSet>],
-) -> Result<&'a RequiredSelectionSet, Throwable> {
+) -> Result<&'a RequiredSelectionSet, Error> {
     // The object and the query can have the same path. The variable says which one it is from.
     let type_name = &variable.source().type_name;
     let mut selecting = Vec::new();
@@ -313,7 +303,7 @@ fn usages_of_variables<'a>(
     schema: &EngineSchema,
     sources: &IndexMap<&'a str, Source>,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<IndexMap<&'a str, Vec<VariableUsageInfo>>, Throwable> {
+) -> Result<IndexMap<&'a str, Vec<VariableUsageInfo>>, Error> {
     let mut usages_by_name: IndexMap<&str, Vec<VariableUsageInfo>> = IndexMap::default();
     for required in all {
         for (name, usages) in variable_usages(schema, required)? {
@@ -331,7 +321,7 @@ fn check_type_fits_usages(
     subject: &Subject,
     (variable, source): Source,
     usages: &[VariableUsageInfo],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     let selections = create_selections(schema, source.selections().clone(), JsonMap::new())?;
     let mut ty = variable_type(schema, subject, selections, variable.path())?;
     let ParsedSelections { selections, fragments, .. } = source.selections();
@@ -392,7 +382,7 @@ pub fn validate_declared_types(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     for required in all {
         let types: IndexMap<_, _> =
             required.variables_resolvers().iter().flat_map(|resolver| resolver.declared_types()).collect();
@@ -426,7 +416,7 @@ pub fn validate_variables_have_one_type(
     schema: &EngineSchema,
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     for required in all {
         for (name, usages) in variable_usages(schema, required)? {
             let mut types = usages.iter().map(|usage| usage.ty.clone());
@@ -442,7 +432,7 @@ pub fn validate_variables_have_one_type(
 pub fn validate_conditions_use_no_fields(
     coordinate: &TypeOrFieldCoordinate,
     all: &[Arc<RequiredSelectionSet>],
-) -> Result<(), Throwable> {
+) -> Result<(), Error> {
     for required in all {
         let names: HashSet<&str> = variables_of::<FromField>(required).map(FromField::name).collect();
         if names.is_empty() {

@@ -1,6 +1,6 @@
 // Ported from SyncProxyEngineObjectDataTest.kt
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::error::Error;
 use serde_json::json;
 
 use super::execution_test_helpers::error;
@@ -10,7 +10,7 @@ use crate::api::engine_value::EngineValue;
 use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
 
 /// `x` is 1, `empty` is null, reading `failed` fails, and `excluded` was not selected because of a directive.
-fn data(failure: &Throwable, message: Option<&str>) -> SyncProxyEngineObjectData {
+fn data(failure: &Error, message: Option<&str>) -> SyncProxyEngineObjectData {
     let schema = plain_schema("type Query { x: Int }");
     let data = [("x", Ok(json!(1).into())), ("empty", Ok(EngineValue::Null)), ("failed", Err(failure.clone()))];
     let data: IndexMap<_, _> = data.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();

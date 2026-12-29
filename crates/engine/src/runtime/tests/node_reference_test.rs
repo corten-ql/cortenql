@@ -2,8 +2,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{Kind, MessageException};
-use cortenql_errors::unset_field_exception::UnsetFieldException;
+use cortenql_errors::error::{Kind, MessageError};
+use cortenql_errors::unset_field::UnsetFieldError;
 use futures_util::future::{join, BoxFuture, FutureExt};
 use futures_util::poll;
 use serde_json::{json, Value as JsonValue};
@@ -118,12 +118,12 @@ async fn reads_what_was_resolved() {
     assert_eq!(Some(json!("testName")), resolved.fetch("name").await.unwrap().to_json());
     let (name, age) = reads.await;
     assert_eq!(json!("testName"), name.unwrap());
-    failure::<UnsetFieldException>(age);
+    failure::<UnsetFieldError>(age);
     assert!(node.data.fetch_or_null("age").await.unwrap().is_null());
 
     // Later resolutions add fields, and one that fails takes none away.
     node.resolve("age").await.unwrap();
-    failure::<MessageException>(node.resolve("id").await);
+    failure::<MessageError>(node.resolve("id").await);
     assert_eq!(json!(42), node.read("age").await.unwrap());
     assert_eq!(json!("testName"), node.read("name").await.unwrap());
     assert_eq!(["name", "age"], node.fields().await[..]);
@@ -154,8 +154,8 @@ async fn the_first_value_of_a_field_counts() {
 async fn a_success_counts_more_than_the_failure_of_the_first() {
     // One after the other, and with the failure last.
     let node = Node::new(each_field);
-    failure::<MessageException>(node.resolve("id").await);
-    failure::<MessageException>(node.read("age").await);
+    failure::<MessageError>(node.resolve("id").await);
+    failure::<MessageError>(node.read("age").await);
     node.resolve("age").await.unwrap();
     assert_eq!(json!(42), node.read("age").await.unwrap());
     assert_eq!(["age"], node.fields().await[..]);
@@ -178,15 +178,15 @@ async fn a_success_counts_more_than_the_failure_of_the_first() {
     node.resolve("age").await.unwrap();
     assert_eq!(json!(42), read.await.unwrap());
     release.notify_one();
-    failure::<MessageException>(first.await);
+    failure::<MessageError>(first.await);
     assert_eq!(json!(42), node.read("age").await.unwrap());
 }
 
 #[tokio::test]
 async fn resolutions_that_can_not_succeed() {
     let node = Node::with(DispatcherRegistry::default());
-    failure::<MessageException>(node.resolve("name").await);
-    failure::<MessageException>(node.read("name").await);
+    failure::<MessageError>(node.resolve("name").await);
+    failure::<MessageError>(node.read("name").await);
 
     // The resolver gives a reference whose resolver gives the same reference.
     let inner: Arc<std::sync::OnceLock<ObjectData>> = Arc::default();
@@ -196,7 +196,7 @@ async fn resolutions_that_can_not_succeed() {
         async move { Ok(given) }
     });
     assert!(inner.set(node.data.clone()).is_ok());
-    let error = failure::<MessageException>(node.resolve("name").await);
+    let error = failure::<MessageError>(node.resolve("name").await);
     let expected = "Node resolver for Test(testID) returned a cycle of lazy object references";
     assert_eq!(expected, error.to_string());
 }
