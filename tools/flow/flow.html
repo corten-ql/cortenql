@@ -5,123 +5,187 @@
 <meta name="robots" content="noindex">
 <title>The flow of CortenQL</title>
 <style>
-:root { --paper: #f3ecdd; --card: #fdf9f0; --line: #ddd0b6; --ink: #2c2420; --soft: #6b5d50; --rust: #a8421f; --mark: #ffdf8a; --new: #cfe6bd; }
-* { box-sizing: border-box; }
-body { margin: 0; padding: 16px 20px; background: var(--paper); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
-h1 { margin: 0 0 12px; font-size: 19px; }
-h2 { margin: 0; font-size: 19px; }
-pre, .code { font: 13.5px/1.6 ui-monospace, Consolas, monospace; }
-button, select { padding: 7px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: inherit; font: inherit; cursor: pointer; }
-button.main { border-color: var(--rust); background: var(--rust); color: #fff; }
-:focus-visible { outline: 3px solid #d98a5f; outline-offset: 1px; }
-.picture { display: grid; grid-template-columns: minmax(240px, 1.3fr) repeat(4, 1fr); gap: 14px; }
-.box, .browser, .code { min-width: 0; border: 2px solid var(--line); border-radius: 11px; background: var(--card); }
-.box { min-height: 118px; padding: 10px 12px; transition: border-color .15s, transform .15s; }
-.box.now { border-color: var(--rust); transform: scale(1.02); }
-.box div { overflow: hidden; color: var(--soft); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.box div:last-child { color: var(--ink); }
-.browser { display: flex; grid-row: span 2; flex-direction: column; gap: 9px; padding: 12px; }
-.browser pre { flex: 1; max-height: 230px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
-.caption { min-height: 76px; overflow-wrap: anywhere; }
-.caption p { margin: 2px 0 0; }
-.soft { color: var(--soft); font-size: 14px; }
-.code { max-height: 46vh; margin: 0; padding: 8px 0; overflow: auto; }
-.code div { width: max-content; min-width: 100%; padding: 0 14px; white-space: pre; }
-.code i { display: inline-block; width: 46px; color: var(--soft); font-style: normal; }
-.code .ran { background: #fbf0d2; }
-.code .now { background: var(--mark); }
-.code .new i { background: var(--new); }
+:root { color-scheme: light; --paper: #f3ecdd; --card: #fdf9f0; --line: #ddd0b6; --ink: #2c2420; --soft: #6b5d50; --rust: #a8421f; --mark: #ffdf8a; --text: #3f6b2f; --new: #cfe6bd; }
+* { box-sizing: border-box; min-width: 0; }
+body { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 16px 20px; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+h2, p, pre { margin: 0; }
+h2 { overflow-wrap: anywhere; font-size: 24px; line-height: 1.2; }
+pre, .code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 a { color: var(--rust); }
+button, select { min-height: 40px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font: inherit; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button.main { border-color: var(--rust); background: var(--rust); color: #fff; font-weight: 600; }
+:focus-visible { outline: 3px solid #d98a5f; outline-offset: 1px; }
+.soft { color: var(--soft); }
+
+/* What is sent, and the boxes that work on it. */
+.top { display: grid; grid-template-columns: 320px 1fr; gap: 22px; }
+.sent { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.sent pre { grid-column: span 2; height: 42px; overflow: auto; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.boxes { display: grid; align-self: start; grid-template-columns: repeat(7, 1fr); gap: 20px; }
+.box { position: relative; min-height: 74px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 11px; background: var(--card); font-size: 15px; font-weight: 600; line-height: 1.3; transition: border-color .15s, background .15s; }
+.box + .box::before { position: absolute; top: 50%; left: -19px; width: 14px; border-top: 3px solid var(--line); content: ""; }
+.box span { display: block; margin-top: 6px; overflow: hidden; color: var(--soft); font-size: 14px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.box.now { border-color: var(--rust); background: #fff; color: var(--rust); box-shadow: 0 3px 14px #a8421f33; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls progress { flex: 1 1 160px; height: 10px; accent-color: var(--rust); }
+
+/* The function before, the current one and the one after. */
+.three { display: grid; min-height: 92px; grid-template-columns: 1fr 2fr 1fr; gap: 34px; }
+.three > div { position: relative; }
+.three > div + div::before { position: absolute; top: 2px; left: -25px; color: var(--rust); font-size: 20px; content: "→"; }
+.label { color: var(--soft); font-size: 14px; }
+.side b { display: block; overflow-wrap: anywhere; font-size: 17px; }
+.side p { display: -webkit-box; overflow: hidden; color: var(--soft); font-size: 15px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.three > div { max-height: 92px; overflow: visible clip; }
+.about { max-height: 140px; padding: 9px 16px; overflow: auto; border-bottom: 1px solid var(--line); white-space: pre-line; }
+
+/* The code. */
+.panel { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--card); }
+.panel header { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between; padding: 9px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.panel header a { overflow-wrap: anywhere; font-size: 14px; font-weight: 400; }
+.code { flex: 1; padding: 8px 0; overflow: auto; font-size: 15px; line-height: 1.65; tab-size: 4; }
+.code div { width: max-content; min-width: 100%; padding-right: 16px; border-left: 5px solid transparent; white-space: pre; }
+.code i { display: inline-block; width: 52px; padding-right: 16px; color: var(--soft); font-style: normal; font-size: 13px; text-align: right; }
+.code .later { color: #85776a; }
+.code .now { border-color: var(--rust); background: var(--mark); color: var(--ink); }
+.code .new i { background: var(--new); }
+.code b { color: var(--rust); font-weight: 400; }
+.code em { color: var(--text); font-style: normal; }
+.code s { color: var(--soft); text-decoration: none; }
 #flight { position: fixed; z-index: 2; width: 16px; height: 16px; border-radius: 50%; background: var(--rust); opacity: 0; pointer-events: none; }
-@media (max-width: 900px) { .picture { grid-template-columns: 1fr 1fr; } .browser { grid-column: span 2; grid-row: auto; } }
+[hidden] { display: none !important; }
+
+@media (min-width: 1000px) and (min-height: 700px) { body { height: 100vh; } .panel { flex: 1; } }
+@media (max-width: 999px) {
+  .top, .three { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .boxes { display: flex; gap: 20px; padding-bottom: 6px; overflow-x: auto; }
+  .box { flex: 0 0 150px; }
+  .three > div + div::before { content: none; }
+  .three { min-height: 0; }
+  .three > div { max-height: none; }
+  .code { max-height: 60vh; font-size: 14px; }
+}
 </style>
-<h1>CortenQL, line by line</h1>
-<div class="picture" id="picture">
-  <section class="browser">
+<div class="top">
+  <div class="sent">
     <select id="request" aria-label="What is sent"></select>
-    <pre id="query"></pre>
     <button class="main" id="send">Send</button>
-  </section>
+    <pre id="query" tabindex="0" aria-label="The query"></pre>
+  </div>
+  <div class="boxes" id="boxes"></div>
 </div>
 <div class="controls">
   <button id="back">Back</button>
   <button id="play">Play</button>
   <button class="main" id="line">Next line</button>
-  <button id="step">Next step</button>
+  <button id="step">Next function</button>
   <button id="box">Next box</button>
-  <select id="speed" aria-label="Speed"><option value="2">Slow</option><option value="1" selected>Normal</option><option value=".3">Fast</option></select>
-  <label><input type="checkbox" id="small"> Small functions too</label>
   <button id="change" hidden>Next change</button>
+  <select id="speed" aria-label="Speed"><option value="2">Slow</option><option value="1" selected>Normal speed</option><option value=".3">Fast</option></select>
+  <label><input type="checkbox" id="small" checked> Small functions too</label>
+  <progress id="progress" aria-label="How far the request is"></progress>
   <span class="soft" id="where" role="status"></span>
 </div>
-<div class="caption"><h2 id="name"></h2><p id="doc"></p><p class="soft" id="place"></p></div>
-<div class="code" id="code" tabindex="0" aria-label="Code"></div>
+<div class="three" id="three">
+  <div class="side" id="from"></div>
+  <div><div class="label">Now</div><h2 id="name"></h2><p id="short"></p></div>
+  <div class="side" id="to"></div>
+</div>
+<section class="panel"><header><span id="type"></span><a id="place" target="_blank" rel="noopener"></a></header><p class="about" id="doc" tabindex="0"></p><div class="code" id="code" tabindex="0" aria-label="Code"></div></section>
 <div id="flight"></div>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>
 const data = JSON.parse(document.getElementById("data").textContent);
 const $ = id => document.getElementById(id);
-/** A new element with a class, a text and children. */
+/** A new element with a class and a text. */
 const element = (tag, name = "", text = "") => Object.assign(document.createElement(tag), { className: name, textContent: text });
 
 // The boxes follow each other in the picture as they do in most requests.
-const order = ["check", "plan", "fetch", "call", "answer", "batch", "app"];
 const boxes = {};
-for (const id of order) {
-  const box = boxes[id] = element("section", "box");
-  box.append(element("b", "", data.boxes.find(([other]) => other === id)[1]));
-  $("picture").append(box);
+for (const id of ["check", "plan", "fetch", "call", "batch", "app", "answer"]) {
+  boxes[id] = element("div", "box", data.boxes.find(([other]) => other === id)[1]);
+  boxes[id].append(element("span"));
+  $("boxes").append(boxes[id]);
 }
 for (const [number, { title }] of data.requests.entries()) $("request").append(new Option(title, number));
 
 let request, steps, at, line, timer;
 const changed = () => data.changes?.[request.name] ?? [[], [], []];
-const isChanged = step => { const [added, other] = changed(), { file, name } = data.functions[step[0]]; return [...added, ...other].includes(`${file} ${name}`); };
+const isChanged = ([number]) => { const [added, other] = changed(), { file, name } = data.functions[number]; return [...added, ...other].includes(`${file} ${name}`); };
+const plain = text => text.replaceAll("`", "").replace(/\n+/g, "\n");
+const sentence = text => plain(text).split(/(?<=\.)\s/)[0];
 
-/** Takes the steps of the request. Without the small functions, their lines are left out. */
+/** Takes the steps of the request, without the small functions if they are not wanted. */
 function choose() {
   stop();
   request = data.requests[$("request").value];
   steps = request.steps.filter(step => $("small").checked || data.functions[step[0]].text.length > 5 || isChanged(step));
   $("change").hidden = !steps.some(isChanged);
-  $("send").textContent = request.query ? "Send" : "Start the app";
-  [at, line] = [-1, 0];
+  $("send").textContent = request.query ? "Send" : "Start";
+  $("progress").max = steps.length;
+  [at, line] = [0, 0];
   show();
 }
 
 function show() {
-  const done = steps.slice(0, at + 1);
   const isEnd = at === steps.length - 1 && line === steps[at][1].length - 1;
-  $("query").textContent = isEnd && request.answer.length ? request.answer.map(part => JSON.stringify(part, null, 2)).join("\n\n") : request.query || "compose([library::module()])?\n    .build()\n    .await?";
-  for (const id of order) {
-    const names = done.filter(([number]) => data.functions[number].box === id).map(([number]) => data.functions[number].name.split("::").pop());
-    const last = names.filter((name, index) => name !== names[index - 1]).slice(-3);
-    boxes[id].replaceChildren(boxes[id].firstChild, ...last.map(name => element("div", "", name)));
-    boxes[id].classList.remove("now");
-  }
-  $("back").disabled = at < 0;
+  $("query").textContent = isEnd && request.answer.length ? request.answer.map(part => JSON.stringify(part)).join("\n") : request.query || "The app starts.";
+  $("back").disabled = !at && !line;
   for (const id of ["line", "step", "box", "play"]) $(id).disabled = isEnd;
-  if (at < 0) {
-    for (const id of ["name", "doc", "place", "code"]) $(id).textContent = "";
-    $("doc").textContent = `Press "${$("send").textContent}", or go on line by line.`;
-    $("where").textContent = `${steps.length} steps`;
-    return;
-  }
+  $("progress").value = at + 1;
+  for (const box of Object.values(boxes)) { box.classList.remove("now"); box.lastChild.textContent = "\u00a0"; }
+  // The last function of each box.
+  for (const [number] of steps.slice(0, at + 1)) boxes[data.functions[number].box].lastChild.textContent = data.functions[number].name.split("::").pop();
   const [number, lines] = steps[at], code = data.functions[number];
   boxes[code.box].classList.add("now");
+  if (innerWidth < 1000) $("boxes").scrollLeft = boxes[code.box].offsetLeft - innerWidth / 3;
+  $("where").textContent = isEnd ? "This is the end." : `Step ${at + 1} of ${steps.length}, line ${line + 1} of ${lines.length}`;
   $("name").textContent = code.name;
-  $("doc").textContent = code.doc.replaceAll("`", "");
-  const link = element("a", "", `${code.file}:${lines[line]}`);
-  Object.assign(link, { href: `https://github.com/corten-ql/cortenql/blob/${data.commit}/${code.file}#L${lines[line]}`, target: "_blank", rel: "noopener" });
-  $("place").replaceChildren(link);
-  $("where").textContent = `Step ${at + 1} of ${steps.length}, line ${line + 1} of ${lines.length}${isEnd ? ". This is the end." : ""}`;
-  const before = new Set([...done.slice(0, -1).filter(([other]) => other === number).flatMap(([, ran]) => ran), ...lines.slice(0, line)]);
+  $("doc").textContent = plain(code.doc);
+  $("doc").scrollTop = 0;
+  $("short").textContent = sentence(code.doc);
+  // The rest of the comment, if there is more than the sentence above.
+  $("doc").hidden = sentence(code.doc) === plain(code.doc);
+  $("type").textContent = code.typeDoc ? `${code.name.split("::")[0]}: ${sentence(code.typeDoc)}` : boxes[code.box].firstChild.textContent;
+  $("place").textContent = `${code.file.split("/").pop()}:${lines[line]}`;
+  $("place").title = code.file;
+  $("place").href = `https://github.com/corten-ql/cortenql/blob/${data.commit}/${code.file}#L${lines[line]}`;
+
+  const other = ([one]) => one !== number;
+  side($("from"), "Before", steps.slice(0, at).findLast(other)?.[0], "The request starts here.");
+  side($("to"), "Then", steps.slice(at + 1).find(other)?.[0], "This is the end.");
+  showCode(code, lines, number);
+}
+
+/** Shows the name of the function before or after, and what it is for. */
+function side(place, label, number, otherwise) {
+  const code = data.functions[number];
+  place.replaceChildren(element("div", "label", label), element("b", "", code?.name ?? otherwise), element("p", "", code ? sentence(code.doc) : ""));
+}
+
+/** Writes a line of code into an element, with colours for words of Rust, texts and comments. */
+function colour(place, text) {
+  const words = /(\/\/.*)|("(?:[^"\\]|\\.)*")|\b(as|async|await|break|const|continue|dyn|else|enum|false|fn|for|if|impl|in|let|loop|match|move|mut|pub|ref|return|self|Self|static|struct|trait|true|use|where|while)\b/g;
+  let end = 0;
+  for (const found of text.matchAll(words)) {
+    place.append(text.slice(end, found.index), element(found[1] ? "s" : found[2] ? "em" : "b", "", found[0]));
+    end = found.index + found[0].length;
+  }
+  place.append(text.slice(end) || " ");
+}
+
+function showCode(code, lines, number) {
+  const ran = new Set([...steps.slice(0, at).filter(([other]) => other === number).flatMap(([, before]) => before), ...lines.slice(0, line)]);
+  // Without the indentation that all lines have.
+  const indent = code.text[0].search(/\S/);
   $("code").replaceChildren(...code.text.map((text, index) => {
     const here = code.first + index;
-    const row = element("div", here === lines[line] ? "now" : before.has(here) ? "ran" : "");
+    const row = element("div", here === lines[line] ? "now" : ran.has(here) ? "" : "later");
     if (isChanged(steps[at])) row.classList.add("new");
-    row.append(element("i", "", here), text || " ");
+    row.append(element("i", "", here));
+    colour(row, text.slice(indent));
     return row;
   }));
   const now = $("code").querySelector(".now");
@@ -130,12 +194,12 @@ function show() {
 
 /** Moves a dot from the box of the last step to that of this one. */
 function fly(from) {
-  const to = boxes[data.functions[steps[at][0]].box];
+  const to = boxNow();
   if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const middle = box => { const { x, y, width, height } = box.getBoundingClientRect(); return `translate(${x + width / 2}px, ${y + height / 2}px)`; };
   $("flight").animate([{ transform: middle(from), opacity: 1 }, { transform: middle(to), opacity: 1 }], { duration: 260 * $("speed").value, easing: "ease-in-out" });
 }
-const boxNow = () => at < 0 ? $("query") : boxes[data.functions[steps[at][0]].box];
+const boxNow = () => boxes[data.functions[steps[at][0]].box];
 
 /** Goes to a step. */
 function go(step, toLine = 0) {
@@ -143,13 +207,13 @@ function go(step, toLine = 0) {
   [at, line] = [Math.min(step, steps.length - 1), toLine];
   if (step >= steps.length) line = steps[at][1].length - 1;
   show();
-  if (at >= 0) fly(from);
+  fly(from);
 }
 function nextLine() {
-  if (at >= 0 && line < steps[at][1].length - 1) { line++; show(); } else go(at + 1);
+  if (line < steps[at][1].length - 1) { line++; show(); } else go(at + 1);
 }
 function back() {
-  if (line > 0) { line--; show(); } else go(at - 1, at > 0 ? steps[at - 1][1].length - 1 : 0);
+  if (line > 0) { line--; show(); } else go(at - 1, steps[at - 1][1].length - 1);
 }
 /** Goes to the next step for which `wanted` holds, or to the end. */
 function find(wanted) {
@@ -161,15 +225,15 @@ function stop() { clearTimeout(timer); timer = undefined; $("play").textContent 
 function play() {
   $("play").textContent = "Pause";
   nextLine();
-  timer = $("line").disabled ? stop() : setTimeout(play, 160 * $("speed").value);
+  timer = $("line").disabled ? stop() : setTimeout(play, 400 * $("speed").value);
 }
 $("play").onclick = () => timer ? stop() : play();
-$("send").onclick = () => { stop(); [at, line] = [-1, 0]; play(); };
+$("send").onclick = () => { stop(); go(0); play(); };
 const byHand = action => () => { stop(); action(); };
 $("line").onclick = byHand(nextLine);
 $("back").onclick = byHand(back);
 $("step").onclick = byHand(() => go(at + 1));
-$("box").onclick = byHand(() => { const box = at < 0 ? "" : data.functions[steps[at][0]].box; find(([number]) => data.functions[number].box !== box); });
+$("box").onclick = byHand(() => { const { box } = data.functions[steps[at][0]]; find(([number]) => data.functions[number].box !== box); });
 $("change").onclick = byHand(() => find(isChanged));
 $("request").onchange = $("small").onchange = choose;
 // Begins with a query, unless something else changed.

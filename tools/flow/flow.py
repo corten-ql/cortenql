@@ -43,15 +43,31 @@ LEFT_OUT = ("crates/graphql/", "crates/errors/", "crates/engine/src/runtime/argu
 class Function:
     """A function of the source, found by its indentation, since rustfmt has formatted it."""
 
-    def __init__(self, file, name, first, last, doc):
-        self.file, self.name, self.first, self.last, self.doc = file, name, first, last, doc
+    def __init__(self, file, name, first, last, doc, type_doc):
+        self.file, self.name, self.first, self.last = file, name, first, last
+        self.doc, self.type_doc = doc, type_doc
         self.key = f"{file} {name}"
+
+
+def doc_above(lines, number):
+    """Return the doc comment above a line, with one line for each paragraph and without links."""
+    doc, above = [], number - 2
+    while above >= 0 and re.match(r" *(///|#\[|\)\])", lines[above]):
+        if lines[above].lstrip().startswith("///"):
+            doc.insert(0, lines[above].lstrip()[3:].strip())
+        above -= 1
+    text = re.sub(r"(?<!\n)\n(?![\n*-])", " ", "\n".join(doc))
+    return re.sub(r"\[(`[^`]*`|[^\]]*)\](\([^)]*\))?", r"\1", text)
 
 
 def functions(file):
     """Return for each line the innermost function that it is in."""
     lines = (ROOT / file).read_text().split("\n")
-    at, owner = [None] * (len(lines) + 1), {}
+    at, owner, types = [None] * (len(lines) + 1), {}, {}
+    for number, line in enumerate(lines, 1):
+        found = re.match(r" *(?:pub(?:\(.*?\))? )?(?:struct|enum|trait) (\w+)", line)
+        if found:
+            types[found[1]] = doc_above(lines, number)
     for number, line in enumerate(lines, 1):
         impl = re.match(r"( *)(?:unsafe )?(?:impl\b(?:<.*?>)? (?:.* for )?|trait |pub trait )(?:\w+::)*(\w+)", line)
         if impl:
@@ -66,15 +82,9 @@ def functions(file):
         if not line.endswith("}"):
             while last < len(lines) and lines[last - 1] not in (indent + "}", indent + ");"):
                 last += 1
-        doc, above = [], number - 2
-        while above >= 0 and re.match(r" *(///|#\[|\)\])", lines[above]):
-            if lines[above].lstrip().startswith("///"):
-                doc.insert(0, lines[above].lstrip()[3:].strip())
-            above -= 1
+        doc = doc_above(lines, number)
         name = "::".join([*[owner[i] for i in sorted(owner) if i < len(indent)][-1:], found[2]])
-        text = re.split(r"(?<=\.) (?=[A-Z])|\n\n", "\n".join(doc))[0].replace("\n", " ")
-        text = re.sub(r"\[(`[^`]*`|[^\]]*)\](\([^)]*\))?", r"\1", text)
-        function = Function(file, name, number, last, text)
+        function = Function(file, name, number, last, doc, types.get(name.split("::")[0], ""))
         for inside in range(number, last + 1):
             at[inside] = function
     return at
@@ -176,7 +186,8 @@ def main():
                 text = sources[function.file][0][function.first - 1:function.last]
                 box = next(box for box, _, files in BOXES if function.file.startswith(tuple(files)))
                 shown.append({"file": function.file, "name": function.name, "first": function.first,
-                              "doc": function.doc, "box": box, "text": text})
+                              "doc": function.doc, "typeDoc": function.type_doc, "box": box,
+                              "text": text})
             text = sources[function.file][0]
             ran.setdefault(function.key, []).extend(text[line - 1].strip() for line in lines)
         requests.append({"name": name, "title": title, "query": query, "answer": answer,
