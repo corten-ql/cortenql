@@ -1281,19 +1281,15 @@ fn different_names_or_arguments<'a>(fields: &FieldsOfKey<'a>) -> Option<(String,
         if field.name != first.name {
             return Some((format!("'{}' and '{}' are different fields", first.name, field.name), seen));
         }
+        // The order of the fields of an object in a value matters, as it does upstream.
         let is_same = |argument: &Node<Argument>| {
-            find(&first.arguments, &argument.name).is_some_and(|other| same_value(&argument.value, &other.value))
+            find(&first.arguments, &argument.name).is_some_and(|other| argument.value == other.value)
         };
         if field.arguments.len() != first.arguments.len() || !field.arguments.iter().all(is_same) {
             return Some(("fields have different arguments".into(), seen));
         }
     }
     None
-}
-
-/// The order of the fields of an object matters, as it does upstream.
-fn same_value(a: &Value, b: &Value) -> bool {
-    a == b
 }
 
 fn find<'a>(arguments: &'a [Node<Argument>], name: &str) -> Option<&'a Node<Argument>> {

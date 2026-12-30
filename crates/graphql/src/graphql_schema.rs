@@ -273,14 +273,10 @@ impl GraphQLSchema {
         Ok(schema)
     }
 
-    /// [`make_unexecutable_schema`](Self::make_unexecutable_schema) for a scoped view of a schema that was
-    /// checked already. Its defaults are not checked again, since they can name what the view hides, and
+    /// [`make_unexecutable_schema`](Self::make_unexecutable_schema) without the checks of default values, for a
+    /// scoped view of a schema that was checked already. The defaults can name what the view hides, and
     /// graphql-java does not check a transformed schema either.
-    pub fn make_view(registry: TypeDefinitionRegistry) -> Result<Self, Error> {
-        Self::assemble(registry)
-    }
-
-    fn assemble(mut registry: TypeDefinitionRegistry) -> Result<Self, Error> {
+    pub fn assemble(mut registry: TypeDefinitionRegistry) -> Result<Self, Error> {
         registry.add_sources(GRAPHQL_JAVA_DIRECTIVES.sources());
         for directive in GRAPHQL_JAVA_DIRECTIVES.directive_definitions() {
             if registry.directive_definition(&directive.name).is_none() {

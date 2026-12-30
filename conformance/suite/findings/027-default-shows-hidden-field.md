@@ -29,4 +29,4 @@ Nothing is left out. `scopes` accepts that the view keeps defaults. `clients_wit
 
 ## Note
 
-Since finding 009 was fixed, a whole schema with a default that does not fit is refused. A view is built with `GraphQLSchema::make_view`, which does not check defaults, so such a view can still be built and printed.
+Since finding 009 was fixed, a whole schema with a default that does not fit is refused. A view is built with `GraphQLSchema::assemble`, which does not check defaults, so such a view can still be built and printed.

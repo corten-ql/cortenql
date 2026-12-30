@@ -82,7 +82,7 @@ fn check_text(schema: &GraphQLSchema, of: &SchemaSpec, is_view: bool) -> Result<
         return Err(format!("printed again, this is different:\n{sdl}\n{}", registry.to_sdl()));
     }
     let again =
-        if is_view { GraphQLSchema::make_view(registry) } else { GraphQLSchema::make_unexecutable_schema(registry) };
+        if is_view { GraphQLSchema::assemble(registry) } else { GraphQLSchema::make_unexecutable_schema(registry) };
     let again = again.map_err(|error| format!("{error}\n{sdl}"))?;
     same("reading again what was printed", &shape(schema, of), &shape(&again, of))
 }

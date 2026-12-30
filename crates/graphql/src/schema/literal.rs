@@ -28,13 +28,19 @@ pub enum Literal {
 
 /// Text that matches the `IntValue` grammar.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct IntLiteral(String);
+pub struct IntLiteral {
+    pub(crate) text: String,
+}
 /// Text that matches the `FloatValue` grammar.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FloatLiteral(String);
+pub struct FloatLiteral {
+    pub(crate) text: String,
+}
 /// A name other than `true`, `false` and `null`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EnumLiteral(String);
+pub struct EnumLiteral {
+    pub(crate) text: String,
+}
 
 /// The text after an integer, such as `-12`, if there is one.
 fn after_integer(text: &str) -> Option<&str> {
@@ -63,13 +69,9 @@ impl IntLiteral {
     /// with an `InvalidArgumentError` otherwise.
     pub fn new(text: &str) -> Result<Self, InvalidArgumentError> {
         match after_integer(text) {
-            Some("") => Ok(Self(text.into())),
+            Some("") => Ok(Self { text: text.into() }),
             _ => Err(InvalidArgumentError::new(format!("Invalid GraphQL IntValue literal: '{text}'"))),
         }
-    }
-    /// The number as written.
-    pub fn as_str(&self) -> &str {
-        &self.0
     }
 }
 impl FloatLiteral {
@@ -83,11 +85,7 @@ impl FloatLiteral {
             let message = format!("GraphQL FloatValue must have fractional or exponent part: '{text}'");
             return Err(InvalidArgumentError::new(message));
         }
-        Ok(Self(text.into()))
-    }
-    /// The number as written.
-    pub fn as_str(&self) -> &str {
-        &self.0
+        Ok(Self { text: text.into() })
     }
 }
 impl EnumLiteral {
@@ -104,11 +102,7 @@ impl EnumLiteral {
         if ["true", "false", "null"].contains(&text) {
             return invalid("cannot be true, false, or null");
         }
-        Ok(Self(text.into()))
-    }
-    /// The name of the enum value.
-    pub fn as_str(&self) -> &str {
-        &self.0
+        Ok(Self { text: text.into() })
     }
 }
 
@@ -168,9 +162,9 @@ impl fmt::Display for Literal {
             Self::Null => f.write_str("null"),
             Self::Boolean(value) => write!(f, "{value}"),
             Self::String(text) => write_quoted(f, text),
-            Self::Int(number) => f.write_str(&number.0),
-            Self::Float(number) => f.write_str(&number.0),
-            Self::Enum(name) => f.write_str(&name.0),
+            Self::Int(number) => f.write_str(&number.text),
+            Self::Float(number) => f.write_str(&number.text),
+            Self::Enum(name) => f.write_str(&name.text),
             Self::List(items) => {
                 let items: Vec<_> = items.iter().map(Self::to_string).collect();
                 write!(f, "[{}]", items.join(", "))

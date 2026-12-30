@@ -55,7 +55,8 @@ fn assert_node_schema(registry: &TypeDefinitionRegistry, expected: bool) {
 
 fn root_operations(registry: &TypeDefinitionRegistry) -> Vec<String> {
     let definition = registry.schema_definition().expect("a schema definition");
-    definition.root_operations.iter().map(|op| format!("{}: {}", op.0.name(), op.1)).collect()
+    let roots = definition.root_operations.iter().map(|root| &**root);
+    roots.map(|(operation, type_name)| format!("{}: {type_name}", operation.name())).collect()
 }
 
 #[test]

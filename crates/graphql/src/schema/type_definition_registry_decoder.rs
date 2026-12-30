@@ -60,9 +60,9 @@ impl Decoder<'_> {
             let Some(definition) = self.registry.schema_definition() else {
                 return types.contains_key(usual).then(|| usual.to_owned());
             };
-            let extensions = self.registry.schema_extensions().iter().flat_map(|it| &it.root_operations);
-            let mut operations = definition.root_operations.iter().chain(extensions);
-            operations.find(|it| it.0 == operation).map(|it| it.1.to_string())
+            let extensions = self.registry.schema_extensions.iter().flat_map(|it| &it.root_operations);
+            let mut roots = definition.root_operations.iter().chain(extensions).map(|root| &**root);
+            roots.find(|(of, _)| *of == operation).map(|(_, type_name)| type_name.to_string())
         };
         CortenQLSchema::new(SchemaData {
             query_type: root(OperationType::Query, "Query"),

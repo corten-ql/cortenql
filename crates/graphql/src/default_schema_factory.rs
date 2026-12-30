@@ -299,11 +299,12 @@ impl RegistryBuilder<'_> {
     fn add_node_query_fields(&mut self) -> Result<(), Error> {
         // The schema can have a definition, or an extension of it, that calls the query type something else.
         let definitions = self.registry.schema_definition().into_iter().flat_map(|it| &it.root_operations);
-        let extensions = self.registry.schema_extensions().iter().flat_map(|it| &it.root_operations);
+        let extensions = self.registry.schema_extensions.iter().flat_map(|it| &it.root_operations);
         let query = definitions
             .chain(extensions)
-            .find(|it| it.0 == OperationType::Query)
-            .map_or(name!("Query"), |it| it.1.clone());
+            .map(|root| &**root)
+            .find(|(operation, _)| *operation == OperationType::Query)
+            .map_or(name!("Query"), |(_, type_name)| type_name.clone());
         let definition = self.registry.get_type(&query).and_then(Definition::as_object_type_definition);
         let extensions = self.registry.object_type_extensions(&query);
         let mut fields = definition.into_iter().flat_map(|it| &it.fields).chain(extensions.flat_map(|it| &it.fields));
