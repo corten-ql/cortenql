@@ -19,7 +19,7 @@ pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &Dispatche
     let schema = schema.schema();
     let directive = DefaultDirective::Resolver.directive_name();
     let mut missing = MissingResolversError::default();
-    let objects = schema.types.values().filter_map(|ty| ty.as_object());
+    let objects = schema.types.values().filter_map(|type_definition| type_definition.as_object());
     for object in objects.filter(|object| !object.name.starts_with("__")) {
         if object.directives.has(directive) && !registry.node_resolvers.contains_key(object.name.as_str()) {
             missing.nodes.push(object.name.to_string());

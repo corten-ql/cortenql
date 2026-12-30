@@ -11,7 +11,7 @@ async fn complete(sdl: &str, json: JsonValue) -> (JsonValue, Vec<String>) {
 
 #[tokio::test]
 async fn enum_values_must_be_in_the_schema() {
-    let sdl = |ty: &str| format!("type Query {{ x: {ty} }} enum TestEnum {{ VALUE_A VALUE_B }}");
+    let sdl = |type_name: &str| format!("type Query {{ x: {type_name} }} enum TestEnum {{ VALUE_A VALUE_B }}");
     for valid in [json!(null), json!("VALUE_A")] {
         assert_eq!((json!({"x": valid}), vec![]), complete(&sdl("TestEnum"), valid).await);
     }
@@ -52,14 +52,14 @@ async fn a_list_field_needs_a_list() {
 /// Unlike upstream, where the whole list is lost.
 #[tokio::test]
 async fn a_wrong_item_leaves_the_others() {
-    let sdl = |ty: &str| format!("type Query {{ x: {ty} }} interface Named {{ name: String }}");
-    for (ty, value, expected, path) in [
+    let sdl = |type_name: &str| format!("type Query {{ x: {type_name} }} interface Named {{ name: String }}");
+    for (type_name, value, expected, path) in [
         ("[[Int]]", json!([[1], 2, [3]]), json!({"x": [[1], null, [3]]}), "/x[1]: "),
         ("[[[Int]]]", json!([[[1]], [[2], 3]]), json!({"x": [[[1]], [[2], null]]}), "/x[1][1]: "),
         ("[[Int]!]", json!([[1], 2]), json!({"x": null}), "/x[1]: "),
     ] {
-        let (data, errors) = complete(&sdl(ty), value).await;
-        assert_eq!(expected, data, "{ty}");
+        let (data, errors) = complete(&sdl(type_name), value).await;
+        assert_eq!(expected, data, "{type_name}");
         assert!(errors[0].starts_with(path) && errors[0].contains("Expected data to be an Iterable"), "{errors:?}");
     }
     let named = Setup::new(&sdl("[Named]")).fetch_value("Query.x", json!([null, "text"]));
@@ -70,7 +70,7 @@ async fn a_wrong_item_leaves_the_others() {
 
 #[tokio::test]
 async fn nulls_bubble_up_to_the_next_nullable_value() {
-    let sdl = |ty: &str| format!("type Query {{ x: {ty} }}");
+    let sdl = |type_name: &str| format!("type Query {{ x: {type_name} }}");
     let cases = [
         ("Int!", json!(null), JsonValue::Null, "/x"),
         ("[Int!]", json!([0, null, 2]), json!({"x": null}), "/x[1]"),
@@ -80,10 +80,10 @@ async fn nulls_bubble_up_to_the_next_nullable_value() {
         ("[[Int!]]", json!([[1], [null]]), json!({"x": [[1], null]}), "/x[1][0]"),
         ("[[Int!]!]", json!([[1], [null]]), json!({"x": null}), "/x[1][0]"),
     ];
-    for (ty, value, expected, path) in cases {
-        let (data, errors) = complete(&sdl(ty), value).await;
-        assert_eq!(expected, data, "{ty}");
-        assert_eq!(usize::from(!path.is_empty()), errors.len(), "{ty} {errors:?}");
+    for (type_name, value, expected, path) in cases {
+        let (data, errors) = complete(&sdl(type_name), value).await;
+        assert_eq!(expected, data, "{type_name}");
+        assert_eq!(usize::from(!path.is_empty()), errors.len(), "{type_name} {errors:?}");
         if let Some(error) = errors.first() {
             assert!(error.starts_with(&format!("{path}: The field at path '{path}' was declared as a non null type")));
         }
@@ -108,8 +108,8 @@ async fn each_response_key_has_its_own_error() {
 #[tokio::test]
 async fn bubbling_can_be_turned_off() {
     let query = "query @experimental_disableErrorPropagation { x }";
-    let run = |ty: &str, json: JsonValue| {
-        let setup = Setup::new(&format!("type Query {{ x: {ty} }} enum E {{ A }}")).fetch_value("Query.x", json);
+    let run = |type_name: &str, json: JsonValue| {
+        let setup = Setup::new(&format!("type Query {{ x: {type_name} }} enum E {{ A }}")).fetch_value("Query.x", json);
         async move { setup.run(query).await }
     };
     let result = run("Int!", json!(null)).await;
@@ -124,13 +124,13 @@ async fn bubbling_can_be_turned_off() {
     assert!(errors(&result)[0].contains("TEST ERROR"));
 
     // Values that are there, but cannot be written.
-    for (ty, json, expected) in [
+    for (type_name, json, expected) in [
         ("Int!", json!("a"), json!(null)),
         ("E!", json!("B"), json!(null)),
         ("[Int!]!", json!([1, "a"]), json!([1, null])),
     ] {
-        let result = run(ty, json).await;
-        assert_eq!((json!({ "x": expected }), 1), (data(&result), result.errors.len()), "{ty}");
+        let result = run(type_name, json).await;
+        assert_eq!((json!({ "x": expected }), 1), (data(&result), result.errors.len()), "{type_name}");
     }
 }
 

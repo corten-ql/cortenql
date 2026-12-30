@@ -306,7 +306,7 @@ impl FieldResolverDispatcher {
         let query_type = context.full_schema().schema().get_object("Query").cloned();
         let no_query: SyncValueGetter = Arc::new(move || {
             let message = "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue";
-            let query = query_type.clone().map(|ty| SyncProxyEngineObjectData::empty(ty, message));
+            let query = query_type.clone().map(|object_type| SyncProxyEngineObjectData::empty(object_type, message));
             let query = query.map(|query| Arc::new(query) as Arc<dyn SyncEngineObjectData>);
             ready(query.ok_or_else(|| internal_error("There is no query type"))).boxed()
         });

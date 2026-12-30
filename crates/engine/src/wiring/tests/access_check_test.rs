@@ -244,8 +244,8 @@ async fn a_checker_that_panics_only_fails_what_it_guards() {
     let module = || nodes().value("Query.string1", json!("foo"));
     let field = module().checker("Query.string1", panicking());
     assert_denied(field, query, json!({"string1": null, "baz": {"id": "1"}}), "/string1", HIDDEN).await;
-    let ty = module().type_checker("Baz", panicking());
-    assert_denied(ty, query, json!({"string1": "foo", "baz": null}), "/baz", HIDDEN).await;
+    let with_type_checker = module().type_checker("Baz", panicking());
+    assert_denied(with_type_checker, query, json!({"string1": "foo", "baz": null}), "/baz", HIDDEN).await;
 }
 
 /// A service in development can turn on that the response says what went wrong.

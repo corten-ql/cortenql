@@ -100,9 +100,10 @@ impl Describe<'_> {
                     text += &format!("<{type_name}.{field_name}:{plan}>");
                 }
                 let field_type = field.selection_set.as_ref().map(|set| &set.parent_type);
-                let types = field_type.map(|ty| self.schema.rels().possible_object_types(ty).unwrap());
+                let types = field_type.map(|type_name| self.schema.rels().possible_object_types(type_name).unwrap());
                 let plans = types.into_iter().flat_map(|types| types.iter());
-                let plans: Vec<_> = plans.flat_map(|ty| field.plans_for_type_checkers(ty).unwrap()).collect();
+                let plans: Vec<_> =
+                    plans.flat_map(|type_name| field.plans_for_type_checkers(type_name).unwrap()).collect();
                 if !plans.is_empty() {
                     let index = index.merge(&flatten_index(&plans));
                     let ids = plans.iter().map(|plan| plan.required_selection_set_id.unwrap());
@@ -622,13 +623,13 @@ fn cycles() {
 #[test]
 fn many_cycles_between_implementations() {
     let mut registry = MockRegistry::default();
-    for ty in ["A", "B"] {
-        let frag = format!("fragment Main on {ty} {{ ...F }} fragment F on I {{ x y z }}");
+    for type_name in ["A", "B"] {
+        let frag = format!("fragment Main on {type_name} {{ ...F }} fragment F on I {{ x y z }}");
         registry = registry
-            .type_checker(ty, &frag, vec![])
-            .field_checker(&format!("{ty}.x"), &frag, vec![])
-            .field_checker(&format!("{ty}.y"), &frag, vec![])
-            .field_checker_on("Query", &format!("{ty}.z"), "v { v }", vec![]);
+            .type_checker(type_name, &frag, vec![])
+            .field_checker(&format!("{type_name}.x"), &frag, vec![])
+            .field_checker(&format!("{type_name}.y"), &frag, vec![])
+            .field_checker_on("Query", &format!("{type_name}.z"), "v { v }", vec![]);
     }
     let sdl = "interface I { x: Int, y: Int, z: Int } type A implements I { x: Int, y: Int, z: Int }
                type B implements I { x: Int, y: Int, z: Int } type V { v: String } type Query { i: I, v: V }";

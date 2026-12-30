@@ -92,7 +92,7 @@ pub fn validate_variables_from_arguments(
                 if !are_types_compatible(usage.into(), source.clone()) {
                     return Err(subject.invalid(format!(
                         "Type mismatch: variable '{}' resolves to type '{}' but is used in {} expecting type '{}'",
-                        subject.variable, source.ty, usage.context_string, usage.expected_type
+                        subject.variable, source.graphql_type, usage.context_string, usage.expected_type
                     )));
                 }
             }
@@ -119,31 +119,31 @@ fn source_type(
     current.nullable_traversal_path = !argument.ty.is_non_null();
     for (index, segment) in rest.iter().enumerate() {
         let before = path[..=index].join(".");
-        let next = input_field_in(schema, subject, &current.ty, segment, &before)?;
+        let next = input_field_in(schema, subject, &current.graphql_type, segment, &before)?;
         current.nullable_traversal_path |= !next.ty.is_non_null();
-        current.ty = (*next.ty).clone();
+        current.graphql_type = (*next.ty).clone();
     }
     Ok(current)
 }
 
-/// The input field `segment` of a value of the type `ty`. `before` is the path that leads to the value, for the
+/// The input field `segment` of a value of the type `value_type`. `before` is the path that leads to the value, for the
 /// message of the error.
 ///
 /// Fails if the value is a list or not an input object, or if the input object does not have the field.
 fn input_field_in<'a>(
     schema: &'a EngineSchema,
     subject: &Subject,
-    ty: &Type,
+    value_type: &Type,
     segment: &str,
     before: &str,
 ) -> Result<&'a InputValueDefinition, Error> {
-    if ty.is_list() {
+    if value_type.is_list() {
         return Err(subject.invalid(format!(
             "Cannot traverse through list type at path segment '{before}'. \
              Path traversal through lists is not supported by InputValueReader."
         )));
     }
-    let type_name = ty.inner_named_type();
+    let type_name = value_type.inner_named_type();
     let Some(input) = schema.schema().get_input_object(type_name) else {
         return Err(subject.invalid(format!(
             "Cannot traverse to field '{segment}' from non-object type '{type_name}' at path '{before}'"
@@ -186,18 +186,18 @@ fn variable_type(
     let mut nullable = false;
     for segment in parents {
         let selection = selection_of_segment(subject, &*selections, segment, path)?;
-        let ty = type_of_selection(schema, &selection)?;
-        check_is_no_list(subject, &selection, &ty, path)?;
+        let selected_type = type_of_selection(schema, &selection)?;
+        check_is_no_list(subject, &selection, &selected_type, path)?;
         check_type_condition_holds(schema, subject, &*selections, &selection)?;
-        nullable |= !ty.is_non_null();
+        nullable |= !selected_type.is_non_null();
         selections = selections.selection_set_for_selection(&selection.type_condition, segment)?;
     }
     let selection = selection_of_segment(subject, &*selections, last, path)?;
-    let ty = type_of_selection(schema, &selection)?;
-    check_is_scalar_or_enum(schema, subject, &ty, path)?;
+    let selected_type = type_of_selection(schema, &selection)?;
+    check_is_scalar_or_enum(schema, subject, &selected_type, path)?;
     check_type_condition_holds(schema, subject, &*selections, &selection)?;
-    nullable |= !ty.is_non_null();
-    Ok(TypeInfo { nullable_traversal_path: nullable, ..TypeInfo::new(ty) })
+    nullable |= !selected_type.is_non_null();
+    Ok(TypeInfo { nullable_traversal_path: nullable, ..TypeInfo::new(selected_type) })
 }
 
 /// The selection that one segment of `path` stands for. Fails if there is none.
@@ -221,8 +221,13 @@ fn type_of_selection(schema: &EngineSchema, selection: &EngineSelection) -> Resu
 }
 
 /// Fails if the path would go through a list.
-fn check_is_no_list(subject: &Subject, selection: &EngineSelection, ty: &Type, path: &[String]) -> Result<(), Error> {
-    if !ty.is_list() {
+fn check_is_no_list(
+    subject: &Subject,
+    selection: &EngineSelection,
+    selected_type: &Type,
+    path: &[String],
+) -> Result<(), Error> {
+    if !selected_type.is_list() {
         return Ok(());
     }
     let coordinate = format!("{}.{}", selection.type_condition, selection.field_name);
@@ -231,8 +236,13 @@ fn check_is_no_list(subject: &Subject, selection: &EngineSelection, ty: &Type, p
 }
 
 /// Fails if the path would end at something else than a scalar or an enum.
-fn check_is_scalar_or_enum(schema: &EngineSchema, subject: &Subject, ty: &Type, path: &[String]) -> Result<(), Error> {
-    let definition = schema.schema().types.get(ty.inner_named_type());
+fn check_is_scalar_or_enum(
+    schema: &EngineSchema,
+    subject: &Subject,
+    selected_type: &Type,
+    path: &[String],
+) -> Result<(), Error> {
+    let definition = schema.schema().types.get(selected_type.inner_named_type());
     if definition.is_some_and(|definition| definition.is_scalar() || definition.is_enum()) {
         return Ok(());
     }
@@ -324,15 +334,15 @@ fn check_type_fits_usages(
     usages: &[VariableUsageInfo],
 ) -> Result<(), Error> {
     let selections = create_selections(schema, source.selections.clone(), JsonMap::new())?;
-    let mut ty = variable_type(schema, subject, selections, &variable.reader.path)?;
+    let mut resolved = variable_type(schema, subject, selections, &variable.reader.path)?;
     let ParsedSelections { selections, fragments, .. } = &source.selections;
     // A field that `@skip` or `@include` leaves out reads as null.
     let is_conditional = !is_always_selected(&[selections], fragments, &variable.reader.path);
-    ty.nullable_traversal_path |= is_conditional;
+    resolved.nullable_traversal_path |= is_conditional;
     for usage in usages {
         // A field always has a value, so a null of it never becomes the default.
         let location = TypeInfo { has_default: false, ..usage.into() };
-        if are_types_compatible(location.clone(), ty.clone()) {
+        if are_types_compatible(location.clone(), resolved.clone()) {
             continue;
         }
         let context = &usage.context_string;
@@ -342,7 +352,7 @@ fn check_type_fits_usages(
             false => "",
         };
         return Err(subject.invalid(format!(
-            "Types not compatible resolvedType {ty} cannot be applied to location {location} of {context} \
+            "Types not compatible resolvedType {resolved} cannot be applied to location {location} of {context} \
              at location [{path}]{hint}"
         )));
     }
@@ -391,17 +401,17 @@ pub fn validate_declared_types(
             continue;
         }
         for (name, usages) in variable_usages(schema, required)? {
-            let Some(ty) = types.get(name.as_str()) else { continue };
+            let Some(variable_type) = types.get(name.as_str()) else { continue };
             // A provider gives a value for each variable, so a null never becomes the default.
             let is_misfit = |usage: &&VariableUsageInfo| {
                 let location = TypeInfo { has_default: false, ..(*usage).into() };
-                !are_types_compatible(location, TypeInfo::new(ty.clone()))
+                !are_types_compatible(location, TypeInfo::new(variable_type.clone()))
             };
             let misfit = usages.iter().find(is_misfit);
             if let Some(usage) = misfit {
                 let subject = Subject { coordinate, variable: &name };
                 return Err(subject.invalid(format!(
-                    "Type mismatch: the variable is declared as '{ty}' but is used in {} expecting type '{}'",
+                    "Type mismatch: the variable is declared as '{variable_type}' but is used in {} expecting type '{}'",
                     usage.context_string, usage.expected_type
                 )));
             }
@@ -422,7 +432,8 @@ pub fn validate_variables_have_one_type(
         for (name, usages) in variable_usages(schema, required)? {
             let mut types = usages.iter().map(|usage| usage.expected_type.clone());
             let Some(first) = types.next() else { continue };
-            let combined = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty));
+            let combined =
+                types.try_fold(first, |combined, variable_type| combine_input_types(&combined, &variable_type));
             combined.map_err(|cause| Subject { coordinate, variable: &name }.invalid(cause.to_string()))?;
         }
     }

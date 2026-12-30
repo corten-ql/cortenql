@@ -667,7 +667,7 @@ fn the_fields_are_fixed_if_no_variable_or_defer_decides_about_them() {
 #[test]
 fn known_fields_are_collected_once_for_the_first_type() {
     let known = KnownFields::default();
-    let get = |ty| known.get_or_collect(&name(ty), || Ok(Arc::default())).unwrap();
+    let get = |type_name| known.get_or_collect(&name(type_name), || Ok(Arc::default())).unwrap();
     let first = get("User");
     assert!(Arc::ptr_eq(&first, &get("User")));
     assert!(!Arc::ptr_eq(&first, &get("Page")));

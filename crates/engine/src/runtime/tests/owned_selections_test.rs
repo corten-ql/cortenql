@@ -255,7 +255,7 @@ impl Generator<'_> {
             let types = ["I", "J", "U", "A", "B", "C"];
             let on = types[self.random(types.len())];
             if self.schema.rels().is_spreadable(type_name, on).unwrap() {
-                let known = self.fragments.iter().position(|(ty, _)| ty == on);
+                let known = self.fragments.iter().position(|(type_name, _)| type_name == on);
                 let fragment = match (self.random(3), known) {
                     (0, Some(index)) => format!("F{index}"),
                     (1, _) => {

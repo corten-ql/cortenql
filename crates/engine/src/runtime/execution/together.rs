@@ -48,7 +48,7 @@ pub struct Selected {
 }
 struct SelectedField {
     field: Arc<CollectedField>,
-    ty: Type,
+    field_type: Type,
     /// `None` if the field is read from the object.
     resolver: Option<Resolver>,
     content: Content,
@@ -82,13 +82,13 @@ impl Selected {
         if is_usual {
             return None;
         }
-        field.selected_together(|| Self::of(parameters, &parameters.step_info.ty, field, MAX_LEVELS))
+        field.selected_together(|| Self::of(parameters, &parameters.step_info.current_type, field, MAX_LEVELS))
     }
 
-    fn of(parameters: &ExecutionParameters, ty: &Type, field: &CollectedField, levels: usize) -> Option<Self> {
+    fn of(parameters: &ExecutionParameters, field_type: &Type, field: &CollectedField, levels: usize) -> Option<Self> {
         let registry = &parameters.request.dispatcher_registry;
         let schema = parameters.request.active_schema.schema();
-        let ExtendedType::Object(object_type) = schema.types.get(ty.inner_named_type())? else { return None };
+        let ExtendedType::Object(object_type) = schema.types.get(field_type.inner_named_type())? else { return None };
         let node_resolver = registry.node_resolvers.get(object_type.name.as_str());
         let is_usual = levels == 0
             || object_type.name.starts_with("__")
@@ -150,8 +150,8 @@ impl SelectedField {
         let name = field.field_name();
         if name == "__typename" {
             let content = Content::Plain(Shape::TypeName(object_type.name.clone()));
-            let ty = Type::NonNullNamed(apollo_compiler::name!("String"));
-            return Some(Self { field: field.clone(), ty, resolver: None, content });
+            let field_type = Type::NonNullNamed(apollo_compiler::name!("String"));
+            return Some(Self { field: field.clone(), field_type, resolver: None, content });
         }
         let registry = &parameters.request.dispatcher_registry;
         let definition = object_type.fields.get(name)?;
@@ -167,7 +167,7 @@ impl SelectedField {
             Some(shape) => Content::Plain(shape),
             None => Content::Objects(Selected::of(parameters, &definition.ty, field, levels - 1)?),
         };
-        Some(Self { field: field.clone(), ty: definition.ty.clone(), resolver, content })
+        Some(Self { field: field.clone(), field_type: definition.ty.clone(), resolver, content })
     }
 }
 
@@ -200,7 +200,7 @@ impl Resolver {
 
 /// The values of a field, with everything that has to be loaded for the objects in them.
 pub struct FieldValues<'a> {
-    ty: &'a Type,
+    field_type: &'a Type,
     values: Vec<EngineValue>,
     /// `None` if there are no objects.
     objects: Option<Objects<'a>>,
@@ -212,7 +212,7 @@ impl<'a> FieldValues<'a> {
         selected: &'a Selected,
         parameters: &Arc<ExecutionParameters>,
         field: &CollectedField,
-        ty: &'a Type,
+        field_type: &'a Type,
         values: Vec<EngineValue>,
         loaded: &'a LoadedTogether,
     ) -> Option<Self> {
@@ -222,7 +222,7 @@ impl<'a> FieldValues<'a> {
             true => None,
             false => Some(Objects::new(selected, parameters, field, objects, loaded)?),
         };
-        Some(Self { ty, values, objects })
+        Some(Self { field_type, values, objects })
     }
 
     /// Loads everything, and gives the JSON of each value.
@@ -233,7 +233,7 @@ impl<'a> FieldValues<'a> {
                 None => Vec::new(),
             };
             let mut answers = answers.into_iter();
-            self.values.iter().map(|value| with_objects(self.ty, value, &mut answers)).collect()
+            self.values.iter().map(|value| with_objects(self.field_type, value, &mut answers)).collect()
         }
         .boxed()
     }
@@ -263,7 +263,7 @@ impl<'a> Objects<'a> {
         loaded: &'a LoadedTogether,
     ) -> Option<Self> {
         let mut place = parameters.clone();
-        while place.step_info.ty.is_list() {
+        while place.step_info.current_type.is_list() {
             place = place.for_list_item(0).ok()?;
         }
         let mut nodes = None;
@@ -334,8 +334,10 @@ impl Selected {
             let (name, key) = (selected.field.field_name(), &selected.field.field().result_key);
             let values = data.iter().map(|data| read_field(data.as_sync()?, name, key).ok()?).collect::<Option<_>>()?;
             let parameters = parameters.for_field(&selected.field).ok()?;
-            nested
-                .push((index, FieldValues::new(content, &parameters, &selected.field, &selected.ty, values, loaded)?));
+            nested.push((
+                index,
+                FieldValues::new(content, &parameters, &selected.field, &selected.field_type, values, loaded)?,
+            ));
         }
         Some(nested)
     }
@@ -405,16 +407,20 @@ impl<'a> Call<'a> {
         context.current_resolver = self.parameters.field_resolver_caller();
         let selections = engine_selection_set(&self.parameters, &context, false).ok()?;
         let values = self.resolver.dispatcher.resolve_all(&self.arguments, required, selections, context).await;
-        let SelectedField { field, ty, content, .. } = self.selected;
+        let SelectedField { field, field_type, content, .. } = self.selected;
         let answers = match content {
             Content::Plain(shape) => {
                 let schema = self.parameters.request.scoped_schema.schema();
                 let values = self.announced.finish(values);
-                values.iter().map(|value| shape.write(schema, ty, value.as_ref().ok()?)).collect::<Option<_>>()?
+                values
+                    .iter()
+                    .map(|value| shape.write(schema, field_type, value.as_ref().ok()?))
+                    .collect::<Option<_>>()?
             }
             Content::Objects(content) => {
                 let good: Option<Vec<_>> = values.iter().map(|value| value.clone().ok()).collect();
-                let below = good.and_then(|good| FieldValues::new(content, &self.parameters, field, ty, good, loaded));
+                let below =
+                    good.and_then(|good| FieldValues::new(content, &self.parameters, field, field_type, good, loaded));
                 // What is below is announced by now, so nobody who gets the values can load it again.
                 self.announced.finish(values);
                 below?.answer().await?
@@ -458,9 +464,9 @@ fn add_objects(value: &EngineValue, objects: &mut Vec<Data>) -> Option<()> {
 }
 
 /// The JSON of a value, with the next of `json` in the place of each object.
-fn with_objects(ty: &Type, value: &EngineValue, json: &mut std::vec::IntoIter<JsonValue>) -> Option<JsonValue> {
-    match (value, ty) {
-        (EngineValue::Null, ty) => (!ty.is_non_null()).then_some(JsonValue::Null),
+fn with_objects(field_type: &Type, value: &EngineValue, json: &mut std::vec::IntoIter<JsonValue>) -> Option<JsonValue> {
+    match (value, field_type) {
+        (EngineValue::Null, field_type) => (!field_type.is_non_null()).then_some(JsonValue::Null),
         (EngineValue::List(items), Type::List(item) | Type::NonNullList(item)) => {
             items.iter().map(|value| with_objects(item, value, json)).collect()
         }

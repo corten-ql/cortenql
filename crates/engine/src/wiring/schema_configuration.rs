@@ -136,7 +136,9 @@ impl SchemaConfiguration {
 /// The scopes named by `@scope(to: ...)` on the types of a schema, without `*`.
 pub fn scopes_of(schema: &EngineSchema) -> BTreeSet<String> {
     let mut scopes = BTreeSet::new();
-    for directive in schema.schema().types.values().flat_map(|ty| ty.directives().get_all("scope")) {
+    for directive in
+        schema.schema().types.values().flat_map(|type_definition| type_definition.directives().get_all("scope"))
+    {
         let Some(to) = directive.specified_argument_by_name("to") else { continue };
         let ids = to.as_list().unwrap_or(std::slice::from_ref(to)).iter().filter_map(|id| id.as_str());
         scopes.extend(ids.filter(|id| *id != "*").map(str::to_owned));

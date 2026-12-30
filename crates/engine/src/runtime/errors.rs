@@ -199,10 +199,10 @@ impl fmt::Display for NonNullableFieldWasNullError {
             "The field at path '{path}' was declared as a non null type, but the code involved in retrieving data has \
              wrongly returned a null value.  The graphql specification requires that the parent field be set to null, \
              or if that is non nullable that it bubble up null to its parent and so on. The non-nullable type is '{}'",
-            self.step_info.ty.clone().nullable()
+            self.step_info.current_type.clone().nullable()
         )?;
         match parent {
-            Some(parent) => write!(f, " within parent type '{}'", parent.ty.clone().nullable()),
+            Some(parent) => write!(f, " within parent type '{}'", parent.current_type.clone().nullable()),
             None => Ok(()),
         }
     }

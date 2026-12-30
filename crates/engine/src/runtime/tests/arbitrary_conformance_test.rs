@@ -41,15 +41,17 @@ fn hash(parts: impl Hash) -> u64 {
 fn chance(hash_of_field: u64, salt: &str, limit: u64) -> bool {
     hash((hash_of_field, salt)).is_multiple_of(limit)
 }
-fn make(schema: &EngineSchema, ty: &Type, hash_of_field: u64) -> Made {
+fn make(schema: &EngineSchema, field_type: &Type, hash_of_field: u64) -> Made {
     if chance(hash_of_field, "null", 15) {
         return Made::Null;
     }
-    if ty.is_list() {
+    if field_type.is_list() {
         let items = 0..hash((hash_of_field, "length")) % 4;
-        return Made::List(items.map(|index| make(schema, ty.item_type(), hash((hash_of_field, index)))).collect());
+        return Made::List(
+            items.map(|index| make(schema, field_type.item_type(), hash((hash_of_field, index)))).collect(),
+        );
     }
-    let name = ty.inner_named_type().as_str();
+    let name = field_type.inner_named_type().as_str();
     if name == "String" {
         return Made::Text(format!("{hash_of_field:x}"));
     }
@@ -74,14 +76,14 @@ fn setup(schema: &EngineSchema, seed: u64) -> Setup {
     let mut setup = Setup::new(SDL);
     for type_name in ["Query", "A", "B", "C"] {
         for (name, field) in &schema.schema().get_object(type_name).unwrap().fields {
-            let (schema, ty, name) = (schema.clone(), field.ty.clone(), name.clone());
+            let (schema, field_type, name) = (schema.clone(), field.ty.clone(), name.clone());
             setup = setup.fetch(&format!("{type_name}.{name}"), move |environment| {
                 let n = environment.arguments.get("n");
                 let hash = hash_of_field(seed, &environment.parameters.step_info.path, type_name, &name, n);
                 if chance(hash, "failure", 15) {
                     return Err(error("failed"));
                 }
-                let made = to_engine_value(&schema, make(&schema, &ty, hash));
+                let made = to_engine_value(&schema, make(&schema, &field_type, hash));
                 if chance(hash, "sync", 2) {
                     return Ok(crate::runtime::value::Value::Ready(made));
                 }
@@ -204,7 +206,7 @@ impl<'a> Reference<'a> {
     }
     fn complete(
         &mut self,
-        ty: &Type,
+        field_type: &Type,
         made: Made,
         below: &[&'a [Selection]],
         path: &ResultPath,
@@ -216,17 +218,17 @@ impl<'a> Reference<'a> {
             Made::List(items) => {
                 let items = items.into_iter().enumerate();
                 let items: Vec<_> = items
-                    .map(|(index, item)| self.complete(ty.item_type(), item, below, &path.segment(index)))
+                    .map(|(index, item)| self.complete(field_type.item_type(), item, below, &path.segment(index)))
                     .collect();
                 items.into_iter().collect::<Result<Vec<_>, _>>().map(JsonValue::Array)
             }
         };
         match value {
-            Ok(JsonValue::Null) if ty.is_non_null() => {
+            Ok(JsonValue::Null) if field_type.is_non_null() => {
                 self.errors.insert(path.to_string());
                 Err(Bubbles)
             }
-            Err(Bubbles) if !ty.is_non_null() => {
+            Err(Bubbles) if !field_type.is_non_null() => {
                 self.nulled.insert(path.to_string());
                 Ok(JsonValue::Null)
             }

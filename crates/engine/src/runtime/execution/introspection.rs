@@ -48,7 +48,7 @@ pub fn fetch(environment: &DataFetchingEnvironment) -> Outcome<EngineValue> {
         "__schema" => item(Item::Schema),
         "__type" => {
             let type_name = environment.arguments.get("name").and_then(JsonValue::as_str).unwrap_or_default();
-            schema.types.get(type_name).map_or(EngineValue::Null, |ty| named(ty.name()))
+            schema.types.get(type_name).map_or(EngineValue::Null, |type_definition| named(type_definition.name()))
         }
         _ => {
             let source = match &environment.parameters.source {
@@ -68,7 +68,7 @@ impl Item {
     fn read(&self, field_name: &str, schema: &Schema, include_deprecated: bool) -> EngineValue {
         match self {
             Self::Schema => read_schema(field_name, schema),
-            Self::Type(ty) => read_type(ty, field_name, schema, include_deprecated),
+            Self::Type(graphql_type) => read_type(graphql_type, field_name, schema, include_deprecated),
             Self::Field(field) => match field_name {
                 "name" => text(&field.name),
                 "description" => description(&field.description),
@@ -125,8 +125,8 @@ fn read_schema(field_name: &str, schema: &Schema) -> EngineValue {
 
 /// A field of `__Type`. A field that the kind of type does not have is null, and so is every field of a type that
 /// the schema does not know.
-fn read_type(ty: &Type, field_name: &str, schema: &Schema, include_deprecated: bool) -> EngineValue {
-    match ty {
+fn read_type(graphql_type: &Type, field_name: &str, schema: &Schema, include_deprecated: bool) -> EngineValue {
+    match graphql_type {
         Type::Named(name) => match schema.types.get(name) {
             Some(definition) => read_named_type(definition, field_name, schema, include_deprecated),
             None => EngineValue::Null,
@@ -214,9 +214,9 @@ fn interfaces_of(definition: &ExtendedType) -> EngineValue {
 /// The objects that a value of an interface or a union can be.
 fn possible_types_of(definition: &ExtendedType, schema: &Schema) -> EngineValue {
     match definition {
-        ExtendedType::Interface(interface) => {
-            sorted_types(schema, |ty| ty.is_object() && schema.is_subtype(&interface.name, ty.name()))
-        }
+        ExtendedType::Interface(interface) => sorted_types(schema, |type_definition| {
+            type_definition.is_object() && schema.is_subtype(&interface.name, type_definition.name())
+        }),
         ExtendedType::Union(union) => list(union.members.iter().map(|member| named(member))),
         _ => EngineValue::Null,
     }
@@ -243,7 +243,8 @@ fn is_listed(directives: &DirectiveList, include_deprecated: bool) -> bool {
 
 /// The types of the schema that pass the filter, sorted by name.
 fn sorted_types(schema: &Schema, filter: impl Fn(&ExtendedType) -> bool) -> EngineValue {
-    let mut names: Vec<&Name> = schema.types.values().filter(|ty| filter(ty)).map(ExtendedType::name).collect();
+    let mut names: Vec<&Name> =
+        schema.types.values().filter(|type_definition| filter(type_definition)).map(ExtendedType::name).collect();
     names.sort();
     list(names.into_iter().map(named))
 }
@@ -256,22 +257,26 @@ fn input_values(values: &[Node<InputValueDefinition>], include_deprecated: bool)
 
 /// The default value without the input fields that `schema`, which is that of the client, does not have. A resolver still
 /// gets them. `None` if an enum value in it is hidden, because no other value would be true.
-fn visible_default(schema: &Schema, ty: &Type, default: &Node<Literal>) -> Option<Node<Literal>> {
+fn visible_default(schema: &Schema, input_type: &Type, default: &Node<Literal>) -> Option<Node<Literal>> {
     let visible = match &**default {
         Literal::List(items) => {
-            let items = items.iter().map(|item| visible_default(schema, ty.item_type(), item));
+            let items = items.iter().map(|item| visible_default(schema, input_type.item_type(), item));
             Literal::List(items.collect::<Option<_>>()?)
         }
         Literal::Object(given) => {
             // Any other type is a scalar such as `JSON`, which has no fields to hide.
-            let Some(input) = schema.get_input_object(ty.inner_named_type()) else { return Some(default.clone()) };
+            let Some(input) = schema.get_input_object(input_type.inner_named_type()) else {
+                return Some(default.clone());
+            };
             let given = given.iter().filter_map(|(name, value)| Some((name, value, input.fields.get(name)?)));
             let fields =
                 given.map(|(name, value, field)| Some((name.clone(), visible_default(schema, &field.ty, value)?)));
             Literal::Object(fields.collect::<Option<_>>()?)
         }
         Literal::Enum(value) => {
-            let is_hidden = schema.get_enum(ty.inner_named_type()).is_some_and(|ty| !ty.values.contains_key(value));
+            let is_hidden = schema
+                .get_enum(input_type.inner_named_type())
+                .is_some_and(|enum_type| !enum_type.values.contains_key(value));
             return (!is_hidden).then(|| default.clone());
         }
         _ => return Some(default.clone()),

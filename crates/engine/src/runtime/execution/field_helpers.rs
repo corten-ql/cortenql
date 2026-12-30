@@ -162,7 +162,7 @@ pub fn engine_selection_set(
     context: &StandardExecutionContext,
     is_reference_to_root_field: bool,
 ) -> Outcome<Option<Arc<dyn EngineSelectionSet>>> {
-    let type_name = parameters.step_info.ty.inner_named_type();
+    let type_name = parameters.step_info.current_type.inner_named_type();
     if !parameters.request.active_schema.schema().types.get(type_name).is_some_and(is_composite) {
         return Ok(None);
     }
@@ -195,7 +195,7 @@ pub fn engine_selection_set(
 fn is_resolved_selectively(parameters: &ExecutionParameters) -> Outcome<bool> {
     let object_type = &parameters.current_object_engine_result.object_type().name;
     let field = parameters.field()?.field_name();
-    is_selective(&parameters.request, object_type, field, parameters.step_info.ty.inner_named_type())
+    is_selective(&parameters.request, object_type, field, parameters.step_info.current_type.inner_named_type())
 }
 /// The same for a field of an object type, whose value has the type `value_type`.
 pub(crate) fn is_selective(

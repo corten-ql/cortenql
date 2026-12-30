@@ -108,8 +108,8 @@ impl Context {
         Ok(all)
     }
     /// The innermost type, if it can have selections.
-    pub(crate) fn composite_output<'a>(&self, ty: &'a Type) -> Option<&'a Name> {
-        let name = ty.inner_named_type();
+    pub(crate) fn composite_output<'a>(&self, field_type: &'a Type) -> Option<&'a Name> {
+        let name = field_type.inner_named_type();
         self.schema.schema().types.get(name).is_some_and(is_composite).then_some(name)
     }
 }

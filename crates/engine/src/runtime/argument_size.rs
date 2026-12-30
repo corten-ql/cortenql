@@ -43,23 +43,23 @@ impl<'a> ArgumentSize<'a> {
     /// them, because coercing them adds the default values. What does not fit its type is refused there.
     pub fn sent_variables(&mut self, definitions: &'a [Node<VariableDefinition>], sent: &JsonMap) -> usize {
         sum(definitions.iter().map(|definition| {
-            let ty = definition.ty.inner_named_type();
+            let type_name = definition.ty.inner_named_type();
             match (sent.get(definition.name.as_str()), &definition.default_value) {
-                (Some(value), _) => self.sent(value, ty),
-                (None, Some(default)) => self.default(default, ty),
+                (Some(value), _) => self.sent(value, type_name),
+                (None, Some(default)) => self.default(default, type_name),
                 (None, None) => 0,
             }
         }))
     }
-    fn sent(&mut self, value: &JsonValue, ty: &'a Name) -> usize {
-        let content = match (value, self.schema.schema().types.get(ty)) {
-            (JsonValue::Array(items), _) => sum(items.iter().map(|item| self.sent(item, ty))),
+    fn sent(&mut self, value: &JsonValue, type_name: &'a Name) -> usize {
+        let content = match (value, self.schema.schema().types.get(type_name)) {
+            (JsonValue::Array(items), _) => sum(items.iter().map(|item| self.sent(item, type_name))),
             (JsonValue::Object(fields), Some(ExtendedType::InputObject(input))) => {
                 sum(input.fields.values().map(|field| {
-                    let ty = field.ty.inner_named_type();
+                    let type_name = field.ty.inner_named_type();
                     let value = match (fields.get(field.name.as_str()), &field.default_value) {
-                        (Some(value), _) => self.sent(value, ty),
-                        (None, Some(default)) => self.default(default, ty),
+                        (Some(value), _) => self.sent(value, type_name),
+                        (None, Some(default)) => self.default(default, type_name),
                         (None, None) => return 0,
                     };
                     sum([ENTRY, field.name.len(), value])
@@ -130,45 +130,45 @@ impl<'a> ArgumentSize<'a> {
         written: impl Fn(&Name) -> Option<&'v Value>,
     ) -> usize {
         sum(definitions.into_iter().map(|definition| {
-            let ty = definition.ty.inner_named_type();
+            let type_name = definition.ty.inner_named_type();
             // A variable that the client did not send leaves the default.
             let is_set =
                 |value: &&Value| !matches!(value, Value::Variable(name) if !self.variables.contains_key(name.as_str()));
             let value = match (written(&definition.name).filter(is_set), &definition.default_value) {
-                (Some(value), _) => self.value(value, ty),
-                (None, Some(default)) => self.default(default, ty),
+                (Some(value), _) => self.value(value, type_name),
+                (None, Some(default)) => self.default(default, type_name),
                 (None, None) => return 0,
             };
             sum([ENTRY, definition.name.len(), value])
         }))
     }
-    fn default(&mut self, default: &'a Node<Value>, ty: &'a Name) -> usize {
+    fn default(&mut self, default: &'a Node<Value>, type_name: &'a Name) -> usize {
         let address: *const Value = &**default;
         if let Some(size) = self.defaults.get(&address) {
             return *size;
         }
         // The schema has no default that leads back to itself.
-        let size = self.value(default, ty);
+        let size = self.value(default, type_name);
         self.defaults.insert(address, size);
         size
     }
 
-    /// `ty` is the type of the value, or of the items if it is a list.
-    fn value(&mut self, value: &Value, ty: &'a Name) -> usize {
+    /// `type_name` is the type of the value, or of the items if it is a list.
+    fn value(&mut self, value: &Value, type_name: &'a Name) -> usize {
         let content = match value {
             Value::Variable(name) => return self.variables.get(name.as_str()).copied().unwrap_or_default(),
             Value::String(text) => text.len(),
             Value::Int(number) => number.as_str().len(),
             Value::Float(number) => number.as_str().len(),
             Value::Enum(name) => name.len(),
-            Value::List(items) => sum(items.iter().map(|item| self.value(item, ty))),
-            Value::Object(fields) => match self.schema.schema().types.get(ty) {
+            Value::List(items) => sum(items.iter().map(|item| self.value(item, type_name))),
+            Value::Object(fields) => match self.schema.schema().types.get(type_name) {
                 Some(ExtendedType::InputObject(input)) => self
                     .fields(input.fields.values().map(|field| &field.node), |name| {
                         fields.iter().find(|(field, _)| field == name).map(|(_, value)| &**value)
                     }),
                 // Scalars such as `JSON` take any object.
-                _ => sum(fields.iter().map(|(name, value)| sum([ENTRY, name.len(), self.value(value, ty)]))),
+                _ => sum(fields.iter().map(|(name, value)| sum([ENTRY, name.len(), self.value(value, type_name)]))),
             },
             Value::Null | Value::Boolean(_) => 0,
         };
