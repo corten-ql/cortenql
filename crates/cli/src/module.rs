@@ -285,9 +285,9 @@ fn dependencies(manifest: &DocumentMut) -> Vec<Dependency<'_>> {
 /// Where the list of `compose([..])` starts in the source of the app, after its bracket. Nothing if the call is not
 /// there, or if there are several calls, because only the author knows which one is the service.
 fn start_of_compose_list(source: &str) -> Option<usize> {
-    let mut calls = ComposeCalls(Vec::new());
+    let mut calls = ComposeCalls { brackets: Vec::new() };
     calls.visit_file(&syn::parse_file(source).ok()?);
-    let [Some(bracket)] = &calls.0[..] else { return None };
+    let [Some(bracket)] = &calls.brackets[..] else { return None };
     // The positions are wrong if the file starts with something that is not Rust, which syn leaves out.
     if source.get(bracket.clone()) != Some("[") {
         return None;
@@ -343,15 +343,18 @@ fn declares(source: &str, crate_name: &str) -> bool {
     })
 }
 
-/// The calls of `compose` outside of tests. For one with a list, where the bracket of the list is in the source.
-struct ComposeCalls(Vec<Option<Range<usize>>>);
+/// The calls of `compose` outside of tests.
+struct ComposeCalls {
+    /// For each call, where the bracket of its list is in the source, or `None` if it has no list.
+    brackets: Vec<Option<Range<usize>>>,
+}
 
 impl<'ast> Visit<'ast> for ComposeCalls {
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
         let is_compose =
             |function: &ExprPath| function.path.segments.last().is_some_and(|name| name.ident == "compose");
         if matches!(&*call.func, Expr::Path(function) if is_compose(function)) {
-            self.0.push(match call.args.first() {
+            self.brackets.push(match call.args.first() {
                 Some(Expr::Array(modules)) => Some(modules.bracket_token.span.open().byte_range()),
                 _ => None,
             });

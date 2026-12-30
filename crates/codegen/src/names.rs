@@ -78,14 +78,16 @@ const RESERVED: [&str; 69] = [
 
 /// Gives each name once, adding an underscore if it is taken or reserved.
 #[derive(Default)]
-pub struct Scope(HashSet<String>);
+pub struct Scope {
+    taken: HashSet<String>,
+}
 impl Scope {
     /// Reserves `name`, or the first free variant of it, and gives what was reserved.
     pub fn add(&mut self, mut name: String) -> String {
-        while RESERVED.contains(&&*name) || self.0.contains(&name) {
+        while RESERVED.contains(&&*name) || self.taken.contains(&name) {
             name.push('_');
         }
-        self.0.insert(name.clone());
+        self.taken.insert(name.clone());
         name
     }
 

@@ -580,11 +580,6 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Whether the fields of this type are subscriptions.
-    fn is_subscription_type(&self, object: &ObjectType) -> bool {
-        is_root(&self.schema.schema_definition.subscription, object)
-    }
-
     /// The traits of a type that implements `Node`, and of its resolver if it has one.
     fn write_node_traits(&mut self, object: &ObjectType, name: &str) {
         self.write_impl("reflect::NodeOutput", name, "");
@@ -658,7 +653,7 @@ impl<'a> Generator<'a> {
              const IS_SELECTIVE: bool = {is_selective};"
         );
         self.write_impl("resolver::ResolverField", marker, &body);
-        if self.is_subscription_type(object) {
+        if is_root(&self.schema.schema_definition.subscription, object) {
             self.write_impl("resolver::SubscriptionField", marker, "");
             return;
         }
