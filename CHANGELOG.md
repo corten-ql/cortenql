@@ -7,7 +7,7 @@
 - A server that `cortenql new` creates runs at most 32 operations at the same time, and the others wait for their turn. `OPERATIONS_AT_ONCE` in `src/server.rs` changes the number. In a measurement with 500 connections and fast database queries, it answered about 10% more requests per second with the limit.
 
 ### Changed
-- The names of errors are those of Rust and no longer those of Java. **Breaking**, and the compiler finds each place: replace the names of the table. Messages and what clients read stay as they are.
+- The names of errors are those of Rust and no longer those of Java. **Breaking**, and the compiler finds each place: replace the names of the table. The names in what clients read stay as they are.
 
   | Before | Now |
   | --- | --- |
@@ -24,6 +24,11 @@
   | the module `cortenql_engine::api::exceptions` | `errors` |
   | the modules `cortenql_errors::throwable`, `exceptions`, `unset_field_exception` | `error`, `types`, `unset_field` |
 
+- `Date`, `DateTime` and `Time` are read as the standard RFC 3339 says. **Breaking** for clients that send other forms: times need seconds (`10:30:00Z`, not `10:30Z`), an offset needs minutes (`+01:00`, not `+01`), and years have four digits. A day that the month does not have, such as 31 February, is an error. Before, a `Date` became the last day of the month. A space in place of the `T` and the leap second `60` are accepted. The error messages are other ones.
+- A list, an object or a large decimal that is given to a `String` or an `ID` becomes JSON, such as `["a",1]` and `10000000.0`. Before, it was what Java prints: `[a, 1]` and `1.0E7`. Messages about a wrong value show it as in the query and say what it is: `Expected an integer, but it was a string`.
+- `operation_id` and `execution_id` of `ExecutionInput` and of its builder are gone. **Breaking** if a program calls them, and the compiler finds each place.
+- `component_name` and `is_suboperation` of the `Metadata` that an `ErrorReporter` gets are gone. **Breaking** if a reporter reads them, and the compiler finds each place.
+- `fetch_or_null` and `get_or_null` of the engine's objects are gone. **Breaking** only for a program that calls them or implements `EngineObjectData` itself, and the compiler finds each place.
 - More names follow the habits of Rust. **Breaking**, and the compiler finds each place: `cortenql.reactive_execute(..)` is `execute_stream(..)`, `get_applied_scopes` is `applied_scopes`, and `with_meter_registry` of the builder is `with_metrics_recorder`. The types `GlobalID`, `GlobalIDCodec` and `GlobalIDCodecDefault` are `GlobalId`, `GlobalIdCodec` and `DefaultGlobalIdCodec`. Messages that name a `GlobalID` stay as they are.
 - The strict getters of generated types begin with `try_` and no longer end in `_or_throw`, because nothing is thrown in Rust: `film.title_or_throw()` is `film.try_title()`, and `get_or_throw`, `get_alias_or_throw` and `read_or_throw` are `try_get`, `try_get_alias` and `try_read`. They return what they did. **Breaking**, and the compiler finds each place.
 - A function with `#[resolver]` is the only way to write a resolver. The traits `FieldResolver`, `BatchFieldResolver`, `NodeResolver`, `BatchNodeResolver` and `SubscriptionResolver` are gone, and so are the methods `with_field`, `with_batch_field`, `with_node`, `with_batch_node` and `with_subscription` of `Resolvers`. **Breaking** if a module implements one of the traits itself: write a function with `#[resolver]` for each field or type. Functions with `#[resolver]` stay as they are.
