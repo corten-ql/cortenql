@@ -4,8 +4,15 @@ type Book {
   purchasePrice: Int
 }
 
+"Only for its customer."
+type Receipt {
+  customer: String!
+  total: Int!
+}
+
 extend type Query {
   bookOfTheWeek: Book! @resolver
+  receipt: Receipt @resolver
 }
 
 extend type Mutation {
