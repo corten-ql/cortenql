@@ -102,7 +102,7 @@ impl fmt::Debug for EngineValue {
             Self::List(values) => f.debug_list().entries(values.iter()).finish(),
             Self::Object(data) => write!(f, "Object({})", data.object_type().name),
             Self::NodeReference(node) => write!(f, "NodeReference({})", node.object_type().name),
-            Self::RootFieldReference(root) => write!(f, "RootFieldReference({})", root.root_field_path().join(".")),
+            Self::RootFieldReference(root) => write!(f, "RootFieldReference({})", root.root_field_path.join(".")),
             Self::Opaque(_) => f.write_str("Opaque"),
         }
     }

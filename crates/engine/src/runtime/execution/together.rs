@@ -122,9 +122,10 @@ impl Selected {
             let values = match (answers.remove(&index), &selected.content) {
                 (Some(values), _) => values,
                 (None, Content::Plain(shape)) => {
-                    let (name, key) = (selected.field.field_name(), selected.field.response_key());
+                    let (name, key) = (selected.field.field_name(), &selected.field.field().result_key);
                     // Only the reference knows the `id` of a node for sure.
-                    let id = |object: &Data| Some(as_node_reference(object).filter(|_| name == "id")?.id().into());
+                    let id =
+                        |object: &Data| Some(as_node_reference(object).filter(|_| name == "id")?.id.as_str().into());
                     let read = |(object, data): (&Data, &Data)| {
                         id(object).or_else(|| shape.read(schema, data.as_sync()?, [name, key]))
                     };
@@ -133,7 +134,7 @@ impl Selected {
                 (None, Content::Objects(_)) => return None,
             };
             for (object, value) in all.iter_mut().zip(values) {
-                object.insert(selected.field.response_key().to_string(), value);
+                object.insert(selected.field.field().result_key.to_string(), value);
             }
         }
         Some(all.into_iter().map(JsonValue::Object).collect())
@@ -160,7 +161,7 @@ impl SelectedField {
         }
         let resolver = match registry.field_resolvers.get(&object_type.name, name) {
             Some(dispatcher) => Some(Resolver::of(parameters, object_type, dispatcher, field)?),
-            None if definition.arguments.is_empty() && field.child_plans().is_empty() => None,
+            None if definition.arguments.is_empty() && field.field().child_plans.is_empty() => None,
             None => return None,
         };
         let content = match Shape::of_value(parameters, &definition.ty, field, levels - 1).ok()? {
@@ -182,7 +183,7 @@ impl Resolver {
             || dispatcher.resolver.is_selective()
             || dispatcher.query_selection_set.is_some();
         let required = dispatcher.object_selection_set.as_ref().map(|set| set.id());
-        let others = field.child_plans().iter().any(|child| Some(child.required_selection_set_id) != required);
+        let others = field.field().child_plans.iter().any(|child| Some(child.required_selection_set_id) != required);
         if is_usual || others {
             return None;
         }
@@ -332,7 +333,7 @@ impl Selected {
         let mut nested = Vec::new();
         for (index, selected) in self.fields.iter().enumerate() {
             let (None, Content::Objects(content)) = (&selected.resolver, &selected.content) else { continue };
-            let (name, key) = (selected.field.field_name(), selected.field.response_key());
+            let (name, key) = (selected.field.field_name(), &selected.field.field().result_key);
             let values = data.iter().map(|data| read_field(data.as_sync()?, name, key).ok()?).collect::<Option<_>>()?;
             let parameters = parameters.for_field(&self.object_type, &selected.field).ok()?;
             nested

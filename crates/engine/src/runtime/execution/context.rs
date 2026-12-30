@@ -302,8 +302,8 @@ pub struct StandardExecutionContext {
     pub field_path: Option<ResultPath>,
     /// Set for the context of a batch: the contexts of its inputs.
     batch: Option<Arc<BatchContexts>>,
-    /// The call of the resolver that has this context, once it is made.
-    call: OnceLock<CallId>,
+    /// The call of the resolver that has this context, once it is made. What the resolver executes is for that call.
+    pub(crate) call: OnceLock<CallId>,
     /// The scope that was set, or else the one of the parameters, computed when first asked for.
     field_scope: OnceLock<FieldExecutionScope>,
 }
@@ -383,11 +383,6 @@ impl StandardExecutionContext {
             self.execution = self.execution.map(|execution| execution.in_scope(scope));
         }
         self
-    }
-
-    /// Tells which call this context was given to. What its resolver executes is for that call.
-    pub(crate) fn set_call(&self, call: CallId) {
-        let _ = self.call.set(call);
     }
 
     /// The name of the operation of the client, if it has one. `None` before execution starts.

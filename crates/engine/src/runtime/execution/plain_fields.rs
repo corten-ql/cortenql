@@ -74,7 +74,7 @@ impl Shape {
         }
         let registry = &parameters.request.dispatcher_registry;
         let Some(definition) = object_type.fields.get(name) else { return Ok(None) };
-        let does_something = !field.child_plans().is_empty()
+        let does_something = !field.field().child_plans.is_empty()
             || registry.field_resolvers.get(&object_type.name, name).is_some()
             || registry.field_checkers.get(&object_type.name, name).is_some()
             // Their values can be wrong, which fails the field.
@@ -256,7 +256,9 @@ impl<'a> PlainObject<'a> {
         let (Some(shape), Some(data)) = (self.shape(field), self.data.as_sync()) else { return false };
         match shape {
             Shape::TypeName(_) | Shape::Leaf(_) => true,
-            Shape::Object(_, fields) => is_field_in_memory(data, [field.field_name(), field.response_key()], fields),
+            Shape::Object(_, fields) => {
+                is_field_in_memory(data, [field.field_name(), &field.field().result_key], fields)
+            }
         }
     }
 
@@ -270,7 +272,7 @@ impl<'a> PlainObject<'a> {
         self.shape(field)?.read(
             self.parameters.request.scoped_schema.schema(),
             self.data.as_sync()?,
-            [field.field_name(), field.response_key()],
+            [field.field_name(), &field.field().result_key],
         )
     }
 }
@@ -312,7 +314,7 @@ pub(crate) fn required_fields(
     let is_scalar = |field: &Arc<CollectedField>| {
         let shape = field.plain_shape(|| Shape::of(parameters, object_type, field, MAX_LEVELS).ok().flatten());
         matches!(shape, Some(Shape::Leaf(Type::Named(_) | Type::NonNullNamed(_))))
-            && field.field_name() == field.response_key()
+            && field.field_name() == &field.field().result_key
     };
     Ok(collected.fields.values().all(is_scalar).then_some(collected))
 }
@@ -330,7 +332,7 @@ pub(crate) fn required_of(
     for field in required.fields.values() {
         let name = field.field_name();
         let value = match (node, data) {
-            (Some(node), _) if name == "id" => EngineValue::Scalar(node.id().into()),
+            (Some(node), _) if name == "id" => EngineValue::Scalar(node.id.as_str().into()),
             (_, Some(data)) => match read_field(data, name, name) {
                 Ok(Some(value @ EngineValue::Scalar(_))) if !value.is_null() => value,
                 _ => return Ok(None),

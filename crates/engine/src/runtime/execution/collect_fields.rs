@@ -63,8 +63,8 @@ pub type CollectedFields = IndexMap<Name, Arc<CollectedField>>;
 /// change of the counter would make the other threads load the data again.
 #[repr(align(64))]
 pub struct CollectedField {
-    /// Not merged, and never empty.
-    occurrences: Vec<FieldDetails>,
+    /// Every selection of this response key, in the order of the query. Not merged, and never empty.
+    pub occurrences: Vec<FieldDetails>,
     /// Needed to merge the selections of the occurrences.
     schema: EngineSchema,
     /// The merged selections of all occurrences, computed when first asked for.
@@ -93,17 +93,9 @@ impl CollectedField {
         let together = OnceLock::new();
         Self { occurrences, schema, selection_set, plain_shape, value_shape, together, resolver_caller, subfields }
     }
-    /// Every selection of this response key, in the order of the query. Never empty.
-    pub fn occurrences(&self) -> &[FieldDetails] {
-        &self.occurrences
-    }
     /// The first occurrence. They all have the same name and arguments.
     pub fn field(&self) -> &Arc<Field> {
         &self.occurrences[0].field
-    }
-    /// The alias if there is one, otherwise the name. The key of the field in the response.
-    pub fn response_key(&self) -> &Name {
-        &self.field().result_key
     }
     /// The name of the field in the schema.
     pub fn field_name(&self) -> &Name {
@@ -112,10 +104,6 @@ impl CollectedField {
     /// The alias that the first occurrence has in the query, if any.
     pub fn alias(&self) -> Option<&Name> {
         self.field().field.alias.as_ref()
-    }
-    /// The plans for what the resolver and the checkers of the field require, taken from the first occurrence.
-    pub fn child_plans(&self) -> &[FieldChildPlan] {
-        &self.field().child_plans
     }
     /// The selections of all occurrences together, or `None` if the field has none.
     ///
@@ -199,7 +187,7 @@ impl Collected {
     /// a `@defer` starts here, or a field is in one. Then completion has to sort the fields into groups.
     pub fn requires_execution_plan(&self, parent_usages: &DeferUsageSet) -> bool {
         let has_deferred_fields = || {
-            let mut occurrences = self.fields.values().flat_map(|field| field.occurrences());
+            let mut occurrences = self.fields.values().flat_map(|field| &field.occurrences);
             occurrences.any(|occurrence| occurrence.defer_usage.is_some())
         };
         !parent_usages.is_empty()
@@ -343,7 +331,7 @@ fn describe(selection: &Selection) -> String {
 /// The definition of a fragment. Fails if the plan has none of that name.
 fn fragment<'a>(fragments: &'a Fragments, name: &str) -> Result<&'a Arc<FragmentDefinition>, Error> {
     let error = || InvalidArgumentError(format!("Fragment `{name}` is not defined")).into();
-    fragments.get(name).ok_or_else(error)
+    fragments.map.get(name).ok_or_else(error)
 }
 
 /// The field without constraints, and only with the child plans that apply to this object type.
@@ -533,13 +521,13 @@ pub fn collect_subfields(
     let mut occurrences: IndexMap<Name, Vec<FieldDetails>> = IndexMap::default();
     let mut new_usages = Vec::new();
     let mut enabled_defer = None;
-    for FieldDetails { field, defer_usage } in field.occurrences() {
+    for FieldDetails { field, defer_usage } in &field.occurrences {
         let Some(set) = field.selection_set.as_ref().filter(|set| !set.selections.is_empty()) else { continue };
         let collected = collect_selections(ctx, set, object_type, defer_usage.as_ref())?;
         for (key, subfield) in &collected.fields {
             let all = occurrences.entry(key.clone()).or_default();
             // If two occurrences spread the same fragment, its fields are found twice.
-            for occurrence in subfield.occurrences() {
+            for occurrence in &subfield.occurrences {
                 if !all.contains(occurrence) {
                     all.push(occurrence.clone());
                 }

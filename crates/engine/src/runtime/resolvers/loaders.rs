@@ -62,7 +62,7 @@ fn batch_context<K: Clone + Eq + Hash>(
                 *context = Arc::new(own.clone().outside_of_part());
             }
         }
-        StandardExecutionContext::of(context)?.set_call(call);
+        let _ = StandardExecutionContext::of(context)?.call.set(call);
     }
     let first = batch.values().next().cloned();
     let first = first.ok_or_else(|| internal_error("A batch must have keys"))?;
@@ -75,7 +75,7 @@ fn batch_context<K: Clone + Eq + Hash>(
         false => batch_contexts(batch.into_iter().collect()),
     };
     let context = StandardExecutionContext::of(&first)?.for_batch(contexts);
-    context.set_call(call);
+    let _ = context.call.set(call);
     Ok((keys, Arc::new(context)))
 }
 

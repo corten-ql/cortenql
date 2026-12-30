@@ -36,7 +36,7 @@ fn filtered_usages() {
     let unlabeled = [usage(None, None), usage(None, None)];
     let moved = DeferUsage::new(b.defer.clone(), Some(d.clone()));
     let check = |usages: &[Option<&Arc<DeferUsage>>], expected: &[&Arc<DeferUsage>]| {
-        let found = filtered_defer_usages(field_in(&schema, "a", usages).occurrences());
+        let found = filtered_defer_usages(&field_in(&schema, "a", usages).occurrences);
         let expected: DeferUsageSet = expected.iter().map(|usage| (*usage).clone()).collect();
         assert_eq!(found, expected);
     };
@@ -101,7 +101,7 @@ fn requires_execution_plan() {
     let a = usage(Some("A"), None);
     let collected = |usage: Option<&Arc<DeferUsage>>, new: Vec<Arc<DeferUsage>>| {
         let field = field_in(&schema, "a", &[usage]);
-        Collected::new([(field.response_key().clone(), field)].into_iter().collect(), new, None)
+        Collected::new([(field.field().result_key.clone(), field)].into_iter().collect(), new, None)
     };
     let none = Default::default();
     assert!(!collected(None, vec![]).requires_execution_plan(&none));

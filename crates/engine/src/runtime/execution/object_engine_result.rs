@@ -31,9 +31,12 @@ use crate::runtime::value::{Outcome, Value};
 /// Cheap to clone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Key {
-    name: Name,
-    alias: Option<Name>,
-    arguments: Arc<JsonMap>,
+    /// The name of the field in the schema.
+    pub name: Name,
+    /// The alias of the selection, if it has one that differs from the name.
+    pub alias: Option<Name>,
+    /// The coerced arguments of the selection.
+    pub arguments: Arc<JsonMap>,
     is_hidden: bool,
 }
 impl Key {
@@ -46,18 +49,6 @@ impl Key {
     /// that requires the same field still gets the value.
     pub fn hidden(self) -> Self {
         Self { is_hidden: true, ..self }
-    }
-    /// The name of the field in the schema.
-    pub fn name(&self) -> &Name {
-        &self.name
-    }
-    /// The alias of the selection, if it has one that differs from the name.
-    pub fn alias(&self) -> Option<&Name> {
-        self.alias.as_ref()
-    }
-    /// The coerced arguments of the selection.
-    pub fn arguments(&self) -> &Arc<JsonMap> {
-        &self.arguments
     }
     /// The key of the field in the response: the alias, or else the name.
     pub fn response_key(&self) -> &Name {

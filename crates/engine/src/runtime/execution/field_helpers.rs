@@ -173,7 +173,7 @@ pub fn engine_selection_set(
     let (selections, fragments, values) = match needed {
         Some(selections) => (selections, FragmentDefinitions::default(), JsonMap::new()),
         None => {
-            let own = field.occurrences().iter().flat_map(|occurrence| &occurrence.field.field.selection_set);
+            let own = field.occurrences.iter().flat_map(|occurrence| &occurrence.field.field.selection_set);
             (own.cloned().collect(), (*scope.fragments).clone(), (**variables).clone())
         }
     };

@@ -183,7 +183,7 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
         data = object.data().unwrap_or(data);
     }
     if let Some(sync) = data.as_sync() {
-        let value = sync.get_field(field_name, &environment.arguments, environment.field.response_key());
+        let value = sync.get_field(field_name, &environment.arguments, &environment.field.field().result_key);
         return value_or_missing(environment, value).map(Value::Ready);
     }
     let environment = environment.clone();
@@ -197,7 +197,7 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
             data = object.data().unwrap_or(data);
         }
         let field = &environment.field;
-        let value = data.fetch_field(field.field_name(), &environment.arguments, field.response_key()).await;
+        let value = data.fetch_field(field.field_name(), &environment.arguments, &field.field().result_key).await;
         value_or_missing(&environment, value)
     }))
 }

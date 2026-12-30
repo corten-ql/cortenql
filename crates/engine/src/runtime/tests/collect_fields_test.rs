@@ -81,7 +81,7 @@ fn fields(set: &SelectionSet) -> Vec<Arc<Field>> {
 /// for none and `_` for one without a label. New usages follow, and `!` stands for an enabled one.
 fn describe(collected: &Collected) -> String {
     let field = |(key, field): (&Name, &Arc<CollectedField>)| {
-        let usages: Vec<_> = field.occurrences().iter().map(|one| path(one.defer_usage.as_ref())).collect();
+        let usages: Vec<_> = field.occurrences.iter().map(|one| path(one.defer_usage.as_ref())).collect();
         format!("{key}({})", usages.join(","))
     };
     let mut parts: Vec<_> = collected.fields.iter().map(field).collect();
@@ -138,13 +138,13 @@ fn order_and_conditions() {
     // The occurrences are those of the document, in order.
     let fixture = Fixture::new(XY, query);
     let root = fixture.fields();
-    let in_fragment = fields(&fixture.plan.fragments.get("F").unwrap().selection_set);
+    let in_fragment = fields(&fixture.plan.fragments.map.get("F").unwrap().selection_set);
     let collected = fixture.root(None, json!({}));
-    let occurrences = collected.fields["z"].occurrences();
+    let occurrences = &collected.fields["z"].occurrences;
     for (occurrence, expected) in occurrences.iter().zip([&root[0], &in_fragment[1], &root[3]]) {
         assert!(occurrence.field.field.ptr_eq(&expected.field));
     }
-    assert_eq!(collected.fields["z"].response_key(), "z");
+    assert_eq!(&collected.fields["z"].field().result_key, "z");
     assert_eq!(collected.fields["z"].field_name(), "x");
     assert_eq!(collected.fields["z"].alias().unwrap(), "z");
 }
@@ -178,7 +178,7 @@ fn merged_selection_sets() {
     // One set is used as it is, no matter how often it occurs.
     for count in [1, 4096] {
         let merged = merge(&vec![&found[0]; count]);
-        assert_eq!(merged.occurrences().len(), count);
+        assert_eq!(merged.occurrences.len(), count);
         assert!(Arc::ptr_eq(merged.selection_set().unwrap().unwrap(), &set(&found[0])));
     }
 
@@ -226,7 +226,7 @@ fn merges_an_interface_with_its_implementation() {
 #[test]
 fn child_plans() {
     let origins = |collected: &Collected, key: &str| -> Vec<String> {
-        let plans = collected.fields[key].child_plans().iter();
+        let plans = collected.fields[key].field().child_plans.iter();
         plans.map(|plan| format!("{}:{}", plan.origin_coordinate, plan.parent_type)).collect()
     };
 
@@ -469,8 +469,8 @@ fn cache_depends_on_the_context() {
     let [none, in_a, in_b] = [None, Some(&a), Some(&b)].map(collect);
     assert_eq!(describe(&none), "x(-) y(nested) | nested !");
     assert_eq!(describe(&in_a), "x(A) y(A/nested) | A/nested !");
-    assert!(Arc::ptr_eq(in_a.fields["x"].occurrences()[0].defer_usage.as_ref().unwrap(), &a));
-    assert!(Arc::ptr_eq(in_b.fields["x"].occurrences()[0].defer_usage.as_ref().unwrap(), &b));
+    assert!(Arc::ptr_eq(in_a.fields["x"].occurrences[0].defer_usage.as_ref().unwrap(), &a));
+    assert!(Arc::ptr_eq(in_b.fields["x"].occurrences[0].defer_usage.as_ref().unwrap(), &b));
     assert!(Arc::ptr_eq(&in_a, &collect(Some(&a))) && Arc::ptr_eq(&in_b, &collect(Some(&b))));
 
     // Without incremental execution, the usage does not matter.
@@ -640,7 +640,7 @@ pub fn field_in(schema: &EngineSchema, key: &str, usages: &[Option<&Arc<DeferUsa
 }
 /// See `describe_plan`.
 pub fn describe_groups(fields: Vec<Arc<CollectedField>>, parent_usages: &[&Arc<DeferUsage>]) -> String {
-    let fields = fields.into_iter().map(|field| (field.response_key().clone(), field)).collect();
+    let fields = fields.into_iter().map(|field| (field.field().result_key.clone(), field)).collect();
     let parent_usages = parent_usages.iter().map(|usage| (*usage).clone()).collect();
     describe_plan(&Collected::new(fields, Vec::new(), None), &parent_usages)
 }

@@ -231,7 +231,7 @@ fn is_only_read(parameters: &ExecutionParameters, object_type: &GraphQLObjectTyp
     let definition = parameters.request.active_schema.schema().type_field(type_name, field_name);
     field_name != "id"
         && !field_name.starts_with("__")
-        && field.child_plans().is_empty()
+        && field.field().child_plans.is_empty()
         && registry.field_resolvers.get(type_name, field_name).is_none()
         && registry.field_checkers.get(type_name, field_name).is_none()
         && definition.is_ok_and(|definition| !is_parent_field(definition))
@@ -504,7 +504,7 @@ pub async fn resolve_shallow_field_result(
     };
     let variables = (*parameters.plan.coerced_variables).clone();
     let selections = create_selections(&parameters.request.full_schema, selections, variables)?;
-    let directives = selections.field_directives_of_selection(type_name, field.response_key())?;
+    let directives = selections.field_directives_of_selection(type_name, &field.field().result_key)?;
     object.fetch_for_resolver(&result_key(parameters, field)?, directives).await
 }
 
@@ -519,7 +519,7 @@ fn launch_field_child_plans(
     environment: &DataFetchingEnvironment,
     is_wanted: impl Fn(&QueryPlan) -> bool,
 ) -> Outcome<()> {
-    if field.child_plans().is_empty() {
+    if field.field().child_plans.is_empty() {
         return Ok(());
     }
     let object_type = &parameters.current_object_engine_result.object_type().name;
@@ -528,7 +528,7 @@ fn launch_field_child_plans(
     let object_selections = resolver.and_then(|resolver| resolver.object_selection_set.as_ref()).map(|set| set.id());
     let query_selections = resolver.and_then(|resolver| resolver.query_selection_set.as_ref()).map(|set| set.id());
     let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
-    for child in field.child_plans() {
+    for child in field.field().child_plans.iter() {
         let id = child.required_selection_set_id;
         if seen.contains(&id) {
             continue;
@@ -810,7 +810,7 @@ pub struct PlainList {
     /// The type of the items.
     item_type: Type,
     /// The items as the resolver returned them.
-    items: Arc<[EngineValue]>,
+    pub items: Arc<[EngineValue]>,
     /// The cells, once somebody asked for them.
     cells: OnceLock<Outcome<Arc<[FieldCell]>>>,
     /// What is loaded for all items at once.
@@ -826,10 +826,6 @@ impl PlainList {
     /// The answer for this field, if the list was answered in one step for it.
     pub fn answer_of(&self, field: &Arc<CollectedField>) -> Option<Arc<Answer>> {
         self.answer.get().filter(|answer| Arc::ptr_eq(&answer.field, field)).cloned()
-    }
-    /// The number of items.
-    pub fn len(&self) -> usize {
-        self.items.len()
     }
 }
 
@@ -1181,7 +1177,7 @@ fn answer_together(
             let _ = answer.json.set(Mutex::new(json));
         };
         let answering = pin!(answer_of_list(&parameters, &field, &list, value));
-        match select(answering, pin!(list.loaded.failed())).await {
+        match select(answering, pin!(list.loaded.has_failed.wait())).await {
             Either::Left((json, _)) => finish(json),
             Either::Right((_, answering)) => {
                 // A failure can be the whole response, so it does not wait for what is still being loaded.

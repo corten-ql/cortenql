@@ -315,7 +315,7 @@ impl ExecutionParameters {
             ExecutionOrigin::Field(parameters) => parameters.nearest_object_ancestor(),
             ExecutionOrigin::ObjectTraversal(parameters) => owner_of_field(parameters, "object traversal"),
             ExecutionOrigin::ChildQueryPlan(parameters, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
-                if !self.is_query_type(self.plan.query_plan.parent_type()) =>
+                if !self.is_query_type(&self.plan.query_plan.selection_set.parent_type) =>
             {
                 owner_of_field(parameters, "resolved field child plan")
             }
@@ -391,7 +391,7 @@ impl ExecutionParameters {
 
     /// The query result for plans on the query type, otherwise the current object.
     pub fn target_for_child_plan(&self, plan: &QueryPlan) -> ChildQueryPlanTarget {
-        match self.is_query_type(plan.parent_type()) {
+        match self.is_query_type(&plan.selection_set.parent_type) {
             true => ChildQueryPlanTarget::CurrentQueryResult,
             false => ChildQueryPlanTarget::CurrentObjectResult,
         }
@@ -411,7 +411,7 @@ impl ExecutionParameters {
     /// on the query type always writes to the query results.
     fn child_plan_results(&self, plan: &QueryPlan, target: &ChildQueryPlanTarget) -> ChildPlanResults {
         use ChildQueryPlanTarget::*;
-        let is_query_plan = self.is_query_type(plan.parent_type());
+        let is_query_plan = self.is_query_type(&plan.selection_set.parent_type);
         let query = match target {
             IsolatedRootResults { query_result, .. } => query_result,
             _ => &self.plan.query_engine_result,
@@ -439,8 +439,8 @@ impl ExecutionParameters {
     ) -> Result<Arc<Self>, Error> {
         let ChildPlanResults { is_query_plan, current, query } = self.child_plan_results(plan, &target);
         let step_info = match is_query_plan {
-            true => ExecutionStepInfo::root(plan.parent_type()),
-            false => self.step_info_of_object(plan.parent_type(), &target)?,
+            true => ExecutionStepInfo::root(&plan.selection_set.parent_type),
+            false => self.step_info_of_object(&plan.selection_set.parent_type, &target)?,
         };
         let source = match &target {
             _ if is_query_plan => self.constants.operation.root.clone(),

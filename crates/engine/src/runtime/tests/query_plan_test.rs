@@ -54,7 +54,7 @@ impl Describe<'_> {
     fn plan(&mut self, plan: &Arc<QueryPlan>, outer: &QueryPlanIndex) -> String {
         let index = outer.merge(&plan.index());
         self.path.extend(plan.required_selection_set_id);
-        let mut text = format!("{}{{{}}}", plan.parent_type(), self.set(&plan.selection_set, &index));
+        let mut text = format!("{}{{{}}}", plan.selection_set.parent_type, self.set(&plan.selection_set, &index));
         if !plan.child_plan_ids.is_empty() {
             let needs: Vec<_> = plan.child_plan_ids.iter().map(|id| self.by_id(*id, &index)).collect();
             text += &format!("needs[{}]", needs.join(" "));
@@ -96,7 +96,7 @@ impl Describe<'_> {
                 for child in field.child_plans.iter() {
                     let Coordinate { type_name, field_name } = &child.origin_coordinate;
                     let plan = index.get(&child.required_selection_set_id).unwrap();
-                    assert_eq!(*plan.parent_type(), child.parent_type);
+                    assert_eq!(plan.selection_set.parent_type, child.parent_type);
                     let plan = self.by_id(child.required_selection_set_id, index);
                     text += &format!("<{type_name}.{field_name}:{plan}>");
                 }
@@ -424,7 +424,7 @@ fn variable_references() {
         panic!()
     };
     assert_eq!(vec![conditional("s")], spread.variable_references);
-    let definition = plan.fragments.get("F").unwrap();
+    let definition = plan.fragments.map.get("F").unwrap();
     assert_eq!(vec![reference("d", VariableUse::Directive)], definition.variable_references);
     let x = field(&definition.selection_set, "x");
     assert_eq!(vec![reference("a", VariableUse::FieldArgument), conditional("f")], x.variable_references);
@@ -706,7 +706,7 @@ fn cached_subqueries() {
     for field_name in ["x", "y"] {
         let text = format!("fragment Main on Query {{ ...F }} fragment F on Query {{ {field_name} }}");
         let plan = build(&parse_selections("Query", &text).unwrap(), &default);
-        field(&plan.fragments.get("F").unwrap().selection_set, field_name);
+        field(&plan.fragments.map.get("F").unwrap().selection_set, field_name);
     }
 }
 
@@ -852,6 +852,6 @@ fn build_from_selections() {
     let mixed = build("Item", "id ... on User { name }", json!({})).unwrap();
     assert_eq!(2, mixed.selection_set.selections.len());
     let (user, item) = (build("User", "id", json!({})).unwrap(), build("Item", "id", json!({})).unwrap());
-    assert!(*user.parent_type() == "User" && *item.parent_type() == "Item");
+    assert!(user.selection_set.parent_type == "User" && item.selection_set.parent_type == "Item");
     build("Query", "user @skip(if: true) { id }", json!({})).unwrap();
 }

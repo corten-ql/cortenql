@@ -362,7 +362,7 @@ fn path_to_root(field: &ExecutionParameters) -> Option<PathToRoot<'_>> {
                 if matches!(target, IsolatedRootResults { .. } | ExplicitObjectResult(_)) {
                     return Some(PathToRoot { root: place, is_below_query, path });
                 }
-                let is_on_query = place.is_query_type(place.plan.query_plan.parent_type());
+                let is_on_query = place.is_query_type(&place.plan.query_plan.selection_set.parent_type);
                 is_below_query |= is_on_query && !matches!(target, CurrentObjectResult);
                 if !matches!(target, ResolvedFieldObjectResult { .. }) {
                     place = from;
@@ -438,7 +438,7 @@ impl<'a> Builder<'a> {
     fn build(root: &'a ExecutionParameters) -> Outcome<NeededFields> {
         let plan = &root.plan.query_plan;
         let mut objects = vec![NeededObject::default()];
-        if !root.is_query_type(plan.parent_type()) {
+        if !root.is_query_type(&plan.selection_set.parent_type) {
             objects.push(NeededObject::default());
         }
         let needed = NeededFields { query: objects.len() - 1, objects };
@@ -473,7 +473,7 @@ impl<'a> Builder<'a> {
     fn add_plan(&mut self, object: usize, plan: &Arc<QueryPlan>, arguments: Option<&JsonMap>) {
         let mut plans = vec![plan.clone()];
         while let Some(plan) = plans.pop() {
-            let is_on_query = self.root.is_query_type(plan.parent_type());
+            let is_on_query = self.root.is_query_type(&plan.selection_set.parent_type);
             plans.extend(plan.child_plan_ids.iter().filter_map(|id| self.index.get(id)).cloned());
             let object = if is_on_query { self.needed.query } else { object };
             let (set, variables) = (plan.selection_set.clone(), self.variables(&plan, arguments));
@@ -516,7 +516,7 @@ impl<'a> Builder<'a> {
                     Selection::Field(field) => self.add_field(&todo, &set.parent_type, field)?,
                     Selection::InlineFragment(fragment) => fragments.push(fragment.selection_set.clone()),
                     Selection::FragmentSpread(spread) => {
-                        let fragment = todo.plan.fragments.get(&spread.name);
+                        let fragment = todo.plan.fragments.map.get(&spread.name);
                         fragments.extend(fragment.map(|fragment| fragment.selection_set.clone()));
                     }
                 }

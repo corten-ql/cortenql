@@ -24,7 +24,7 @@ use crate::api::JsonMap;
 #[derive(Clone)]
 pub struct ProjectedEngineSelectionSet {
     /// The selections, narrowed to the object type.
-    source: ParsedSelectionSet,
+    pub(crate) source: ParsedSelectionSet,
     /// The names of all selected fields.
     field_names: Arc<HashSet<Name>>,
 }
@@ -34,11 +34,6 @@ impl ProjectedEngineSelectionSet {
     pub(crate) fn new(source: ParsedSelectionSet) -> Self {
         let field_names = source.field_selections().iter().map(|selection| selection.field.name.clone()).collect();
         Self { source, field_names: Arc::new(field_names) }
-    }
-
-    /// The selection set that this was made from.
-    pub(crate) fn source(&self) -> &ParsedSelectionSet {
-        &self.source
     }
 
     /// The first selection with this result key.

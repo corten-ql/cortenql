@@ -164,7 +164,7 @@ impl ExecutionStepInfo {
         });
         Ok(Arc::new(Self {
             ty: definition.ty.clone(),
-            path: parameters.step_info.path.segment(field.response_key().as_str()),
+            path: parameters.step_info.path.segment(field.field().result_key.as_str()),
             parent: Some(parameters.step_info.clone()),
             field: Some(Arc::new(FieldInfo {
                 definition: definition.node.clone(),

@@ -135,7 +135,7 @@ fn waits_for_all_fields(parameters: &ExecutionParameters, collected: &Collected)
         return Ok(false);
     }
     for field in collected.fields.values() {
-        let is_deferred = field.occurrences().iter().any(|occurrence| occurrence.defer_usage.is_some());
+        let is_deferred = field.occurrences.iter().any(|occurrence| occurrence.defer_usage.is_some());
         if is_deferred || is_non_null(parameters, field)? {
             return Ok(false);
         }
