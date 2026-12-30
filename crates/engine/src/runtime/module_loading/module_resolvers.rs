@@ -12,6 +12,7 @@ use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::validation::{validate_document, ValidationErrorType};
 use log::warn;
 
+use crate::api::checker_executor::CheckerExecutorFactory;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::errors::ModuleError;
@@ -38,7 +39,7 @@ pub struct ResolverOfNode {
 /// Creates an executor when the service starts. Its errors are errors of the service's build.
 pub type CreateExecutor<E> = Arc<dyn Fn() -> Result<Arc<E>, Error> + Send + Sync>;
 
-/// The resolvers of one module: for which fields and node types they are, and how to create them.
+/// The resolvers of one module: for which fields and node types they are, and how to create them. Also its access checks.
 ///
 /// Resolvers for types and fields that the schema does not have are left out, since a module may be
 /// written for a larger schema. Two resolvers for the same field or node are a
@@ -53,11 +54,13 @@ pub struct ModuleResolvers {
     nodes: Vec<(String, CreateExecutor<dyn NodeResolverExecutor>)>,
     /// The named fragments that the resolvers can use.
     fragments: Arc<FragmentDefinitions>,
+    /// The access checks of the module.
+    pub access_checks: Vec<Arc<dyn CheckerExecutorFactory>>,
 }
 impl ModuleResolvers {
     /// A module without resolvers. The name is for messages.
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), fields: vec![], nodes: vec![], fragments: Arc::default() }
+        Self { name: name.into(), fields: vec![], nodes: vec![], fragments: Arc::default(), access_checks: vec![] }
     }
     /// A module of executors that already exist.
     pub fn of_executors(name: impl Into<String>, fields: Vec<ResolverOfField>, nodes: Vec<ResolverOfNode>) -> Self {

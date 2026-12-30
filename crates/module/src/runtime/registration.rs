@@ -1,8 +1,8 @@
-//! Finds the resolvers that have `#[resolver]` and the fragments that have `#[fragment]`, and gives the resolvers
-//! the services they need.
+//! Finds the resolvers that have `#[resolver]`, the access checks that have `#[access_check]` and the fragments that
+//! have `#[fragment]`, and gives the resolvers and the access checks the services they need.
 //!
-//! `#[resolver]` adds a [`Registration`] to a list that the linker collects, `#[fragment]` adds a [`Fragments`]
-//! to another and `#[provide]` a [`Provider`] to a third. [`resolvers!`](crate::resolvers!) takes the
+//! `#[resolver]` and `#[access_check]` add a [`Registration`] to a list that the linker collects, `#[fragment]` adds a
+//! [`Fragments`] to another and `#[provide]` a [`Provider`] to a third. [`resolvers!`](crate::resolvers!) takes the
 //! entries of its Rust module. It makes each resolver with the [`Services`] that were given to the module, and
 //! with what the module provides for the rest.
 use std::any::{type_name, Any, TypeId};
@@ -45,19 +45,19 @@ impl CodeLocation {
     }
 }
 
-/// Adds one resolver to a module, taking its fields from the injector.
+/// Adds one resolver or access check to a module, taking its fields from the injector.
 type Register = fn(Resolvers, &Injector<'_>) -> Result<Resolvers, Error>;
 
-/// Made by `#[resolver]`.
+/// Made by `#[resolver]` and `#[access_check]`.
 #[doc(hidden)]
 pub struct Registration {
     /// Where the function is.
     location: CodeLocation,
-    /// Makes the resolver and adds it to a module.
+    /// Makes the resolver or the access check, and adds it to a module.
     register: Register,
 }
 impl Registration {
-    /// Called by the code that `#[resolver]` generates.
+    /// Called by the code that the attribute generates.
     pub const fn new(location: CodeLocation, register: Register) -> Self {
         Self { location, register }
     }
@@ -136,6 +136,10 @@ impl Injector<'_> {
     /// The service of type `T` for a resolver. Used by `#[resolver]`.
     pub fn require<T: ?Sized + Send + Sync + 'static>(&self, resolver: &str) -> Result<Arc<T>, Error> {
         self.find_or_make(&format!("Resolver {resolver}"))
+    }
+    /// The service of type `T` for an access check. Used by `#[access_check]`.
+    pub fn require_for_check<T: ?Sized + Send + Sync + 'static>(&self, check: &str) -> Result<Arc<T>, Error> {
+        self.find_or_make(&format!("The access check {check}"))
     }
     /// The service of type `T` for the function `provider`. Used by `#[provide]`.
     pub fn require_for<T: ?Sized + Send + Sync + 'static>(&self, provider: &str) -> Result<Arc<T>, Error> {
@@ -261,8 +265,8 @@ impl From<ProviderFailed> for Error {
     }
 }
 
-/// Makes a [`Resolvers`] of all resolvers with `#[resolver]` and all fragments with `#[fragment]` in the
-/// Rust module it is called in and in the Rust modules below it.
+/// Makes a [`Resolvers`] of all resolvers with `#[resolver]`, all access checks with `#[access_check]` and all
+/// fragments with `#[fragment]` in the Rust module it is called in and in the Rust modules below it.
 ///
 /// The first argument is the name of the module, which appears in logs and in the attribution of
 /// errors. The optional second argument has the [`Services`] that the resolvers

@@ -1,4 +1,11 @@
-//! The fields that a module can guard with an access check.
+//! What the functions with `#[access_check]` get, and the fields that they can guard.
+use std::ops::Deref;
+use std::sync::Arc;
+
+use cortenql_engine::api::JsonMap;
+use cortenql_errors::error::Error;
+
+use crate::api::context::Context;
 use crate::api::input::Arguments;
 use crate::api::object::Object;
 use crate::api::reflect::OutputField;
@@ -12,4 +19,41 @@ use crate::api::reflect::OutputField;
 pub trait OwnField: OutputField<Parent: Object> {
     /// The arguments of the field, or `NoArguments` if it has none.
     type Arguments: Arguments;
+}
+
+/// What the access check of the field `F` gets: the arguments of the field.
+///
+/// It dereferences to [`Context`], so it also has `request_context`.
+///
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/examples.rs"));
+/// struct Admin;
+///
+/// #[access_check]
+/// async fn only_admins(ctx: FieldCheckContext<mutation::CreateUser>) -> Result<()> {
+///     ctx.request_context::<Admin>().map(|_| ()).ok_or_else(|| Error::message("Only for admins"))
+/// }
+/// # fn main() {}
+/// ```
+pub struct FieldCheckContext<F: OwnField> {
+    context: Context,
+    arguments: F::Arguments,
+}
+impl<F: OwnField> FieldCheckContext<F> {
+    /// Called by the runtime.
+    pub(crate) fn new(context: Context, arguments: Arc<JsonMap>) -> Result<Self, Error> {
+        let arguments = F::Arguments::from_data(&context, arguments)?;
+        Ok(Self { context, arguments })
+    }
+    /// The arguments of the field, as in a resolver. Each has a method that reads it, such as
+    /// `ctx.arguments().name()?`.
+    pub fn arguments(&self) -> &F::Arguments {
+        &self.arguments
+    }
+}
+impl<F: OwnField> Deref for FieldCheckContext<F> {
+    type Target = Context;
+    fn deref(&self) -> &Context {
+        &self.context
+    }
 }

@@ -1,9 +1,10 @@
-//! [`Resolvers`]: the resolvers of one module, and how they become what the engine loads.
+//! [`Resolvers`]: the resolvers and the access checks of one module, and how they become what the engine loads.
 use std::collections::HashSet;
 use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
 
+use crate::api::access_check::{FieldCheckContext, OwnField};
 use crate::api::reflect::{Field, GraphQLType};
 use crate::api::resolver::{
     BatchFieldContext, BatchFieldResult, BatchNodeContext, BatchNodeResult, BatchedField, BatchedNode, FieldResult,
@@ -22,9 +23,11 @@ use cortenql_engine::runtime::module_loading::module_resolvers::{CreateExecutor,
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
+use futures_util::future::{ready, FutureExt};
 use log::info;
 
 use crate::runtime::field_executor::{Batched, FieldExecutor, FieldInvoker, Subscribing, Unbatched};
+use crate::runtime::module_access_check::{CheckFunction, ModuleAccessCheck};
 use crate::runtime::node_executor::{NodeExecutor, NodeInvoker};
 
 /// What executors share with the rest of their module.
@@ -39,10 +42,10 @@ type CreateField = Arc<dyn Fn(&ModuleInfo) -> Result<Arc<dyn FieldResolverExecut
 /// Creates the executor of a node resolver.
 type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Send + Sync>;
 
-/// The resolvers of one module: a list of resolvers for fields and node types, and the named fragments they
-/// share.
+/// The resolvers of one module: a list of resolvers for fields and node types, the access checks of the module, and
+/// the named fragments they share.
 ///
-/// Made with [`resolvers!`](crate::resolvers!), which finds the functions that have `#[resolver]`.
+/// Made with [`resolvers!`](crate::resolvers!), which finds the functions that have `#[resolver]` or `#[access_check]`.
 ///
 /// A service takes its modules through [`load_modules`].
 ///
@@ -59,6 +62,7 @@ pub struct Resolvers {
     name: String,
     fields: Vec<AddedField>,
     nodes: Vec<AddedNode>,
+    access_checks: Vec<ModuleAccessCheck>,
     /// Documents of fragments, as they were added.
     named_fragments: Vec<String>,
 }
@@ -79,7 +83,7 @@ struct AddedNode {
 impl Resolvers {
     /// A module without resolvers. `name` identifies the module in logs and in the attribution of errors.
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), fields: vec![], nodes: vec![], named_fragments: vec![] }
+        Self { name: name.into(), fields: vec![], nodes: vec![], access_checks: vec![], named_fragments: vec![] }
     }
     /// The name that the module was created with. It identifies the module in errors and in metrics.
     pub fn name(&self) -> &str {
@@ -142,6 +146,24 @@ impl Resolvers {
         O: Future<Output = BatchNodeResult<T>> + Send + 'static,
     {
         self.add_node::<T, _>(Batched { name, function: Arc::new(function) })
+    }
+
+    /// Adds an access check of the field `F`. `#[access_check]` calls it.
+    #[doc(hidden)]
+    pub fn __field_check<F: OwnField, C, O>(mut self, name: &'static str, function: C) -> Self
+    where
+        C: Fn(FieldCheckContext<F>) -> O + Send + Sync + 'static,
+        O: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        let (type_name, field_name) = (<F::Parent as GraphQLType>::NAME, <F as Field>::NAME);
+        info!("- Adding access check {name} for '{type_name}.{field_name}'");
+        let function: CheckFunction =
+            Arc::new(move |context, arguments| match FieldCheckContext::new(context, arguments) {
+                Ok(context) => function(context).boxed(),
+                Err(error) => ready(Err(error)).boxed(),
+            });
+        self.access_checks.push(ModuleAccessCheck { type_name, field_name, function });
+        self
     }
 
     /// Adds a document of fragments that all operations and required selections of the module can use by name.
@@ -209,6 +231,9 @@ impl Resolvers {
         let metadata = ModuleMetadata { name: Some(self.name.clone()) };
         let module = Arc::new(ModuleInfo { fragments: fragments.clone(), metadata });
         let mut resolvers = ModuleResolvers::new(&self.name).with_fragments(fragments);
+        for check in self.access_checks {
+            resolvers.access_checks.push(Arc::new(check));
+        }
         for AddedField { type_name, field_name, create } in self.fields {
             let module = module.clone();
             let create: CreateExecutor<dyn FieldResolverExecutor> = Arc::new(move || create(&module));

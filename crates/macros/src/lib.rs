@@ -1,9 +1,10 @@
 //! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver),
-//! [`#[provide]`](macro@provide) and [`#[fragment]`](macro@fragment).
+//! [`#[access_check]`](macro@access_check), [`#[provide]`](macro@provide) and [`#[fragment]`](macro@fragment).
 //!
 //! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::module::api` and
 //! `::cortenql::module::runtime`. The `cortenql` package provides this library name by default. If you rename
 //! the dependency to `graph`, add `extern crate graph as cortenql;` at your crate root.
+mod access_check;
 mod fragment;
 mod function;
 mod provide;
@@ -137,6 +138,31 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
     function::register_resolver(arguments.into(), item.into()).into()
+}
+
+/// Makes a function an access check, which `cortenql::module!` and `resolvers!` find. Goes on an `async fn` that returns
+/// `Result<()>`: `Ok(())` allows access, and an error denies it. The client gets the error in place of the value.
+///
+/// The first parameter is a `FieldCheckContext<mutation::CreateUser>`, which names the field. It has the arguments of the
+/// field and what the service attached to the request. The attribute reads this name, so do not rename it in an import.
+/// Each further parameter is a service, as in a [resolver](macro@resolver).
+///
+/// A module can only check what is in its own schema files. For anything else, and for rules of the whole app, the app
+/// has `AccessChecks`. If a field has several checks, all of them must allow access.
+///
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));
+/// struct Admin;
+///
+/// #[access_check]
+/// async fn only_admins(ctx: FieldCheckContext<mutation::CreateUser>) -> Result<()> {
+///     ctx.request_context::<Admin>().map(|_| ()).ok_or_else(|| Error::message("Only for admins"))
+/// }
+/// # fn main() {}
+/// ```
+#[proc_macro_attribute]
+pub fn access_check(arguments: TokenStream, item: TokenStream) -> TokenStream {
+    access_check::register_access_check(arguments.into(), item.into()).into()
 }
 
 /// Makes the fragments in a constant known to the module, so that its resolvers can spread them by name in what

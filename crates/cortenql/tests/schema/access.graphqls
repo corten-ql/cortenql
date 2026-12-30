@@ -1,0 +1,14 @@
+extend type Query {
+  diary(owner: String!): Diary @resolver
+}
+
+extend type Mutation {
+  burn(owner: String!): Boolean @resolver
+}
+
+type Diary {
+  text: String
+  secret: String
+  "Needs the secret of the diary."
+  summary: String @resolver
+}
