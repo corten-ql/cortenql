@@ -1,10 +1,10 @@
 //! Names of the schema as Rust names.
 use std::collections::HashSet;
 
-/// Besides keywords, this has the names of the functions of generated types, also of those that only some types have. A
-/// field with such a name would hide the function. `_` is a name in GraphQL, and that of the field that a query type
-/// without fields gets, but not in Rust.
-const RESERVED: [&str; 69] = [
+/// Names that always get an underscore. Besides keywords, this has the names of the functions of generated types, also of
+/// those that only some types have. A field with such a name would hide the function. `_` is a name in GraphQL, and that
+/// of the field that a query type without fields gets, but not in Rust.
+const KEYWORDS_AND_FUNCTIONS: [&str; 69] = [
     "_",
     "abstract",
     "as",
@@ -76,18 +76,19 @@ const RESERVED: [&str; 69] = [
     "yield",
 ];
 
-/// Gives each name once, adding an underscore if it is taken or reserved.
+/// The Rust names that are taken in one place of the generated code. Each is given once: if a name is taken already, the
+/// next one gets an underscore.
 #[derive(Default)]
-pub struct Scope {
-    taken: HashSet<String>,
+pub struct ReservedNames {
+    names: HashSet<String>,
 }
-impl Scope {
+impl ReservedNames {
     /// Reserves `name`, or the first free variant of it, and gives what was reserved.
-    pub fn add(&mut self, mut name: String) -> String {
-        while RESERVED.contains(&&*name) || self.taken.contains(&name) {
+    pub fn reserve(&mut self, mut name: String) -> String {
+        while KEYWORDS_AND_FUNCTIONS.contains(&&*name) || self.names.contains(&name) {
             name.push('_');
         }
-        self.taken.insert(name.clone());
+        self.names.insert(name.clone());
         name
     }
 
@@ -96,16 +97,17 @@ impl Scope {
     /// If several become the same, the one that is written like that already gets it, or else the first in the
     /// alphabet. Who gets it must not depend on the order in the schema: the code would still compile after two fields
     /// change places, and read the other one.
-    pub fn add_all<'n>(
+    pub fn reserve_all<'n>(
         &mut self,
         names: impl IntoIterator<Item = &'n str>,
         convert: impl Fn(&str) -> String,
     ) -> Vec<String> {
         let mut names: Vec<_> = names.into_iter().enumerate().collect();
         names.sort_by_key(|(_, name)| (convert(name) != **name, *name));
-        let mut added: Vec<_> = names.into_iter().map(|(index, name)| (index, self.add(convert(name)))).collect();
-        added.sort_by_key(|(index, _)| *index);
-        added.into_iter().map(|(_, name)| name).collect()
+        let mut reserved: Vec<_> =
+            names.into_iter().map(|(index, name)| (index, self.reserve(convert(name)))).collect();
+        reserved.sort_by_key(|(index, _)| *index);
+        reserved.into_iter().map(|(_, name)| name).collect()
     }
 }
 

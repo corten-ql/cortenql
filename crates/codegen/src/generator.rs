@@ -15,7 +15,7 @@ use apollo_compiler::schema::{
 use apollo_compiler::{Name, Node};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 
-use crate::names::{enum_value_name, pascal_case, snake_case, Scope};
+use crate::names::{enum_value_name, pascal_case, snake_case, ReservedNames};
 use crate::schema_rules::{
     global_id_target, id_of, implements, is_connection, is_edge, is_node, mutation_types, path_from_query_root,
     ResolverConfig,
@@ -101,7 +101,7 @@ struct Generator<'a> {
     /// The Rust modules with the markers of all these types, by the Rust name of the type.
     modules: HashMap<String, String>,
     /// All names at the top level of the code.
-    scope: Scope,
+    reserved_names: ReservedNames,
     /// The standard names that need their full path.
     shadowed: HashSet<&'static str>,
     /// The types whose fields run as mutations.
@@ -162,18 +162,18 @@ impl<'a> Generator<'a> {
             }
         }
 
-        let mut scope = Scope::default();
+        let mut reserved_names = ReservedNames::default();
         // The constant with the text of the schema, and the crates that code with `use schema::*` needs by name. The
         // module of a type called `Std` would hide `std`.
         for name in ["SDL", "cortenql", "std"] {
-            scope.add(name.into());
+            reserved_names.reserve(name.into());
         }
-        let rust_names = scope.add_all(types.iter().map(|ty| ty.name().as_str()), pascal_case);
+        let rust_names = reserved_names.reserve_all(types.iter().map(|ty| ty.name().as_str()), pascal_case);
         let mut names = HashMap::new();
         for (ty, rust_name) in types.iter().zip(rust_names) {
             names.insert(ty.name().clone(), rust_name);
         }
-        let modules = name_modules(&types, &names, &mut scope);
+        let modules = name_modules(&types, &names, &mut reserved_names);
         let shadowed = shadowed_standard_names(&types, &names);
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
         let mut generator = Self {
@@ -183,7 +183,7 @@ impl<'a> Generator<'a> {
             names,
             arguments: HashMap::new(),
             modules,
-            scope,
+            reserved_names,
             shadowed,
             mutation_types: mutation_types(schema),
             foreign,
@@ -202,7 +202,8 @@ impl<'a> Generator<'a> {
         for object in schema.types.values().filter_map(ExtendedType::as_object) {
             let Some(name) = self.names.get(&object.name) else { continue };
             let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
-            let markers = Scope::default().add_all(fields.iter().map(|field| field.name.as_str()), pascal_case);
+            let markers =
+                ReservedNames::default().reserve_all(fields.iter().map(|field| field.name.as_str()), pascal_case);
             for (field, marker) in fields.into_iter().zip(markers) {
                 if field.arguments.is_empty() {
                     continue;
@@ -213,8 +214,8 @@ impl<'a> Generator<'a> {
         }
         wanted.sort();
         for (coordinate, wanted_name) in wanted {
-            let name = self.scope.add(wanted_name);
-            let module = self.scope.add(snake_case(&name));
+            let name = self.reserved_names.reserve(wanted_name);
+            let module = self.reserved_names.reserve(snake_case(&name));
             self.modules.insert(name.clone(), module);
             self.arguments.insert(coordinate, name);
         }
@@ -347,11 +348,11 @@ impl<'a> Generator<'a> {
         fields: impl IntoIterator<Item = &'f FieldDefinition>,
     ) -> Vec<Accessor<'f>> {
         let fields: Vec<_> = fields.into_iter().collect();
-        let mut scope = Scope::default();
-        let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
+        let mut reserved_names = ReservedNames::default();
+        let functions = reserved_names.reserve_all(fields.iter().map(|field| field.name.as_str()), snake_case);
         // After all fields, since one can be called `tryFilm`.
         let strict = |name: &str| format!("try_{}", snake_case(name));
-        let strict_functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), strict);
+        let strict_functions = reserved_names.reserve_all(fields.iter().map(|field| field.name.as_str()), strict);
 
         let mut accessors = vec![];
         for ((field, function), strict_function) in fields.into_iter().zip(functions).zip(strict_functions) {
@@ -366,15 +367,15 @@ impl<'a> Generator<'a> {
         }
         accessors
     }
-    /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types. `scope` has the
-    /// names that no getter can have.
+    /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types. No getter gets one
+    /// of the `reserved_names`.
     fn input_accessors<'f>(
         &self,
-        mut scope: Scope,
+        mut reserved_names: ReservedNames,
         fields: impl IntoIterator<Item = &'f InputValueDefinition>,
     ) -> Vec<Accessor<'f>> {
         let fields: Vec<_> = fields.into_iter().collect();
-        let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
+        let functions = reserved_names.reserve_all(fields.iter().map(|field| field.name.as_str()), snake_case);
 
         let mut accessors = vec![];
         for (field, function) in fields.into_iter().zip(functions) {
@@ -414,7 +415,7 @@ impl<'a> Generator<'a> {
         );
         emit!(self, "    pub enum {} = \"{}\" {{", self.names[&definition.name], definition.name);
         let names = definition.values.keys().map(Name::as_str);
-        let names = Scope::default().add_all(names, enum_value_name);
+        let names = ReservedNames::default().reserve_all(names, enum_value_name);
         for (value, name) in definition.values.values().zip(names) {
             self.write_docs("        ", value.description.as_deref(), &format!("`{}` in the schema.", value.value));
             emit!(self, "        {} = \"{}\",", name, value.value);
@@ -465,8 +466,8 @@ impl<'a> Generator<'a> {
             "/// Markers for the fields of [`{parent}`], which name a field in resolvers and selections.\n\
              pub mod {module} {{\n    {api}::graphql_fields! {{"
         );
-        let mut scope = Scope::default();
-        let markers = scope.add_all(accessors.iter().map(|accessor| accessor.name.as_str()), pascal_case);
+        let mut reserved_names = ReservedNames::default();
+        let markers = reserved_names.reserve_all(accessors.iter().map(|accessor| accessor.name.as_str()), pascal_case);
         for (Accessor { name, ty, base, .. }, marker) in accessors.iter().zip(&markers) {
             emit!(self, "        /// The field `{name}` of [`{parent}`](super::{parent}).");
             let value = if is_output { self.marker_value(ty, base) } else { String::new() };
@@ -474,7 +475,7 @@ impl<'a> Generator<'a> {
         }
         if is_output {
             emit!(self, "        /// The name of the object type, for selections.");
-            emit!(self, "        pub {}: super::{parent}, \"__typename\";", scope.add("Typename".into()));
+            emit!(self, "        pub {}: super::{parent}, \"__typename\";", reserved_names.reserve("Typename".into()));
         }
         emit!(self, "    }}\n}}");
         (module, markers)
@@ -550,7 +551,7 @@ impl<'a> Generator<'a> {
 
         let api = self.api;
         let name = self.names[&object.name].clone();
-        let builder = self.scope.add(format!("{name}Builder"));
+        let builder = self.reserved_names.reserve(format!("{name}Builder"));
         emit!(self, "\n{api}::graphql_object! {{");
         self.write_docs("    ", object.description.as_deref(), &format!("The type `{}` of the schema.", object.name));
         emit!(self, "    pub struct {name} = \"{}\", {builder};\n}}", object.name);
@@ -683,7 +684,7 @@ impl<'a> Generator<'a> {
     /// An input object type.
     fn write_input_object(&mut self, input: &InputObjectType) {
         let name = self.names[&input.name].clone();
-        let accessors = self.input_accessors(Scope::default(), input.fields.values().map(|field| &***field));
+        let accessors = self.input_accessors(ReservedNames::default(), input.fields.values().map(|field| &***field));
         self.write_input(&name, &input.name, input.description.as_deref(), &accessors, "");
     }
 
@@ -697,7 +698,7 @@ impl<'a> Generator<'a> {
         arguments_of: &str,
     ) {
         let api = self.api;
-        let builder = self.scope.add(format!("{name}Builder"));
+        let builder = self.reserved_names.reserve(format!("{name}Builder"));
         emit!(self, "\n{api}::graphql_input! {{");
         self.write_docs("    ", description, &format!("The input type `{}` of the schema.", schema_name));
         emit!(self, "    pub struct {name} = \"{schema_name}\", {builder}{arguments_of};\n}}");
@@ -708,14 +709,14 @@ impl<'a> Generator<'a> {
 
     /// The arguments of a field, with the names and types of their getters.
     fn argument_accessors<'f>(&self, field: &'f FieldDefinition) -> Vec<Accessor<'f>> {
-        let mut scope = Scope::default();
+        let mut reserved_names = ReservedNames::default();
         if self.has_page_arguments(field) {
             // Rust would call the getter in place of the function, and `validate()` would check nothing.
             for function in PAGE_FUNCTIONS {
-                scope.add(function.into());
+                reserved_names.reserve(function.into());
             }
         }
-        self.input_accessors(scope, field.arguments.iter().map(|argument: &Node<_>| &**argument))
+        self.input_accessors(reserved_names, field.arguments.iter().map(|argument: &Node<_>| &**argument))
     }
 
     /// Whether the field gives a connection and has arguments that choose a page of it.
@@ -775,7 +776,11 @@ impl<'a> Generator<'a> {
 ///
 /// They go by the alphabet, since two types can want the same module, and who gets it must not depend on the order in the
 /// schema.
-fn name_modules(types: &[&ExtendedType], names: &HashMap<Name, String>, scope: &mut Scope) -> HashMap<String, String> {
+fn name_modules(
+    types: &[&ExtendedType],
+    names: &HashMap<Name, String>,
+    reserved_names: &mut ReservedNames,
+) -> HashMap<String, String> {
     let mut types_with_fields = vec![];
     for ty in types {
         if !ty.is_enum() {
@@ -786,7 +791,7 @@ fn name_modules(types: &[&ExtendedType], names: &HashMap<Name, String>, scope: &
 
     let mut modules = HashMap::new();
     for name in types_with_fields {
-        modules.insert(name.clone(), scope.add(snake_case(name)));
+        modules.insert(name.clone(), reserved_names.reserve(snake_case(name)));
     }
     modules
 }

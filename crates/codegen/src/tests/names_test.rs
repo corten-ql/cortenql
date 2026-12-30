@@ -1,4 +1,4 @@
-use crate::names::{enum_value_name, pascal_case, snake_case, Scope};
+use crate::names::{enum_value_name, pascal_case, snake_case, ReservedNames};
 
 #[test]
 fn types_and_markers_are_in_pascal_case() {
@@ -22,7 +22,7 @@ fn enum_values_in_capitals_become_pascal_case() {
 
 #[test]
 fn taken_and_reserved_names_get_underscores() {
-    let mut scope = Scope::default();
-    let names = ["film", "film", "film", "type", "Self", "builder"].map(|name| scope.add(name.into()));
+    let mut reserved_names = ReservedNames::default();
+    let names = ["film", "film", "film", "type", "Self", "builder"].map(|name| reserved_names.reserve(name.into()));
     assert_eq!(["film", "film_", "film__", "type_", "Self_", "builder_"], names[..]);
 }
