@@ -303,12 +303,12 @@ impl StandardEngine {
         let child = self.parameters_for(parameters, selection_set, options.attribution, target)?;
 
         if !is_shared && operation_type == OperationType::Mutation {
-            child.scope().wait_for_cancelled_parts().await;
+            child.constants.scope.wait_for_cancelled_parts().await;
         }
         let fetched = if is_shared {
             start_fetching(child, mode).wait().await
         } else {
-            let scope = child.scope().clone();
+            let scope = child.constants.scope.clone();
             scope.run_part(|part| start_fetching(child.in_scope(part), mode).wait()).await
         };
         fetched.map_err(SubqueryExecutionError::field_resolution_failed)?;
@@ -387,7 +387,7 @@ impl StandardEngine {
         };
         let field_parameters = object_parameters.for_field(&owner_type, field)?;
         // The value can be another reference, so this needs a new stack as well.
-        let (scope, field) = (field_parameters.scope().clone(), field.clone());
+        let (scope, field) = (field_parameters.constants.scope.clone(), field.clone());
         let resolved = async move { resolve_shallow_field_result(&field_parameters, &field).await };
         let result = scope.start_on_new_stack(resolved).wait().await?;
         object_of_reference(&result)
@@ -506,7 +506,7 @@ fn new_result(parameters: &ExecutionParameters, object_type: &GraphQLObjectType)
 ///
 /// Operations can be within each other, and all of them together may need more than one stack.
 fn start_fetching(parameters: Arc<ExecutionParameters>, mode: ExecutionMode) -> Value<()> {
-    let scope = parameters.scope().clone();
+    let scope = parameters.constants.scope.clone();
     scope.start_on_new_stack(async move { fetch_object(&parameters, mode)?.wait().await })
 }
 

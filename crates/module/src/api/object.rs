@@ -140,7 +140,9 @@ impl ObjectBase {
         let object_type = self.object.object_type();
         let unset = |details| Err(UnsetFieldError::new(selection, &TypeInfo(object_type), Some(details)).into());
         let data = match &self.object {
-            EngineObjectRef::Node(node) if selection == "id" => return Ok(EngineValue::Scalar(node.id().into())),
+            EngineObjectRef::Node(node) if selection == "id" => {
+                return Ok(EngineValue::Scalar(node.id.as_str().into()))
+            }
             EngineObjectRef::Node(_) => {
                 return unset("only id can be accessed on an unresolved Node reference created using Context.node_ref")
             }

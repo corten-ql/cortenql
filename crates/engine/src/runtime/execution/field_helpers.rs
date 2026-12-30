@@ -77,7 +77,7 @@ fn collect_for_request(object_type: &GraphQLObjectType, parameters: &ExecutionPa
 /// The context for collecting fields of the plan of the parameters.
 pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContext {
     CollectContext {
-        schema: parameters.schema().clone(),
+        schema: parameters.request.active_schema.clone(),
         variables: parameters.plan.coerced_variables.clone(),
         fragments: parameters.plan.query_plan.fragments.clone(),
         incremental_execution_enabled: parameters.constants.can_deliver_in_parts,
@@ -155,7 +155,7 @@ pub fn engine_selection_set(
     is_reference_to_root_field: bool,
 ) -> Outcome<Option<Arc<dyn EngineSelectionSet>>> {
     let type_name = parameters.step_info.ty.inner_named_type();
-    if !parameters.schema().schema().types.get(type_name).is_some_and(is_composite) {
+    if !parameters.request.active_schema.schema().types.get(type_name).is_some_and(is_composite) {
         return Ok(None);
     }
     let (field, scope) = (parameters.field()?, context.field_scope());
@@ -173,7 +173,7 @@ pub fn engine_selection_set(
     let (selections, fragments, values) = match needed {
         Some(selections) => (selections, FragmentDefinitions::default(), JsonMap::new()),
         None => {
-            let own = field.occurrences().iter().flat_map(|occurrence| &occurrence.field.field.selection_set);
+            let own = field.occurrences.iter().flat_map(|occurrence| &occurrence.field.field.selection_set);
             (own.cloned().collect(), (*scope.fragments).clone(), (**variables).clone())
         }
     };
@@ -397,5 +397,5 @@ const LEVELS_PER_STACK: usize = 16;
 /// Both go down from an object to the ones in it, and a client can nest them up to `MAX_LEVELS`. On one
 /// stack that would overflow it, which ends the process.
 pub fn needs_new_stack(parameters: &ExecutionParameters) -> bool {
-    parameters.path().level().is_multiple_of(LEVELS_PER_STACK)
+    parameters.step_info.path.level().is_multiple_of(LEVELS_PER_STACK)
 }

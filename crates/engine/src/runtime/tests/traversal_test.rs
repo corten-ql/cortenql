@@ -28,17 +28,18 @@ async fn failures_of_the_engine_fail_the_request() {
             .fetch_value("Query.one", json!({ "leaf": "x" }))
             .fetch("One.two", |environment| {
                 // Not there yet when the object around it is traversed.
-                let two = environment.parameters.scope().start(async {
+                let two = environment.parameters.constants.scope.start(async {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                     Ok(EngineValue::from(json!({ "leaf": "y" })))
                 });
                 Ok(two)
             });
-        let setup =
-            setup.on_step(move |step, parameters| match step == failing && parameters.path().to_string() == path {
+        let setup = setup.on_step(move |step, parameters| {
+            match step == failing && parameters.step_info.path.to_string() == path {
                 true => Err(error("explosion")),
                 false => Ok(()),
-            });
+            }
+        });
         let failure = setup.try_run("{ hello broken one { leaf two { leaf } } }").await.unwrap_err();
         assert!(format!("{failure:?}").contains("explosion"), "{path}: {failure:?}");
     }
@@ -54,13 +55,13 @@ async fn items_of_a_list_do_not_wait_for_each_other() {
     let setup = Setup::new(sdl).fetch_value("Query.items", json!([{ "id": 0 }, { "id": 1 }])).fetch(
         "Item.child",
         move |environment| {
-            let path = environment.parameters.path().to_string();
+            let path = environment.parameters.step_info.path.to_string();
             Ok(pending[usize::from(path.contains("[1]"))].value())
         },
     );
     let setup = setup.on_step(move |step, parameters| {
         if step == Step::CompleteField {
-            seen.lock().unwrap().push(parameters.path().to_string());
+            seen.lock().unwrap().push(parameters.step_info.path.to_string());
         }
         Ok(())
     });

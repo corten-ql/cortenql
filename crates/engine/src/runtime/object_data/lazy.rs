@@ -198,7 +198,7 @@ pub fn as_node_reference(data: &ObjectData) -> Option<&NodeReference> {
 /// resolved the node. Only the id is known from the start.
 pub struct NodeReference {
     /// The id that the node resolver is called with.
-    id: String,
+    pub id: String,
     object_type: GraphQLObjectType,
     /// Where the node resolver of the type is looked up.
     registry: Arc<DispatcherRegistry>,
@@ -242,10 +242,6 @@ impl NodeReference {
             ready: SetOnce::new(),
         }
     }
-    /// The serialized global ID.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
 
     /// Calls the node resolver for these selections and keeps the data for reads.
     ///
@@ -278,7 +274,7 @@ impl NodeReference {
         };
         let resolutions: Vec<_> = nodes.iter().map(|node| Resolution::start(node, &context.request)).collect();
         let context = first.resolver_context(context);
-        let ids = nodes.iter().map(|node| node.id());
+        let ids = nodes.iter().map(|node| node.id.as_str());
         let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
         let loaded = resolver.resolve_all(ids, selections, &shared).await;
         let context = &context;
@@ -483,8 +479,8 @@ type RootFieldResult = Result<Option<ObjectData>, Error>;
 /// An object that is the value of a root field. The engine resolves that field once, or once for each place that the
 /// reference is at if the resolver looks at the selections.
 pub struct RootFieldReference {
-    /// The names of the fields from the root type to the field.
-    root_field_path: Vec<String>,
+    /// The names from the query type to the field, such as `["_factories", "translatedText", "create"]`.
+    pub root_field_path: Vec<String>,
     object_type: GraphQLObjectType,
     /// The arguments of the field.
     args: JsonMap,
@@ -521,10 +517,6 @@ impl RootFieldReference {
             result: Mutex::default(),
             ready: SetOnce::new(),
         }
-    }
-    /// From the query type to the field, such as `["_factories", "translatedText", "create"]`.
-    pub fn root_field_path(&self) -> &[String] {
-        &self.root_field_path
     }
 
     /// Resolves the field with these selections, only for the caller. What fails here says nothing about other places.

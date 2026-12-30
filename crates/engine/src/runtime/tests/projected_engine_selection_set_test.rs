@@ -39,7 +39,7 @@ fn only_object_types_are_projected() {
 #[test]
 fn same_answers_as_the_source() {
     let projected = foo("id aliased:id ... on Foo { id int bar @test(flag: true) foo { int } struct { int } }");
-    let source = as_projected(&*projected).source();
+    let source = &as_projected(&*projected).source;
     let names = ["id", "aliased", "int", "bar", "foo", "struct", "__typename", "unknown"];
     for name in names {
         for on in ["Foo", "Node"] {
@@ -89,7 +89,7 @@ fn equality() {
         (source.selection_set_for_type("Foo").unwrap(), source.selection_set_for_type("Foo").unwrap());
     let sibling = source.selection_set_for_type("Baz").unwrap();
     assert!(*first == *second);
-    let backing: &dyn EngineSelectionSet = as_projected(&*first).source();
+    let backing: &dyn EngineSelectionSet = &as_projected(&*first).source;
     assert!(*first == *backing && *backing == *first);
     assert!(*first != *sibling && *sibling != *backing);
     assert!(!first.is_equal(&source) && !source.is_equal(&*first));

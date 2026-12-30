@@ -148,7 +148,7 @@ impl ExecutionStepInfo {
         field: &CollectedField,
     ) -> Result<Arc<Self>, Error> {
         let (type_name, field_name) = (&container.name, field.field_name());
-        let definition = parameters.schema().schema().type_field(type_name, field_name);
+        let definition = parameters.request.active_schema.schema().type_field(type_name, field_name);
         let definition =
             definition.map_err(|_| Error::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
         // Most fields of a response have no arguments, so this is worth a check.
@@ -156,7 +156,7 @@ impl ExecutionStepInfo {
             let selected = &field.field().field;
             let new = || LazyArguments {
                 field: selected.clone(),
-                schema: parameters.schema().clone(),
+                schema: parameters.request.active_schema.clone(),
                 variables: parameters.plan.coerced_variables.clone(),
                 values: OnceLock::new(),
             };
@@ -164,7 +164,7 @@ impl ExecutionStepInfo {
         });
         Ok(Arc::new(Self {
             ty: definition.ty.clone(),
-            path: parameters.path().segment(field.response_key().as_str()),
+            path: parameters.step_info.path.segment(field.field().result_key.as_str()),
             parent: Some(parameters.step_info.clone()),
             field: Some(Arc::new(FieldInfo {
                 definition: definition.node.clone(),
@@ -203,10 +203,6 @@ impl ExecutionStepInfo {
         Arc::new(Self { ty: Type::Named(object_type.clone()), ..self.clone() })
     }
 
-    /// The type here, without the outermost non-null.
-    pub fn unwrapped_non_null_type(&self) -> Type {
-        self.ty.clone().nullable()
-    }
     /// The field that this is at or below. Fails for the root of an operation.
     pub fn field_definition(&self) -> Result<&Node<FieldDefinition>, Error> {
         self.field().map(|field| &field.definition)

@@ -37,7 +37,7 @@ impl fmt::Debug for EngineResult {
             Self::Leaf(value) => value.fmt(f),
             Self::Object(object) => object.fmt(f),
             Self::List(cells) => write!(f, "List({} items)", cells.len()),
-            Self::PlainList(list) => write!(f, "PlainList({} items)", list.len()),
+            Self::PlainList(list) => write!(f, "PlainList({} items)", list.items.len()),
         }
     }
 }

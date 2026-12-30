@@ -216,7 +216,7 @@ impl Told {
         levels: usize,
         written: &mut usize,
     ) -> Outcome<Vec<ast::Selection>> {
-        let schema = field.schema().schema();
+        let schema = field.request.active_schema.schema();
         let mut selections = Vec::new();
         let mut names = ResponseNames::default();
         for (FieldKey { name, .. }, needed) in &self.needed.objects[object].fields {
@@ -362,7 +362,7 @@ fn path_to_root(field: &ExecutionParameters) -> Option<PathToRoot<'_>> {
                 if matches!(target, IsolatedRootResults { .. } | ExplicitObjectResult(_)) {
                     return Some(PathToRoot { root: place, is_below_query, path });
                 }
-                let is_on_query = place.is_query_type(place.plan.query_plan.parent_type());
+                let is_on_query = place.is_query_type(&place.plan.query_plan.selection_set.parent_type);
                 is_below_query |= is_on_query && !matches!(target, CurrentObjectResult);
                 if !matches!(target, ResolvedFieldObjectResult { .. }) {
                     place = from;
@@ -394,7 +394,7 @@ fn with_values(
     field: &Node<ast::Field>,
     variables: &Arc<JsonMap>,
 ) -> Option<FieldWithValues> {
-    let schema = parameters.schema();
+    let schema = &parameters.request.active_schema;
     let argument_definitions = schema.schema().type_field(on, &field.name).ok()?.arguments.clone();
     let arguments = argument_values(schema.schema(), &argument_definitions, &field.arguments, variables).ok()?;
     let inliner = VariableInliner { schema: schema.clone(), variables: variables.clone(), argument_definitions };
@@ -438,7 +438,7 @@ impl<'a> Builder<'a> {
     fn build(root: &'a ExecutionParameters) -> Outcome<NeededFields> {
         let plan = &root.plan.query_plan;
         let mut objects = vec![NeededObject::default()];
-        if !root.is_query_type(plan.parent_type()) {
+        if !root.is_query_type(&plan.selection_set.parent_type) {
             objects.push(NeededObject::default());
         }
         let needed = NeededFields { query: objects.len() - 1, objects };
@@ -473,7 +473,7 @@ impl<'a> Builder<'a> {
     fn add_plan(&mut self, object: usize, plan: &Arc<QueryPlan>, arguments: Option<&JsonMap>) {
         let mut plans = vec![plan.clone()];
         while let Some(plan) = plans.pop() {
-            let is_on_query = self.root.is_query_type(plan.parent_type());
+            let is_on_query = self.root.is_query_type(&plan.selection_set.parent_type);
             plans.extend(plan.child_plan_ids.iter().filter_map(|id| self.index.get(id)).cloned());
             let object = if is_on_query { self.needed.query } else { object };
             let (set, variables) = (plan.selection_set.clone(), self.variables(&plan, arguments));
@@ -489,7 +489,9 @@ impl<'a> Builder<'a> {
         for resolver in &plan.variables_resolvers {
             values.extend(resolver.known_values(arguments?)?);
         }
-        coerce_variable_values(self.root.schema().schema(), &plan.variable_definitions, &values).ok().map(Arc::new)
+        coerce_variable_values(self.root.request.active_schema.schema(), &plan.variable_definitions, &values)
+            .ok()
+            .map(Arc::new)
     }
 
     /// Adds the fields of a selection set, with the fragments in it, and what each of them leads to.
@@ -514,7 +516,7 @@ impl<'a> Builder<'a> {
                     Selection::Field(field) => self.add_field(&todo, &set.parent_type, field)?,
                     Selection::InlineFragment(fragment) => fragments.push(fragment.selection_set.clone()),
                     Selection::FragmentSpread(spread) => {
-                        let fragment = todo.plan.fragments.get(&spread.name);
+                        let fragment = todo.plan.fragments.map.get(&spread.name);
                         fragments.extend(fragment.map(|fragment| fragment.selection_set.clone()));
                     }
                 }
@@ -527,7 +529,7 @@ impl<'a> Builder<'a> {
     /// Writes down that a field is read on the type `on`, and adds what it leads to: the plans that it requires, the
     /// selections below it, and the plans of the access checks for the types that it can give.
     fn add_field(&mut self, todo: &Todo, on: &Name, field: &Field) -> Outcome<()> {
-        let schema = self.root.schema();
+        let schema = &self.root.request.active_schema;
         let Ok(definition) = schema.schema().type_field(on, &field.field.name) else { return Ok(()) };
 
         let mut syntax = field.field.clone();
@@ -590,7 +592,7 @@ impl<'a> Builder<'a> {
         field: &Node<ast::Field>,
         variables: &Arc<JsonMap>,
     ) -> Outcome<Vec<ArgumentsOnType>> {
-        let schema = self.root.schema();
+        let schema = &self.root.request.active_schema;
         let mut by_type = Vec::new();
         for object_type in schema.rels().possible_object_types(on)?.iter() {
             let Ok(own) = schema.schema().type_field(object_type, &field.name) else { continue };
@@ -624,7 +626,7 @@ impl<'a> Builder<'a> {
 
     /// Adds what the access checks of all object types require that a field of type `field_type` can give.
     fn add_plans_of_type_checks(&mut self, object: usize, field_type: &Name, field: &Field) -> Outcome<()> {
-        for object_type in self.root.schema().rels().possible_object_types(field_type)?.iter() {
+        for object_type in self.root.request.active_schema.rels().possible_object_types(field_type)?.iter() {
             for plan in field.plans_for_type_checkers(object_type)? {
                 if plan.required_selection_set_id.is_none_or(|id| self.added.insert(id)) {
                     self.index.add(&plan.index());

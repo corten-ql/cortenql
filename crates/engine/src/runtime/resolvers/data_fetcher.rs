@@ -93,7 +93,7 @@ impl DataFetchingEnvironment {
     }
     /// The engine execution context of this field.
     pub fn context_impl(&self) -> StandardExecutionContext {
-        let mut context = self.parameters.engine_execution_context();
+        let mut context = StandardExecutionContext::for_execution(self.parameters.clone());
         context.field_path = Some(self.parameters.step_info.path.clone());
         context
     }
@@ -155,7 +155,7 @@ pub fn start_fetch(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<
 
 /// Whether the field is on the subscription type of the schema.
 fn is_subscription_root(environment: &DataFetchingEnvironment) -> bool {
-    let root = &environment.parameters.schema().schema().schema_definition.subscription;
+    let root = &environment.parameters.request.active_schema.schema().schema_definition.subscription;
     let object_type = environment.parameters.current_object_engine_result.object_type();
     root.as_ref().is_some_and(|root| root.name == object_type.name)
 }
@@ -183,7 +183,7 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
         data = object.data().unwrap_or(data);
     }
     if let Some(sync) = data.as_sync() {
-        let value = sync.get_field(field_name, &environment.arguments, environment.field.response_key());
+        let value = sync.get_field(field_name, &environment.arguments, &environment.field.field().result_key);
         return value_or_missing(environment, value).map(Value::Ready);
     }
     let environment = environment.clone();
@@ -197,7 +197,7 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
             data = object.data().unwrap_or(data);
         }
         let field = &environment.field;
-        let value = data.fetch_field(field.field_name(), &environment.arguments, field.response_key()).await;
+        let value = data.fetch_field(field.field_name(), &environment.arguments, &field.field().result_key).await;
         value_or_missing(&environment, value)
     }))
 }

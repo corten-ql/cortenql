@@ -24,7 +24,7 @@ type Values = Arc<[Outcome<EngineValue>]>;
 pub struct LoadedTogether {
     loads: Mutex<Vec<Arc<Load>>>,
     /// Set when something is not as it should be, so that there will be no answer in one step.
-    has_failed: SetOnce<()>,
+    pub has_failed: SetOnce<()>,
 }
 
 /// What a load gives for each of its objects.
@@ -78,10 +78,6 @@ impl LoadedTogether {
             let _ = self.has_failed.set(());
         }
         result
-    }
-    /// Done as soon as something that is watched has failed.
-    pub async fn failed(&self) {
-        self.has_failed.wait().await;
     }
     /// Drops everything. A value can refer to the object that this belongs to, and then nothing else frees either.
     pub fn clear(&self) {

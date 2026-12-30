@@ -142,7 +142,7 @@ impl FieldCompletionError {
     /// a "Can't serialize value" error without locations. Everything else is reported as an internal engine
     /// failure there.
     pub fn at(cause: Error, location: Option<SourceLocation>, parameters: &ExecutionParameters) -> Self {
-        let path = parameters.path();
+        let path = &parameters.step_info.path;
         let error = if let Some(internal) = cause.downcast_ref::<InternalEngineError>() {
             internal.to_graphql_error(parameters)
         } else if let Some(coercing) = serialize_failure(&cause) {
@@ -199,10 +199,10 @@ impl fmt::Display for NonNullableFieldWasNullError {
             "The field at path '{path}' was declared as a non null type, but the code involved in retrieving data has \
              wrongly returned a null value.  The graphql specification requires that the parent field be set to null, \
              or if that is non nullable that it bubble up null to its parent and so on. The non-nullable type is '{}'",
-            self.step_info.unwrapped_non_null_type()
+            self.step_info.ty.clone().nullable()
         )?;
         match parent {
-            Some(parent) => write!(f, " within parent type '{}'", parent.unwrapped_non_null_type()),
+            Some(parent) => write!(f, " within parent type '{}'", parent.ty.clone().nullable()),
             None => Ok(()),
         }
     }

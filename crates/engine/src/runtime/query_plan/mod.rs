@@ -80,12 +80,6 @@ pub struct QueryPlan {
 }
 
 impl QueryPlan {
-    /// The type that the root selections are on: a root operation type, the type condition of a
-    /// fragment, or the type of a subquery or required selection set.
-    pub fn parent_type(&self) -> &Name {
-        &self.selection_set.parent_type
-    }
-
     /// Finds this plan and the plans below it.
     ///
     /// The plan itself is only in the index if it is for a required selection set.
@@ -287,13 +281,6 @@ pub struct Fragments {
     pub map: Arc<IndexMap<Name, Arc<FragmentDefinition>>>,
     /// All fragments of the document. `map` does not have those that planning left out.
     pub source: Arc<FragmentDefinitions>,
-}
-impl Fragments {
-    /// The planned fragment of this name. `None` if planning left it out, for example because every
-    /// spread of it was dropped.
-    pub fn get(&self, name: &str) -> Option<&Arc<FragmentDefinition>> {
-        self.map.get(name)
-    }
 }
 
 /// The planned selections on one type.

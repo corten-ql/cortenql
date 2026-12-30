@@ -15,15 +15,13 @@ use cortenql_errors::error::Error;
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::FieldExecutionScope;
 use crate::api::engine_object_data::{EngineObject, GraphQLObjectType};
-use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
-use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::dataloader::loader::CallId;
 use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
-use crate::runtime::execution::context::{RequestState, StandardExecutionContext};
+use crate::runtime::execution::context::RequestState;
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::field_helpers::ResolverSelections;
@@ -219,18 +217,6 @@ pub struct VariableResults {
 }
 
 impl ExecutionParameters {
-    /// The path of this place in the response.
-    pub fn path(&self) -> &ResultPath {
-        &self.step_info.path
-    }
-    /// The schema that the operation is executed against.
-    pub fn schema(&self) -> &EngineSchema {
-        &self.request.active_schema
-    }
-    /// Where new asynchronous work of this execution is started.
-    pub fn scope(&self) -> &RequestScope {
-        &self.constants.scope
-    }
     /// The same, but new work belongs to this part of the request.
     pub fn in_scope(&self, scope: RequestScope) -> Arc<Self> {
         Arc::new(Self { constants: Arc::new(Constants { scope, ..Constants::clone(&self.constants) }), ..self.clone() })
@@ -265,13 +251,9 @@ impl ExecutionParameters {
     pub fn field(&self) -> Result<&Arc<CollectedField>, Error> {
         self.field.as_ref().ok_or_else(|| internal_error("Expected parameters.field to be non-null."))
     }
-    /// The context for the module code that runs at this place.
-    pub fn engine_execution_context(self: &Arc<Self>) -> StandardExecutionContext {
-        StandardExecutionContext::for_execution(self.clone())
-    }
     /// Whether this is the name of the query type of the schema.
     pub fn is_query_type(&self, type_name: &str) -> bool {
-        self.schema().schema().schema_definition.query.as_ref().is_some_and(|root| root.name == type_name)
+        self.request.active_schema.schema().schema_definition.query.as_ref().is_some_and(|root| root.name == type_name)
     }
 
     /// What module code at this place needs for selections of its own: the fragments and variables of
@@ -333,7 +315,7 @@ impl ExecutionParameters {
             ExecutionOrigin::Field(parameters) => parameters.nearest_object_ancestor(),
             ExecutionOrigin::ObjectTraversal(parameters) => owner_of_field(parameters, "object traversal"),
             ExecutionOrigin::ChildQueryPlan(parameters, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
-                if !self.is_query_type(self.plan.query_plan.parent_type()) =>
+                if !self.is_query_type(&self.plan.query_plan.selection_set.parent_type) =>
             {
                 owner_of_field(parameters, "resolved field child plan")
             }
@@ -409,7 +391,7 @@ impl ExecutionParameters {
 
     /// The query result for plans on the query type, otherwise the current object.
     pub fn target_for_child_plan(&self, plan: &QueryPlan) -> ChildQueryPlanTarget {
-        match self.is_query_type(plan.parent_type()) {
+        match self.is_query_type(&plan.selection_set.parent_type) {
             true => ChildQueryPlanTarget::CurrentQueryResult,
             false => ChildQueryPlanTarget::CurrentObjectResult,
         }
@@ -429,7 +411,7 @@ impl ExecutionParameters {
     /// on the query type always writes to the query results.
     fn child_plan_results(&self, plan: &QueryPlan, target: &ChildQueryPlanTarget) -> ChildPlanResults {
         use ChildQueryPlanTarget::*;
-        let is_query_plan = self.is_query_type(plan.parent_type());
+        let is_query_plan = self.is_query_type(&plan.selection_set.parent_type);
         let query = match target {
             IsolatedRootResults { query_result, .. } => query_result,
             _ => &self.plan.query_engine_result,
@@ -457,8 +439,8 @@ impl ExecutionParameters {
     ) -> Result<Arc<Self>, Error> {
         let ChildPlanResults { is_query_plan, current, query } = self.child_plan_results(plan, &target);
         let step_info = match is_query_plan {
-            true => ExecutionStepInfo::root(plan.parent_type()),
-            false => self.step_info_of_object(plan.parent_type(), &target)?,
+            true => ExecutionStepInfo::root(&plan.selection_set.parent_type),
+            false => self.step_info_of_object(&plan.selection_set.parent_type, &target)?,
         };
         let source = match &target {
             _ if is_query_plan => self.constants.operation.root.clone(),

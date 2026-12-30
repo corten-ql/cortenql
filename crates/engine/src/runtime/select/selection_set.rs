@@ -796,7 +796,7 @@ impl EngineSelectionSet for ParsedSelectionSet {
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {
         let other: &dyn Any = other;
         match other.downcast_ref::<ProjectedEngineSelectionSet>() {
-            Some(projected) => *self == *projected.source(),
+            Some(projected) => *self == projected.source,
             None => other.downcast_ref::<Self>().is_some_and(|other| self == other),
         }
     }

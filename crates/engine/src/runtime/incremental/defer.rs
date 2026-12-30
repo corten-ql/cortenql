@@ -152,7 +152,7 @@ impl ExecutionPlan {
     pub fn new(collected: &CollectedFields, parent_usages: &DeferUsageSet) -> Self {
         let mut plan = Self::default();
         for (key, field) in collected {
-            let usages = filtered_defer_usages(field.occurrences());
+            let usages = filtered_defer_usages(&field.occurrences);
             let group = if usages == *parent_usages {
                 &mut plan.fields
             } else {

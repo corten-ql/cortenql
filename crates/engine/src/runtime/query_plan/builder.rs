@@ -779,7 +779,7 @@ fn active_variable_names<'a>(selection_set: &'a SelectionSet, fragments: &'a Fra
                 Selection::InlineFragment(fragment) => to_visit.push(&fragment.selection_set),
                 Selection::FragmentSpread(spread) => {
                     let is_new = visited.insert(&spread.name);
-                    if let Some(definition) = fragments.get(&spread.name).filter(|_| is_new) {
+                    if let Some(definition) = fragments.map.get(&spread.name).filter(|_| is_new) {
                         add(&definition.variable_references);
                         to_visit.push(&definition.selection_set);
                     }

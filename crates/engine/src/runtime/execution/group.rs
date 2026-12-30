@@ -93,7 +93,7 @@ pub(crate) fn execution_groups(parameters: &Arc<ExecutionParameters>, groups: Ve
         });
         let groups = groups.collect::<Outcome<DeliveryGroups>>()?;
         let parameters = Arc::new(ExecutionParameters { defer_usages: Arc::new(usages), ..(**parameters).clone() });
-        let path = parameters.path().clone();
+        let path = parameters.step_info.path.clone();
         let fields = Arc::new(fields);
         Ok(ExecutionGroupTask::new(groups, path, move || complete(parameters.clone(), fields.clone())))
     });

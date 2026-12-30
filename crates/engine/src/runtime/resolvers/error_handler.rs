@@ -175,7 +175,7 @@ fn metadata(exception: &Error, environment: &DataFetchingEnvironment) -> Metadat
         execution_path: Some(environment.parameters.step_info.path.to_vec()),
         source_location: definition
             .location()
-            .and_then(|span| SourceLocation::from_span(span, &parameters.schema().schema().sources)),
+            .and_then(|span| SourceLocation::from_span(span, &parameters.request.active_schema.schema().sources)),
         request_context: parameters.request.request_context.clone(),
     }
 }

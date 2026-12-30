@@ -31,7 +31,7 @@ pub fn project_owned_selections(
 ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
     let any: &dyn Any = &**selection_set;
     let selections = any.downcast_ref::<ParsedSelectionSet>();
-    let selections = selections.or_else(|| any.downcast_ref::<ProjectedEngineSelectionSet>().map(|set| set.source()));
+    let selections = selections.or_else(|| any.downcast_ref::<ProjectedEngineSelectionSet>().map(|set| &set.source));
     let Some(selections) = selections else {
         return Err(Error::message("Cannot project selections of another engine"));
     };

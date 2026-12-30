@@ -111,7 +111,7 @@ impl Blog {
         let seen = fields.clone();
         let setup = setup.on_step(move |step, parameters| {
             if step == Step::ExecuteField {
-                seen.lock().unwrap().push(parameters.path().to_string());
+                seen.lock().unwrap().push(parameters.step_info.path.to_string());
             }
             Ok(())
         });

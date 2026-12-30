@@ -323,7 +323,7 @@ struct RootResult {
 async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<RootResult> {
     let fetching = {
         let parameters = parameters.clone();
-        let scope = parameters.scope().clone();
+        let scope = parameters.constants.scope.clone();
         scope.start(async move { fetch_object(&parameters, mode)?.wait().await })
     };
     if !parameters.constants.can_deliver_in_parts && !plain_fields::every_field_has_a_result(parameters) {
