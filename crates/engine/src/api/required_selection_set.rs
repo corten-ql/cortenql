@@ -45,14 +45,22 @@ impl RequiredSelectionSet {
             );
             return Err(GraphQLBuildError::because(message).into());
         }
+        Ok(Self::of_checked(selections, variables_resolvers, for_checker))
+    }
+    /// Like [`new`](Self::new), for selections that are known to use only variables of these resolvers.
+    pub(super) fn of_checked(
+        selections: ParsedSelections,
+        variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
+        for_checker: bool,
+    ) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        Ok(Self {
+        Self {
             id: RequiredSelectionSetId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
             selections,
             variables_resolvers,
             for_checker,
             attribution: Some(ExecutionAttribution::default()),
-        })
+        }
     }
     /// What the query plans for these selections are attributed to. `None` removes the attribution.
     pub fn with_attribution(mut self, attribution: Option<ExecutionAttribution>) -> Self {

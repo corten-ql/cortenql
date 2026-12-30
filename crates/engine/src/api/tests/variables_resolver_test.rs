@@ -98,6 +98,23 @@ fn cycles() {
     assert!(error.to_string().starts_with("Detected cycle for variable"), "{error}");
 }
 #[test]
+fn a_wrong_path_is_reported_before_a_circle() {
+    let variables =
+        [SelectionSetVariable::from_object_field("a", "a"), SelectionSetVariable::from_object_field("b", "missing")];
+    let error = failure::<InvalidArgumentError>(build("a(x: $a)", None, &variables));
+    assert!(error.to_string().starts_with("No selections found for path `[missing]`"), "{error}");
+}
+#[test]
+fn variables_come_after_those_that_they_use() {
+    let variables = [
+        SelectionSetVariable::from_object_field("a", "a"),
+        SelectionSetVariable::from_argument("c", "x"),
+        SelectionSetVariable::from_object_field("b", "b"),
+    ];
+    let resolvers = build("a(x: $b) b(x: $c)", None, &variables).unwrap();
+    assert!(variable_names(&resolvers).iter().eq(["c", "b", "a"]));
+}
+#[test]
 fn for_checker_is_passed_on() {
     let selections = parse_selections("Query", "a").unwrap();
     let variables = [SelectionSetVariable::from_object_field("a", "a")];
