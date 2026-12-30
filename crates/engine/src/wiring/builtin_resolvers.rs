@@ -23,19 +23,20 @@ use crate::api::JsonMap;
 use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_helpers::is_node_type;
 use crate::runtime::execution::field_resolver::FailedItem;
-use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
+use crate::runtime::module_loading::module_resolvers::{ModuleResolvers, ResolverOfField};
 
 /// The built-in resolvers for the fields that the schema has. Modules can not have resolvers for the
 /// same fields.
 pub fn builtin_modules(schema: &EngineSchema) -> Vec<ModuleResolvers> {
-    let (mut query_node, mut namespace_type) = (FieldExecutors::new(), FieldExecutors::new());
-    let add = |resolvers: &mut FieldExecutors, parent: &Name, field: &str, name: &str, resolver_type, kind| {
+    let (mut query_node, mut namespace_type) = (Vec::new(), Vec::new());
+    let add = |resolvers: &mut Vec<ResolverOfField>, parent: &Name, field: &str, name: &str, resolver_type, kind| {
         let resolver = BuiltinResolver {
             id: format!("{parent}.{field}"),
             metadata: ResolverMetadata::new(name, resolver_type, None),
             kind,
         };
-        resolvers.push((Coordinate::new(parent.as_str(), field), Arc::new(resolver)));
+        let coordinate = Coordinate::new(parent.as_str(), field);
+        resolvers.push(ResolverOfField { coordinate, executor: Arc::new(resolver) });
     };
     if let Some(query) = root_type(schema, OperationType::Query) {
         if query.fields.contains_key("node") {

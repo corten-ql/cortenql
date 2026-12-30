@@ -5,7 +5,9 @@ use std::sync::Arc;
 use super::{assert_contains, schema, TestResolver};
 use crate::api::coordinate::Coordinate;
 use crate::api::errors::ModuleError;
-use crate::runtime::module_loading::module_resolvers::{is_known_field, is_known_node, ModuleResolvers};
+use crate::runtime::module_loading::module_resolvers::{
+    is_known_field, is_known_node, ModuleResolvers, ResolverOfField, ResolverOfNode,
+};
 use crate::runtime::tests::failure;
 
 const SCHEMA: &str = "type TestType { aField: String }
@@ -32,11 +34,11 @@ fn creates_executors_for_known_entries() {
     let module = module(&fields, &nodes);
     let schema = schema(SCHEMA);
     let fields = module.field_resolver_executors(&schema).unwrap();
-    let [(coordinate, executor)] = &fields[..] else { panic!("{} executors", fields.len()) };
+    let [ResolverOfField { coordinate, executor }] = &fields[..] else { panic!("{} executors", fields.len()) };
     assert_eq!(&Coordinate::new("TestType", "aField"), coordinate);
     assert_eq!("A", executor.resolver_id());
     let nodes = module.node_resolver_executors(&schema).unwrap();
-    let [(type_name, executor)] = &nodes[..] else { panic!("{} executors", nodes.len()) };
+    let [ResolverOfNode { type_name, executor }] = &nodes[..] else { panic!("{} executors", nodes.len()) };
     assert_eq!(("TestNode", "TestNode"), (type_name.as_str(), executor.type_name()));
     assert_eq!("module 'test'", module.to_string());
 }

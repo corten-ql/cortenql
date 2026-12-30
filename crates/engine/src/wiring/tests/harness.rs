@@ -43,7 +43,7 @@ use crate::api::{ExecutionInput, JsonMap};
 use crate::runtime::execution::parameters::ExecutionParameters;
 pub use crate::runtime::execution::probe::{Probe, Step};
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
+use crate::runtime::module_loading::module_resolvers::{ModuleResolvers, ResolverOfField, ResolverOfNode};
 use crate::runtime::select::create_selections_from_text;
 use crate::wiring::builtin_resolvers::builtin_modules;
 use crate::wiring::engine_configuration::EngineConfiguration;
@@ -670,8 +670,8 @@ impl CheckerExecutor for Checker {
 #[derive(Clone)]
 pub struct Module {
     pub schema: EngineSchema,
-    fields: FieldExecutors,
-    nodes: NodeExecutors,
+    fields: Vec<ResolverOfField>,
+    nodes: Vec<ResolverOfNode>,
     checkers: Checkers,
     has_builtin_resolvers: bool,
     config: EngineConfiguration,
@@ -707,7 +707,7 @@ impl Module {
     pub fn field(mut self, coordinate: &str, resolver: Resolver) -> Self {
         let key = self.split(coordinate);
         let resolver = Resolver { id: coordinate.into(), ..resolver };
-        self.fields.push((key, Arc::new(resolver)));
+        self.fields.push(ResolverOfField { coordinate: key, executor: Arc::new(resolver) });
         self
     }
     pub fn checker(mut self, coordinate: &str, checker: Checker) -> Self {
@@ -723,7 +723,7 @@ impl Module {
         assert!(self.schema.schema().get_object(type_name).is_some(), "{type_name} is not in the schema");
         let metadata = ResolverMetadata::for_mock(format!("Node:{type_name}"));
         let resolver = NodeResolver { type_name: type_name.into(), metadata, ..resolver };
-        self.nodes.push((type_name.into(), Arc::new(resolver)));
+        self.nodes.push(ResolverOfNode { type_name: type_name.into(), executor: Arc::new(resolver) });
         self
     }
     /// Kotlin: `withoutDefaultQueryNodeResolvers`.

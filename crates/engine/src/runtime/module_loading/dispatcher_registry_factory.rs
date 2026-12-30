@@ -12,7 +12,7 @@ use log::warn;
 
 use super::executor_validator::{validate_executors, LoadedExecutors};
 use super::missing_resolver_validator::validate_no_missing_resolvers;
-use super::module_resolvers::ModuleResolvers;
+use super::module_resolvers::{ModuleResolvers, ResolverOfField, ResolverOfNode};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
@@ -108,13 +108,13 @@ impl DispatcherRegistryFactory {
         if fields.is_empty() && nodes.is_empty() {
             warn!("Bootstrapping {module} did not contribute any executors");
         }
-        for (coordinate, executor) in fields {
+        for ResolverOfField { coordinate, executor } in fields {
             let description = format!("field resolver for {coordinate}");
             let origin = format!("{module} [{}]", executor.metadata().name);
             record_origin(&mut resolvers.field_origins, &coordinate, &description, origin, is_builtin)?;
             resolvers.fields.insert(coordinate, executor);
         }
-        for (type_name, executor) in nodes {
+        for ResolverOfNode { type_name, executor } in nodes {
             let description = format!("node resolver for {type_name}");
             let origin = format!("{module} [{}]", executor.metadata().name);
             record_origin(&mut resolvers.node_origins, &type_name, &description, origin, is_builtin)?;
