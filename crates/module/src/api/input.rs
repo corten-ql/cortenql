@@ -21,8 +21,8 @@ use crate::api::input_value::{check_nulls, InputValue};
 use crate::api::output_value::usage_error;
 use crate::api::reflect::{Field, GraphQLType};
 use crate::api::support::connection_arguments_support::{
-    backward_offset_limit, forward_offset_limit, multidirectional_offset_limit, multidirectional_requires_total_count,
-    validate_backward, validate_forward, validate_multidirectional, OffsetLimit,
+    check_backward, check_forward, check_multidirectional, multidirectional_requires_total_count, OffsetLimit,
+    RequestedPage,
 };
 use crate::api::support::input_data_validator::validate_fields;
 
@@ -269,12 +269,17 @@ pub trait ConnectionArguments: Arguments {
     /// Fails with an `InvalidArgumentError` if a size is not positive, a cursor is not valid, or arguments of
     /// both directions are given.
     fn validate(&self) -> Result<(), Error> {
-        match self.paging()? {
-            Paging::Forward { first, after } => validate_forward(first, after.as_deref()),
-            Paging::Backward { last, before } => validate_backward(last, before.as_deref()),
-            Paging::Multidirectional { first, after, last, before } => {
-                validate_multidirectional(first, after.as_deref(), last, before.as_deref())
-            }
+        check_paging(&self.paging()?).map(|_| ())
+    }
+}
+
+/// The page that the client asks for. Fails if the arguments are not valid.
+fn check_paging(paging: &Paging) -> Result<RequestedPage, Error> {
+    match paging {
+        Paging::Forward { first, after } => check_forward(*first, after.as_deref()),
+        Paging::Backward { last, before } => check_backward(*last, before.as_deref()),
+        Paging::Multidirectional { first, after, last, before } => {
+            check_multidirectional(*first, after.as_deref(), *last, before.as_deref())
         }
     }
 }
@@ -290,11 +295,6 @@ fn offset_limit(paging: Paging, total_count: Option<i32>, default_size: i32) -> 
         let message = format!("totalCount must be non-negative, got: {total_count}");
         return Err(InvalidArgumentError(message).into());
     }
-    match paging {
-        Paging::Forward { first, after } => forward_offset_limit(first, after.as_deref(), default_size),
-        Paging::Backward { last, before } => backward_offset_limit(last, before.as_deref(), total_count, default_size),
-        Paging::Multidirectional { first, after, last, before } => {
-            multidirectional_offset_limit(first, after.as_deref(), last, before.as_deref(), total_count, default_size)
-        }
-    }
+    let page = check_paging(&paging)?;
+    Ok(page.offset_limit(total_count, default_size))
 }
