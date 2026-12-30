@@ -805,7 +805,7 @@ impl Runner {
     }
     /// The result of a subscription is that of its first event.
     pub async fn run_input(&self, input: ExecutionInput) -> ExecutionResult {
-        let is_subscription = input.operation_text().starts_with("subscription");
+        let is_subscription = input.operation_text.starts_with("subscription");
         let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, is_subscription)).await;
         match result.expect("the execution hangs").unwrap() {
             EngineExecutionResult::Complete(result) => result,

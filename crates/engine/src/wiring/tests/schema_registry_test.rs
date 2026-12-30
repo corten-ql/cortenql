@@ -34,7 +34,7 @@ fn with_scopes(sdl: &str, scopes: &[&str]) -> SchemaConfiguration {
 fn clients_do_not_see_inaccessible_fields_nor_other_scopes() {
     let schemas = schemas(&with_scopes(SCOPED, &["admin", "public"])).unwrap();
     let fields = |id: &SchemaId| fields_of_query(&schemas.schema(id).unwrap());
-    assert_eq!(["hello", "hidden", "secret"], fields_of_query(schemas.full_schema())[..]);
+    assert_eq!(["hello", "hidden", "secret"], fields_of_query(&schemas.full_schema)[..]);
     assert_eq!(["hello", "secret"], fields(&SchemaId::Base)[..]);
     assert_eq!(["hello", "secret"], fields(&id("admin"))[..]);
     assert_eq!(["hello"], fields(&id("public"))[..]);
@@ -86,17 +86,17 @@ fn schemas_are_created_once() {
 #[test]
 fn an_existing_schema_is_used_as_it_is() {
     let full = schemas(&SchemaConfiguration::from_sdl("extend type Query { hello: String }")).unwrap();
-    let schemas = schemas(&SchemaConfiguration::from_schema((**full.full_schema()).clone())).unwrap();
-    assert_eq!(full.full_schema(), schemas.full_schema());
+    let schemas = schemas(&SchemaConfiguration::from_schema((*full.full_schema).clone())).unwrap();
+    assert_eq!(&full.full_schema, &schemas.full_schema);
     // There is nothing to hide from clients.
-    assert_eq!(**full.full_schema(), schemas.schema(&SchemaId::Base).unwrap());
+    assert_eq!(*full.full_schema, schemas.schema(&SchemaId::Base).unwrap());
 }
 
 #[test]
 fn scopes_that_can_be_used() {
     let mode = |sdl: &str| {
         let schemas = schemas(&SchemaConfiguration::from_sdl(sdl)).unwrap();
-        match scoping_mode(schemas.full_schema()).unwrap() {
+        match scoping_mode(&schemas.full_schema).unwrap() {
             SchemaScopingMode::Unscoped => vec![],
             SchemaScopingMode::ScopeAware(scopes) => scopes.get().iter().cloned().collect(),
         }

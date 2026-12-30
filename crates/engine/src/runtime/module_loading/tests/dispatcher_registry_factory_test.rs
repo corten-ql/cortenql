@@ -115,7 +115,7 @@ fn registers_resolvers_and_checkers() {
     assert!(registry.node_resolvers.get("Foo").unwrap().resolver.is_batching());
     assert_eq!((1, 1), (registry.field_checkers.len(), registry.type_checkers.len()));
     assert_eq!(1, registry.for_field("Foo", "a").len());
-    assert_contains(registry.for_type_checker("Foo")[0].selections(), &["id"]);
+    assert_contains(&registry.for_type_checker("Foo")[0].selections, &["id"]);
     assert!(registry.for_field("Missing", "missing").is_empty());
 }
 

@@ -13,7 +13,8 @@ use crate::api::engine_value::EngineValue;
 /// but it cannot go through a list. A null on the way gives null.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineDataReader {
-    path: Vec<String>,
+    /// The selections to follow, from the outermost to the innermost.
+    pub(crate) path: Vec<String>,
 }
 impl EngineDataReader {
     /// Fails if an element of the path is empty. An empty path is allowed and reads the object itself.
@@ -22,10 +23,6 @@ impl EngineDataReader {
             return Err(InvalidArgumentError(format!("Path contains empty elements: {}", path.join(", "))));
         }
         Ok(Self { path })
-    }
-    /// The selections to follow, from the outermost to the innermost.
-    pub(crate) fn path(&self) -> &[String] {
-        &self.path
     }
 
     /// Follows the path from `data` and returns the value at its end.

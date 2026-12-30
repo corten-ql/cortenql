@@ -11,7 +11,8 @@ use crate::api::JsonMap;
 /// cannot go through a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InputValueReader {
-    path: Vec<String>,
+    /// The name of the argument, followed by the names of input fields.
+    pub path: Vec<String>,
 }
 impl InputValueReader {
     /// Fails for an empty path.
@@ -20,10 +21,6 @@ impl InputValueReader {
             return Err(InvalidArgumentError("path may not be empty".into()));
         }
         Ok(Self { path })
-    }
-    /// The name of the argument, followed by the names of input fields.
-    pub fn path(&self) -> &[String] {
-        &self.path
     }
 
     /// Gives null if a step on the way is null, and `None` if one is missing.

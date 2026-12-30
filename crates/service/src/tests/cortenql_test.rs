@@ -56,10 +56,10 @@ async fn the_engine_gets_the_input_as_it_is() {
     let inputs = inputs.lock().unwrap();
     assert_eq!([false, true], [inputs[0].1, inputs[1].1]);
     for (input, _) in &*inputs {
-        assert_eq!("query Selected { test }", input.operation_text());
-        assert_eq!(Some("Selected"), input.operation_name());
-        assert_eq!(&map(json!({"value": "value"})), input.variables());
-        assert!(Arc::ptr_eq(&context, input.request_context().unwrap()));
+        assert_eq!("query Selected { test }", &input.operation_text);
+        assert_eq!(Some("Selected"), input.operation_name.as_deref());
+        assert_eq!(&map(json!({"value": "value"})), &input.variables);
+        assert!(Arc::ptr_eq(&context, input.request_context.as_ref().unwrap()));
     }
 }
 

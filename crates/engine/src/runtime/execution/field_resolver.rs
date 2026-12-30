@@ -525,8 +525,8 @@ fn launch_field_child_plans(
     let object_type = &parameters.current_object_engine_result.object_type().name;
     let field_name = field.field_name();
     let resolver = parameters.request.dispatcher_registry.field_resolvers.get(object_type, field_name);
-    let object_selections = resolver.and_then(|resolver| resolver.object_selection_set.as_ref()).map(|set| set.id());
-    let query_selections = resolver.and_then(|resolver| resolver.query_selection_set.as_ref()).map(|set| set.id());
+    let object_selections = resolver.and_then(|resolver| resolver.object_selection_set.as_ref()).map(|set| set.id);
+    let query_selections = resolver.and_then(|resolver| resolver.query_selection_set.as_ref()).map(|set| set.id);
     let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
     for child in field.field().child_plans.iter() {
         let id = child.required_selection_set_id;

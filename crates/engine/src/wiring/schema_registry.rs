@@ -53,8 +53,9 @@ impl<T: Clone> Lazy<T> {
 /// The schemas of a service. They are expensive to create, so a service that only has new code can
 /// reuse those of the old one.
 pub struct SchemaRegistry {
-    /// The schema with everything, which resolvers use.
-    full_schema: FullSchema,
+    /// The schema with everything, which resolvers use and requests are executed against. Unlike [`SchemaId::Base`], it
+    /// has the inaccessible fields.
+    pub full_schema: FullSchema,
     /// The schemas for clients by ID, each built at most once.
     schemas: IndexMap<SchemaId, ClientSchema>,
 }
@@ -124,10 +125,6 @@ impl SchemaRegistry {
         })
     }
 
-    /// What requests are executed against. Unlike [`SchemaId::Base`], it has the inaccessible fields.
-    pub fn full_schema(&self) -> &FullSchema {
-        &self.full_schema
-    }
     /// The IDs of the schemas that clients can use, in the order they were configured.
     pub fn schema_ids(&self) -> impl Iterator<Item = &SchemaId> {
         self.schemas.keys()

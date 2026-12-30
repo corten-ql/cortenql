@@ -40,7 +40,7 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     fn schema(&self) -> &EngineSchema;
     /// The values of the variables that the selections use.
     fn variables(&self) -> Result<JsonMap, Error> {
-        Ok(self.to_fragment()?.variables().clone())
+        Ok(self.to_fragment()?.variables.clone())
     }
     /// All selected fields. This includes fields that the current type does not have but that a
     /// related type does, such as `Bar.y` in `... on FooOrBar { ... on Bar { y } }` on type `Foo`.

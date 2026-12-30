@@ -10,9 +10,9 @@ use crate::api::schema_id::SchemaId;
 #[test]
 fn new_has_only_the_text_and_the_schema() {
     let input = ExecutionInput::new("query { me }", SchemaId::Base);
-    assert_eq!(("query { me }", &SchemaId::Base), (input.operation_text(), input.schema_id()));
-    assert!(input.variables().is_empty());
-    assert!(input.operation_name().is_none() && input.request_context().is_none());
+    assert_eq!(("query { me }", &SchemaId::Base), (&*input.operation_text, &input.schema_id));
+    assert!(input.variables.is_empty());
+    assert!(input.operation_name.is_none() && input.request_context.is_none());
 }
 
 #[test]
@@ -34,9 +34,9 @@ fn builder_with_all_fields() {
         .request_context(Arc::new("test-context"))
         .build()
         .unwrap();
-    assert_eq!(text, input.operation_text());
-    assert_eq!(Some("GetUsers"), input.operation_name());
-    assert_eq!(&map(json!({"userId": 456})), input.variables());
-    let context = input.request_context().unwrap().downcast_ref::<&str>();
+    assert_eq!(text, &input.operation_text);
+    assert_eq!(Some("GetUsers"), input.operation_name.as_deref());
+    assert_eq!(&map(json!({"userId": 456})), &input.variables);
+    let context = input.request_context.as_ref().unwrap().downcast_ref::<&str>();
     assert_eq!(Some(&"test-context"), context);
 }

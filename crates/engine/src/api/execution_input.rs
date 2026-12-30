@@ -15,12 +15,18 @@ pub type RequestContext = Arc<dyn Any + Send + Sync>;
 /// [`builder`](Self::builder).
 #[derive(Clone)]
 pub struct ExecutionInput {
-    schema_id: SchemaId,
-    operation_text: String,
-    operation_name: Option<String>,
-    variables: Map<String, Value>,
-    request_context: Option<RequestContext>,
-    partial_response: bool,
+    /// The schema that the client sees. The operation can only use what this schema has.
+    pub schema_id: SchemaId,
+    /// The text of an executable document.
+    pub operation_text: String,
+    /// Which operation to run. Can be left out if the document has only one.
+    pub operation_name: Option<String>,
+    /// The values of the variables of the operation, before coercion.
+    pub variables: Map<String, Value>,
+    /// The value that the service attached to the request, if any.
+    pub request_context: Option<RequestContext>,
+    /// Whether the result may be partial, with the parts under `@defer` or the events of a subscription coming later.
+    pub partial_response: bool,
 }
 
 impl ExecutionInput {
@@ -38,30 +44,6 @@ impl ExecutionInput {
     /// A builder, for inputs with variables, an operation name or a request context.
     pub fn builder() -> Builder {
         Builder::default()
-    }
-    /// The schema that the client sees. The operation can only use what this schema has.
-    pub fn schema_id(&self) -> &SchemaId {
-        &self.schema_id
-    }
-    /// The text of an executable document.
-    pub fn operation_text(&self) -> &str {
-        &self.operation_text
-    }
-    /// Which operation to run. Can be left out if the document has only one.
-    pub fn operation_name(&self) -> Option<&str> {
-        self.operation_name.as_deref()
-    }
-    /// The values of the variables of the operation, before coercion.
-    pub fn variables(&self) -> &Map<String, Value> {
-        &self.variables
-    }
-    /// The value that the service attached to the request, if any.
-    pub fn request_context(&self) -> Option<&RequestContext> {
-        self.request_context.as_ref()
-    }
-    /// Whether the result may be partial, with the parts under `@defer` or the events of a subscription coming later.
-    pub fn partial_response(&self) -> bool {
-        self.partial_response
     }
 }
 

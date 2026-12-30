@@ -98,7 +98,7 @@ fn put_checked(
     alias: &str,
     value: impl OutputValue,
 ) -> Result<(), Error> {
-    let ty = data.object_type();
+    let ty = &data.object_type;
     let type_name = &ty.name;
     let Some(field) = ty.fields.get(field_name) else {
         return Err(usage_error(format!("Field {field_name} not found on type {type_name}")));

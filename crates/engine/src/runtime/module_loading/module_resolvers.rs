@@ -33,8 +33,8 @@ pub type CreateExecutor<E> = Arc<dyn Fn() -> Result<Arc<E>, Error> + Send + Sync
 /// [`ModuleError`], and so is any failure of that kind while creating them.
 #[derive(Clone)]
 pub struct ModuleResolvers {
-    /// For messages.
-    name: String,
+    /// The name of the module, for messages.
+    pub name: String,
     /// The field resolvers, in the order in which they were added.
     fields: Vec<(Coordinate, CreateExecutor<dyn FieldResolverExecutor>)>,
     /// The node resolvers, in the order in which they were added.
@@ -73,10 +73,6 @@ impl ModuleResolvers {
     pub fn with_fragments(mut self, fragments: Arc<FragmentDefinitions>) -> Self {
         self.fragments = fragments;
         self
-    }
-    /// The name that the module was created with.
-    pub fn name(&self) -> &str {
-        &self.name
     }
 
     /// Fails with an `InvalidArgumentError` if a named fragment does not fit `schema`, also if nothing uses it.

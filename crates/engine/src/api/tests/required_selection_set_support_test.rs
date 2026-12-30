@@ -29,8 +29,8 @@ fn variables_can_be_used_in_fragments() {
         ..Default::default()
     });
     let object_selections = result.unwrap().object_selections.unwrap();
-    assert!(variable_names(object_selections.variables_resolvers()).iter().eq(["used"]));
-    assert_eq!(Some(&attribution), object_selections.attribution());
+    assert!(variable_names(&object_selections.variables_resolvers).iter().eq(["used"]));
+    assert_eq!(Some(&attribution), object_selections.attribution.as_ref());
 }
 #[test]
 fn variables_from_fields_have_an_attribution() {
@@ -41,10 +41,10 @@ fn variables_from_fields_have_an_attribution() {
         ..Default::default()
     });
     let object_selections = result.unwrap().object_selections.unwrap();
-    let [resolver] = object_selections.variables_resolvers() else { panic!() };
+    let [resolver] = &object_selections.variables_resolvers[..] else { panic!() };
     assert_eq!(
         Some(&ExecutionAttribution::from_variables_resolver("RESOLVER:ExampleResolver")),
-        resolver.required_selection_set().unwrap().attribution()
+        resolver.required_selection_set().unwrap().attribution.as_ref()
     );
 }
 #[test]

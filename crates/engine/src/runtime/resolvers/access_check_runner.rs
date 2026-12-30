@@ -216,7 +216,7 @@ impl CheckerData {
             None => None,
         };
         let result = match required {
-            Some(required) => source.result_for(&required.selections().type_name),
+            Some(required) => source.result_for(&required.selections.type_name),
             None => &source.current_result,
         };
         let reader = Reader { error_message: "missing from checker RSS", skip_access_check: true };

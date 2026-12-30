@@ -18,8 +18,8 @@ pub fn validate_resolver_selection_types(
     executor: &dyn FieldResolverExecutor,
 ) -> Result<(), Error> {
     let object = &coordinate.type_name;
-    let on_object = executor.object_selection_set().map(|required| &required.selections().type_name);
-    let on_query = executor.query_selection_set().map(|required| &required.selections().type_name);
+    let on_object = executor.object_selection_set().map(|required| &required.selections.type_name);
+    let on_query = executor.query_selection_set().map(|required| &required.selections.type_name);
     if (on_object.is_some() || on_query.is_some()) && has_mutation_fields(schema, object) {
         return Err(GraphQLBuildError::because(format!(
             "Mutation resolver {coordinate} must not declare object or query selections. \

@@ -57,7 +57,7 @@ fn to_fragment() {
     let selections = select(&plain_schema(SDL), "Query", "node(id: $nodeId) { id }", json!({ "nodeId": "foo" }));
     let fragment = selections.to_fragment().unwrap();
     assert_eq!(to_document(&selections).unwrap().serialize().no_indent().to_string(), fragment.document());
-    assert_eq!(json!({ "nodeId": "foo" }), serde_json::Value::Object(fragment.variables().clone()));
+    assert_eq!(json!({ "nodeId": "foo" }), serde_json::Value::Object(fragment.variables.clone()));
 }
 
 #[test]
