@@ -58,7 +58,7 @@ impl LoadedTogether {
         let (places, values) = (OnceLock::new(), SetOnce::new());
         let load = Arc::new(Load { what, objects: objects.clone(), places, values });
         self.loads.lock().unwrap_or_else(PoisonError::into_inner).push(load.clone());
-        Announced(load)
+        Announced { load }
     }
     /// What was loaded for this object. Waits if that is still going on. `None` if somebody else has to load it.
     pub async fn find(&self, what: &What, object: &Object) -> Option<Outcome<EngineValue>> {
@@ -88,19 +88,21 @@ impl LoadedTogether {
 }
 
 /// A load that others wait for. If it is dropped before it is done, they load the values themselves.
-pub struct Announced(Arc<Load>);
+pub struct Announced {
+    load: Arc<Load>,
+}
 impl Announced {
     /// Gives everybody the values.
     pub fn finish(self, values: Vec<Outcome<EngineValue>>) -> Values {
         let values = Values::from(values);
-        let _ = self.0.values.set(Some(values.clone()));
+        let _ = self.load.values.set(Some(values.clone()));
         values
     }
 }
 impl Drop for Announced {
     fn drop(&mut self) {
         // Does nothing if `finish` was called.
-        let _ = self.0.values.set(None);
+        let _ = self.load.values.set(None);
     }
 }
 

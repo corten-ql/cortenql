@@ -2,12 +2,12 @@ A request that was dropped goes on.
 
 --- a/crates/engine/src/runtime/execution/request_scope.rs
 +++ b/crates/engine/src/runtime/execution/request_scope.rs
-@@ -110,7 +110,7 @@
+@@ -111,7 +111,7 @@
      {
          let scope = Self::request();
          let result = scope.spawn(block(scope.clone()));
--        scope.0.runner.run(result).await
-+        tokio::spawn(async move { scope.0.runner.run(result).await }).await.unwrap()
+-        scope.inner.runner.run(result).await
++        tokio::spawn(async move { scope.inner.runner.run(result).await }).await.unwrap()
      }
  
      /// Whether the work of this scope was cancelled.

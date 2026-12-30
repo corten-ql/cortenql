@@ -201,7 +201,9 @@ impl Collected {
 /// Only right if they do not depend on variables (see `QueryPlan::has_fixed_fields`). Keeps the result for the first
 /// object type that it is asked for, since most selections are only used on one.
 #[derive(Default)]
-pub(crate) struct KnownFields(OnceLock<FieldsOfType>);
+pub(crate) struct KnownFields {
+    known: OnceLock<FieldsOfType>,
+}
 /// The fields that a selection set has on an object type.
 struct FieldsOfType {
     object_type: Name,
@@ -215,12 +217,12 @@ impl KnownFields {
         object_type: &Name,
         collect: impl FnOnce() -> Result<Arc<Collected>, Error>,
     ) -> Result<Arc<Collected>, Error> {
-        if let Some(known) = self.0.get().filter(|known| known.object_type == *object_type) {
+        if let Some(known) = self.known.get().filter(|known| known.object_type == *object_type) {
             return Ok(known.collected.clone());
         }
         let collected = collect()?;
         let known =
-            self.0.get_or_init(|| FieldsOfType { object_type: object_type.clone(), collected: collected.clone() });
+            self.known.get_or_init(|| FieldsOfType { object_type: object_type.clone(), collected: collected.clone() });
         Ok(if known.object_type == *object_type { known.collected.clone() } else { collected })
     }
 }
@@ -399,16 +401,18 @@ struct VariableNamesKey {
 
 /// Compares and hashes an `Arc` by its address. Holds the value, so that its address cannot be used for
 /// another one while this is a key.
-struct ByAddress<T>(Arc<T>);
+struct ByAddress<T> {
+    value: Arc<T>,
+}
 impl<T> PartialEq for ByAddress<T> {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.value, &other.value)
     }
 }
 impl<T> Eq for ByAddress<T> {}
 impl<T> Hash for ByAddress<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        Arc::as_ptr(&self.0).hash(state);
+        Arc::as_ptr(&self.value).hash(state);
     }
 }
 
@@ -423,8 +427,8 @@ impl CachedCollectFields {
     ) -> Result<Arc<IndexSet<Name>>, Error> {
         let key = VariableNamesKey {
             object_type: object_type.clone(),
-            selection_set: ByAddress(selection_set.clone()),
-            fragments: ByAddress(ctx.fragments.map.clone()),
+            selection_set: ByAddress { value: selection_set.clone() },
+            fragments: ByAddress { value: ctx.fragments.map.clone() },
         };
         let mut known = self.variable_names.lock().unwrap();
         if let Some(names) = known.get(&key) {
@@ -447,10 +451,13 @@ impl CachedCollectFields {
         let value = |name: &Name| ctx.variables.get(name.as_str()).cloned().unwrap_or_default();
         let key = CollectKey {
             object_type: object_type.clone(),
-            selection_set: ByAddress(selection_set.clone()),
+            selection_set: ByAddress { value: selection_set.clone() },
             variables: names.iter().map(value).collect(),
             incremental_execution_enabled: ctx.incremental_execution_enabled,
-            defer_usage: defer_usage.filter(|_| ctx.incremental_execution_enabled).cloned().map(ByAddress),
+            defer_usage: defer_usage
+                .filter(|_| ctx.incremental_execution_enabled)
+                .cloned()
+                .map(|value| ByAddress { value }),
         };
         // Held while collecting, so that the same fields are never collected twice.
         let mut results = self.results.lock().unwrap();
@@ -567,9 +574,9 @@ impl CachedCollectSubfields {
         let key = SubfieldsKey {
             schema: ctx.schema.clone(),
             object_type: object_type.clone(),
-            field: ByAddress(field.clone()),
-            variables: ByAddress(ctx.variables.clone()),
-            fragments: ByAddress(ctx.fragments.map.clone()),
+            field: ByAddress { value: field.clone() },
+            variables: ByAddress { value: ctx.variables.clone() },
+            fragments: ByAddress { value: ctx.fragments.map.clone() },
             incremental_execution_enabled: ctx.incremental_execution_enabled,
         };
         let mut results = self.results.lock().unwrap();

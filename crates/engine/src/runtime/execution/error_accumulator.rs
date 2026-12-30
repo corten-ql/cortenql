@@ -11,16 +11,18 @@ use crate::api::graphql_error::GraphQLError;
 /// Collects the errors of an execution. It keeps only the first error for each path, and errors without a
 /// path count as one path. Safe to share between threads.
 #[derive(Default)]
-pub struct ErrorAccumulator(Mutex<BTreeMap<String, GraphQLError>>);
+pub struct ErrorAccumulator {
+    errors: Mutex<BTreeMap<String, GraphQLError>>,
+}
 
 impl ErrorAccumulator {
     /// Whether no error was added yet.
     pub fn is_empty(&self) -> bool {
-        self.0.lock().unwrap().is_empty()
+        self.errors.lock().unwrap().is_empty()
     }
     /// Adds the error, unless there is one with the same path already.
     pub fn add(&self, error: GraphQLError) {
-        self.0.lock().unwrap().entry(sort_key(&error)).or_insert(error);
+        self.errors.lock().unwrap().entry(sort_key(&error)).or_insert(error);
     }
     /// Adds the errors in order, so of two with the same path the first one stays.
     pub fn add_all(&self, errors: impl IntoIterator<Item = GraphQLError>) {
@@ -28,7 +30,7 @@ impl ErrorAccumulator {
     }
     /// The errors so far, sorted by path as text. So index `10` comes before index `2`.
     pub fn to_vec(&self) -> Vec<GraphQLError> {
-        self.0.lock().unwrap().values().cloned().collect()
+        self.errors.lock().unwrap().values().cloned().collect()
     }
 }
 

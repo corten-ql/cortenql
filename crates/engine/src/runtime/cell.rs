@@ -22,7 +22,9 @@ type Slots<T> = [Value<T>; 2];
 /// slots can be read before they are written, and the reader then waits for that.
 ///
 /// Clones share the same slots.
-pub struct Cell<T>(Arc<State<T>>);
+pub struct Cell<T> {
+    state: Arc<State<T>>,
+}
 
 /// The shared state of a cell.
 struct State<T> {
@@ -35,31 +37,39 @@ struct State<T> {
 
 impl<T> Clone for Cell<T> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { state: self.state.clone() }
     }
 }
 impl<T> Default for Cell<T> {
     fn default() -> Self {
-        Self(Arc::new(State {
-            is_claimed: AtomicBool::new(false),
-            raw: Arc::new(SetOnce::new()),
-            check: SetOnce::new(),
-        }))
+        Self {
+            state: Arc::new(State {
+                is_claimed: AtomicBool::new(false),
+                raw: Arc::new(SetOnce::new()),
+                check: SetOnce::new(),
+            }),
+        }
     }
 }
 /// A cell that is already written.
 impl<T> From<Slots<T>> for Cell<T> {
     fn from([raw, check]: Slots<T>) -> Self {
-        Self(Arc::new(State { is_claimed: AtomicBool::new(true), raw: Arc::new(raw.into()), check: check.into() }))
+        Self {
+            state: Arc::new(State {
+                is_claimed: AtomicBool::new(true),
+                raw: Arc::new(raw.into()),
+                check: check.into(),
+            }),
+        }
     }
 }
 
 impl<T: Clone + Send + Sync + 'static> Cell<T> {
     fn slot(&self, slot: usize) -> &SetOnce<Value<T>> {
         if slot == RAW_VALUE_SLOT {
-            &self.0.raw
+            &self.state.raw
         } else {
-            &self.0.check
+            &self.state.check
         }
     }
 
@@ -73,7 +83,7 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
         match self.slot(slot).get() {
             Some(value) => value.clone(),
             None if slot == RAW_VALUE_SLOT => {
-                let raw = self.0.raw.clone();
+                let raw = self.state.raw.clone();
                 Value::pending(async move { raw.wait().await.clone().wait().await })
             }
             None => {
@@ -98,11 +108,11 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
     /// Calls `block`, unless the cell has been claimed before, and returns whether it did. The block has to
     /// [`set`](Self::set) the slots, or to see to it that somebody will. If it fails or panics, both slots fail.
     pub fn claim(&self, block: impl FnOnce() -> Outcome<()>) -> Outcome<bool> {
-        if self.0.is_claimed.swap(true, Ordering::AcqRel) {
+        if self.state.is_claimed.swap(true, Ordering::AcqRel) {
             return Ok(false);
         }
         // Without this, readers would wait forever if `block` panics.
-        let fail_on_panic = FailOnDrop(self);
+        let fail_on_panic = FailOnDrop { cell: self };
         let result = block();
         std::mem::forget(fail_on_panic);
         match result {
@@ -120,23 +130,27 @@ impl<T: Clone + Send + Sync + 'static> Cell<T> {
     }
     /// Sets both slots to a [`CellComputeError`] with this cause.
     fn fail(&self, cause: Error) {
-        let failure = Error::from(CellComputeError(cause));
+        let failure = Error::from(CellComputeError { cause });
         self.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
         self.set(ACCESS_CHECK_SLOT, Value::Failed(failure));
     }
 }
 
 /// Fails the cell when dropped, which happens only if the writer's block panics.
-struct FailOnDrop<'a, T: Clone + Send + Sync + 'static>(&'a Cell<T>);
+struct FailOnDrop<'a, T: Clone + Send + Sync + 'static> {
+    cell: &'a Cell<T>,
+}
 impl<T: Clone + Send + Sync + 'static> Drop for FailOnDrop<'_, T> {
     fn drop(&mut self) {
-        self.0.fail(Error::message("The block panicked"));
+        self.cell.fail(Error::message("The block panicked"));
     }
 }
 
 /// What readers of a cell get if it could not be written. The failure of the writer is its cause.
 #[derive(Debug, Clone)]
-pub struct CellComputeError(Error);
+pub struct CellComputeError {
+    cause: Error,
+}
 impl fmt::Display for CellComputeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Cell.compute block failed")
@@ -144,7 +158,7 @@ impl fmt::Display for CellComputeError {
 }
 impl From<CellComputeError> for Error {
     fn from(error: CellComputeError) -> Self {
-        let cause = error.0.clone();
+        let cause = error.cause.clone();
         Self::of_kind(Kind::Resolver, error, cause)
     }
 }

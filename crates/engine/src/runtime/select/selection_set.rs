@@ -161,7 +161,9 @@ type Excluded = IndexMap<Name, IndexSet<Name>>;
 /// applied as soon as their variables are known. Selections below a field are only looked at when
 /// they are asked for. Cheap to clone.
 #[derive(Clone)]
-pub struct ParsedSelectionSet(Arc<Inner>);
+pub struct ParsedSelectionSet {
+    inner: Arc<Inner>,
+}
 
 /// The state of an `ParsedSelectionSet`.
 #[derive(Clone)]
@@ -187,10 +189,12 @@ struct Inner {
 
 /// What follows from the selections. Made when first asked for, because the objects of a list ask for it again. A copy
 /// starts empty, because its selections can change.
-struct Derived<T>(OnceLock<T>);
+struct Derived<T> {
+    value: OnceLock<T>,
+}
 impl<T> Default for Derived<T> {
     fn default() -> Self {
-        Self(OnceLock::new())
+        Self { value: OnceLock::new() }
     }
 }
 impl<T> Clone for Derived<T> {
@@ -230,37 +234,37 @@ impl ParsedSelectionSet {
         for list in lists {
             inner.add(list)?;
         }
-        Ok(Self(Arc::new(inner)))
+        Ok(Self { inner: Arc::new(inner) })
     }
 
     /// With these selections added. They must be valid for the type of this selection set.
     pub fn plus(&self, selections: &[Selection]) -> Result<Self, Error> {
-        let mut inner = (*self.0).clone();
+        let mut inner = (*self.inner).clone();
         inner.add(selections)?;
-        Ok(Self(Arc::new(inner)))
+        Ok(Self { inner: Arc::new(inner) })
     }
 
     /// The type that the selections are on.
     pub(crate) fn type_condition(&self) -> &Name {
-        &self.0.type_name
+        &self.inner.type_name
     }
     /// The fields of this level in the order they were selected, including those within fragments.
     pub(crate) fn field_selections(&self) -> &[FieldSelection] {
-        &self.0.selections
+        &self.inner.selections
     }
     /// The variables, fragments and schema of these selections.
     pub(crate) fn ctx(&self) -> &Arc<Context> {
-        &self.0.ctx
+        &self.inner.ctx
     }
 
     /// With values for more variables. Fields that these values rule out are removed and their
     /// result keys recorded as conditionally excluded. Fails if a variable already has a value.
     pub(crate) fn with_variables(&self, variables: &JsonMap) -> Result<Self, Error> {
-        let Inner { ctx, selections, .. } = &*self.0;
+        let Inner { ctx, selections, .. } = &*self.inner;
         let all = Arc::new(ctx.add_variables(variables)?);
         let ctx = Context::new(all, ctx.fragments.clone(), ctx.schema.clone());
 
-        let mut excluded = self.0.excluded.clone();
+        let mut excluded = self.inner.excluded.clone();
         let mut kept = Vec::new();
         for selection in selections {
             if selection.constraints.solve(ctx.constraints_ctx()).is_drop() {
@@ -270,31 +274,31 @@ impl ParsedSelectionSet {
                 kept.push(selection.clone());
             }
         }
-        Ok(Self(Arc::new(Inner { selections: kept, excluded, ctx, ..(*self.0).clone() })))
+        Ok(Self { inner: Arc::new(Inner { selections: kept, excluded, ctx, ..(*self.inner).clone() }) })
     }
 
     /// Whether some object can have both types.
     fn is_spreadable(&self, a: &str, b: &str) -> Result<bool, Error> {
-        self.0.ctx.schema.rels().is_spreadable(a, b)
+        self.inner.ctx.schema.rels().is_spreadable(a, b)
     }
 
     /// Whether the field is selected for every value of this type.
     fn is_selectable_on(&self, selection: &FieldSelection, type_name: &str) -> Result<bool, Error> {
-        let relation = self.0.ctx.schema.rels().relation_unwrapped(&selection.type_condition, type_name)?;
+        let relation = self.inner.ctx.schema.rels().relation_unwrapped(&selection.type_condition, type_name)?;
         Ok(matches!(relation, GraphQLTypeRelation::Same | GraphQLTypeRelation::WiderThan)
-            && !selection.constraints.solve(self.0.ctx.constraints_ctx_for(type_name)?).is_drop())
+            && !selection.constraints.solve(self.inner.ctx.constraints_ctx_for(type_name)?).is_drop())
     }
 
     /// Whether the field is selected for some value of this type.
     fn is_spreadable_to(&self, selection: &FieldSelection, type_name: &str) -> Result<bool, Error> {
         Ok(self.is_spreadable(&selection.type_condition, type_name)?
-            && !selection.constraints.solve(self.0.ctx.constraints_ctx_for(type_name)?).is_drop())
+            && !selection.constraints.solve(self.inner.ctx.constraints_ctx_for(type_name)?).is_drop())
     }
 
     /// The selections with this alias or name, whatever type they are on.
     pub(super) fn with_result_key(&self, key: &str) -> impl Iterator<Item = &FieldSelection> {
-        let selections = &self.0.selections;
-        let positions = self.0.positions.0.get_or_init(|| {
+        let selections = &self.inner.selections;
+        let positions = self.inner.positions.value.get_or_init(|| {
             let mut positions = HashMap::<_, Vec<_>>::new();
             for (position, selection) in selections.iter().enumerate() {
                 positions.entry(selection.field.response_name().clone()).or_default().push(position);
@@ -306,7 +310,7 @@ impl ParsedSelectionSet {
 
     /// The selections of the field with this name, whatever type they are on.
     fn of_field<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a FieldSelection> {
-        self.0.selections.iter().filter(move |selection| selection.field.name == name)
+        self.inner.selections.iter().filter(move |selection| selection.field.name == name)
     }
 
     /// The first of these selections that is selected for every value of this type.
@@ -315,7 +319,7 @@ impl ParsedSelectionSet {
         type_name: &str,
         selections: impl Iterator<Item = &'a FieldSelection>,
     ) -> Result<Option<&'a FieldSelection>, Error> {
-        let type_name = self.0.ctx.composite_type(type_name)?;
+        let type_name = self.inner.ctx.composite_type(type_name)?;
         for selection in selections {
             if self.is_selectable_on(selection, type_name)? {
                 return Ok(Some(selection));
@@ -337,7 +341,7 @@ impl ParsedSelectionSet {
         subselection_type: &Name,
         selections: impl Iterator<Item = &'a FieldSelection>,
     ) -> Result<Self, Error> {
-        if !self.is_spreadable(&self.0.type_name, type_name)? {
+        if !self.is_spreadable(&self.inner.type_name, type_name)? {
             return Err(self.not_spreadable(type_name));
         }
         let mut lists: Vec<&[Selection]> = Vec::new();
@@ -348,78 +352,78 @@ impl ParsedSelectionSet {
         }
         // A field without selections is a mistake that validation reports.
         lists.retain(|list| !list.is_empty());
-        Self::of_lists(subselection_type.clone(), &lists, self.0.ctx.clone())
+        Self::of_lists(subselection_type.clone(), &lists, self.inner.ctx.clone())
     }
 
     /// The selections that apply to this type, which must be possible for this selection set.
     ///
     /// Requested types and excluded keys that cannot apply to the type are dropped as well.
     pub(crate) fn narrow_to(&self, type_name: &str) -> Result<Self, Error> {
-        let ctx = &self.0.ctx;
+        let ctx = &self.inner.ctx;
         let target = ctx.composite_type(type_name)?;
-        if *target == self.0.type_name {
+        if *target == self.inner.type_name {
             return Ok(self.clone());
         }
-        if !self.is_spreadable(&self.0.type_name, target)? {
+        if !self.is_spreadable(&self.inner.type_name, target)? {
             return Err(self.not_spreadable(type_name));
         }
         let mut narrowed = Inner {
             type_name: target.clone(),
             selections: Vec::new(),
             requested_types: IndexSet::default(),
-            constraints: self.0.constraints.narrow_to_impls(target, &ctx.schema)?,
+            constraints: self.inner.constraints.narrow_to_impls(target, &ctx.schema)?,
             excluded: Excluded::default(),
             ctx: ctx.clone(),
             positions: Derived::default(),
             fingerprint: Derived::default(),
         };
-        for selection in &self.0.selections {
+        for selection in &self.inner.selections {
             if self.is_spreadable_to(selection, target)? {
                 narrowed.selections.push(selection.clone());
             }
         }
-        for requested in &self.0.requested_types {
+        for requested in &self.inner.requested_types {
             if self.is_spreadable(requested, target)? {
                 narrowed.requested_types.insert(requested.clone());
             }
         }
-        for (key, types) in &self.0.excluded {
+        for (key, types) in &self.inner.excluded {
             if types.iter().any(|excluded| self.is_spreadable(excluded, target).unwrap_or(false)) {
                 narrowed.excluded.insert(key.clone(), types.clone());
             }
         }
-        Ok(Self(Arc::new(narrowed)))
+        Ok(Self { inner: Arc::new(narrowed) })
     }
 
     /// With only these fields. The requested types become the type of this set and the type
     /// conditions of the fields.
     pub(crate) fn with_selections(&self, selections: Vec<FieldSelection>) -> Self {
-        let mut requested_types = IndexSet::from_iter([self.0.type_name.clone()]);
+        let mut requested_types = IndexSet::from_iter([self.inner.type_name.clone()]);
         requested_types.extend(selections.iter().map(|selection| selection.type_condition.clone()));
-        Self(Arc::new(Inner { selections, requested_types, ..(*self.0).clone() }))
+        Self { inner: Arc::new(Inner { selections, requested_types, ..(*self.inner).clone() }) }
     }
 
     /// The selections below one field, whose type is `type_name`.
     pub(crate) fn below(&self, type_name: &Name, selections: &[Selection]) -> Result<Self, Error> {
-        Self::of_lists(type_name.clone(), &[selections], self.0.ctx.clone())
+        Self::of_lists(type_name.clone(), &[selections], self.inner.ctx.clone())
     }
 
     /// The error for a type that no object of this selection set can have.
     fn not_spreadable(&self, type_name: &str) -> Error {
-        illegal(format!("Selections of type {type_name} are not spreadable in type {}", self.0.type_name))
+        illegal(format!("Selections of type {type_name} are not spreadable in type {}", self.inner.type_name))
     }
 
     /// The selections as syntax. `keeps_empty` says whether a field stays, with `__typename`, if nothing is left of
     /// the selections below it.
     fn to_ast(&self, keeps_empty: bool) -> Result<Vec<Selection>, Error> {
         let mut by_type: IndexMap<&Name, Vec<Selection>> = IndexMap::default();
-        for selection in &self.0.selections {
+        for selection in &self.inner.selections {
             let fields = by_type.entry(&selection.type_condition).or_default();
             fields.push(Selection::Field(selection.field.clone()));
         }
         let fragments: Vec<_> =
             by_type.into_iter().map(|(type_name, fields)| inline_fragment(type_name, fields)).collect();
-        let selections = self.inline_all(&fragments, &self.0.constraints, keeps_empty)?;
+        let selections = self.inline_all(&fragments, &self.inner.constraints, keeps_empty)?;
         Ok(selections.unwrap_or_else(|| if keeps_empty { vec![typename()] } else { Vec::new() }))
     }
 
@@ -433,7 +437,7 @@ impl ParsedSelectionSet {
         // Types were taken into account when the selections were added. They would be wrong here,
         // because the constraints are about the type of this selection set and not about nested types.
         let constraints = constraints.with_directives(directives_of(selection))?.clear_types();
-        if constraints.solve(self.0.ctx.constraints_ctx()).is_drop() {
+        if constraints.solve(self.inner.ctx.constraints_ctx()).is_drop() {
             return Ok(None);
         }
         Ok(match selection {
@@ -454,7 +458,7 @@ impl ParsedSelectionSet {
                 })
             }
             Selection::FragmentSpread(spread) => {
-                let fragment = self.0.ctx.fragment(&spread.fragment_name)?;
+                let fragment = self.inner.ctx.fragment(&spread.fragment_name)?;
                 let selections = self.inline_all(&fragment.selection_set, &constraints, keeps_empty)?;
                 selections.map(|selections| inline_fragment(&fragment.type_condition, selections))
             }
@@ -613,8 +617,8 @@ fn collect_dropped<'a>(
 /// excluded keys are not compared.
 impl PartialEq for ParsedSelectionSet {
     fn eq(&self, other: &Self) -> bool {
-        let (a, b) = (&*self.0, &*other.0);
-        Arc::ptr_eq(&self.0, &other.0)
+        let (a, b) = (&*self.inner, &*other.inner);
+        Arc::ptr_eq(&self.inner, &other.inner)
             || a.type_name == b.type_name
                 && a.selections == b.selections
                 && a.requested_types == b.requested_types
@@ -636,26 +640,26 @@ impl PartialEq for Context {
 
 impl EngineSelectionSet for ParsedSelectionSet {
     fn type_name(&self) -> &str {
-        &self.0.type_name
+        &self.inner.type_name
     }
 
     fn schema(&self) -> &EngineSchema {
-        &self.0.ctx.schema
+        &self.inner.ctx.schema
     }
 
     fn selections(&self) -> Vec<EngineSelection> {
-        self.0.selections.iter().map(FieldSelection::to_engine_selection).collect()
+        self.inner.selections.iter().map(FieldSelection::to_engine_selection).collect()
     }
 
     fn conditionally_excluded_result_keys(&self) -> IndexSet<String> {
-        self.0.excluded.keys().map(|key| key.to_string()).collect()
+        self.inner.excluded.keys().map(|key| key.to_string()).collect()
     }
 
     fn traversable_selections(&self) -> Vec<EngineSelection> {
-        let ctx = &self.0.ctx;
-        let traversable = self.0.selections.iter().filter(|selection| {
+        let ctx = &self.inner.ctx;
+        let traversable = self.inner.selections.iter().filter(|selection| {
             // Selections can widen the type and then narrow it to a different one.
-            let is_reachable = self.is_spreadable_to(selection, &self.0.type_name).unwrap_or(false);
+            let is_reachable = self.is_spreadable_to(selection, &self.inner.type_name).unwrap_or(false);
             let definition = ctx.field_definition(&selection.type_condition, &selection.field.name);
             is_reachable && definition.is_some_and(|definition| ctx.composite_output(&definition.ty).is_some())
         });
@@ -674,7 +678,7 @@ impl EngineSelectionSet for ParsedSelectionSet {
     }
 
     fn to_fragment(&self) -> Result<Fragment, Error> {
-        Ok(Fragment::new(to_document(self)?, (*self.0.ctx.variables).clone()))
+        Ok(Fragment::new(to_document(self)?, (*self.inner.ctx.variables).clone()))
     }
 
     fn print_as_field_set(&self) -> Result<String, Error> {
@@ -699,9 +703,9 @@ impl EngineSelectionSet for ParsedSelectionSet {
     }
 
     fn requests_type(&self, type_name: &str) -> Result<bool, Error> {
-        let type_name = self.0.ctx.composite_type(type_name)?;
-        for requested in &self.0.requested_types {
-            let relation = self.0.ctx.schema.rels().relation_unwrapped(requested, type_name)?;
+        let type_name = self.inner.ctx.composite_type(type_name)?;
+        for requested in &self.inner.requested_types {
+            let relation = self.inner.ctx.schema.rels().relation_unwrapped(requested, type_name)?;
             if matches!(relation, GraphQLTypeRelation::Same | GraphQLTypeRelation::NarrowerThan) {
                 return Ok(true);
             }
@@ -710,7 +714,7 @@ impl EngineSelectionSet for ParsedSelectionSet {
     }
 
     fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Error> {
-        let subselection_type = self.0.ctx.subselection_type(type_name, field)?;
+        let subselection_type = self.inner.ctx.subselection_type(type_name, field)?;
         Ok(Arc::new(self.subselections(type_name, subselection_type, self.of_field(field))?))
     }
 
@@ -720,13 +724,13 @@ impl EngineSelectionSet for ParsedSelectionSet {
         selection_name: &str,
     ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
         let field = self.resolve_selection(type_name, selection_name)?.field_name;
-        let subselection_type = self.0.ctx.subselection_type(type_name, &field)?;
+        let subselection_type = self.inner.ctx.subselection_type(type_name, &field)?;
         Ok(Arc::new(self.subselections(type_name, subselection_type, self.with_result_key(selection_name))?))
     }
 
     fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Error> {
-        let ctx = &self.0.ctx;
-        if *ctx.composite_type(type_name)? == self.0.type_name {
+        let ctx = &self.inner.ctx;
+        if *ctx.composite_type(type_name)? == self.inner.type_name {
             return Ok(Arc::new(self.clone()));
         }
         let is_object = ctx.schema.schema().get_object(type_name).is_some();
@@ -735,13 +739,13 @@ impl EngineSelectionSet for ParsedSelectionSet {
     }
 
     fn is_empty(&self) -> bool {
-        self.0.selections.is_empty()
+        self.inner.selections.is_empty()
     }
 
     fn is_transitively_empty(&self) -> Result<bool, Error> {
-        let ctx = &self.0.ctx;
+        let ctx = &self.inner.ctx;
         let mut seen = IndexSet::default();
-        for FieldSelection { field, type_condition, .. } in &self.0.selections {
+        for FieldSelection { field, type_condition, .. } in &self.inner.selections {
             if !seen.insert(&field.name) {
                 continue;
             }
@@ -760,7 +764,7 @@ impl EngineSelectionSet for ParsedSelectionSet {
 
     fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Error> {
         let Some(selection) = self.find_by_result_key(type_name, selection_name)? else { return Ok(None) };
-        let ctx = &self.0.ctx;
+        let ctx = &self.inner.ctx;
         let field = &selection.field;
         // The definition on the requested type, because its defaults can differ from the interface's.
         let definition = ctx.field_definition(type_name, &field.name);
@@ -790,7 +794,7 @@ impl EngineSelectionSet for ParsedSelectionSet {
         selection_name: &str,
     ) -> Result<Option<Arc<dyn FieldDirectives>>, Error> {
         let selection = self.find_by_result_key(type_name, selection_name)?;
-        Ok(selection.map(|selection| FieldSelectionDirectives::of(&selection.field, &self.0.ctx)))
+        Ok(selection.map(|selection| FieldSelectionDirectives::of(&selection.field, &self.inner.ctx)))
     }
 
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {
@@ -801,10 +805,10 @@ impl EngineSelectionSet for ParsedSelectionSet {
         }
     }
     fn fingerprint(&self) -> u64 {
-        *self.0.fingerprint.0.get_or_init(|| {
+        *self.inner.fingerprint.value.get_or_init(|| {
             let mut hasher = DefaultHasher::new();
-            self.0.type_name.hash(&mut hasher);
-            for selection in &self.0.selections {
+            self.inner.type_name.hash(&mut hasher);
+            for selection in &self.inner.selections {
                 (&selection.type_condition, &selection.field).hash(&mut hasher);
             }
             hasher.finish()

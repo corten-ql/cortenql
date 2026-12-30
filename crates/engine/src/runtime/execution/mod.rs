@@ -130,7 +130,7 @@ const ARGUMENT_BYTES_PER_BYTE: usize = 8;
 /// The work runs in its own `RequestScope` and must be called on a Tokio runtime. With `@defer`, the request
 /// goes on after the first result. Its state is released when it ends, also if it is cancelled.
 pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResult> {
-    let release = Release(operation.request.clone());
+    let release = Release { request: operation.request.clone() };
     let refused = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
     let definition = match find_operation(&operation.document, operation.operation_name.as_deref()) {
         Ok(definition) => definition.clone(),
