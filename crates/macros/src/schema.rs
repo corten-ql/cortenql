@@ -6,17 +6,17 @@ use proc_macro2::{Span, TokenStream as Tokens};
 use syn::punctuated::Punctuated;
 use syn::{Error, LitStr, Result, Token};
 
-/// The types of the listed files, or of the schema folders if none is listed.
-pub(crate) fn generate_schema_types(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
+/// The Rust code for the listed files, or for the schema folders if none is listed.
+pub(crate) fn generate_schema_code(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
     if paths.is_empty() {
-        return read_generated(generate_package(manifest_dir));
+        return parse_generated_code(generate_package(manifest_dir));
     }
 
     let mut sources = Vec::new();
     for path in &paths {
         sources.push(read_schema_file(path, manifest_dir)?);
     }
-    read_generated(generate_with_sdl(&sources))
+    parse_generated_code(generate_with_sdl(&sources))
 }
 
 /// The file at `path`, which is relative to the `Cargo.toml` of the package.
@@ -36,8 +36,8 @@ fn read_schema_file(path: &LitStr, manifest_dir: &Path) -> Result<Source> {
     Source::read(manifest_dir, path.value(), true).map_err(|error| Error::new_spanned(path, error))
 }
 
-/// The generated code as tokens.
-fn read_generated(code: std::result::Result<String, String>) -> Result<Tokens> {
+/// The generated code as tokens, or the error of the generator.
+fn parse_generated_code(code: std::result::Result<String, String>) -> Result<Tokens> {
     let code = code.map_err(|message| Error::new(Span::call_site(), message))?;
     code.parse().map_err(|error| {
         let message = format!("the code generated for the schema is not valid Rust: {error}");
@@ -86,7 +86,7 @@ mod tests {
         /// Calls the macro in the package in this folder.
         fn expand_in(&self, package: &str, arguments: &str) -> std::result::Result<String, String> {
             let paths = Punctuated::<LitStr, Token![,]>::parse_terminated.parse_str(arguments).unwrap();
-            generate_schema_types(paths, &self.0.join(package))
+            generate_schema_code(paths, &self.0.join(package))
                 .map(|tokens| tokens.to_string())
                 .map_err(|error| error.to_string())
         }

@@ -12,7 +12,11 @@ const USAGE: &str = "#[fragment] needs a constant, as in `const NAME: &str = \"f
 /// What `#[fragment]` writes for `item`: the constant as it is, and the registration of its fragments. After a mistake,
 /// `item` is still there next to the compile error, so that code which uses the constant does not fail as well.
 pub(crate) fn register_fragments(arguments: Tokens, item: Tokens) -> Tokens {
-    let registration = match read_constant(arguments, item.clone()) {
+    if !arguments.is_empty() {
+        let error = Error::new_spanned(arguments, "#[fragment] takes no arguments").into_compile_error();
+        return quote!(#item #error);
+    }
+    let registration = match read_fragments(item.clone()) {
         Ok(constant) => write_registration(&constant.ident),
         Err(error) => error.into_compile_error(),
     };
@@ -23,10 +27,7 @@ pub(crate) fn register_fragments(arguments: Tokens, item: Tokens) -> Tokens {
 ///
 /// The syntax of the document is checked here if the value is a string literal. Other values, such as `concat!`,
 /// are only known to the compiler after the macro, so they are checked when the service starts.
-fn read_constant(arguments: Tokens, item: Tokens) -> Result<ItemConst> {
-    if !arguments.is_empty() {
-        return Err(Error::new_spanned(arguments, "#[fragment] takes no arguments"));
-    }
+fn read_fragments(item: Tokens) -> Result<ItemConst> {
     let Ok(constant) = syn::parse2::<ItemConst>(item) else {
         return Err(Error::new(Span::call_site(), USAGE));
     };

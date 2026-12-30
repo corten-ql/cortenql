@@ -11,8 +11,9 @@ use syn::{
 use crate::resolver::{Requires, ResolverArguments};
 use crate::types::{plain, refuse_cfg, refuse_generics, refuse_impl_trait};
 
-/// The last name of a path with one type as its argument, and that type: `FieldContext` and `query::Books`.
-fn generic(ty: &Type) -> Option<(&PathSegment, &Type)> {
+/// The name and the argument of a type with one type as its argument, such as `FieldContext` and `query::Books` for
+/// `FieldContext<query::Books>`. A path in front of the name is left out.
+fn split_generic_type(ty: &Type) -> Option<(&PathSegment, &Type)> {
     let Type::Path(path) = plain(ty) else { return None };
     let segment = path.path.segments.last()?;
     let PathArguments::AngleBracketed(arguments) = &segment.arguments else { return None };
@@ -33,7 +34,7 @@ struct Kind<'a> {
 impl<'a> Kind<'a> {
     fn of(context: &'a Type) -> Option<Self> {
         const NODE: Requires = Requires::Nothing("a node");
-        let (context, target) = generic(context)?;
+        let (context, target) = split_generic_type(context)?;
         let (register, requires) = match context.ident.to_string().as_str() {
             "FieldContext" => ("__field", Requires::Fields),
             "BatchFieldContext" => ("__batch_field", Requires::Fields),
@@ -92,15 +93,15 @@ fn validate_function(function: &ItemFn) -> Result<ResolverFunction<'_>> {
         "a resolver cannot be generic, because it is for one field or type of the schema",
     )?;
 
-    let first =
+    let wrong_first_parameter =
         "the first parameter of a resolver is a `FieldContext<...>` or a `NodeContext<...>`, with `Batch` in front \
         for a field or a type with `@resolver(isBatching: true)`, or a `SubscriptionContext<...>`";
     let parameters = parameter_types(signature)?;
     let Some((context, service_types)) = parameters.split_first() else {
-        return Err(Error::new_spanned(&signature.ident, first));
+        return Err(Error::new_spanned(&signature.ident, wrong_first_parameter));
     };
     let Some(kind) = Kind::of(context) else {
-        return Err(Error::new_spanned(context, first));
+        return Err(Error::new_spanned(context, wrong_first_parameter));
     };
     for ty in service_types {
         check_service(ty)?;
@@ -140,7 +141,7 @@ fn check_service(ty: &Type) -> Result<()> {
 }
 
 fn is_arc(ty: &Type) -> bool {
-    generic(ty).is_some_and(|(outer, _)| outer.ident == "Arc")
+    split_generic_type(ty).is_some_and(|(outer, _)| outer.ident == "Arc")
 }
 
 /// The type of each parameter.

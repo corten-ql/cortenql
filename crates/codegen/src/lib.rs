@@ -111,26 +111,27 @@ pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
             own_paths.insert(path);
         }
     }
-    let types = generate_for_module(&texts, |path| own_paths.contains(path))
+    let generated_code = generate_for_module(&texts, |path| own_paths.contains(path))
         .map_err(|error| format!("the schema is not valid: {error}"))?;
 
-    let mut sdl = String::new();
-    let mut dependencies = String::new();
+    let mut own_schema_files = String::new();
+    // Unused constants. Without them, a change of these files would not build this module again.
+    let mut watched_files_of_other_modules = String::new();
     for source in sources {
         let path = &source.path;
         let include =
             format!("::core::include_str!(::core::concat!(::core::env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?}))");
         if source.is_own {
-            sdl += &format!("    {include},\n    \"\\n\",\n");
+            own_schema_files += &format!("    {include},\n    \"\\n\",\n");
         } else {
-            dependencies += &format!("const _: &str = {include};\n");
+            watched_files_of_other_modules += &format!("const _: &str = {include};\n");
         }
     }
     Ok(format!(
-        "{types}\n\
+        "{generated_code}\n\
          /// The text of the schema files of this module in their order, each followed by a newline.\n\
-         pub const SDL: &str = ::core::concat!(\n{sdl});\n\
-         {dependencies}"
+         pub const SDL: &str = ::core::concat!(\n{own_schema_files});\n\
+         {watched_files_of_other_modules}"
     ))
 }
 
@@ -145,18 +146,16 @@ pub fn generate(schema: &GraphQLSchema) -> Result<String, Error> {
 
 /// The code for one schema text. It refers to `cortenql_module` directly, as the tests of the crates need it.
 pub fn generate_from_sdl(sdl: &str) -> Result<String, Error> {
-    generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
-}
-
-fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
+    let mut registry = TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?;
     add_defaults(&mut registry, AddDefaults::default())?;
-    GraphQLSchema::make_unexecutable_schema(registry)
+    generate(&GraphQLSchema::make_unexecutable_schema(registry)?)
 }
 
-/// Adds CortenQL's own definitions, and checks the rules that schemas have to follow beyond those of GraphQL, such
-/// as that the arguments of a connection can be left out.
-fn checked(registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
-    let schema = with_defaults(registry)?;
+/// Adds CortenQL's own definitions, builds the schema, and checks the rules that schemas have to follow beyond those of
+/// GraphQL, such as that the arguments of a connection can be left out.
+fn checked(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
+    add_defaults(&mut registry, AddDefaults::default())?;
+    let schema = GraphQLSchema::make_unexecutable_schema(registry)?;
     check_schema(&schema)?;
     Ok(schema)
 }
