@@ -13,7 +13,7 @@ impl ValidationRule for InaccessibleFieldsRule {
         let mut report = |code, rest: &str| {
             context.report_error(code, format!("{start} {rest}"), SchemaLocation::of_field(field));
         };
-        if field.containing_def().is_interface() {
+        if field.extension.def.is_interface() {
             let rest = "is declared on an interface. @inaccessible is not allowed on interface fields.";
             report("INACCESSIBLE_INTERFACE_FIELD", rest);
         }

@@ -10,7 +10,7 @@ use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef, TypeDefKin
 pub struct SubscriptionFieldsRule;
 impl ValidationRule for SubscriptionFieldsRule {
     fn visit_schema(&self, context: &mut ValidationContext<'_>) {
-        let Some(subscription) = context.schema().subscription_type() else { return };
+        let Some(subscription) = context.schema.subscription_type() else { return };
         for field in subscription.fields().filter(|field| field.name() != "_") {
             if !field.has_applied_directive("resolver") {
                 let message = format!("Subscription field {} needs @resolver.", field.coordinate());
@@ -52,7 +52,7 @@ impl ValidationRule for BackingDataFieldsRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         let has_type = field.base_type().name() == "BackingData";
         let has_directive = field.has_applied_directive("backingData");
-        let is_input = field.containing_def().kind() == TypeDefKind::Input;
+        let is_input = field.extension.def.data.kind == TypeDefKind::Input;
         let name = field.coordinate();
         if !has_type && !has_directive {
             return;
@@ -62,7 +62,7 @@ impl ValidationRule for BackingDataFieldsRule {
                 "BACKING_DATA_ON_INPUT_FIELD",
                 format!("BackingData cannot be used on input field {name}. It can only be used on object fields."),
             )
-        } else if field.containing_def().is_interface() {
+        } else if field.extension.def.is_interface() {
             (
                 "BACKING_DATA_ON_INTERFACE_FIELD",
                 format!("BackingData cannot be used on interface field {name}. It can only be used on object fields."),
@@ -192,7 +192,7 @@ impl IdOfTypeValidationRule {
             context.report_error("ID_OF_ON_OTHER_TYPE", message, location);
             return;
         }
-        match context.schema().get_type(name) {
+        match context.schema.get_type(name) {
             None => {
                 let message = format!("@idOf(type: \"{name}\") references undefined type `{name}`");
                 context.report_error("ID_OF_TYPE_NOT_FOUND", message, location);
@@ -207,10 +207,10 @@ impl IdOfTypeValidationRule {
 }
 impl ValidationRule for IdOfTypeValidationRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        Self::check(context, field, &field.ty().base_type, SchemaLocation::of_field(field));
+        Self::check(context, field, &field.data.ty.base_type, SchemaLocation::of_field(field));
     }
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
-        Self::check(context, arg, &arg.ty().base_type, SchemaLocation::of_field_arg(field, arg));
+        Self::check(context, arg, &arg.data.ty.base_type, SchemaLocation::of_field_arg(field, arg));
     }
 }
 
@@ -219,8 +219,8 @@ impl ValidationRule for IdOfTypeValidationRule {
 pub struct IdOfConsistencyRule;
 impl ValidationRule for IdOfConsistencyRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        let def = field.containing_def();
-        if !def.kind().is_output_record() {
+        let def = field.extension.def;
+        if !def.data.kind.is_output_record() {
             return;
         }
         let target = id_of(field);
@@ -234,7 +234,7 @@ impl ValidationRule for IdOfConsistencyRule {
             }
             return;
         }
-        let schema = context.schema();
+        let schema = context.schema;
         let objects = |name: &str| schema.get_type(name).map(TypeDef::possible_object_types).unwrap_or_default();
         let show = |target: Option<&str>| target.map_or("no @idOf".into(), |name| format!("@idOf(type: \"{name}\")"));
         for inherited in def.supers().filter_map(|parent| parent.field(field.name())) {
@@ -312,7 +312,7 @@ impl ValidationRule for StructuralDirectivesOnBaseTypeRule {
 pub struct FieldArgumentsRequireResolverRule;
 impl ValidationRule for FieldArgumentsRequireResolverRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        if field.containing_def().is_object()
+        if field.extension.def.is_object()
             && field.has_args()
             && !field.has_applied_directive("resolver")
             && !field.base_type().has_applied_directive("namespaceType")
@@ -331,7 +331,7 @@ impl ValidationRule for FieldArgumentsRequireResolverRule {
 pub struct NoResolverOnInterfaceFieldsRule;
 impl ValidationRule for NoResolverOnInterfaceFieldsRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        if field.containing_def().is_interface() && field.has_applied_directive("resolver") {
+        if field.extension.def.is_interface() && field.has_applied_directive("resolver") {
             let message = format!(
                 "Field {} is declared on an interface and cannot use @resolver. Declare resolvers on concrete object \
                  fields instead.",
@@ -348,7 +348,8 @@ impl ValidationRule for SelectiveResolverNeedsSubfieldsRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         let resolver = field.applied_directive("resolver");
         let is_selective = resolver.and_then(|resolver| resolver.arguments.get("isSelective")?.as_bool());
-        if is_selective == Some(true) && matches!(field.base_type().kind(), TypeDefKind::Scalar | TypeDefKind::Enum) {
+        if is_selective == Some(true) && matches!(field.base_type().data.kind, TypeDefKind::Scalar | TypeDefKind::Enum)
+        {
             let message = format!(
                 "Field {} has @resolver(isSelective: true), but nothing can be selected on its type {}. Remove \
                  isSelective.",
@@ -381,7 +382,7 @@ impl MutationAndSubscriptionResolversRule {
 }
 impl ValidationRule for MutationAndSubscriptionResolversRule {
     fn visit_schema(&self, context: &mut ValidationContext<'_>) {
-        let schema = context.schema();
+        let schema = context.schema;
         if let Some(subscription) = schema.subscription_type() {
             for field in subscription.fields() {
                 Self::check_field(context, field, "subscription");

@@ -46,11 +46,11 @@ impl SchemaLocation {
     }
     /// The location `Type.field`, in the file of the definition or extension that declares the field.
     pub fn of_field(field: Field<'_>) -> Self {
-        Self::new(&[field.containing_def().name(), field.name()]).in_file(field.source_name())
+        Self::new(&[field.extension.def.name(), field.name()]).in_file(field.source_name())
     }
     /// The location `Type.field.arg`, in the file of the field.
     pub fn of_field_arg(field: Field<'_>, arg: Arg<'_>) -> Self {
-        Self::new(&[field.containing_def().name(), field.name(), arg.name()]).in_file(arg.source_name())
+        Self::new(&[field.extension.def.name(), field.name(), arg.name()]).in_file(arg.source_name())
     }
     /// The same path in another file, or in none.
     pub fn in_file(self, source_name: Option<&str>) -> Self {
@@ -89,8 +89,10 @@ pub type FieldsByType<'s> = HashMap<&'s str, Vec<Field<'s>>>;
 
 /// The schema, and the errors found so far.
 pub struct ValidationContext<'s> {
-    schema: &'s CortenQLSchema,
-    fields_by_type: Rc<FieldsByType<'s>>,
+    /// The schema being validated.
+    pub schema: &'s CortenQLSchema,
+    /// Which fields lead to a type.
+    pub fields_by_type: Rc<FieldsByType<'s>>,
     errors: Vec<SchemaValidationError>,
 }
 impl<'s> ValidationContext<'s> {
@@ -102,14 +104,6 @@ impl<'s> ValidationContext<'s> {
         }
         Self { schema, fields_by_type: Rc::new(fields_by_type), errors: vec![] }
     }
-    /// The schema being validated.
-    pub fn schema(&self) -> &'s CortenQLSchema {
-        self.schema
-    }
-    /// Which fields lead to a type.
-    pub fn fields_by_type(&self) -> Rc<FieldsByType<'s>> {
-        self.fields_by_type.clone()
-    }
     /// Reports a problem. Nothing is deduplicated.
     pub fn report_error(&mut self, code: &'static str, message: impl Into<String>, location: SchemaLocation) {
         self.errors.push(SchemaValidationError { code, message: message.into(), location });
@@ -119,7 +113,7 @@ impl<'s> ValidationContext<'s> {
     fn walk_schema(&mut self, rules: &[Box<dyn ValidationRule>]) {
         rules.iter().for_each(|rule| rule.visit_schema(self));
         for def in self.schema.types() {
-            rules.iter().for_each(|rule| match def.kind() {
+            rules.iter().for_each(|rule| match def.data.kind {
                 TypeDefKind::Scalar => rule.visit_scalar(self, def),
                 TypeDefKind::Union => rule.visit_union(self, def),
                 TypeDefKind::Interface => rule.visit_interface(self, def),

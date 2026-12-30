@@ -30,7 +30,7 @@ fn kinds_have_input_and_output_roles() {
         ("A", Interface, true, true),
         ("U", Union, true, true),
     ] {
-        assert_eq!(get(&schema, name).kind(), kind, "{name}");
+        assert_eq!(get(&schema, name).data.kind, kind, "{name}");
         let actual = (kind.is_composite(), kind.is_output());
         assert_eq!(actual, (is_composite, is_output), "{name}");
         assert_eq!(kind.is_output_record(), matches!(kind, Object | Interface), "{name}");
@@ -40,12 +40,12 @@ fn kinds_have_input_and_output_roles() {
 #[test]
 fn definitions_belong_to_their_schema_and_type() {
     let schema = schema(ALL_KINDS);
-    assert!(schema.types().all(|def| def.schema().is_same(&schema)));
-    assert!(schema.directives().all(|directive| directive.schema().is_same(&schema)));
+    assert!(schema.types().all(|def| def.schema.is_same(&schema)));
+    assert!(schema.directives().all(|directive| directive.schema.is_same(&schema)));
     for def in schema.types() {
         for field in def.fields() {
-            assert_eq!(field.containing_def(), def);
-            assert_eq!(field.containing_extension().def(), def);
+            assert_eq!(field.extension.def, def);
+            assert_eq!(field.extension.def, def);
             assert_eq!(def.field(field.name()), Some(field));
         }
     }
@@ -79,9 +79,9 @@ fn inputs_have_the_default_values_that_the_schema_declares() {
     let show = |value: Option<&Literal>| value.map(Literal::to_string);
     for (name, given) in [("a", None), ("b", Some("1")), ("c", None), ("d", Some("null"))] {
         let arg = arg(&schema, &format!("Query.foo.{name}"));
-        assert_eq!(show(arg.default_value()).as_deref(), given, "{name}");
+        assert_eq!(show(arg.data.default_value.as_ref()).as_deref(), given, "{name}");
         if let Some(field) = get(&schema, "I").field(name) {
-            assert_eq!(show(field.default_value()).as_deref(), given, "{name}");
+            assert_eq!(show(field.data.default_value.as_ref()).as_deref(), given, "{name}");
         }
     }
 }
@@ -118,7 +118,7 @@ fn extensions_keep_their_members_and_directives() {
         let def = get(&schema, "X");
         let parts: Vec<_> = def
             .extensions()
-            .map(|it| (it.member_names(), it.applied_directives()[0].arguments["name"].to_string()))
+            .map(|it| (it.member_names(), it.data.applied_directives[0].arguments["name"].to_string()))
             .collect();
         let expected = [
             (vec!["M1"], "\"part1\"".to_owned()),
@@ -130,10 +130,10 @@ fn extensions_keep_their_members_and_directives() {
         assert_eq!(directives(def), ["tag"; 4], "{keyword}");
         assert_eq!(def.base(), def.extensions().next().unwrap());
         for field in def.fields() {
-            assert!(field.containing_extension().member_names().contains(&field.name()));
+            assert!(field.extension.member_names().contains(&field.name()));
         }
         for value in def.enum_values() {
-            assert!(value.containing_extension().member_names().contains(&value.name()));
+            assert!(value.extension.member_names().contains(&value.name()));
         }
     }
 }
@@ -289,7 +289,7 @@ fn a_node_may_implement_node_indirectly() {
 #[test]
 fn the_locations_of_a_directive_are_listed_once() {
     let schema = schema("directive @d on OBJECT | ENUM | OBJECT");
-    assert_eq!(schema.get_directive("d").unwrap().allowed_locations().len(), 2);
+    assert_eq!(schema.get_directive("d").unwrap().data.allowed_locations.len(), 2);
 }
 
 /// Between them they have every kind of definition, in all its forms.
