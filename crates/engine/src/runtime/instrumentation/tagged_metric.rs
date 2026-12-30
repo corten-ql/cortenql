@@ -96,7 +96,7 @@ impl Instrumentation for TaggedMetricInstrumentation {
         input: ExecutionInput,
         execute: ExecuteRequest<'a>,
     ) -> Call<'a, EngineExecutionResult> {
-        let timer = self.timer(EXECUTION_METER_NAME, input.operation_name(), None);
+        let timer = self.timer(EXECUTION_METER_NAME, input.operation_name.as_deref(), None);
         async move {
             let result = execute(input).await;
             timer.record(result.as_ref().is_ok_and(|result| result.result().errors.is_empty()));

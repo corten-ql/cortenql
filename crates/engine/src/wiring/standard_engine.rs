@@ -89,7 +89,7 @@ pub(super) struct Operation {
 impl Operation {
     /// Whether the request asks for a subscription of the document.
     fn is_subscription(&self, input: &ExecutionInput) -> bool {
-        find_operation(&self.document, input.operation_name())
+        find_operation(&self.document, input.operation_name.as_deref())
             .is_ok_and(|definition| definition.operation_type == RootType::Subscription)
     }
 }
@@ -121,7 +121,7 @@ impl StandardEngine {
             instrumentation,
             config,
             dispatcher_registry,
-            full_schema: schemas.full_schema().clone(),
+            full_schema: schemas.full_schema.clone(),
             schemas,
             query_plan_cache: Arc::new(plan_cache),
         }))
@@ -151,10 +151,10 @@ impl StandardEngine {
         instrumentation: &Arc<dyn Instrumentation>,
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
-        let schema = match self.0.schemas.schema(input.schema_id()) {
+        let schema = match self.0.schemas.schema(&input.schema_id) {
             Ok(schema) => schema,
             Err(error) if error.is::<SchemaNotFoundError>() => {
-                let message = format!("Schema not found for schemaId={}", input.schema_id());
+                let message = format!("Schema not found for schemaId={}", input.schema_id);
                 return Ok(refused(vec![GraphQLError::new(message)]));
             }
             Err(error) => return Err(error),
@@ -179,12 +179,12 @@ impl StandardEngine {
     /// validation errors, and the one for introspection that is not allowed.
     fn valid_operation(&self, schema: &EngineSchema, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
         let shared = &self.0;
-        let text = input.operation_text();
+        let text = &input.operation_text;
         let prepare = || parse_and_validate(schema, &shared.config.query_limits, text);
         let prepared = shared.documents.get_or_prepare(schema, text, prepare);
         let mut errors = prepared.errors.to_vec();
         let Some(document) = prepared.document else { return Err(errors) };
-        let (is_introspective, introspection_error) = check_introspections(&document, input.operation_name());
+        let (is_introspective, introspection_error) = check_introspections(&document, input.operation_name.as_deref());
         errors.extend(introspection_error);
         if !errors.is_empty() {
             return Err(errors);
@@ -204,10 +204,10 @@ impl StandardEngine {
         let shared = &self.0;
         execute(OperationRequest {
             request: self.request_state(input, instrumentation, operation, is_incremental, subscription),
-            query: input.operation_text().into(),
+            query: input.operation_text.as_str().into(),
             document: operation.document.clone(),
-            operation_name: input.operation_name().map(str::to_owned),
-            variables: input.variables().clone(),
+            operation_name: input.operation_name.clone(),
+            variables: input.variables.clone(),
             root: EngineValue::Null,
             plan_cache: shared.query_plan_cache.clone(),
             error_handler: shared.error_handler.clone(),
@@ -232,7 +232,7 @@ impl StandardEngine {
             scoped_schema: schema.clone(),
             // Questions about the schema get the answers that this client may see.
             active_schema: if operation.is_introspective { schema.clone() } else { (**full_schema).clone() },
-            request_context: input.request_context().cloned(),
+            request_context: input.request_context.clone(),
             dispatcher_registry: dispatcher_registry.clone(),
             instrumentation: instrumentation.clone(),
             missing_field_reporter: config.resolver_error_reporter.clone(),

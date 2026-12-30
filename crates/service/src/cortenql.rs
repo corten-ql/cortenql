@@ -105,7 +105,7 @@ impl CortenQL {
     /// # }
     /// ```
     pub async fn execute(&self, execution_input: ExecutionInput) -> Result<OperationResult, Error> {
-        let may_be_partial = execution_input.partial_response();
+        let may_be_partial = execution_input.partial_response;
         let result = self.engine.execute(execution_input, may_be_partial).await?;
         let is_complete = matches!(result, EngineExecutionResult::Complete(_));
         if !is_complete && !may_be_partial {

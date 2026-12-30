@@ -286,7 +286,7 @@ impl CortenQLBuilder {
             let modules = create_modules(&self.services)?;
             self.modules.extend(modules);
         }
-        let full_schema = schemas.full_schema().clone();
+        let full_schema = schemas.full_schema.clone();
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let dispatcher_registry = self.create_dispatcher_registry(&full_schema).map_err(to_build_error)?;
 

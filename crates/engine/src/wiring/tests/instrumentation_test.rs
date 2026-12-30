@@ -477,7 +477,7 @@ async fn deferred_parts_can_be_followed() {
 struct OnlyNamed(Log);
 impl Instrumentation for OnlyNamed {
     fn for_request(&self, input: &ExecutionInput) -> Outcome<Option<Arc<dyn Instrumentation>>> {
-        Ok(input.operation_name().map(|_| Arc::new(Around { name: "own", log: self.0.clone() }) as _))
+        Ok(input.operation_name.as_deref().map(|_| Arc::new(Around { name: "own", log: self.0.clone() }) as _))
     }
 }
 
