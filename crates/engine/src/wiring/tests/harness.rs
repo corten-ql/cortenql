@@ -153,7 +153,7 @@ impl Steps {
     }
     /// A probe that writes down the paths of the steps of one kind.
     pub fn paths(&self, wanted: Step) -> Probe {
-        self.probe(wanted, |parameters| Ok(parameters.path().to_string()))
+        self.probe(wanted, |parameters| Ok(parameters.step_info.path.to_string()))
     }
     pub fn get(&self) -> Vec<String> {
         self.0.lock().unwrap().clone()
@@ -165,7 +165,7 @@ pub fn sources(path: &'static str) -> (Arc<Mutex<Vec<EngineValue>>>, Probe) {
     let sources = Arc::new(Mutex::new(Vec::new()));
     let seen = sources.clone();
     let on_step = move |step, parameters: &Arc<ExecutionParameters>| {
-        if step == Step::FetchField && parameters.path().to_string() == path {
+        if step == Step::FetchField && parameters.step_info.path.to_string() == path {
             seen.lock().unwrap().push(parameters.source.clone());
         }
         Ok(())

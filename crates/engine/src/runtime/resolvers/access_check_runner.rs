@@ -17,6 +17,7 @@ use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::JsonMap;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_helpers::{internal_error, ResolvedVariables, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::{launch_query_plan, raw_result};
@@ -59,7 +60,7 @@ pub fn start_check(
 ) -> CheckValue {
     match parameters.plan.query_plan.is_for_checker {
         true => Value::pending(check),
-        false => parameters.scope().start(check),
+        false => parameters.constants.scope.start(check),
     }
 }
 
@@ -139,7 +140,7 @@ pub fn combine_with_type_check(
 /// is only known at runtime.
 fn can_have_type_check(parameters: &ExecutionParameters, field_type: &Type) -> bool {
     let Type::Named(type_name) = field_type else { return false };
-    match parameters.schema().schema().types.get(type_name) {
+    match parameters.request.active_schema.schema().types.get(type_name) {
         Some(ExtendedType::Object(_)) => {
             parameters.request.dispatcher_registry.type_checkers.contains_key(type_name.as_str())
         }
@@ -172,8 +173,8 @@ fn execute(
     resolved: &Arc<ResolvedVariables>,
     checker_type: CheckerType,
 ) -> Outcome<CheckValue> {
-    let mut context = parameters.engine_execution_context();
-    context.field_path = Some(environment.parameters.path().clone());
+    let mut context = StandardExecutionContext::for_execution(parameters.clone());
+    context.field_path = Some(environment.parameters.step_info.path.clone());
     let source = VariableSource {
         context: context.clone(),
         arguments: arguments.clone(),
@@ -190,7 +191,7 @@ fn execute(
     let dispatcher = checker.clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
     let request = parameters.request.clone();
-    Ok(parameters.scope().start(async move {
+    Ok(parameters.constants.scope.start(async move {
         let result = dispatcher.execute(&arguments, &object_data, &context, checker_type).await;
         if !matches!(result, Ok(CheckerResult::Success)) {
             request.note_failure();

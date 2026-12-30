@@ -107,7 +107,7 @@ fn setup(post: Post, in_one_step: bool) -> (Setup, Calls, Arc<Mutex<Vec<String>>
     let executed = fields.clone();
     let setup = setup.on_step(move |step, parameters| {
         if step == Step::ExecuteField {
-            executed.lock().unwrap().push(parameters.path().to_string());
+            executed.lock().unwrap().push(parameters.step_info.path.to_string());
         }
         Ok(())
     });

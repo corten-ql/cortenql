@@ -615,7 +615,7 @@ async fn a_request_fails_if_its_fields_cannot_be_fetched() {
         let mut setup = Setup::new("type Query { foo: Foo list: [Foo] } type Foo { a: Int }");
         setup.root = json!({"foo": {"a": 1}, "list": [{"a": 1}]});
         let setup = setup.on_step(move |step, parameters| {
-            match step == Step::FetchObject && parameters.path().to_string() == path {
+            match step == Step::FetchObject && parameters.step_info.path.to_string() == path {
                 true => Err(error("cannot fetch")),
                 false => Ok(()),
             }

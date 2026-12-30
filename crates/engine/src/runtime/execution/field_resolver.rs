@@ -31,6 +31,7 @@ use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::resolver_error::PathSegment;
 use crate::runtime::errors::{FieldFetchingError, InternalEngineError};
 use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
     collect_fields, engine_selection_set, find_required_plan, internal_error, needs_new_stack, result_key,
@@ -227,7 +228,7 @@ fn without_plain_fields<'a>(
 fn is_only_read(parameters: &ExecutionParameters, object_type: &GraphQLObjectType, field: &CollectedField) -> bool {
     let (type_name, field_name) = (&object_type.name, field.field_name());
     let registry = &parameters.request.dispatcher_registry;
-    let definition = parameters.schema().schema().type_field(type_name, field_name);
+    let definition = parameters.request.active_schema.schema().type_field(type_name, field_name);
     field_name != "id"
         && !field_name.starts_with("__")
         && field.child_plans().is_empty()
@@ -263,7 +264,7 @@ fn dispatch_serially(
     fetched: Arc<FieldsFetched>,
     waiters: Waiters,
 ) {
-    let scope = parameters.scope().clone();
+    let scope = parameters.constants.scope.clone();
     let of_fields = waiters.clone();
     let all = async move {
         while let Some(field) = fields.pop_front() {
@@ -344,7 +345,7 @@ fn resolve_field(
     // Otherwise the checks run already, if there are any.
     let start_checks = !is_new && !is_for_check;
     if start_checks {
-        parameters.scope().drive(cell.get_value(ACCESS_CHECK_SLOT));
+        parameters.constants.scope.drive(cell.get_value(ACCESS_CHECK_SLOT));
     }
 
     let below =
@@ -393,7 +394,7 @@ struct Below {
 impl Below {
     /// Waits for the data fetcher in the background, puts the result into the cell and goes on below it.
     fn fetch_after_data_fetcher(self, fetch: Fetch, cell: FieldCell, fetched: Option<Arc<FieldsFetched>>) {
-        let scope = self.parameters.scope().clone();
+        let scope = self.parameters.constants.scope.clone();
         let cancelled = FailIfCancelled { cell, scope: scope.clone() };
         scope.spawn_task(async move {
             let result = fetched_result(&self.parameters, &self.field, fetch.await);
@@ -407,7 +408,7 @@ impl Below {
         if !matches!(raw, Value::Pending(_)) {
             return self.fetch(raw);
         }
-        let scope = self.parameters.scope().clone();
+        let scope = self.parameters.constants.scope.clone();
         scope.begin(async move {
             let raw = Value::from_outcome(raw.wait().await);
             drop(fetched);
@@ -436,7 +437,7 @@ fn fetched_result(
     if field.field_name() != "__typename" && is_mutation_or_subscription_field(parameters).unwrap_or(false) {
         parameters.request.forget_loaded();
     }
-    let field_type = parameters.step_info.unwrapped_non_null_type();
+    let field_type = parameters.step_info.ty.clone().nullable();
     let result = to_fetched(parameters, field, fetched).and_then(|fetched| {
         let builder = ResultBuilder::new(parameters);
         builder.build(&field_type, fetched, false)
@@ -456,7 +457,7 @@ fn slot(
         Err(failure) => {
             parameters.request.note_failure();
             let location = field_location(parameters, field);
-            Value::Failed(InternalEngineError::wrap_unless_located(failure, parameters.path(), location))
+            Value::Failed(InternalEngineError::wrap_unless_located(failure, &parameters.step_info.path, location))
         }
     }
 }
@@ -498,7 +499,7 @@ pub async fn resolve_shallow_field_result(
     let type_name = object.object_type().name.as_str();
     let selections = ParsedSelections {
         type_name: type_name.to_owned(),
-        selections: parameters.selection_set.to_ast(parameters.schema().schema()),
+        selections: parameters.selection_set.to_ast(parameters.request.active_schema.schema()),
         fragments: (*parameters.plan.query_plan.fragments.source).clone(),
     };
     let variables = (*parameters.plan.coerced_variables).clone();
@@ -584,7 +585,7 @@ pub fn launch_query_plan(
         seen_here.push(child_id);
     }
 
-    let scope = parameters.scope();
+    let scope = &parameters.constants.scope;
     scope.launch(run_query_plan(parameters.clone(), plan.clone(), target, resolved.clone()));
     Ok(())
 }
@@ -602,7 +603,7 @@ async fn run_query_plan(
         _ => parameters.step_info.arguments()?,
     };
     let results = parameters.child_plan_variable_results(&plan, &target);
-    let context = parameters.engine_execution_context();
+    let context = StandardExecutionContext::for_execution(parameters.clone());
     let source =
         VariableSource { context, arguments, current_result: results.current, query_result: results.query, resolved };
     let variables = source.resolve(&plan).await?;
@@ -622,7 +623,7 @@ fn fetch_field(
 ) -> Option<Fetch> {
     try_fetch_field(parameters, after, field, environment, cell).unwrap_or_else(|failure| {
         let location = field_location(parameters, field);
-        let failure = InternalEngineError::wrap(failure, parameters.path().clone(), location);
+        let failure = InternalEngineError::wrap(failure, parameters.step_info.path.clone(), location);
         cell.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
         cell.set(ACCESS_CHECK_SLOT, Value::Failed(failure));
         None
@@ -672,10 +673,10 @@ fn try_fetch_field(
     let is_gated = is_mutation_or_subscription_field(parameters)?;
     let gate = is_gated.then(|| field_check.clone());
     let fetched = fetch_value(parameters, environment, gate)?;
-    let field_type = parameters.step_info.unwrapped_non_null_type();
+    let field_type = parameters.step_info.ty.clone().nullable();
     // An asynchronous data fetcher may be done already, so this polls it once.
     let started = match fetched {
-        Value::Pending(future) => parameters.scope().poll_now(future.boxed()),
+        Value::Pending(future) => parameters.constants.scope.poll_now(future.boxed()),
         fetched => Ok(fetched.into_completed()),
     };
     let still_fetching = match started {
@@ -694,7 +695,7 @@ fn try_fetch_field(
 /// groups mutations. The parameters must be those of a field.
 pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters) -> Outcome<bool> {
     let object_type = parameters.step_info.object_type()?;
-    let roots = &parameters.schema().schema().schema_definition;
+    let roots = &parameters.request.active_schema.schema().schema_definition;
     let is_root = [&roots.mutation, &roots.subscription]
         .into_iter()
         .any(|root| root.as_ref().is_some_and(|root| root.name == object_type.name));
@@ -738,7 +739,7 @@ fn to_fetched(
 ) -> Outcome<FetchedValue> {
     fetched.map(to_fetched_value).map_err(|failure| {
         let location = field_location(parameters, field);
-        FieldFetchingError::wrap(failure, parameters.path().clone(), location)
+        FieldFetchingError::wrap(failure, parameters.step_info.path.clone(), location)
     })
 }
 
@@ -766,8 +767,8 @@ fn fetch_parent_field(
     cell: &FieldCell,
 ) -> Outcome<()> {
     let check = start_field_check(parameters, field, environment)?;
-    let field_type = parameters.step_info.unwrapped_non_null_type();
-    let schema = parameters.schema().schema();
+    let field_type = parameters.step_info.ty.clone().nullable();
+    let schema = parameters.request.active_schema.schema();
     let is_parent = |ancestor: &Arc<ExecutionParameters>| {
         let (expected, found) =
             (field_type.inner_named_type(), &ancestor.current_object_engine_result.object_type().name);
@@ -884,7 +885,7 @@ impl ResultBuilder {
             Type::Named(name) | Type::NonNullNamed(name) => name,
             Type::List(item_type) | Type::NonNullList(item_type) => return self.list_result(item_type, value),
         };
-        match self.parameters.schema().schema().types.get(name) {
+        match self.parameters.request.active_schema.schema().types.get(name) {
             Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => Ok(EngineResult::Leaf(value.clone())),
             Some(ExtendedType::Object(object_type)) => {
                 Ok(EngineResult::Object(self.object(object_type.clone(), fetched)))
@@ -904,7 +905,7 @@ impl ResultBuilder {
         };
         let field = self.parameters.field()?;
         // The items of a list in a list belong to the answer of the outer one.
-        let is_whole = !matches!(self.parameters.path().last(), Some(PathSegment::Index(_)));
+        let is_whole = !matches!(self.parameters.step_info.path.last(), Some(PathSegment::Index(_)));
         let is_plain = PlainValue::new(&self.parameters, field).is_some()
             || (is_whole && Selected::new(&self.parameters, field).is_some());
         if !is_plain {
@@ -938,7 +939,7 @@ impl ResultBuilder {
                 ),
             }));
         };
-        let schema = self.parameters.schema().schema();
+        let schema = self.parameters.request.active_schema.schema();
         let object_name = &data.object_type().name;
         let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
         object_type.cloned().ok_or_else(|| {
@@ -1057,7 +1058,7 @@ fn resolve_lazy_object(
     }
     parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
-    parameters.scope().clone().begin(async move {
+    parameters.constants.scope.clone().begin(async move {
         let data = match find_node(loaded.as_deref(), &lazy).await {
             Some(data) => data.map(Some),
             None => resolve_lazy_data(&parameters, &lazy).await,
@@ -1097,7 +1098,7 @@ async fn resolve_lazy_data(
     parameters: &Arc<ExecutionParameters>,
     lazy: &LazyEngineObjectData,
 ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
-    let context = parameters.engine_execution_context();
+    let context = StandardExecutionContext::for_execution(parameters.clone());
     let is_root_field = matches!(lazy, LazyEngineObjectData::RootField(_));
     let selections = engine_selection_set(parameters, &context, is_root_field)?;
     let selections = selections.ok_or_else(|| internal_error("Expected selections for an object"))?;
@@ -1116,7 +1117,7 @@ fn fetch_list_items(
     start_checks: bool,
     waiters: &Waiters,
 ) -> Outcome<()> {
-    let definition = parameters.schema().schema().types.get(item_type.inner_named_type());
+    let definition = parameters.request.active_schema.schema().types.get(item_type.inner_named_type());
     if matches!(definition, Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))) {
         // The items of a leaf list are complete already.
         return Ok(());
@@ -1126,7 +1127,7 @@ fn fetch_list_items(
     for (index, cell) in cells.iter().enumerate() {
         let item_parameters = parameters.for_list_item(index)?;
         if start_checks {
-            parameters.scope().drive(cell.get_value(ACCESS_CHECK_SLOT));
+            parameters.constants.scope.drive(cell.get_value(ACCESS_CHECK_SLOT));
         }
         // The results of items are always there.
         if let Ok(result) = cell.get_value(RAW_VALUE_SLOT).into_completed().and_then(raw_result) {
@@ -1169,7 +1170,7 @@ fn answer_together(
     }
     let (parameters, field, list) = (parameters.clone(), field.clone(), list.clone());
     let (value, waiters) = (value.clone(), waiters.clone());
-    parameters.scope().clone().begin(async move {
+    parameters.constants.scope.clone().begin(async move {
         let finish = |json: Option<JsonValue>| {
             if json.is_none() {
                 let fetch = |cells: Arc<[FieldCell]>| {
@@ -1258,7 +1259,7 @@ fn fetch_nested_object(
                 return dispatch_object(&object_parameters, mode, waiters);
             }
             let waiters = waiters.clone();
-            parameters.scope().spawn_task(async move {
+            parameters.constants.scope.spawn_task(async move {
                 waiters.check(dispatch_object(&object_parameters, mode, &waiters));
             });
             Ok(())

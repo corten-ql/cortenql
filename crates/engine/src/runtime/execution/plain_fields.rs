@@ -94,7 +94,7 @@ impl Shape {
         levels: usize,
     ) -> Result<Option<Self>, Error> {
         let registry = &parameters.request.dispatcher_registry;
-        let schema = parameters.schema().schema();
+        let schema = parameters.request.active_schema.schema();
         let nested = match schema.types.get(ty.inner_named_type()) {
             Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(Some(Self::Leaf(ty.clone()))),
             Some(ExtendedType::Object(nested)) => nested,
@@ -302,7 +302,7 @@ pub(crate) fn required_fields(
     }
     let collected = plan.root_fields.get_or_collect(&object_type.name, || {
         let context = CollectContext {
-            schema: parameters.schema().clone(),
+            schema: parameters.request.active_schema.clone(),
             variables: Arc::default(),
             fragments: plan.fragments.clone(),
             incremental_execution_enabled: false,

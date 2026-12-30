@@ -2,11 +2,11 @@ The engine panics when a resolver fails, and goes on.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -699,6 +699,7 @@
+@@ -738,6 +738,7 @@
      fetched: Outcome<EngineValue>,
  ) -> Outcome<FetchedValue> {
      fetched.map(to_fetched_value).map_err(|failure| {
 +        let _ = std::panic::catch_unwind(|| panic!("canary"));
          let location = field_location(parameters, field);
-         FieldFetchingError::wrap(failure, parameters.path().clone(), location)
+         FieldFetchingError::wrap(failure, parameters.step_info.path.clone(), location)
      })

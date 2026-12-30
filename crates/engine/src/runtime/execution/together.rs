@@ -88,7 +88,7 @@ impl Selected {
 
     fn of(parameters: &ExecutionParameters, ty: &Type, field: &CollectedField, levels: usize) -> Option<Self> {
         let registry = &parameters.request.dispatcher_registry;
-        let schema = parameters.schema().schema();
+        let schema = parameters.request.active_schema.schema();
         let ExtendedType::Object(object_type) = schema.types.get(ty.inner_named_type())? else { return None };
         let node_resolver = registry.node_resolvers.get(object_type.name.as_str());
         let is_usual = levels == 0
@@ -351,7 +351,7 @@ struct NodeLoad {
 }
 impl NodeLoad {
     fn new(place: Arc<ExecutionParameters>, nodes: Vec<Arc<NodeReference>>, announced: Announced) -> Option<Self> {
-        let context = place.engine_execution_context();
+        let context = StandardExecutionContext::for_execution(place.clone());
         let selections = engine_selection_set(&place, &context, false).ok()??;
         Some(Self { context, selections, nodes, announced })
     }
@@ -403,7 +403,7 @@ impl<'a> Call<'a> {
         loaded: &'a LoadedTogether,
     ) -> Option<(usize, Vec<JsonValue>)> {
         let required = self.required(objects, data)?;
-        let mut context = self.parameters.engine_execution_context();
+        let mut context = StandardExecutionContext::for_execution(self.parameters.clone());
         context.current_resolver = self.parameters.field_resolver_caller();
         let selections = engine_selection_set(&self.parameters, &context, false).ok()?;
         let context: Arc<dyn EngineExecutionContext> = Arc::new(context);

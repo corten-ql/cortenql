@@ -374,12 +374,12 @@ impl StandardExecutionContext {
 
     /// Whether this is in a part of the request that can be cancelled alone.
     pub(crate) fn is_in_part(&self) -> bool {
-        self.execution.as_ref().is_some_and(|execution| execution.scope().of_request().is_some())
+        self.execution.as_ref().is_some_and(|execution| execution.constants.scope.of_request().is_some())
     }
     /// The same context, but what it executes goes on if the part of the request that it is from is cancelled.
     #[must_use]
     pub fn outside_of_part(mut self) -> Self {
-        if let Some(scope) = self.execution.as_ref().and_then(|execution| execution.scope().of_request()) {
+        if let Some(scope) = self.execution.as_ref().and_then(|execution| execution.constants.scope.of_request()) {
             self.execution = self.execution.map(|execution| execution.in_scope(scope));
         }
         self

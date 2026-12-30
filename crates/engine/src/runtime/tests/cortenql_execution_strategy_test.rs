@@ -45,7 +45,7 @@ async fn an_operation_without_defer_waits_for_sibling_fields_before_completing_o
         .fetch_value("Query.item", json!({"fast": 1}))
         .fetch("Item.slow", move |_| Ok(slow_value.value()))
         .on_step(move |step, parameters| {
-            match (step, &*parameters.path().to_string()) {
+            match (step, &*parameters.step_info.path.to_string()) {
                 (Step::CompleteObject, "/item") => started.set(Ok(())),
                 (Step::CompleteField, "/item/fast") => *is_resolved.lock().unwrap() = Some(probed.is_set()),
                 _ => {}
@@ -84,14 +84,14 @@ async fn a_panic_in_a_pending_fetcher_cancels_the_request_and_its_siblings() {
     let dropped = was_dropped.clone();
     let setup = Setup::new("type Query { failed: String sibling: String }")
         .fetch("Query.failed", |environment| {
-            Ok(environment.parameters.scope().start(async {
+            Ok(environment.parameters.constants.scope.start(async {
                 tokio::task::yield_now().await;
                 panic!("broken resolver")
             }))
         })
         .fetch("Query.sibling", move |environment| {
             let guard = OnDrop(dropped.clone());
-            Ok(environment.parameters.scope().start(async move {
+            Ok(environment.parameters.constants.scope.start(async move {
                 let _guard = guard;
                 std::future::pending().await
             }))
@@ -497,7 +497,7 @@ async fn the_end_of_a_request_stops_child_plans_that_still_run() {
     let setup = Setup::new("type Query { mainField: String hangingField: String }")
         .fetch("Query.mainField", move |environment| {
             let has_started = has_started.clone();
-            Ok(environment.parameters.scope().start(async move {
+            Ok(environment.parameters.constants.scope.start(async move {
                 has_started.value().wait().await?;
                 Ok(json!("main").into())
             }))
@@ -505,7 +505,7 @@ async fn the_end_of_a_request_stops_child_plans_that_still_run() {
         .fetch("Query.hangingField", move |environment| {
             let guard = OnDrop(stopped.clone());
             started.set(Ok(()));
-            Ok(environment.parameters.scope().start(async move {
+            Ok(environment.parameters.constants.scope.start(async move {
                 let _guard = guard;
                 std::future::pending().await
             }))

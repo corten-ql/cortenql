@@ -113,7 +113,7 @@ fn refuse_defer_in_subscription(parameters: &ExecutionParameters, collected: &Co
     let location = parameters.plan.query_plan.fragments.source.source_location(defer.location());
     let error = GraphQLError {
         locations: Some(location.into_iter().collect()),
-        path: Some(parameters.path().clone()),
+        path: Some(parameters.step_info.path.clone()),
         ..GraphQLError::new(SUBSCRIPTION_DEFER_MESSAGE)
     };
     parameters.plan.error_accumulator.add(error.clone());
@@ -146,7 +146,7 @@ fn waits_for_all_fields(parameters: &ExecutionParameters, collected: &Collected)
 /// object is null whatever the other fields are. Fails if the type has no such field.
 fn is_non_null(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
     let object_type = &parameters.current_object_engine_result.object_type().name;
-    let definition = parameters.schema().schema().type_field(object_type, field.field_name());
+    let definition = parameters.request.active_schema.schema().type_field(object_type, field.field_name());
     let definition = definition
         .map_err(|_| internal_error(format!("Unknown field '{}' for type {object_type}", field.field_name())))?;
     Ok(definition.ty.is_non_null())
@@ -158,7 +158,7 @@ async fn complete_collected(parameters: &Arc<ExecutionParameters>, collected: &C
     if !collected.requires_execution_plan(&parameters.defer_usages) {
         return complete_fields(parameters, &collected.fields).await;
     }
-    let defer_map = new_defer_map(&collected.new_defer_usages, parameters.path(), &parameters.defer_map);
+    let defer_map = new_defer_map(&collected.new_defer_usages, &parameters.step_info.path, &parameters.defer_map);
     let parameters = Arc::new(ExecutionParameters { defer_map, ..ExecutionParameters::clone(parameters) });
     let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
     let CompletedValue { json, work: below } = complete_fields(&parameters, &plan.fields).await?;
@@ -438,7 +438,7 @@ async fn complete_nested_object(
         return complete_object(&object_parameters).await;
     }
     let completed = async move { complete_object(&object_parameters).await };
-    parameters.scope().start_on_new_stack(completed).wait().await
+    parameters.constants.scope.start_on_new_stack(completed).wait().await
 }
 
 /// Serializes a scalar or enum value for the response. Fails if the value has no JSON form, or if the

@@ -216,7 +216,7 @@ impl Told {
         levels: usize,
         written: &mut usize,
     ) -> Outcome<Vec<ast::Selection>> {
-        let schema = field.schema().schema();
+        let schema = field.request.active_schema.schema();
         let mut selections = Vec::new();
         let mut names = ResponseNames::default();
         for (FieldKey { name, .. }, needed) in &self.needed.objects[object].fields {
@@ -394,7 +394,7 @@ fn with_values(
     field: &Node<ast::Field>,
     variables: &Arc<JsonMap>,
 ) -> Option<FieldWithValues> {
-    let schema = parameters.schema();
+    let schema = &parameters.request.active_schema;
     let argument_definitions = schema.schema().type_field(on, &field.name).ok()?.arguments.clone();
     let arguments = argument_values(schema.schema(), &argument_definitions, &field.arguments, variables).ok()?;
     let inliner = VariableInliner { schema: schema.clone(), variables: variables.clone(), argument_definitions };
@@ -489,7 +489,9 @@ impl<'a> Builder<'a> {
         for resolver in &plan.variables_resolvers {
             values.extend(resolver.known_values(arguments?)?);
         }
-        coerce_variable_values(self.root.schema().schema(), &plan.variable_definitions, &values).ok().map(Arc::new)
+        coerce_variable_values(self.root.request.active_schema.schema(), &plan.variable_definitions, &values)
+            .ok()
+            .map(Arc::new)
     }
 
     /// Adds the fields of a selection set, with the fragments in it, and what each of them leads to.
@@ -527,7 +529,7 @@ impl<'a> Builder<'a> {
     /// Writes down that a field is read on the type `on`, and adds what it leads to: the plans that it requires, the
     /// selections below it, and the plans of the access checks for the types that it can give.
     fn add_field(&mut self, todo: &Todo, on: &Name, field: &Field) -> Outcome<()> {
-        let schema = self.root.schema();
+        let schema = &self.root.request.active_schema;
         let Ok(definition) = schema.schema().type_field(on, &field.field.name) else { return Ok(()) };
 
         let mut syntax = field.field.clone();
@@ -590,7 +592,7 @@ impl<'a> Builder<'a> {
         field: &Node<ast::Field>,
         variables: &Arc<JsonMap>,
     ) -> Outcome<Vec<ArgumentsOnType>> {
-        let schema = self.root.schema();
+        let schema = &self.root.request.active_schema;
         let mut by_type = Vec::new();
         for object_type in schema.rels().possible_object_types(on)?.iter() {
             let Ok(own) = schema.schema().type_field(object_type, &field.name) else { continue };
@@ -624,7 +626,7 @@ impl<'a> Builder<'a> {
 
     /// Adds what the access checks of all object types require that a field of type `field_type` can give.
     fn add_plans_of_type_checks(&mut self, object: usize, field_type: &Name, field: &Field) -> Outcome<()> {
-        for object_type in self.root.schema().rels().possible_object_types(field_type)?.iter() {
+        for object_type in self.root.request.active_schema.rels().possible_object_types(field_type)?.iter() {
             for plan in field.plans_for_type_checkers(object_type)? {
                 if plan.required_selection_set_id.is_none_or(|id| self.added.insert(id)) {
                     self.index.add(&plan.index());
