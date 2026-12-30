@@ -29,6 +29,22 @@ async fn close_shop(ctx: FieldContext<mutation::CloseShop>) -> FieldResult<mutat
 }
 // ANCHOR_END: in_resolver
 
+#[resolver]
+async fn order_books(_: FieldContext<mutation::OrderBooks>) -> FieldResult<mutation::OrderBooks> {
+    Ok(Some(true))
+}
+
+// ANCHOR: access_check
+#[access_check]
+async fn small_orders_of_staff(ctx: FieldCheckContext<mutation::OrderBooks>) -> Result<()> {
+    staff_only(&ctx)?;
+    if ctx.arguments().count()? > 100 {
+        return Err(Error::message("Order at most 100 books at once"));
+    }
+    Ok(())
+}
+// ANCHOR_END: access_check
+
 // ANCHOR: request
 /// A request of this caller.
 pub fn request(query: &str, caller: Caller) -> Result<ExecutionInput> {

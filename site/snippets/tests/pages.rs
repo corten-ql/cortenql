@@ -88,6 +88,12 @@ async fn access_depends_on_the_caller() {
         check(name, execute(&service, input).await);
         let input = access::request("mutation { closeShop }", access::Caller { is_staff }).unwrap();
         assert_eq!(is_staff, execute(&service, input).await["data"]["closeShop"] == json!(true));
+        for count in [100, 101] {
+            let input =
+                access::request(&format!("mutation {{ orderBooks(count: {count}) }}"), access::Caller { is_staff });
+            let is_ordered = execute(&service, input.unwrap()).await["data"]["orderBooks"] == json!(true);
+            assert_eq!(is_staff && count == 100, is_ordered);
+        }
     }
 }
 

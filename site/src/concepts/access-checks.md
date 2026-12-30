@@ -14,9 +14,21 @@ Resolvers get it with `request_context`, by its type. For a single field, that i
 {{#include ../../snippets/src/access.rs:in_resolver}}
 ```
 
-## Checks for fields
+## Checks of a module
 
-A check in a resolver only protects that resolver. Fields like `purchasePrice` have none:
+A check in a resolver is only there if somebody wrote it into the resolver. An access check stands next to it, and the service finds it by itself, as it finds a resolver:
+
+```rust,ignore
+{{#include ../../snippets/src/access.rs:access_check}}
+```
+
+`FieldCheckContext<mutation::OrderBooks>` says which field it guards. `Ok(())` allows access, and an error denies it. The check can have [services](field-resolvers.md#what-resolvers-share) as parameters, as a resolver can. The field needs no resolver.
+
+A module can only guard the fields in its own schema files, and the compiler says so for any other. If a field has several checks, all of them must allow access.
+
+## Checks of the app
+
+The app can guard the fields of all its modules. Take the field `purchasePrice`:
 
 ```graphql
 {{#include ../../snippets/schemas/access.graphqls}}
@@ -28,7 +40,7 @@ A check in a resolver only protects that resolver. Fields like `purchasePrice` h
 {{#include ../../snippets/src/access.rs:checks}}
 ```
 
-A check on a field of an interface guards the field in every type that implements the interface. `with_checker_executor_factory` can be called several times, for example once for each module. A field with several checks needs all of them to allow access.
+A check on a field of an interface guards the field in every type that implements the interface. `with_checker_executor_factory` can be called several times. If the module has a check for the field as well, both must allow access.
 
 The same request, from a customer and from staff:
 
@@ -50,7 +62,7 @@ The [blog app](../examples/blog-app.md) guards mutations and emails like this.
 
 ## Checks for objects
 
-`AccessChecks` only sees the request. If a check needs fields of the object, such as its owner, or guards all objects of a type, implement the engine's own trait [`CheckerExecutorFactory`](api:cortenql_engine/api/checker_executor/trait.CheckerExecutorFactory.html). It takes much more code, and it is not part of the prelude.
+`AccessChecks` only sees the request, and `#[access_check]` also the arguments of the field. If a check needs fields of the object, such as its owner, or guards all objects of a type, implement the engine's own trait [`CheckerExecutorFactory`](api:cortenql_engine/api/checker_executor/trait.CheckerExecutorFactory.html). It takes much more code, and it is not part of the prelude.
 
 If such a check cannot read a value that it requires, access is denied with an error. That is so if a resolver left the field out of its object, if the field failed, or if it is null and its type does not allow that. A null that a resolver has set is a value, and the check decides what it means.
 
