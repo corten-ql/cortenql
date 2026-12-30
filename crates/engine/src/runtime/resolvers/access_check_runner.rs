@@ -181,7 +181,7 @@ fn execute(
         query_result: parameters.plan.query_engine_result.clone(),
         resolved: resolved.clone(),
     };
-    let required = checker.required_selection_sets().iter().map(|(key, required)| {
+    let required = checker.executor.required_selection_sets().iter().map(|(key, required)| {
         let (source, required) = (source.clone(), required.clone());
         (key.clone(), CheckerData { source, required })
     });

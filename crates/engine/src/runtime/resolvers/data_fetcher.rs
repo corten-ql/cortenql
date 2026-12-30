@@ -116,8 +116,8 @@ impl DataFetchingEnvironment {
     /// The resolver that resolves this field, possibly as part of an object above it.
     pub fn resolver_metadata(&self) -> Option<&ResolverMetadata> {
         let Coordinate { type_name, field_name } = self.field.field().resolved_by_coordinate.as_ref()?;
-        let resolver = self.parameters.request.dispatcher_registry.field_resolvers.get(type_name, field_name)?;
-        Some(resolver.resolver_metadata())
+        let dispatcher = self.parameters.request.dispatcher_registry.field_resolvers.get(type_name, field_name)?;
+        Some(dispatcher.resolver.metadata())
     }
     /// An error at this field. graphql-java: `GraphqlErrorBuilder.newError(environment)`.
     pub fn error(&self, message: impl Into<String>) -> GraphQLError {

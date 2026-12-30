@@ -109,10 +109,10 @@ fn registers_resolvers_and_checkers() {
     let registry = factory.create(&schema, &[first, second, third, module("empty", vec![])], &[]).unwrap();
 
     assert_eq!(2, registry.field_resolvers.len());
-    assert_eq!("Foo.a", registry.field_resolvers.get("Foo", "a").unwrap().resolver_metadata().name);
+    assert_eq!("Foo.a", registry.field_resolvers.get("Foo", "a").unwrap().resolver.metadata().name);
     assert!(registry.field_resolvers.get("Foo", "b").is_some());
     assert_eq!(1, registry.node_resolvers.len());
-    assert!(registry.node_resolvers.get("Foo").unwrap().is_batching());
+    assert!(registry.node_resolvers.get("Foo").unwrap().resolver.is_batching());
     assert_eq!((1, 1), (registry.field_checkers.len(), registry.type_checkers.len()));
     assert_eq!(1, registry.for_field("Foo", "a").len());
     assert_contains(registry.for_type_checker("Foo")[0].selections(), &["id"]);

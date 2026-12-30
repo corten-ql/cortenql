@@ -56,13 +56,13 @@ async fn resolve(
         Some(known) => RequiredData::Known(known.clone()),
         None => RequiredData::Selected {
             result: source.current_result.clone(),
-            selections: selections(&source, dispatcher.object_selection_set()).await?,
+            selections: selections(&source, dispatcher.object_selection_set.as_ref()).await?,
             error_message: OBJECT_VALUE_MESSAGE,
         },
     };
     let query_value = RequiredData::Selected {
         result: source.query_result.clone(),
-        selections: selections(&source, dispatcher.query_selection_set()).await?,
+        selections: selections(&source, dispatcher.query_selection_set.as_ref()).await?,
         error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
     };
     let selected = engine_selection_set(parameters, &context, false)?;

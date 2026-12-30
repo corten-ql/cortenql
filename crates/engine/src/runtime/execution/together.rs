@@ -94,7 +94,8 @@ impl Selected {
         let is_usual = levels == 0
             || object_type.name.starts_with("__")
             || registry.type_checkers.contains_key(object_type.name.as_str())
-            || node_resolver.is_some_and(|resolver| resolver.is_selective() || !resolver.is_batching());
+            || node_resolver
+                .is_some_and(|dispatcher| dispatcher.resolver.is_selective() || !dispatcher.resolver.is_batching());
         if is_usual {
             return None;
         }
@@ -177,9 +178,10 @@ impl Resolver {
         dispatcher: &Arc<FieldResolverDispatcher>,
         field: &CollectedField,
     ) -> Option<Self> {
-        let is_usual =
-            !dispatcher.is_batching() || dispatcher.is_selective() || dispatcher.query_selection_set().is_some();
-        let required = dispatcher.object_selection_set().map(|set| set.id());
+        let is_usual = !dispatcher.resolver.is_batching()
+            || dispatcher.resolver.is_selective()
+            || dispatcher.query_selection_set.is_some();
+        let required = dispatcher.object_selection_set.as_ref().map(|set| set.id());
         let others = field.child_plans().iter().any(|child| Some(child.required_selection_set_id) != required);
         if is_usual || others {
             return None;

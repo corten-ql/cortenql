@@ -311,8 +311,8 @@ impl ExecutionParameters {
         let field = self.field.as_ref()?;
         let type_name = &self.step_info.object_type().ok()?.name;
         let caller = || {
-            let resolver = self.request.dispatcher_registry.field_resolvers.get(type_name, field.field_name())?;
-            Some(Arc::new(resolver.resolver_metadata().caller(type_name, Some(field.field_name()))))
+            let dispatcher = self.request.dispatcher_registry.field_resolvers.get(type_name, field.field_name())?;
+            Some(Arc::new(dispatcher.resolver.metadata().caller(type_name, Some(field.field_name()))))
         };
         field.resolver_caller.get_or_init(caller).clone()
     }
