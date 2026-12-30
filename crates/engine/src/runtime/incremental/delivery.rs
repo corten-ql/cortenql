@@ -26,7 +26,7 @@ use crate::runtime::execution::group::Work;
 use crate::runtime::incremental::defer::{DeliveryGroup, GroupIds};
 use crate::runtime::value::cancellation;
 use crate::runtime::value::Outcome;
-use crate::runtime::work_graph::{GroupValue, WorkEvent, WorkGraph};
+use crate::runtime::work_graph::{ClaimedTask, CompletedTask, GroupValue, WorkEvent, WorkGraph};
 
 /// Runs deferred work.
 pub struct WorkQueue {
@@ -52,7 +52,7 @@ impl WorkQueue {
         let mut running = FuturesUnordered::new();
         let mut handles = HashMap::new();
         loop {
-            for (id, task) in self.graph.claim_tasks() {
+            for ClaimedTask { id, task } in self.graph.claim_tasks() {
                 let (result, handle) = abortable(task.run());
                 handles.insert(id, handle);
                 running.push(result.map(move |result| (id, result)));
@@ -67,7 +67,7 @@ impl WorkQueue {
                 for (id, result) in done {
                     handles.remove(&id);
                     if let (Ok(result), false) = (result, self.graph.can_discard(id)) {
-                        results.push((id, result?));
+                        results.push(CompletedTask { id, result: result? });
                     }
                 }
                 self.graph.complete_tasks(results);

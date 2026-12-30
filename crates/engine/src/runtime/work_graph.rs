@@ -91,6 +91,22 @@ struct GroupState {
 /// Identifies a task of a graph. It is the position of the task in the order of registration.
 pub type TaskId = usize;
 
+/// A task to run now.
+pub struct ClaimedTask {
+    /// Tells the graph which task it is when the result is there.
+    pub id: TaskId,
+    /// The task itself.
+    pub task: Arc<ExecutionGroupTask>,
+}
+
+/// A claimed task that is done.
+pub struct CompletedTask {
+    /// The id that it was claimed with.
+    pub id: TaskId,
+    /// Its fields, or the errors that it failed with, and the work that it found.
+    pub result: ExecutionGroupResult,
+}
+
 /// The state of all deferred groups and tasks of one operation.
 ///
 /// The caller runs the tasks and handles the events. A panic is a mistake of the caller.
@@ -238,14 +254,14 @@ impl WorkGraph {
     }
 
     /// The tasks to run now: the unclaimed tasks of pending groups. Each is given once.
-    pub fn claim_tasks(&mut self) -> Vec<(TaskId, Arc<ExecutionGroupTask>)> {
+    pub fn claim_tasks(&mut self) -> Vec<ClaimedTask> {
         let mut claimed = Vec::new();
         for id in std::mem::take(&mut self.claimable) {
             let state = &self.tasks[id];
             // A task that has to wait is added again when a group of it becomes pending.
             let can_run = state.task.groups.iter().any(|group| self.is_pending(self.index_of(group)));
             if can_run && matches!(state.status, TaskStatus::Unclaimed) {
-                claimed.push((id, state.task.clone()));
+                claimed.push(ClaimedTask { id, task: state.task.clone() });
                 self.tasks[id].status = TaskStatus::Claimed;
             }
         }
@@ -256,9 +272,9 @@ impl WorkGraph {
     ///
     /// The work of a failed task, or of a task that no group needs any more, is dropped. Panics if a task is
     /// unknown or not claimed.
-    pub fn complete_tasks(&mut self, results: Vec<(TaskId, ExecutionGroupResult)>) {
+    pub fn complete_tasks(&mut self, results: Vec<CompletedTask>) {
         let mut found = Vec::new();
-        for (id, mut result) in results {
+        for CompletedTask { id, mut result } in results {
             let state = self.tasks.get_mut(id).expect("Cannot complete an unregistered task");
             assert!(matches!(state.status, TaskStatus::Claimed), "Cannot complete a task that is not claimed");
             let work = std::mem::take(&mut result.work);
