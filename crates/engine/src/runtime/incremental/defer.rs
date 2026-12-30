@@ -45,18 +45,26 @@ impl Hash for Defer {
     }
 }
 
-/// A `@defer` and the one around it.
-#[derive(Debug, PartialEq, Eq)]
+/// A `@defer` that starts at one object of the query, and the usage around it.
+///
+/// Compared by identity. The same directive can start again at an object further down, if both spread its fragment.
+/// Those are two usages, and each has its own part of the response.
+#[derive(Debug)]
 pub struct DeferUsage {
     /// The directive of this usage.
     pub defer: Defer,
     /// The usage that this one is nested in, if any.
     pub parent: Option<Arc<DeferUsage>>,
 }
-/// Leaves out the usages around it, because there can be many.
+impl PartialEq for DeferUsage {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+impl Eq for DeferUsage {}
 impl Hash for DeferUsage {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.defer.hash(state);
+        std::ptr::hash(self, state);
     }
 }
 impl DeferUsage {
@@ -104,8 +112,8 @@ pub type DeferMap = Arc<IndexMap<Arc<DeferUsage>, Arc<DeliveryGroup>>>;
 
 /// A map that also has groups at `path` for the new usages (6.5.1).
 ///
-/// The parent of a new group is the group of the parent usage, if the map has one. Usages that are in the map
-/// already get a new group, for this path. Returns `current` itself if there are no new usages.
+/// The parent of a new group is the group of the parent usage, if the map has one. Returns `current` itself if there
+/// are no new usages.
 pub fn new_defer_map(new_usages: &[Arc<DeferUsage>], path: &ResultPath, current: &DeferMap) -> DeferMap {
     if new_usages.is_empty() {
         return current.clone();

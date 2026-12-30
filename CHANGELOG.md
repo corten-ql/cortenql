@@ -46,6 +46,7 @@
 - A list is answered in one step, with everything below it, if all selected fields are read from the objects or have a batching resolver: the engine loads all nodes with one call, calls each resolver once for the whole list, and writes the response from what they give. In a measurement with a feed of 30 posts and their authors, the engine took 0.37 ms in place of 0.95 ms. Lists with access checks, resolvers without batching, `@defer`, an interface or a union as their type, or with an `Instrumentation`, take the usual way.
 
 ### Fixed
+- A response with `@defer` has all fields if a fragment is used for an object and again for an object inside it, and has a `@defer` in a `@defer`. Before, a field of the upper object could be missing, without an error, although the response said that it was complete.
 - What clients with some scopes see does not depend on the names of the types any more. If types refer to each other in a circle and one of them is hidden, the service could fail with `U has no member types`, or show a type that has nothing left.
 - An object that was read from JSON can be written as JSON again if its type has a field of the type `BackingData!`. Before, this failed with `Got null value for non-null type BackingData!`.
 - An `Instrumentation` gets the whole path of a resolver that the access check of a type requires, also in a list of lists: `/products[2][3]/owner`. Before, it was `/products[3]/owner`.

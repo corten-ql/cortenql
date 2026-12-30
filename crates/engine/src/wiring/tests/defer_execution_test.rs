@@ -402,6 +402,35 @@ async fn parts_of_results() {
     }
 }
 
+/// A fragment with a `@defer` is spread on an object and on the object below it. The `@defer` starts at both.
+#[tokio::test]
+async fn the_same_defer_at_two_levels() {
+    let runner = module("extend type Query { top: Item } type Item { a: String b: String below: Item }");
+    let item = |below: JsonValue| json!({ "a": "a", "b": "b", "below": below });
+    let runner = runner.object("Query.top", item(item(item(item(JsonValue::Null))))).engine();
+    let query = "{ top { ...F below { ...F } } }
+        fragment F on Item { ... @defer(label: \"outer\") { below {
+            x: below { a } ... @defer(label: \"inner\") { x: below { b } }
+        } } }";
+    assert_parts(
+        &runner,
+        query,
+        json!({ "top": { "below": {} } }),
+        &[
+            r#"/top/below {"x":{"a":"a"}}"#,
+            r#"/top/below/x {"b":"b"}"#,
+            r#"/top/below {"below":{"x":{"a":"a"}}}"#,
+            r#"/top/below/below/x {"b":"b"}"#,
+        ],
+        &["/top outer", "/top/below inner", "/top/below outer", "/top/below/below inner"],
+    )
+    .await;
+    // Two spreads at the same object are one part.
+    let query = "{ top { below { ...G } below { ...G } } } fragment G on Item { ... @defer(label: \"g\") { a } }";
+    assert_parts(&runner, query, json!({ "top": { "below": {} } }), &[r#"/top/below {"a":"a"}"#], &["/top/below g"])
+        .await;
+}
+
 #[tokio::test]
 async fn payloads() {
     let module = module("extend type Query { x: Int y: Int }").value("Query.x", json!(1));
