@@ -266,7 +266,7 @@ impl Instrumentation for Around {
     fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
         let ResolverCall { metadata, coordinate, path, operation_name } = resolver;
         let what = match (coordinate, path) {
-            (Some((type_name, field_name)), Some(path)) => format!("{type_name}.{field_name} at {path}"),
+            (Some(coordinate), Some(path)) => format!("{coordinate} at {path}"),
             _ => metadata.name.clone(),
         };
         self.log(format!("{what} in {}", operation_name.unwrap_or("no name")), call)
@@ -404,7 +404,7 @@ impl Instrumentation for Replace {
         }
     }
     fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
-        let name = resolver.coordinate.map_or(&*resolver.metadata.name, |(_, field_name)| field_name);
+        let name = resolver.coordinate.map_or(&*resolver.metadata.name, |coordinate| coordinate.field_name);
         match self.0 == Some(name) {
             true => async { Ok(EngineValue::from(json!(2))) }.boxed(),
             false => call,

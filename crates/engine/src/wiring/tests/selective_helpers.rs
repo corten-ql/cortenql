@@ -126,7 +126,7 @@ impl Instrumentation for Recording {
     fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
         async move {
             let result = call.await;
-            let name = resolver.coordinate.map(|(type_name, field_name)| format!("{type_name}.{field_name}"));
+            let name = resolver.coordinate.map(|coordinate| coordinate.to_string());
             let name = name.unwrap_or_else(|| resolver.metadata.name.clone());
             self.0.lock().unwrap().push((name, result.as_ref().err().map(ToString::to_string)));
             result

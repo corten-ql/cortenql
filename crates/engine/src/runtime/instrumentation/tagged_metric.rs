@@ -120,10 +120,9 @@ impl Instrumentation for TaggedMetricInstrumentation {
     }
     /// Times the resolver of a field. It succeeds unless it fails.
     fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
-        let Some((type_name, field_name)) = resolver.coordinate else { return call };
+        let Some(coordinate) = resolver.coordinate else { return call };
         async move {
-            let field = format!("{type_name}.{field_name}");
-            let timer = self.timer(FIELD_METER_NAME, resolver.operation_name, Some(field));
+            let timer = self.timer(FIELD_METER_NAME, resolver.operation_name, Some(coordinate.to_string()));
             let result = call.await;
             timer.record(result.is_ok());
             result

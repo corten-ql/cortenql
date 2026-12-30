@@ -20,3 +20,17 @@ impl fmt::Display for Coordinate {
         write!(f, "{}.{}", self.type_name, self.field_name)
     }
 }
+
+/// Like a [`Coordinate`], but borrows its texts from where they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoordinateRef<'a> {
+    /// The type that has the field.
+    pub type_name: &'a str,
+    /// The name of the field.
+    pub field_name: &'a str,
+}
+impl fmt::Display for CoordinateRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.type_name, self.field_name)
+    }
+}
