@@ -4,7 +4,7 @@
 //! `graphql_enum!`, `graphql_abstract!`), which has what all types of that kind share, followed by what depends
 //! on the fields: getters, setters of the builder, a module of field markers (`graphql_fields!`), and the trait
 //! implementations that say which fields and nodes have resolvers and of which kind.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
 use apollo_compiler::ast::{FieldDefinition, InputValueDefinition, Type};
@@ -96,10 +96,10 @@ struct Generator<'a> {
     types: Vec<&'a ExtendedType>,
     /// The Rust name of each of these types.
     names: HashMap<Name, String>,
-    /// The Rust names of the types for arguments, by the type and the field.
-    arguments: HashMap<(Name, Name), String>,
-    /// The Rust modules with the markers of all these types, by the Rust name of the type.
-    modules: HashMap<String, String>,
+    /// The Rust names of the structs for arguments, by the type and the field.
+    argument_struct_names: BTreeMap<(Name, Name), String>,
+    /// The Rust modules with the markers for the fields of these types and structs, by their Rust name.
+    field_module_names: HashMap<String, String>,
     /// All names at the top level of the code.
     reserved_names: ReservedNames,
     /// The standard names that need their full path.
@@ -173,58 +173,25 @@ impl<'a> Generator<'a> {
         for (ty, rust_name) in types.iter().zip(rust_names) {
             names.insert(ty.name().clone(), rust_name);
         }
-        let modules = name_modules(&types, &names, &mut reserved_names);
+        let argument_struct_names = reserve_argument_struct_names(schema, &names, &foreign, &mut reserved_names);
+        let field_module_names =
+            reserve_field_module_names(&types, &names, &argument_struct_names, &mut reserved_names);
         let shadowed = shadowed_standard_names(&types, &names);
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
-        let mut generator = Self {
+        Self {
             schema,
             query,
             types,
             names,
-            arguments: HashMap::new(),
-            modules,
+            argument_struct_names,
+            field_module_names,
             reserved_names,
             shadowed,
             mutation_types: mutation_types(schema),
             foreign,
             api,
             code,
-        };
-        generator.name_arguments();
-        generator
-    }
-
-    /// Names the types for arguments and their modules, before any code is written. They go by the alphabet, since two
-    /// can want the same name, and who gets it must not depend on the order in the schema.
-    fn name_arguments(&mut self) {
-        let schema = self.schema;
-        let mut wanted = vec![];
-        for object in schema.types.values().filter_map(ExtendedType::as_object) {
-            let Some(name) = self.names.get(&object.name) else { continue };
-            let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
-            let markers =
-                ReservedNames::default().reserve_all(fields.iter().map(|field| field.name.as_str()), pascal_case);
-            for (field, marker) in fields.into_iter().zip(markers) {
-                if field.arguments.is_empty() {
-                    continue;
-                }
-                let coordinate = (object.name.clone(), field.name.clone());
-                wanted.push((coordinate, format!("{name}{marker}Arguments")));
-            }
         }
-        wanted.sort();
-        for (coordinate, wanted_name) in wanted {
-            let name = self.reserved_names.reserve(wanted_name);
-            let module = self.reserved_names.reserve(snake_case(&name));
-            self.modules.insert(name.clone(), module);
-            self.arguments.insert(coordinate, name);
-        }
-    }
-
-    /// Whether this module can use the field: it is not backing data of another module.
-    fn is_usable(&self, field: &Node<FieldDefinition>) -> bool {
-        let is_foreign = || field.location().is_some_and(|location| self.foreign.contains(&location.file_id()));
-        field.ty.inner_named_type() != "BackingData" || !is_foreign()
     }
 
     /// A name of the standard library, with its path if a type of the schema hides it.
@@ -460,7 +427,7 @@ impl<'a> Generator<'a> {
     /// the markers.
     fn write_field_module(&mut self, parent: &str, accessors: &[Accessor], is_output: bool) -> (String, Vec<String>) {
         let api = self.api;
-        let module = self.modules[parent].clone();
+        let module = self.field_module_names[parent].clone();
         emit!(
             self,
             "/// Markers for the fields of [`{parent}`], which name a field in resolvers and selections.\n\
@@ -504,7 +471,7 @@ impl<'a> Generator<'a> {
 
     /// An enum of the object types that implement the interface, with getters for the fields of the interface.
     fn write_interface(&mut self, ty: &ExtendedType, interface: &InterfaceType) {
-        let fields: Vec<_> = interface.fields.values().filter(|field| self.is_usable(field)).collect();
+        let fields: Vec<_> = interface.fields.values().filter(|field| is_usable(field, &self.foreign)).collect();
         let accessors = self.output_accessors(ty, fields.into_iter().map(|field| &***field));
 
         let mut members = vec![];
@@ -546,7 +513,7 @@ impl<'a> Generator<'a> {
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
     fn write_object(&mut self, ty: &ExtendedType, object: &ObjectType) {
-        let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
+        let fields: Vec<_> = object.fields.values().filter(|field| is_usable(field, &self.foreign)).collect();
         let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field));
 
         let api = self.api;
@@ -733,7 +700,7 @@ impl<'a> Generator<'a> {
             return format!("{}::input::NoArguments", self.api);
         }
         let accessors = self.argument_accessors(field);
-        let name = self.arguments[&(object.name.clone(), field.name.clone())].clone();
+        let name = self.argument_struct_names[&(object.name.clone(), field.name.clone())].clone();
         let schema_name = format!("{}_{}_Arguments", object.name, capitalized(&field.name));
         let description = format!("The arguments of `{}.{}`.", object.name, field.name);
         let arguments_of = format!(", arguments of \"{}\", \"{}\"", object.name, field.name);
@@ -772,28 +739,65 @@ impl<'a> Generator<'a> {
     }
 }
 
-/// Names the modules with the markers of the types, by the Rust name of the type. Enums have no fields, so they need none.
+/// Reserves a name for the struct with the arguments of each field that has some, such as `QueryFilmArguments`. The key is
+/// the type and the field.
 ///
-/// They go by the alphabet, since two types can want the same module, and who gets it must not depend on the order in the
-/// schema.
-fn name_modules(
-    types: &[&ExtendedType],
+/// Two can want the same name. The map has the order of the alphabet, because who gets it must not depend on the order in
+/// the schema.
+fn reserve_argument_struct_names(
+    schema: &GraphQLSchema,
     names: &HashMap<Name, String>,
+    foreign: &HashSet<FileId>,
     reserved_names: &mut ReservedNames,
-) -> HashMap<String, String> {
-    let mut types_with_fields = vec![];
-    for ty in types {
-        if !ty.is_enum() {
-            types_with_fields.push(&names[ty.name()]);
+) -> BTreeMap<(Name, Name), String> {
+    let mut struct_names = BTreeMap::new();
+    for object in schema.types.values().filter_map(ExtendedType::as_object) {
+        let Some(name) = names.get(&object.name) else { continue };
+        let fields: Vec<_> = object.fields.values().filter(|field| is_usable(field, foreign)).collect();
+        let markers = ReservedNames::default().reserve_all(fields.iter().map(|field| field.name.as_str()), pascal_case);
+        for (field, marker) in fields.into_iter().zip(markers) {
+            if !field.arguments.is_empty() {
+                struct_names.insert((object.name.clone(), field.name.clone()), format!("{name}{marker}Arguments"));
+            }
         }
     }
-    types_with_fields.sort();
-
-    let mut modules = HashMap::new();
-    for name in types_with_fields {
-        modules.insert(name.clone(), reserved_names.reserve(snake_case(name)));
+    for name in struct_names.values_mut() {
+        *name = reserved_names.reserve(std::mem::take(name));
     }
-    modules
+    struct_names
+}
+
+/// Reserves a name for the Rust module with the field markers of each type and of each struct for arguments. The key is
+/// the Rust name of the type or the struct. Enums have no fields, so they need none.
+///
+/// Two can want the same module. The types go by the alphabet, because who gets it must not depend on the order in the
+/// schema.
+fn reserve_field_module_names(
+    types: &[&ExtendedType],
+    names: &HashMap<Name, String>,
+    argument_struct_names: &BTreeMap<(Name, Name), String>,
+    reserved_names: &mut ReservedNames,
+) -> HashMap<String, String> {
+    let mut with_fields = vec![];
+    for ty in types {
+        if !ty.is_enum() {
+            with_fields.push(&names[ty.name()]);
+        }
+    }
+    with_fields.sort();
+    with_fields.extend(argument_struct_names.values());
+
+    let mut module_names = HashMap::new();
+    for name in with_fields {
+        module_names.insert(name.clone(), reserved_names.reserve(snake_case(name)));
+    }
+    module_names
+}
+
+/// Whether this module can use the field: it is not backing data of another module. `foreign` are the files of those.
+fn is_usable(field: &Node<FieldDefinition>, foreign: &HashSet<FileId>) -> bool {
+    let is_foreign = || field.location().is_some_and(|location| foreign.contains(&location.file_id()));
+    field.ty.inner_named_type() != "BackingData" || !is_foreign()
 }
 
 /// The standard names that a type, a field or an argument of the schema has too.
