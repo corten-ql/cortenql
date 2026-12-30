@@ -111,26 +111,27 @@ pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
             own_paths.insert(path);
         }
     }
-    let types = generate_for_module(&texts, |path| own_paths.contains(path))
+    let generated_code = generate_for_module(&texts, |path| own_paths.contains(path))
         .map_err(|error| format!("the schema is not valid: {error}"))?;
 
-    let mut sdl = String::new();
-    let mut dependencies = String::new();
+    let mut own_schema_files = String::new();
+    // Unused constants. Without them, a change of these files would not build this module again.
+    let mut watched_files_of_other_modules = String::new();
     for source in sources {
         let path = &source.path;
         let include =
             format!("::core::include_str!(::core::concat!(::core::env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?}))");
         if source.is_own {
-            sdl += &format!("    {include},\n    \"\\n\",\n");
+            own_schema_files += &format!("    {include},\n    \"\\n\",\n");
         } else {
-            dependencies += &format!("const _: &str = {include};\n");
+            watched_files_of_other_modules += &format!("const _: &str = {include};\n");
         }
     }
     Ok(format!(
-        "{types}\n\
+        "{generated_code}\n\
          /// The text of the schema files of this module in their order, each followed by a newline.\n\
-         pub const SDL: &str = ::core::concat!(\n{sdl});\n\
-         {dependencies}"
+         pub const SDL: &str = ::core::concat!(\n{own_schema_files});\n\
+         {watched_files_of_other_modules}"
     ))
 }
 

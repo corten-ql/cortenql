@@ -55,8 +55,8 @@ pub fn schema(input: TokenStream) -> TokenStream {
         let message = "schema! needs Cargo: CARGO_MANIFEST_DIR is not set";
         return Error::new(proc_macro2::Span::call_site(), message).into_compile_error().into();
     };
-    let types = schema::generate_schema_types(paths, std::path::Path::new(&manifest_dir));
-    types.unwrap_or_else(Error::into_compile_error).into()
+    let generated_code = schema::generate_schema_code(paths, std::path::Path::new(&manifest_dir));
+    generated_code.unwrap_or_else(Error::into_compile_error).into()
 }
 
 /// The types for `cortenql::module!`: the file that `cortenql::build` wrote in the build script, or the same as
