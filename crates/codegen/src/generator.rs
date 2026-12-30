@@ -21,7 +21,7 @@ use crate::schema_rules::{
     ResolverConfig,
 };
 
-/// What the code uses of the standard library. A type of the schema can have the same name.
+/// What the code uses of the standard library, always with the path: a type of the schema can have the same name.
 const STANDARD_NAMES: [(&str, &str); 7] = [
     ("Box", "::std::boxed::Box"),
     ("Option", "::std::option::Option"),
@@ -102,8 +102,6 @@ struct Generator<'a> {
     field_module_names: HashMap<String, String>,
     /// All names at the top level of the code.
     reserved_names: ReservedNames,
-    /// The standard names that need their full path.
-    shadowed: HashSet<&'static str>,
     /// The types whose fields run as mutations.
     mutation_types: HashSet<Name>,
     /// The files of other modules.
@@ -176,7 +174,6 @@ impl<'a> Generator<'a> {
         let argument_struct_names = reserve_argument_struct_names(schema, &names, &foreign, &mut reserved_names);
         let field_module_names =
             reserve_field_module_names(&types, &names, &argument_struct_names, &mut reserved_names);
-        let shadowed = shadowed_standard_names(&types, &names);
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
         Self {
             schema,
@@ -186,7 +183,6 @@ impl<'a> Generator<'a> {
             argument_struct_names,
             field_module_names,
             reserved_names,
-            shadowed,
             mutation_types: mutation_types(schema),
             foreign,
             api,
@@ -194,29 +190,17 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// A name of the standard library, with its path if a type of the schema hides it.
-    fn standard(&self, name: &'static str) -> &'static str {
-        let (short, full) = STANDARD_NAMES.iter().find(|(short, _)| *short == name).expect("a known standard name");
-        if self.shadowed.contains(short) {
-            full
-        } else {
-            short
-        }
-    }
-
     /// The Rust type that `@backingData` names. A name without a path, such as `Vec`, is the one of the standard
     /// library, also if a type of the schema has the same name.
-    fn backing_class(&self, class: &str) -> String {
+    fn backing_class(class: &str) -> String {
         let ends_name = |c: char| matches!(c, '<' | '>' | '(' | ')' | ',') || c.is_whitespace();
         let mut result = String::new();
         // Each part is a name with the character that ends it, as `Vec<` in `Vec<String>`.
         for part in class.split_inclusive(ends_name) {
             let name = part.trim_end_matches(ends_name);
             let end = &part[name.len()..];
-            match STANDARD_NAMES.iter().find(|(short, _)| *short == name) {
-                Some((short, _)) => result += self.standard(short),
-                None => result += name,
-            }
+            let standard = STANDARD_NAMES.iter().find(|(short, _)| *short == name);
+            result += standard.map_or(name, |(_, path)| path);
             result += end;
         }
         result
@@ -241,13 +225,13 @@ impl<'a> Generator<'a> {
         if ty.is_non_null() {
             text
         } else {
-            format!("{}<{text}>", self.standard("Option"))
+            format!("{}<{text}>", standard_path("Option"))
         }
     }
     /// The Rust type of a value that is not null: without the outer `Option`.
     fn non_null_text(&self, ty: &Type, base: &Base, place: Place) -> String {
         if ty.is_list() {
-            format!("{}<{}>", self.standard("Vec"), self.type_text(ty.item_type(), base, place))
+            format!("{}<{}>", standard_path("Vec"), self.type_text(ty.item_type(), base, place))
         } else {
             self.base_text(base, place)
         }
@@ -268,7 +252,7 @@ impl<'a> Generator<'a> {
             "Long" => "i64".into(),
             "Float" => "f64".into(),
             "Boolean" => "bool".into(),
-            "String" | "ID" => self.standard("String").into(),
+            "String" | "ID" => standard_path("String").into(),
             "Date" => scalar("NaiveDate"),
             "DateTime" => scalar("UtcDateTime"),
             "Time" => scalar("OffsetTime"),
@@ -294,7 +278,7 @@ impl<'a> Generator<'a> {
     fn backing_data_base(&self, field: &FieldDefinition) -> Base {
         let directive = field.directives.get("backingData").expect("backing data has @backingData");
         let class = directive.specified_argument_by_name("class").and_then(|class| class.as_str());
-        let class = self.backing_class(class.expect("@backingData names a Rust type"));
+        let class = Self::backing_class(class.expect("@backingData names a Rust type"));
         let api = self.api;
         Base::Fixed(format!("{api}::scalars::BackingData<{class}>"))
     }
@@ -406,13 +390,13 @@ impl<'a> Generator<'a> {
 
     /// Two getters for each field: one that gives `None` for a failed field, and one that gives the failure.
     fn write_output_getters(&mut self, name: &str, base: &str, accessors: &[Accessor]) {
-        let (api, none) = (self.api, self.standard("None"));
+        let (api, none) = (self.api, standard_path("None"));
         emit!(self, "impl {name} {{");
         for Accessor { name, description, function, strict_function, ty, base: base_type } in accessors {
             self.write_docs("    ", *description, &format!("The field `{name}`."));
             emit!(self, "    ///\n    /// `None` if the value is null or the field failed.");
             emit!(self, "    /// Fails if the field is not there, as when it was not selected.");
-            let soft = format!("{}<{}>", self.standard("Option"), self.non_null_text(ty, base_type, Place::TopLevel));
+            let soft = format!("{}<{}>", standard_path("Option"), self.non_null_text(ty, base_type, Place::TopLevel));
             let strict = self.type_text(ty, base_type, Place::TopLevel);
             emit!(self, "    pub fn {function}(&self) -> {api}::Result<{soft}> {{");
             emit!(self, "        {base}.read(\"{name}\", {none})\n    }}");
@@ -715,7 +699,7 @@ impl<'a> Generator<'a> {
     /// from the start of the list, from its end, or both.
     fn write_page_arguments(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
-        let (none, ok) = (self.standard("None"), self.standard("Ok"));
+        let (none, ok) = (standard_path("None"), standard_path("Ok"));
         let find = |argument: &str| accessors.iter().find(|accessor| accessor.name == argument);
         let is_forward = find("first").is_some() || find("after").is_some();
         let is_backward = find("last").is_some() || find("before").is_some();
@@ -800,21 +784,10 @@ fn is_usable(field: &Node<FieldDefinition>, foreign: &HashSet<FileId>) -> bool {
     field.ty.inner_named_type() != "BackingData" || !is_foreign()
 }
 
-/// The standard names that a type, a field or an argument of the schema has too.
-fn shadowed_standard_names(types: &[&ExtendedType], names: &HashMap<Name, String>) -> HashSet<&'static str> {
-    let mut taken: HashSet<String> = names.values().cloned().collect();
-    for ty in types {
-        for name in field_names(ty) {
-            taken.insert(pascal_case(name));
-        }
-    }
-    let mut shadowed = HashSet::new();
-    for (name, _) in STANDARD_NAMES {
-        if taken.contains(name) {
-            shadowed.insert(name);
-        }
-    }
-    shadowed
+/// The path of a name in the standard library, such as `::std::vec::Vec` for `Vec`.
+fn standard_path(name: &str) -> &'static str {
+    let (_, path) = STANDARD_NAMES.iter().find(|(short, _)| *short == name).expect("a known standard name");
+    path
 }
 
 /// Whether this is the root type that the schema names, such as its query type.
@@ -873,17 +846,4 @@ fn is_direction(c: char) -> bool {
 fn capitalized(name: &str) -> String {
     let (first, rest) = name.split_at(1);
     first.to_uppercase() + rest
-}
-
-/// All names of fields and arguments of a type, to see which standard names they hide.
-fn field_names(ty: &ExtendedType) -> Vec<&Name> {
-    match ty {
-        ExtendedType::Object(object) => {
-            let arguments = object.fields.values().flat_map(|field| &field.arguments);
-            object.fields.keys().chain(arguments.map(|argument| &argument.name)).collect()
-        }
-        ExtendedType::Interface(interface) => interface.fields.keys().collect(),
-        ExtendedType::InputObject(input) => input.fields.keys().collect(),
-        _ => vec![],
-    }
 }

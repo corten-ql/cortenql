@@ -38,8 +38,6 @@ fn types_with_names_of_the_standard_library_do_not_hide_it() {
     let result = "-> ::cortenql_module::api::Result<::std::option::Option";
     assert!(code.contains(&format!("pub fn string(&self) {result}<::std::string::String>>")));
     assert!(code.contains(&format!("pub fn vec(&self) {result}<::std::vec::Vec<")));
-    let code = generate("extend type Query { a: [String] }");
-    assert!(code.contains("pub fn a(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<String>>>>"));
 }
 
 #[test]
@@ -80,7 +78,7 @@ fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
     assert!(arguments.contains("pub struct FilmSetTitleArguments_ = \"FilmSet_Title_Arguments\""), "{arguments}");
     // A name that is the same in Rust stays as it is.
     let getter = |function: &str, field: &str| {
-        code.contains(&format!("{function}(&self) -> ::cortenql_module::api::Result<Option<i32>> {{\n        self.0.read(\"{field}\", None)"))
+        code.contains(&format!("{function}(&self) -> ::cortenql_module::api::Result<::std::option::Option<i32>> {{\n        self.0.read(\"{field}\", "))
     };
     assert!(getter("fn foo_bar", "foo_bar") && getter("fn foo_bar_", "fooBar"), "{code}");
     assert!(getter("fn try_film", "tryFilm") && code.contains("fn try_film_("), "{code}");
@@ -92,7 +90,7 @@ fn a_field_does_not_hide_a_function_of_its_type() {
     for function in ["get_", "is_present_", "from_list_", "object_builder_"] {
         assert!(code.contains(&format!("pub fn {function}(")), "{function} {code}");
     }
-    assert!(code.contains("self.0.read(\"get\", None)"), "{code}");
+    assert!(code.contains("self.0.read(\"get\", "), "{code}");
 }
 
 /// The attributes for lines of a description.
@@ -189,7 +187,7 @@ fn types_do_not_hide_the_names_that_other_code_needs() {
         r#"type Vec { a: BackingData @backingData(class: "Vec<my::Vec, Option<Box<u8>>>") } type Box { a: Int }
         extend type Query { a: Cortenql b: Std } type Cortenql { a: Int } type Std { a: Int }"#,
     );
-    let class = "BackingData<::std::vec::Vec<my::Vec, Option<::std::boxed::Box<u8>>>>";
+    let class = "BackingData<::std::vec::Vec<my::Vec, ::std::option::Option<::std::boxed::Box<u8>>>>";
     assert!(code.contains(class), "{code}");
     assert!(code.contains("pub mod cortenql_ {") && code.contains("pub mod std_ {"), "{code}");
 }
@@ -229,9 +227,10 @@ fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
     };
     assert!(!code("(a: Int)").contains("ConnectionArguments for"));
     assert!(code("(first: Int, a: Int)")
-        .contains("Paging::Forward {\n            first: self.first()?,\n            after: None,\n        })"));
-    assert!(code("(before: String)")
-        .contains("Paging::Backward {\n            last: None,\n            before: self.before()?,"));
+        .contains("Paging::Forward {\n            first: self.first()?,\n            after: ::std::option::Option::None,\n        })"));
+    assert!(code("(before: String)").contains(
+        "Paging::Backward {\n            last: ::std::option::Option::None,\n            before: self.before()?,"
+    ));
 }
 
 #[test]
