@@ -33,7 +33,9 @@ use std::sync::Arc;
 /// ) -> FieldResult<query::AllCharacters> { ... }
 /// ```
 #[derive(Clone, Default)]
-pub struct Services(HashMap<TypeId, Given>);
+pub struct Services {
+    by_type: HashMap<TypeId, Given>,
+}
 
 /// A service that was given, with the name of its type for messages.
 #[derive(Clone)]
@@ -45,19 +47,19 @@ struct Given {
 impl Services {
     /// Adds a service. Replaces an earlier service of the same type.
     pub fn with<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
-        self.0.insert(TypeId::of::<T>(), Given { type_name: type_name::<T>(), service: Arc::new(service) });
+        self.by_type.insert(TypeId::of::<T>(), Given { type_name: type_name::<T>(), service: Arc::new(service) });
         self
     }
     /// Whether nothing was added.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.by_type.is_empty()
     }
     /// The service of type `T`, or `None` if none was added.
     pub fn get<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        self.0.get(&TypeId::of::<T>())?.service.downcast_ref::<Arc<T>>().cloned()
+        self.by_type.get(&TypeId::of::<T>())?.service.downcast_ref::<Arc<T>>().cloned()
     }
     /// The types of all services, with their names.
     pub fn types(&self) -> impl Iterator<Item = (TypeId, &'static str)> + '_ {
-        self.0.iter().map(|(id, given)| (*id, given.type_name))
+        self.by_type.iter().map(|(id, given)| (*id, given.type_name))
     }
 }

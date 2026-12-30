@@ -60,7 +60,7 @@ impl SyncProxyEngineObjectData {
         let type_name = &self.object_type.name;
         let default = || format!("Please set a value for {selection} using the builder for {type_name}");
         let message = self.error_message.clone().unwrap_or_else(default);
-        UnsetFieldError::new(selection, &TypeInfo(&self.object_type), Some(&message)).into()
+        UnsetFieldError::new(selection, &TypeInfo { object_type: &self.object_type }, Some(&message)).into()
     }
     /// An object without selections. Every read of it fails with `error_message`.
     pub fn empty(object_type: GraphQLObjectType, error_message: &str) -> Self {

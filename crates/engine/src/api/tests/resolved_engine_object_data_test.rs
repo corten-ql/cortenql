@@ -50,7 +50,7 @@ fn a_value_is_for_what_was_put_last() {
 #[test]
 fn unset_field_messages() {
     let query = query_type("x: Int");
-    let message = |field, details| UnsetFieldError::new(field, &TypeInfo(&query), details).to_string();
+    let message = |field, details| UnsetFieldError::new(field, &TypeInfo { object_type: &query }, details).to_string();
     assert!(message("x", None).contains("field Query.x"));
     assert!(message("y", None).contains("aliased field y"));
     assert!(message("x", Some("DETAILS")).contains("DETAILS"));

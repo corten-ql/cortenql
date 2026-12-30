@@ -85,7 +85,7 @@ impl SyncEngineObjectData for ResolvedEngineObjectData {
     fn get(&self, selection: &str) -> Result<EngineValue, Error> {
         self.data.get(selection).cloned().ok_or_else(|| {
             let details = format!("Please set a value for {selection} using the builder for {}", self.object_type.name);
-            UnsetFieldError::new(selection, &TypeInfo(&self.object_type), Some(&details)).into()
+            UnsetFieldError::new(selection, &TypeInfo { object_type: &self.object_type }, Some(&details)).into()
         })
     }
     fn is_present(&self, selection: &str) -> bool {
@@ -115,13 +115,16 @@ impl fmt::Debug for ResolvedEngineObjectData {
 }
 
 /// Lets an [`UnsetFieldError`] describe an object type.
-pub struct TypeInfo<'a>(pub &'a GraphQLObjectType);
+pub struct TypeInfo<'a> {
+    /// The type.
+    pub object_type: &'a GraphQLObjectType,
+}
 impl ObjectTypeInfo for TypeInfo<'_> {
     fn name(&self) -> &str {
-        &self.0.name
+        &self.object_type.name
     }
     fn has_field(&self, field_name: &str) -> bool {
-        self.0.fields.contains_key(field_name)
+        self.object_type.fields.contains_key(field_name)
     }
 }
 

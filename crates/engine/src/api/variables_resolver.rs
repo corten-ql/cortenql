@@ -79,20 +79,22 @@ impl VariablesResolver for Empty {
 }
 
 /// Resolves fixed values.
-struct Const(JsonMap);
+struct Const {
+    variables: JsonMap,
+}
 impl VariablesResolver for Const {
     fn variable_names(&self) -> IndexSet<String> {
-        self.0.keys().cloned().collect()
+        self.variables.keys().cloned().collect()
     }
     fn known_values(&self, _: &JsonMap) -> Option<JsonMap> {
-        Some(self.0.clone())
+        Some(self.variables.clone())
     }
     fn resolve<'a>(
         &'a self,
         _: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
     ) -> BoxFuture<'a, Result<JsonMap, Error>> {
-        ready(Ok(self.0.clone())).boxed()
+        ready(Ok(self.variables.clone())).boxed()
     }
 }
 
@@ -101,7 +103,7 @@ pub fn constant(variables: JsonMap) -> Arc<dyn VariablesResolver> {
     if variables.is_empty() {
         Arc::new(Empty)
     } else {
-        Arc::new(Const(variables))
+        Arc::new(Const { variables })
     }
 }
 

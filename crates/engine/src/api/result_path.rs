@@ -8,7 +8,9 @@ use crate::api::resolver_error::PathSegment;
 
 /// Where in the response a value is. Cheap to clone and to extend, since paths share their parents.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
-pub struct ResultPath(Option<Arc<Step>>);
+pub struct ResultPath {
+    end: Option<Arc<Step>>,
+}
 
 /// The last segment of a path and the path before it.
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -24,19 +26,19 @@ impl ResultPath {
     }
     /// This path extended by a field or a list index.
     pub fn segment(&self, segment: impl Into<PathSegment>) -> Self {
-        Self(Some(Arc::new(Step { parent: self.clone(), segment: segment.into() })))
+        Self { end: Some(Arc::new(Step { parent: self.clone(), segment: segment.into() })) }
     }
     /// Whether this is the path of the whole response.
     pub fn is_root(&self) -> bool {
-        self.0.is_none()
+        self.end.is_none()
     }
     /// `None` for the root.
     pub fn parent(&self) -> Option<&Self> {
-        self.0.as_deref().map(|step| &step.parent)
+        self.end.as_deref().map(|step| &step.parent)
     }
     /// `None` for the root.
     pub fn last(&self) -> Option<&PathSegment> {
-        self.0.as_deref().map(|step| &step.segment)
+        self.end.as_deref().map(|step| &step.segment)
     }
     /// The number of fields on the path. List indexes do not count.
     pub fn level(&self) -> usize {
@@ -54,7 +56,7 @@ impl ResultPath {
     }
     /// From the last segment to the first.
     fn steps(&self) -> impl Iterator<Item = &PathSegment> {
-        std::iter::successors(self.0.as_deref(), |step| step.parent.0.as_deref()).map(|step| &step.segment)
+        std::iter::successors(self.end.as_deref(), |step| step.parent.end.as_deref()).map(|step| &step.segment)
     }
 }
 

@@ -138,7 +138,7 @@ impl ObjectBase {
     /// The value that the object has for the selection. Fails if it has none, or one of another field.
     fn engine_value(&self, selection: &str, field_name: &str) -> Result<EngineValue, Error> {
         let object_type = self.object.object_type();
-        let unset = |details| Err(UnsetFieldError::new(selection, &TypeInfo(object_type), Some(details)).into());
+        let unset = |details| Err(UnsetFieldError::new(selection, &TypeInfo { object_type }, Some(details)).into());
         let data = match &self.object {
             EngineObjectRef::Node(node) if selection == "id" => {
                 return Ok(EngineValue::Scalar(node.id.as_str().into()))
