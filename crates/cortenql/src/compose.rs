@@ -9,7 +9,7 @@ use std::path::Path;
 
 use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::schema_files::schema_files;
-use cortenql_module::runtime::registration::{check_given, register_in, CodeLocation, Needed};
+use cortenql_module::runtime::registration::{check_given, register_in, CodeLocation, RequestedServices};
 use cortenql_service::builder::CortenQLBuilder;
 
 use crate::{load_modules, CortenQL, Resolvers, Result, SchemaConfiguration, Services};
@@ -162,9 +162,9 @@ impl Module {
     }
 
     /// The resolvers of the module, which are made now if they were not yet.
-    fn into_resolvers(self, services: &Services, needed: &Needed) -> Result<Resolvers> {
+    fn into_resolvers(self, services: &Services, requested_services: &RequestedServices) -> Result<Resolvers> {
         match self.package {
-            Some(package) => register_in(self.resolvers, package.location, services, needed),
+            Some(package) => register_in(self.resolvers, package.location, services, requested_services),
             None => Ok(self.resolvers),
         }
     }
@@ -198,12 +198,12 @@ pub fn compose(modules: impl IntoIterator<Item = Module>) -> Result<CortenQLBuil
 
 /// The resolvers of the modules, with what the app gives them. Fails if it gives something that no module needs.
 fn create_resolvers(modules: &[Module], services: &Services) -> Result<Vec<Resolvers>> {
-    let needed = Needed::default();
+    let requested_services = RequestedServices::default();
     let mut resolvers = Vec::with_capacity(modules.len());
     for module in modules {
-        resolvers.push(module.clone().into_resolvers(services, &needed)?);
+        resolvers.push(module.clone().into_resolvers(services, &requested_services)?);
     }
-    check_given("The service", services, &needed)?;
+    check_given("The service", services, &requested_services)?;
     Ok(resolvers)
 }
 

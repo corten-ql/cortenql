@@ -109,9 +109,9 @@ impl Provider {
 }
 inventory::collect!(Provider);
 
-/// The types that resolvers and providers asked for, with their names.
+/// The types of the services that resolvers and providers asked for, with their names.
 #[doc(hidden)]
-pub type Needed = RefCell<HashMap<TypeId, &'static str>>;
+pub type RequestedServices = RefCell<HashMap<TypeId, &'static str>>;
 
 /// Where the resolvers of one module get their services while the module is put together: first from the
 /// [`Services`] that were given to it, then from what the module provides with `#[provide]`.
@@ -123,7 +123,7 @@ pub struct Injector<'a> {
     /// Where the module is, whose providers it uses.
     location: CodeLocation,
     given: &'a Services,
-    needed: &'a Needed,
+    requested_services: &'a RequestedServices,
     made: RefCell<HashMap<TypeId, Service>>,
     /// The types that are being made, outermost first. Finds services that need each other in a circle.
     making: RefCell<Vec<ServiceType>>,
@@ -151,7 +151,7 @@ impl Injector<'_> {
     /// `wanted_by` is who needs it, for the message.
     fn find_or_make<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Error> {
         let (id, name) = (TypeId::of::<T>(), type_name::<T>());
-        self.needed.borrow_mut().insert(id, name);
+        self.requested_services.borrow_mut().insert(id, name);
         if let Some(given) = self.given.get() {
             return Ok(given);
         }
@@ -229,11 +229,11 @@ fn providers_of(location: &CodeLocation) -> Vec<&'static Provider> {
 /// Fails if a service was given that nothing asked for. It is most likely there as the wrong type, and a module uses its
 /// own in its place, such as the real one in a test that gives a fake. `given_to` starts the message.
 #[doc(hidden)]
-pub fn check_given(given_to: &str, given: &Services, needed: &Needed) -> Result<(), Error> {
-    let needed = needed.borrow();
-    let unused = given.types().filter(|(id, _)| !needed.contains_key(id)).map(|(_, name)| name);
+pub fn check_given(given_to: &str, given: &Services, requested_services: &RequestedServices) -> Result<(), Error> {
+    let requested_services = requested_services.borrow();
+    let unused = given.types().filter(|(id, _)| !requested_services.contains_key(id)).map(|(_, name)| name);
     let Some(name) = unused.min() else { return Ok(()) };
-    let mut names: Vec<_> = needed.values().copied().collect();
+    let mut names: Vec<_> = requested_services.values().copied().collect();
     names.sort_unstable();
     let needs = if names.is_empty() { "no services".to_owned() } else { names.join(", ") };
     Err(InvalidArgumentError(format!(
@@ -326,20 +326,20 @@ macro_rules! __cortenql_code_location {
 /// [`resolvers!`].
 #[doc(hidden)]
 pub fn register(module: Resolvers, location: CodeLocation, services: &Services) -> Result<Resolvers, Error> {
-    let needed = Needed::default();
-    let module = register_in(module, location, services, &needed)?;
-    check_given(&format!("Module '{}'", module.name()), services, &needed)?;
+    let requested_services = RequestedServices::default();
+    let module = register_in(module, location, services, &requested_services)?;
+    check_given(&format!("Module '{}'", module.name()), services, &requested_services)?;
     Ok(module)
 }
 
 /// Like [`register`], for one of several modules that are given the same services. Adds the types that it asks for to
-/// `needed`, for [`check_given`]. Used by `compose`.
+/// `requested_services`, for [`check_given`]. Used by `compose`.
 #[doc(hidden)]
 pub fn register_in(
     module: Resolvers,
     location: CodeLocation,
     services: &Services,
-    needed: &Needed,
+    requested_services: &RequestedServices,
 ) -> Result<Resolvers, Error> {
     check_provided_once(module.name(), &location)?;
 
@@ -349,7 +349,13 @@ pub fn register_in(
             module = module.with_named_fragments(fragments.document);
         }
     }
-    let injector = Injector { location, given: services, needed, made: RefCell::default(), making: RefCell::default() };
+    let injector = Injector {
+        location,
+        given: services,
+        requested_services,
+        made: RefCell::default(),
+        making: RefCell::default(),
+    };
     for registration in inventory::iter::<Registration>() {
         if registration.location.is_inside(&location) {
             module = (registration.register)(module, &injector)?;
