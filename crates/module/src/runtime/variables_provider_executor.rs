@@ -31,12 +31,12 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
     pub fn new(provider: VariablesProvider<A>) -> Result<Self, Error> {
         let mut types = IndexMap::default();
         for (name, text) in parse_variable_type_entries(provider.types())? {
-            let ty = parse_variable_type(&name, &text)?;
-            types.insert(name, ty);
+            let variable_type = parse_variable_type(&name, &text)?;
+            types.insert(name, variable_type);
         }
         let mut definitions = Vec::with_capacity(types.len());
-        for (name, ty) in &types {
-            definitions.push(define_variable(name, ty)?);
+        for (name, variable_type) in &types {
+            definitions.push(define_variable(name, variable_type)?);
         }
         Ok(Self { provider, types, definitions })
     }
@@ -79,18 +79,23 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
 /// The type that a provider declares for a variable, such as `[Int!]`.
 fn parse_variable_type(name: &str, text: &str) -> Result<Type, InvalidArgumentError> {
     let invalid = || InvalidArgumentError(format!("The variable '{name}' has the invalid type '{text}'"));
-    let ty = Type::parse(text, "type").map_err(|_| invalid())?;
+    let variable_type = Type::parse(text, "type").map_err(|_| invalid())?;
     // The parser ignores what follows the type.
-    if ty.to_string() != text.replace(' ', "") {
+    if variable_type.to_string() != text.replace(' ', "") {
         return Err(invalid());
     }
-    Ok(ty)
+    Ok(variable_type)
 }
 
 /// The definition of a variable without a default value. Fails if the name is not one that GraphQL allows.
-fn define_variable(name: &str, ty: &Type) -> Result<VariableDefinition, InvalidArgumentError> {
+fn define_variable(name: &str, variable_type: &Type) -> Result<VariableDefinition, InvalidArgumentError> {
     let name = Name::new(name).map_err(|error| InvalidArgumentError(error.to_string()))?;
-    Ok(VariableDefinition { name, ty: Node::new(ty.clone()), default_value: None, directives: Default::default() })
+    Ok(VariableDefinition {
+        name,
+        ty: Node::new(variable_type.clone()),
+        default_value: None,
+        directives: Default::default(),
+    })
 }
 impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
     fn variable_names(&self) -> IndexSet<String> {

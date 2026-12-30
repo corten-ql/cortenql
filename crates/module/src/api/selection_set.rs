@@ -144,8 +144,9 @@ fn structure(selections: &dyn EngineSelectionSet, size: &mut usize) -> Result<Se
     let type_name = selections.type_name();
     let schema = selections.schema();
     let mut requested_types = BTreeSet::new();
-    for (name, ty) in &schema.schema().types {
-        let is_composite = matches!(ty, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_));
+    for (name, type_definition) in &schema.schema().types {
+        let is_composite =
+            matches!(type_definition, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_));
         if is_composite && schema.rels().is_spreadable(type_name, name)? && selections.requests_type(name)? {
             requested_types.insert(name.to_string());
         }

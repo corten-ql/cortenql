@@ -106,10 +106,11 @@ impl Context {
                 e
             }
         })?;
-        let ty = self.schema().schema().get_object(&decoded.type_name);
+        let object_type = self.schema().schema().get_object(&decoded.type_name);
         let is_or_implements = |name: &str| {
-            ty.is_some_and(|ty| {
-                ty.name == name || ty.implements_interfaces.iter().any(|interface| interface.name == name)
+            object_type.is_some_and(|object_type| {
+                object_type.name == name
+                    || object_type.implements_interfaces.iter().any(|interface| interface.name == name)
             })
         };
         if !is_or_implements("Node") || !is_or_implements(T::NAME) {
@@ -121,7 +122,7 @@ impl Context {
     }
     /// The object type with this name in the full schema. Fails if there is none.
     pub(crate) fn object_type(&self, name: &str) -> Result<GraphQLObjectType, Error> {
-        let ty = self.schema().schema().get_object(name);
-        Ok(ty.ok_or_else(|| InvalidArgumentError(format!("Type {name} does not exist in schema.")))?.clone())
+        let object_type = self.schema().schema().get_object(name);
+        Ok(object_type.ok_or_else(|| InvalidArgumentError(format!("Type {name} does not exist in schema.")))?.clone())
     }
 }

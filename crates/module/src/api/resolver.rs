@@ -157,7 +157,7 @@ impl<A> VariablesProvider<A> {
     where
         F: Future<Output = Result<Variables, Error>> + Send + 'static,
     {
-        let types = types.iter().map(|ty| ty.to_string()).collect();
+        let types = types.iter().map(|variable_type| variable_type.to_string()).collect();
         Self { types, provide: Arc::new(move |context| provide(context).boxed()) }
     }
     /// The name and type of each variable that the function gives, as passed to [`new`](Self::new).

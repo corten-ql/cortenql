@@ -16,21 +16,21 @@ pub trait OutputValue: Sized + Send {
         value.is_null()
     }
     /// The value for null. Only an `Option` has one.
-    fn from_null(ty: &Type) -> Result<Self, Error> {
-        Err(null_for_non_null(ty))
+    fn from_null(graphql_type: &Type) -> Result<Self, Error> {
+        Err(null_for_non_null(graphql_type))
     }
-    /// Converts a value that is not null. `ty` is the type of the field, or of an item of its list.
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error>;
+    /// Converts a value that is not null. `graphql_type` is the type of the field, or of an item of its list.
+    fn from_engine(context: &Context, graphql_type: &Type, value: &EngineValue) -> Result<Self, Error>;
     /// The value as the engine keeps it.
     fn to_engine(self, context: &Context) -> Result<EngineValue, Error>;
 
     /// Converts a value that can be null: [`from_null`](Self::from_null) for null, and otherwise
     /// [`from_engine`](Self::from_engine).
-    fn read(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
+    fn read(context: &Context, graphql_type: &Type, value: &EngineValue) -> Result<Self, Error> {
         if Self::is_null(value) {
-            Self::from_null(ty)
+            Self::from_null(graphql_type)
         } else {
-            Self::from_engine(context, ty, value)
+            Self::from_engine(context, graphql_type, value)
         }
     }
 }
@@ -41,8 +41,8 @@ pub(crate) fn usage_error(message: String) -> Error {
 }
 
 /// The error for null where the type does not allow it.
-pub(crate) fn null_for_non_null(ty: &Type) -> Error {
-    usage_error(format!("Got null value for non-null type {ty}"))
+pub(crate) fn null_for_non_null(graphql_type: &Type) -> Error {
+    usage_error(format!("Got null value for non-null type {graphql_type}"))
 }
 
 impl<T: OutputValue> OutputValue for Option<T> {
@@ -51,14 +51,14 @@ impl<T: OutputValue> OutputValue for Option<T> {
     fn is_null(value: &EngineValue) -> bool {
         T::is_null(value)
     }
-    fn from_null(ty: &Type) -> Result<Self, Error> {
-        if ty.is_non_null() {
-            return Err(null_for_non_null(ty));
+    fn from_null(graphql_type: &Type) -> Result<Self, Error> {
+        if graphql_type.is_non_null() {
+            return Err(null_for_non_null(graphql_type));
         }
         Ok(None)
     }
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
-        T::from_engine(context, ty, value).map(Some)
+    fn from_engine(context: &Context, graphql_type: &Type, value: &EngineValue) -> Result<Self, Error> {
+        T::from_engine(context, graphql_type, value).map(Some)
     }
     fn to_engine(self, context: &Context) -> Result<EngineValue, Error> {
         self.map_or(Ok(EngineValue::Null), |value| value.to_engine(context))
@@ -68,11 +68,11 @@ impl<T: OutputValue> OutputValue for Option<T> {
 impl<T: OutputValue> OutputValue for Vec<T> {
     type NonNull = Self;
 
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
+    fn from_engine(context: &Context, graphql_type: &Type, value: &EngineValue) -> Result<Self, Error> {
         let EngineValue::List(items) = value else {
             return Err(usage_error(format!("Got non-list value {value:?} for list type")));
         };
-        items.iter().map(|item| T::read(context, ty.item_type(), item)).collect()
+        items.iter().map(|item| T::read(context, graphql_type.item_type(), item)).collect()
     }
     fn to_engine(self, context: &Context) -> Result<EngineValue, Error> {
         let items: Result<Vec<_>, _> = self.into_iter().map(|item| item.to_engine(context)).collect();

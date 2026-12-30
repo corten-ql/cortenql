@@ -59,9 +59,9 @@ fn read_object<T: CompositeOutput + OutputValue>(
     selections: Option<&dyn EngineSelectionSet>,
 ) -> Result<T, Error> {
     handle_framework_errors("Error in object_from_json", || {
-        let ty = type_of::<T>().non_null();
-        let value = Mapper { context }.read_value(&ty, json, selections)?;
-        T::read(context, &ty, &value)
+        let graphql_type = type_of::<T>().non_null();
+        let value = Mapper { context }.read_value(&graphql_type, json, selections)?;
+        T::read(context, &graphql_type, &value)
     })
 }
 
@@ -106,16 +106,16 @@ pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Val
 }
 
 /// The error for a value that does not fit its type.
-fn wrong_value(ty: &dyn std::fmt::Display, value: &dyn std::fmt::Debug) -> Error {
-    usage_error(format!("Got value {value:?} for type {ty}"))
+fn wrong_value(graphql_type: &dyn std::fmt::Display, value: &dyn std::fmt::Debug) -> Error {
+    usage_error(format!("Got value {value:?} for type {graphql_type}"))
 }
 /// Whether an object can have null for this type here. JSON always has null for backing data, which only its module
 /// understands. So an object that was read from JSON has it too, and can be written again.
-fn can_be_null(ty: &Type) -> bool {
-    !ty.is_non_null() || ty.inner_named_type() == "BackingData" && !ty.is_list()
+fn can_be_null(graphql_type: &Type) -> bool {
+    !graphql_type.is_non_null() || graphql_type.inner_named_type() == "BackingData" && !graphql_type.is_list()
 }
-fn as_object<'a>(ty: &Name, json: &'a Value) -> Result<&'a JsonMap, Error> {
-    json.as_object().ok_or_else(|| wrong_value(ty, json))
+fn as_object<'a>(type_name: &Name, json: &'a Value) -> Result<&'a JsonMap, Error> {
+    json.as_object().ok_or_else(|| wrong_value(type_name, json))
 }
 fn check_enum(definition: &EnumType, value: &Value) -> Result<(), Error> {
     let is_valid = value.as_str().is_some_and(|name| definition.values.contains_key(name));
@@ -145,63 +145,72 @@ struct Mapper<'a> {
 }
 impl Mapper<'_> {
     fn type_named(&self, name: &str) -> Result<&ExtendedType, Error> {
-        let ty = self.context.schema().schema().types.get(name);
-        ty.ok_or_else(|| usage_error(format!("Unknown type: {name}")))
+        let type_definition = self.context.schema().schema().types.get(name);
+        type_definition.ok_or_else(|| usage_error(format!("Unknown type: {name}")))
     }
     /// The object type that a value of an object, interface or union type has.
-    fn concrete_type(&self, ty: &ExtendedType, type_name: Option<&str>) -> Result<&GraphQLObjectType, Error> {
-        if let ExtendedType::Object(object) = ty {
+    fn concrete_type(
+        &self,
+        type_definition: &ExtendedType,
+        type_name: Option<&str>,
+    ) -> Result<&GraphQLObjectType, Error> {
+        if let ExtendedType::Object(object) = type_definition {
             if let Some(name) = type_name.filter(|name| *name != object.name.as_str()) {
                 return Err(usage_error(format!("Got an object of type {name} for type {}", object.name)));
             }
             // Not the same reference, since this one lives longer.
             return Ok(self.context.schema().schema().get_object(&object.name).expect("is in the schema"));
         }
-        let name = type_name
-            .ok_or_else(|| usage_error(format!("Cannot resolve concrete type for abstract type {}", ty.name())))?;
-        let possible = self.context.schema().rels().possible_object_types(ty.name())?;
+        let name = type_name.ok_or_else(|| {
+            usage_error(format!("Cannot resolve concrete type for abstract type {}", type_definition.name()))
+        })?;
+        let possible = self.context.schema().rels().possible_object_types(type_definition.name())?;
         if !possible.iter().any(|object| object.as_str() == name) {
-            return Err(usage_error(format!("{name} is not a possible type of {}", ty.name())));
+            return Err(usage_error(format!("{name} is not a possible type of {}", type_definition.name())));
         }
         self.context.schema().schema().get_object(name).ok_or_else(|| usage_error(format!("Unknown type: {name}")))
     }
 
-    /// The value of the engine for JSON of type `ty`. Scalars are parsed and enums are checked.
+    /// The value of the engine for JSON of type `graphql_type`. Scalars are parsed and enums are checked.
     fn read_value(
         &self,
-        ty: &Type,
+        graphql_type: &Type,
         json: &Value,
         selections: Option<&dyn EngineSelectionSet>,
     ) -> Result<EngineValue, Error> {
         if json.is_null() {
-            return if can_be_null(ty) { Ok(EngineValue::Null) } else { Err(null_for_non_null(ty)) };
+            return if can_be_null(graphql_type) {
+                Ok(EngineValue::Null)
+            } else {
+                Err(null_for_non_null(graphql_type))
+            };
         }
-        if ty.is_list() {
-            let items = json.as_array().ok_or_else(|| wrong_value(ty, json))?;
-            let items = items.iter().map(|item| self.read_value(ty.item_type(), item, selections));
+        if graphql_type.is_list() {
+            let items = json.as_array().ok_or_else(|| wrong_value(graphql_type, json))?;
+            let items = items.iter().map(|item| self.read_value(graphql_type.item_type(), item, selections));
             return Ok(items.collect::<Result<Vec<_>, _>>()?.into());
         }
-        let name = ty.inner_named_type();
+        let name = graphql_type.inner_named_type();
         match self.type_named(name)? {
             // Only its module understands the value.
             ExtendedType::Scalar(_) if name == "BackingData" => Ok(EngineValue::Null),
             ExtendedType::Scalar(_) => Ok(scalar_type(name).parse_value(json)?.into()),
             ExtendedType::Enum(definition) => check_enum(definition, json).map(|()| json.clone().into()),
-            ExtendedType::InputObject(_) => Err(wrong_value(ty, json)),
+            ExtendedType::InputObject(_) => Err(wrong_value(graphql_type, json)),
             composite => self.read_fields(composite, json, selections),
         }
     }
 
-    /// Reads the fields of an object. `ty` is its type, or an interface or a union that it belongs to.
+    /// Reads the fields of an object. `type_definition` is its type, or an interface or a union that it belongs to.
     fn read_fields(
         &self,
-        ty: &ExtendedType,
+        type_definition: &ExtendedType,
         json: &Value,
         selections: Option<&dyn EngineSelectionSet>,
     ) -> Result<EngineValue, Error> {
-        let json = as_object(ty.name(), json)?;
+        let json = as_object(type_definition.name(), json)?;
         let type_name = json.get(TYPENAME).and_then(Value::as_str);
-        let object = self.concrete_type(ty, type_name)?;
+        let object = self.concrete_type(type_definition, type_name)?;
         let keys = Keys::new(self.context, object, selections)?;
 
         let mut builder = EngineObjectDataBuilder::from(object.clone());
@@ -209,7 +218,7 @@ impl Mapper<'_> {
             let Some(field) = keys.field(key)? else { continue };
             // Without its arguments, the field fails where it is executed.
             let Some(arguments) = field.arguments else { continue };
-            let value = self.read_value(&field.ty, value, field.below.as_deref())?;
+            let value = self.read_value(&field.field_type, value, field.below.as_deref())?;
             if field.name == *key && field.fits_all_arguments {
                 builder.put(key.as_str(), value);
             } else {
@@ -220,39 +229,39 @@ impl Mapper<'_> {
         Ok(builder.into_object().into())
     }
 
-    /// The JSON for a value of the engine of type `ty`. Objects must already be resolved.
+    /// The JSON for a value of the engine of type `graphql_type`. Objects must already be resolved.
     fn write_value(
         &self,
-        ty: &Type,
+        graphql_type: &Type,
         value: &EngineValue,
         selections: Option<&dyn EngineSelectionSet>,
     ) -> Result<Value, Error> {
         if value.is_null() {
-            return if can_be_null(ty) { Ok(Value::Null) } else { Err(null_for_non_null(ty)) };
+            return if can_be_null(graphql_type) { Ok(Value::Null) } else { Err(null_for_non_null(graphql_type)) };
         }
-        if ty.is_list() {
-            let EngineValue::List(items) = value else { return Err(wrong_value(ty, value)) };
-            return items.iter().map(|item| self.write_value(ty.item_type(), item, selections)).collect();
+        if graphql_type.is_list() {
+            let EngineValue::List(items) = value else { return Err(wrong_value(graphql_type, value)) };
+            return items.iter().map(|item| self.write_value(graphql_type.item_type(), item, selections)).collect();
         }
-        let name = ty.inner_named_type();
+        let name = graphql_type.inner_named_type();
         match self.type_named(name)? {
             ExtendedType::Scalar(_) if name == "BackingData" => Ok(Value::Null),
-            ExtendedType::Scalar(_) => value.to_json().ok_or_else(|| wrong_value(ty, value)),
+            ExtendedType::Scalar(_) => value.to_json().ok_or_else(|| wrong_value(graphql_type, value)),
             ExtendedType::Enum(definition) => {
-                let value = value.to_json().ok_or_else(|| wrong_value(ty, value))?;
+                let value = value.to_json().ok_or_else(|| wrong_value(graphql_type, value))?;
                 check_enum(definition, &value)?;
                 Ok(value)
             }
-            ExtendedType::InputObject(_) => Err(wrong_value(ty, value)),
+            ExtendedType::InputObject(_) => Err(wrong_value(graphql_type, value)),
             composite => self.write_fields(composite, value, selections),
         }
     }
 
-    /// Writes the fields of an object, with its `__typename`. `ty` is its type, or an interface or a union that it
-    /// belongs to.
+    /// Writes the fields of an object, with its `__typename`. `type_definition` is its type, or an interface or a union
+    /// that it belongs to.
     fn write_fields(
         &self,
-        ty: &ExtendedType,
+        type_definition: &ExtendedType,
         value: &EngineValue,
         selections: Option<&dyn EngineSelectionSet>,
     ) -> Result<Value, Error> {
@@ -263,7 +272,7 @@ impl Mapper<'_> {
         let Some(data) = data else {
             return Err(usage_error(format!("Only an object that was resolved can become JSON, but got {value:?}")));
         };
-        let object = self.concrete_type(ty, Some(&data.object_type().name))?;
+        let object = self.concrete_type(type_definition, Some(&data.object_type().name))?;
         let keys = Keys::new(self.context, object, selections)?;
         let mut json = match &keys.selected {
             Some(selected) => self.write_selected_fields(data, &keys, selected)?,
@@ -301,7 +310,7 @@ impl Mapper<'_> {
                 )));
             }
             let value = data.get(&key)?;
-            json.insert(key, self.write_value(&field.ty, &value, None)?);
+            json.insert(key, self.write_value(&field.field_type, &value, None)?);
         }
         Ok(json)
     }
@@ -330,46 +339,47 @@ impl Mapper<'_> {
                 Err(error) if error.is::<UnsetFieldError>() => continue,
                 Err(error) => return Err(error),
             };
-            json.insert(key.clone(), self.write_value(&field.ty, &value, field.below.as_deref())?);
+            json.insert(key.clone(), self.write_value(&field.field_type, &value, field.below.as_deref())?);
         }
         Ok(json)
     }
 
     /// Reads the fields of an input object. Unknown keys are ignored.
-    fn read_input(&self, ty: &InputObjectType, json: &Value) -> Result<JsonMap, Error> {
+    fn read_input(&self, input_type: &InputObjectType, json: &Value) -> Result<JsonMap, Error> {
         let mut data = JsonMap::new();
-        let json = as_object(&ty.name, json)?;
-        if let Some(name) = json.get(TYPENAME).filter(|name| *name != ty.name.as_str()) {
-            return Err(usage_error(format!("Got an input of type {name} for type {}", ty.name)));
+        let json = as_object(&input_type.name, json)?;
+        if let Some(name) = json.get(TYPENAME).filter(|name| *name != input_type.name.as_str()) {
+            return Err(usage_error(format!("Got an input of type {name} for type {}", input_type.name)));
         }
         for (key, value) in json {
-            if let Some(field) = ty.fields.get(key.as_str()) {
+            if let Some(field) = input_type.fields.get(key.as_str()) {
                 data.insert(key.clone(), self.read_input_value(&field.ty, value)?);
             }
         }
         Ok(data)
     }
     /// Writes the fields of an input object, with its `__typename`.
-    fn write_input(&self, ty: &InputObjectType, data: &JsonMap) -> Result<Value, Error> {
+    fn write_input(&self, input_type: &InputObjectType, data: &JsonMap) -> Result<Value, Error> {
         let mut json = JsonMap::new();
         for (key, value) in data {
-            let field = ty.fields.get(key.as_str());
-            let field = field.ok_or_else(|| usage_error(format!("Field {key} not found on type {}", ty.name)))?;
+            let field = input_type.fields.get(key.as_str());
+            let field =
+                field.ok_or_else(|| usage_error(format!("Field {key} not found on type {}", input_type.name)))?;
             json.insert(key.clone(), self.write_input_value(&field.ty, value)?);
         }
-        json.insert(TYPENAME.into(), ty.name.as_str().into());
+        json.insert(TYPENAME.into(), input_type.name.as_str().into());
         Ok(json.into())
     }
     /// Reads the value of an input field. The internal form of inputs is also JSON, without the type names.
-    fn read_input_value(&self, ty: &Type, json: &Value) -> Result<Value, Error> {
+    fn read_input_value(&self, graphql_type: &Type, json: &Value) -> Result<Value, Error> {
         if json.is_null() {
-            return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(Value::Null) };
+            return if graphql_type.is_non_null() { Err(null_for_non_null(graphql_type)) } else { Ok(Value::Null) };
         }
-        if ty.is_list() {
-            let items = json.as_array().ok_or_else(|| wrong_value(ty, json))?;
-            return items.iter().map(|item| self.read_input_value(ty.item_type(), item)).collect();
+        if graphql_type.is_list() {
+            let items = json.as_array().ok_or_else(|| wrong_value(graphql_type, json))?;
+            return items.iter().map(|item| self.read_input_value(graphql_type.item_type(), item)).collect();
         }
-        let name = ty.inner_named_type();
+        let name = graphql_type.inner_named_type();
         match self.type_named(name)? {
             ExtendedType::Scalar(_) => scalar_type(name).parse_value(json),
             ExtendedType::Enum(definition) => check_enum(definition, json).map(|()| json.clone()),
@@ -379,25 +389,25 @@ impl Mapper<'_> {
                     .map_err(|e| UsageError::new(format!("Got an invalid {name} ({})", e.client_message()), Some(e)))?;
                 Ok(Value::Object(data))
             }
-            _ => Err(wrong_value(ty, json)),
+            _ => Err(wrong_value(graphql_type, json)),
         }
     }
 
     /// Writes the value of an input field from its internal form.
-    fn write_input_value(&self, ty: &Type, value: &Value) -> Result<Value, Error> {
+    fn write_input_value(&self, graphql_type: &Type, value: &Value) -> Result<Value, Error> {
         if value.is_null() {
-            return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(Value::Null) };
+            return if graphql_type.is_non_null() { Err(null_for_non_null(graphql_type)) } else { Ok(Value::Null) };
         }
-        if ty.is_list() {
-            let items = value.as_array().ok_or_else(|| wrong_value(ty, value))?;
-            return items.iter().map(|item| self.write_input_value(ty.item_type(), item)).collect();
+        if graphql_type.is_list() {
+            let items = value.as_array().ok_or_else(|| wrong_value(graphql_type, value))?;
+            return items.iter().map(|item| self.write_input_value(graphql_type.item_type(), item)).collect();
         }
-        let name = ty.inner_named_type();
+        let name = graphql_type.inner_named_type();
         match self.type_named(name)? {
             ExtendedType::Scalar(_) => Ok(value.clone()),
             ExtendedType::Enum(definition) => check_enum(definition, value).map(|()| value.clone()),
             ExtendedType::InputObject(input) => self.write_input(input, as_object(name, value)?),
-            _ => Err(wrong_value(ty, value)),
+            _ => Err(wrong_value(graphql_type, value)),
         }
     }
 }
@@ -421,7 +431,7 @@ struct SelectedField {
 /// The field that a key stands for.
 struct Field {
     name: String,
-    ty: Type,
+    field_type: Type,
     /// `None` if they are not valid.
     arguments: Option<Arc<JsonMap>>,
     /// Whether the value is for any arguments: the field has none, or nobody said which ones they are.
@@ -465,19 +475,19 @@ impl<'a> Keys<'a> {
 
     /// The field with this name, for a key that is not an alias.
     fn field_with_default_arguments(&self, name: &str) -> Option<Field> {
-        let ty = self.type_of_field(name)?;
+        let field_type = self.type_of_field(name)?;
         let definitions = self.object.fields.get(name).map_or(&[][..], |field| &field.arguments);
         // Without them, the field cannot be selected without arguments, so nobody said which ones the value is for.
         let defaults = argument_values(self.context.schema().schema(), definitions, &[], &JsonMap::new()).ok();
         let fits_all_arguments = definitions.is_empty() || defaults.is_none();
         let arguments = Some(defaults.unwrap_or_default().into());
-        Some(Field { name: name.to_owned(), ty, arguments, fits_all_arguments, below: None })
+        Some(Field { name: name.to_owned(), field_type, arguments, fits_all_arguments, below: None })
     }
 
     /// The field that is selected with this alias, with its arguments and what is selected below it.
     fn selected_field(&self, selected: &Selected, alias: &str) -> Result<Option<Field>, Error> {
         let Some(SelectedField { name, has_selections }) = selected.fields.get(alias) else { return Ok(None) };
-        let Some(ty) = self.type_of_field(name) else { return Ok(None) };
+        let Some(field_type) = self.type_of_field(name) else { return Ok(None) };
         let type_name = &self.object.name;
         let selections = &selected.selections;
         let arguments = match name.as_str() {
@@ -490,7 +500,7 @@ impl<'a> Keys<'a> {
             false => None,
         };
         let fits_all_arguments = self.object.fields.get(name.as_str()).is_none_or(|field| field.arguments.is_empty());
-        Ok(Some(Field { name: name.clone(), ty, arguments, fits_all_arguments, below }))
+        Ok(Some(Field { name: name.clone(), field_type, arguments, fits_all_arguments, below }))
     }
 
     /// The type of a field of the object, also of `__typename`, which is not among its fields.

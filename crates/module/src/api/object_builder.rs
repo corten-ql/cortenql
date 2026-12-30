@@ -95,12 +95,12 @@ fn put_checked(
     alias: &str,
     value: impl OutputValue,
 ) -> Result<(), Error> {
-    let ty = &data.object_type;
-    let type_name = &ty.name;
-    let Some(field) = ty.fields.get(field_name) else {
+    let object_type = &data.object_type;
+    let type_name = &object_type.name;
+    let Some(field) = object_type.fields.get(field_name) else {
         return Err(usage_error(format!("Field {field_name} not found on type {type_name}")));
     };
-    if alias != field_name && ty.fields.contains_key(alias) {
+    if alias != field_name && object_type.fields.contains_key(alias) {
         return Err(usage_error(format!(
             "{alias} cannot be an alias of {field_name}, because {type_name} has a field with that name"
         )));
@@ -119,21 +119,29 @@ fn put_checked(
 
 /// Fails if the value does not fit the type in the schema, which can differ from the one that the
 /// code was generated from.
-fn check_value(context: &Context, field: &FieldDefinition, ty: &Type, value: &EngineValue) -> Result<(), Error> {
+fn check_value(
+    context: &Context,
+    field: &FieldDefinition,
+    graphql_type: &Type,
+    value: &EngineValue,
+) -> Result<(), Error> {
     if value.is_null() {
-        if ty.is_non_null() {
-            return Err(usage_error(format!("Got null builder value for non-null type {ty} for field {}", field.name)));
+        if graphql_type.is_non_null() {
+            return Err(usage_error(format!(
+                "Got null builder value for non-null type {graphql_type} for field {}",
+                field.name
+            )));
         }
         return Ok(());
     }
-    if ty.is_list() {
+    if graphql_type.is_list() {
         let EngineValue::List(items) = value else {
             let name = &field.name;
             return Err(usage_error(format!("Got non-list builder value {value:?} for list type for field {name}")));
         };
-        return items.iter().try_for_each(|item| check_value(context, field, ty.item_type(), item));
+        return items.iter().try_for_each(|item| check_value(context, field, graphql_type.item_type(), item));
     }
-    let type_name = ty.inner_named_type();
+    let type_name = graphql_type.inner_named_type();
     match context.schema().schema().types.get(type_name) {
         Some(ExtendedType::Enum(definition)) => check_enum_value(definition, field, value),
         Some(ExtendedType::Scalar(_)) if type_name == "BackingData" => Ok(()),
