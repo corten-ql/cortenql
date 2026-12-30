@@ -179,7 +179,9 @@ pub fn engine(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Resul
     };
     let registry = factory.create(&schema, &[module], &[])?;
     let schemas = SchemaRegistry::with_base(FullSchema::from(schema), visible);
-    Ok(Arc::new(StandardEngine::new(Arc::new(schemas), EngineConfiguration::default(), registry)))
+    // The suite notices itself when a request hangs. With a time limit, the request would get an answer.
+    let configuration = EngineConfiguration { request_timeout: None, ..EngineConfiguration::default() };
+    Ok(Arc::new(StandardEngine::new(Arc::new(schemas), configuration, registry)))
 }
 
 async fn wait(timing: Timing) {
