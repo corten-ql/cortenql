@@ -26,7 +26,9 @@ use crate::runtime::value::{cancellation, Outcome, Value};
 /// A request within a request gets its own scope, which ends when the outer one stops waiting for it. Upstream
 /// it uses the outer scope, so there the leftover work may run until the outer request ends.
 #[derive(Clone)]
-pub struct RequestScope(Arc<Inner>);
+pub struct RequestScope {
+    inner: Arc<Inner>,
+}
 
 /// The shared state of a `RequestScope`.
 struct Inner {
@@ -54,12 +56,12 @@ impl RequestScope {
     }
     /// The scope of a part of this one.
     fn part(&self) -> Self {
-        let (token, runner) = (self.0.token.child_token(), self.0.runner.clone());
+        let (token, runner) = (self.inner.token.child_token(), self.inner.runner.clone());
         Self::new(token, closed_tracker(), runner, Some(self.clone()))
     }
     fn new(token: CancellationToken, tasks: TaskTracker, runner: RequestTasks, parent: Option<RequestScope>) -> Self {
         let (failure, cancelled_parts) = (OnceLock::new(), Mutex::default());
-        Self(Arc::new(Inner { token, failure, runner, tasks, parent, cancelled_parts }))
+        Self { inner: Arc::new(Inner { token, failure, runner, tasks, parent, cancelled_parts }) }
     }
 
     /// Runs `block` as a part of this request. Dropping the future cancels the work that the part
@@ -69,15 +71,15 @@ impl RequestScope {
         F: Future<Output = T>,
     {
         let part = self.part();
-        let mut cancel = CancelPartOnDrop(Some(part.clone()));
+        let mut cancel = CancelPartOnDrop { part: Some(part.clone()) };
         let result = block(part).await;
-        cancel.0 = None;
+        cancel.part = None;
         result
     }
 
     /// The scope of the whole request, if this one is a part of it.
     pub fn of_request(&self) -> Option<Self> {
-        self.0.parent.is_some().then(|| self.root().clone())
+        self.inner.parent.is_some().then(|| self.root().clone())
     }
     /// The scope of the whole request.
     fn root(&self) -> &Self {
@@ -85,14 +87,14 @@ impl RequestScope {
     }
     /// This scope and the ones that it is a part of.
     fn lineage(&self) -> impl Iterator<Item = &Self> {
-        std::iter::successors(Some(self), |scope| scope.0.parent.as_ref())
+        std::iter::successors(Some(self), |scope| scope.inner.parent.as_ref())
     }
 
     /// Waits until the parts that were cancelled have really stopped, so that they do not overlap
     /// with what comes next.
     pub async fn wait_for_cancelled_parts(&self) {
         loop {
-            let part = lock(&self.root().0.cancelled_parts).pop();
+            let part = lock(&self.root().inner.cancelled_parts).pop();
             let Some(tasks) = part else { return };
             tasks.wait().await;
         }
@@ -109,13 +111,13 @@ impl RequestScope {
     {
         let scope = Self::request();
         let result = scope.spawn(block(scope.clone()));
-        scope.0.runner.run(result).await
+        scope.inner.runner.run(result).await
     }
 
     /// Whether the work of this scope was cancelled.
     #[cfg(test)]
     pub(crate) fn is_cancelled(&self) -> bool {
-        self.0.token.is_cancelled()
+        self.inner.token.is_cancelled()
     }
 
     /// Runs the future in the background. Its failure is only logged. Upstream: `launchOnRootScope`.
@@ -138,7 +140,7 @@ impl RequestScope {
     ) -> Value<T> {
         let mut future = Box::pin(future);
         // Only a task of this request can wait for a batch.
-        if self.0.runner.is_running_on_current_thread() {
+        if self.inner.runner.is_running_on_current_thread() {
             if let Some(outcome) = future.as_mut().now_or_never() {
                 return Value::from_outcome(outcome);
             }
@@ -149,7 +151,7 @@ impl RequestScope {
     /// Polls the future once. Gives its result, or the future back if it has to wait.
     pub fn poll_now<T>(&self, mut future: BoxFuture<'static, T>) -> Result<T, BoxFuture<'static, T>> {
         // Only a task of this request can wait for a batch.
-        match self.0.runner.is_running_on_current_thread() {
+        match self.inner.runner.is_running_on_current_thread() {
             true => (&mut future).now_or_never().ok_or(future),
             false => Err(future),
         }
@@ -194,7 +196,7 @@ impl RequestScope {
 
     /// Why the work of this scope was cancelled.
     pub fn cancellation(&self) -> Error {
-        self.root().0.failure.get().cloned().unwrap_or_else(|| cancellation("The request was cancelled"))
+        self.root().inner.failure.get().cloned().unwrap_or_else(|| cancellation("The request was cancelled"))
     }
 
     /// Spawns the future as a task of this scope and of the scopes around it.
@@ -202,15 +204,15 @@ impl RequestScope {
     pub fn spawn_task(&self, future: impl Future<Output = ()> + Send + 'static) {
         let request = self.root().clone();
         // The request waits for the tasks of its parts, too.
-        let running: Vec<_> = self.lineage().map(|scope| scope.0.tasks.token()).collect();
-        let token = self.0.token.clone();
-        self.0.runner.spawn(async move {
+        let running: Vec<_> = self.lineage().map(|scope| scope.inner.tasks.token()).collect();
+        let token = self.inner.token.clone();
+        self.inner.runner.spawn(async move {
             let _running = running;
             let guarded = AssertUnwindSafe(future).catch_unwind();
             if let Some(Err(payload)) = unless_cancelled(token, guarded).await {
-                let failure = FatalCancellationError(PanicError::from_payload(payload));
-                let _ = request.0.failure.set(failure.into());
-                request.0.token.cancel();
+                let failure = FatalCancellationError { cause: PanicError::from_payload(payload) };
+                let _ = request.inner.failure.set(failure.into());
+                request.inner.token.cancel();
             }
         });
     }
@@ -230,19 +232,23 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Cancels a part whose caller was dropped before the part was done, and records its tasks for
 /// `wait_for_cancelled_parts`. Holds `None` once the part is done.
-struct CancelPartOnDrop(Option<RequestScope>);
+struct CancelPartOnDrop {
+    part: Option<RequestScope>,
+}
 impl Drop for CancelPartOnDrop {
     fn drop(&mut self) {
-        if let Some(part) = &self.0 {
-            lock(&part.root().0.cancelled_parts).push(part.0.tasks.clone());
-            part.0.token.cancel();
+        if let Some(part) = &self.part {
+            lock(&part.root().inner.cancelled_parts).push(part.inner.tasks.clone());
+            part.inner.token.cancel();
         }
     }
 }
 
 /// The cancellation of a scope in which a task panicked. The panic is its cause.
 #[derive(Debug, Clone)]
-pub struct FatalCancellationError(Error);
+pub struct FatalCancellationError {
+    cause: Error,
+}
 impl fmt::Display for FatalCancellationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Fatal asynchronous failure. Cancelling request scope.")
@@ -250,7 +256,7 @@ impl fmt::Display for FatalCancellationError {
 }
 impl From<FatalCancellationError> for Error {
     fn from(error: FatalCancellationError) -> Self {
-        let cause = error.0.clone();
+        let cause = error.cause.clone();
         Self::of_kind(Kind::Cancelled, error, cause)
     }
 }

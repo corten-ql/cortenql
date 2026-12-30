@@ -250,10 +250,12 @@ impl RequestState {
 }
 
 /// Releases the request when dropped, so also if the request is cancelled.
-pub(crate) struct Release(pub Arc<RequestState>);
+pub(crate) struct Release {
+    pub request: Arc<RequestState>,
+}
 impl Drop for Release {
     fn drop(&mut self) {
-        self.0.release();
+        self.request.release();
     }
 }
 

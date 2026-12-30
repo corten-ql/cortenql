@@ -131,7 +131,9 @@ pub type FieldCell = Cell<SlotValue>;
 /// applies to every field that is read from then on. Completion waits for it and drops the results
 /// if the object failed or is null.
 #[derive(Clone)]
-pub struct ObjectEngineResult(Arc<Inner>);
+pub struct ObjectEngineResult {
+    inner: Arc<Inner>,
+}
 
 /// The shared state of an `ObjectEngineResult`.
 struct Inner {
@@ -177,20 +179,22 @@ impl ObjectEngineResult {
     ) -> Self {
         let (cells, field_resolution_state) = (Mutex::default(), SetOnce::new());
         let data = Mutex::default();
-        Self(Arc::new(Inner {
-            object_type,
-            cells,
-            data,
-            lazy_resolution_state,
-            field_resolution_state,
-            when_resolved: Mutex::default(),
-            loaded: OnceLock::new(),
-        }))
+        Self {
+            inner: Arc::new(Inner {
+                object_type,
+                cells,
+                data,
+                lazy_resolution_state,
+                field_resolution_state,
+                when_resolved: Mutex::default(),
+                loaded: OnceLock::new(),
+            }),
+        }
     }
 
     /// The concrete type of the object.
     pub fn object_type(&self) -> &GraphQLObjectType {
-        &self.0.object_type
+        &self.inner.object_type
     }
     /// The data that the fields of this object are read from, if it was resolved with
     /// [`resolve_to_data`](Self::resolve_to_data).
@@ -198,55 +202,55 @@ impl ObjectEngineResult {
     /// Several places of a query can have the same reference to a node, and each of them resolves it for its own
     /// selections. This is the data for the selections at this place.
     pub fn data(&self) -> Option<Arc<dyn EngineObjectData>> {
-        self.0.data.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.inner.data.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
     /// What was loaded for the list that this object is in or below, if that was tried in one step.
     pub fn loaded(&self) -> Option<&Arc<LoadedTogether>> {
-        self.0.loaded.get()
+        self.inner.loaded.get()
     }
     /// Sets what [`loaded`](Self::loaded) gives. Must be called before others get the object.
     pub fn set_loaded(&self, loaded: Arc<LoadedTogether>) {
-        let _ = self.0.loaded.set(loaded);
+        let _ = self.inner.loaded.set(loaded);
     }
     /// Whether both are the same object, and not just equal ones.
     pub fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 
     /// Tells this object from all others that exist at the same time.
     pub fn address(&self) -> usize {
-        Arc::as_ptr(&self.0) as usize
+        Arc::as_ptr(&self.inner) as usize
     }
 
     /// Ready when all fields of this object are fetched, though maybe not those of nested
     /// objects. Completion starts after that, so it finds ready values in the cells.
     pub fn fields_resolved(&self) -> Value<()> {
-        if self.0.field_resolution_state.initialized() {
+        if self.inner.field_resolution_state.initialized() {
             return Value::Ready(());
         }
         let object = self.clone();
         Value::pending(async move {
-            object.0.field_resolution_state.wait().await;
+            object.inner.field_resolution_state.wait().await;
             Ok(())
         })
     }
     /// Tells that all fields of this object are fetched. Doing so again changes nothing.
     pub fn set_fields_resolved(&self) {
-        let _ = self.0.field_resolution_state.set(());
+        let _ = self.inner.field_resolution_state.set(());
     }
     /// What this object resolved to. Pending as long as the object is.
     pub fn resolution(&self) -> Value<LazyResolutionResult> {
-        if let Some(state) = self.0.lazy_resolution_state.get() {
+        if let Some(state) = self.inner.lazy_resolution_state.get() {
             return Value::from_outcome(state.clone());
         }
         let object = self.clone();
-        Value::pending(async move { object.0.lazy_resolution_state.wait().await.clone() })
+        Value::pending(async move { object.inner.lazy_resolution_state.wait().await.clone() })
     }
 
     /// Calls the function once it is known what this object resolved to, in the task that resolves it.
     pub fn when_resolved(&self, block: impl FnOnce() + Send + 'static) {
-        let mut waiting = self.0.when_resolved.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.0.lazy_resolution_state.get().is_none() {
+        let mut waiting = self.inner.when_resolved.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.inner.lazy_resolution_state.get().is_none() {
             return waiting.push(Box::new(block));
         }
         drop(waiting);
@@ -255,8 +259,8 @@ impl ObjectEngineResult {
     /// Sets the state, and tells those who wait. Returns whether it was not set before.
     fn set_resolution(&self, state: Outcome<LazyResolutionResult>) -> bool {
         let waiting = {
-            let mut waiting = self.0.when_resolved.lock().unwrap_or_else(PoisonError::into_inner);
-            if self.0.lazy_resolution_state.set(state).is_err() {
+            let mut waiting = self.inner.when_resolved.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.inner.lazy_resolution_state.set(state).is_err() {
                 return false;
             }
             std::mem::take(&mut *waiting)
@@ -277,7 +281,7 @@ impl ObjectEngineResult {
     pub fn get_value(&self, key: &Key, slot: usize) -> Value<SlotValue> {
         // The state can still change after this check, but only while fields are being resolved.
         // Completion waits for it first.
-        match self.0.lazy_resolution_state.get() {
+        match self.inner.lazy_resolution_state.get() {
             Some(Err(failure)) => Value::Failed(failure.clone()),
             Some(Ok(LazyResolutionResult::Null)) => Value::Ready(SlotValue::Null),
             Some(Ok(LazyResolutionResult::Value)) | None => self.cell_optimistically(key).get_value(slot),
@@ -298,7 +302,7 @@ impl ObjectEngineResult {
     /// The cell of a field, even if this object failed or is null. Use [`fetch`](Self::fetch) or
     /// [`get_value`](Self::get_value) for results that are visible after that is known.
     pub fn cell_optimistically(&self, key: &Key) -> FieldCell {
-        let mut cells = self.0.cells.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut cells = self.inner.cells.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(cell) = cells.get(key) {
             return cell.clone();
         }
@@ -309,9 +313,9 @@ impl ObjectEngineResult {
     /// can contain itself, in which case nothing else frees it.
     pub fn clear(&self) {
         // Dropping the fields can run code of modules, so not under the lock.
-        let cells = std::mem::take(&mut *self.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
-        let data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner).take();
-        let waiting = std::mem::take(&mut *self.0.when_resolved.lock().unwrap_or_else(PoisonError::into_inner));
+        let cells = std::mem::take(&mut *self.inner.cells.lock().unwrap_or_else(PoisonError::into_inner));
+        let data = self.inner.data.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let waiting = std::mem::take(&mut *self.inner.when_resolved.lock().unwrap_or_else(PoisonError::into_inner));
         drop((cells, data, waiting));
         if let Some(loaded) = self.loaded() {
             loaded.clear();
@@ -320,12 +324,12 @@ impl ObjectEngineResult {
 
     /// Waits until this object is resolved and gives its failure, if any.
     pub async fn resolved_error(&self) -> Option<Error> {
-        self.0.lazy_resolution_state.wait().await.clone().err()
+        self.inner.lazy_resolution_state.wait().await.clone().err()
     }
 
     /// Fails if this object is still pending or if it failed.
     pub fn is_resolved_to_null(&self) -> Outcome<bool> {
-        let state = self.0.lazy_resolution_state.get().cloned().unwrap_or_else(|| {
+        let state = self.inner.lazy_resolution_state.get().cloned().unwrap_or_else(|| {
             let message = "Cannot call isResolvedToNull before resolution completes";
             Err(internal_error(message))
         });
@@ -337,7 +341,7 @@ impl ObjectEngineResult {
         if self.set_resolution(Err(failure.clone())) {
             return Ok(());
         }
-        match self.0.lazy_resolution_state.get() {
+        match self.inner.lazy_resolution_state.get() {
             Some(Err(current)) if *current == failure => Ok(()),
             current => Err(internal_error(format!("The object is resolved already: {current:?}"))),
         }
@@ -346,7 +350,7 @@ impl ObjectEngineResult {
     /// Resolves a pending object, and keeps the data that its fields are read from. Fails if this object is resolved
     /// to something else.
     pub fn resolve_to_data(&self, data: Arc<dyn EngineObjectData>) -> Outcome<()> {
-        *self.0.data.lock().unwrap_or_else(PoisonError::into_inner) = Some(data);
+        *self.inner.data.lock().unwrap_or_else(PoisonError::into_inner) = Some(data);
         self.resolve_to_value()
     }
 
@@ -363,7 +367,7 @@ impl ObjectEngineResult {
 
     /// Resolves a pending object. Resolving again to the same result is allowed.
     fn resolve(&self, result: LazyResolutionResult) -> Outcome<()> {
-        let state = &self.0.lazy_resolution_state;
+        let state = &self.inner.lazy_resolution_state;
         if self.set_resolution(Ok(result)) {
             return Ok(());
         }
@@ -419,6 +423,6 @@ pub fn resolver_checker_failure(
 /// Does not show the fields, which may go on for long.
 impl fmt::Debug for ObjectEngineResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ObjectEngineResult({})", self.0.object_type.name)
+        write!(f, "ObjectEngineResult({})", self.inner.object_type.name)
     }
 }

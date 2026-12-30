@@ -207,7 +207,9 @@ pub(crate) fn is_selective(
 /// The selections that resolvers got in this operation, so that all nodes of a list share theirs. By the address of
 /// the field. Only the last ones of each field are kept, because a child plan can have new variables for every object.
 #[derive(Default)]
-pub struct ResolverSelections(Mutex<HashMap<usize, FieldSelections>>);
+pub struct ResolverSelections {
+    by_field: Mutex<HashMap<usize, FieldSelections>>,
+}
 /// The selections on a field, with what they were made from. Keeping that also keeps its addresses from being used
 /// for something else.
 struct FieldSelections {
@@ -223,7 +225,7 @@ impl ResolverSelections {
         fragments: &Arc<FragmentDefinitions>,
         variables: &Arc<JsonMap>,
     ) -> Option<Arc<dyn EngineSelectionSet>> {
-        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = self.by_field.lock().unwrap_or_else(PoisonError::into_inner);
         let known = all.get(&(Arc::as_ptr(field) as usize))?;
         let is_same = Arc::ptr_eq(&known.fragments, fragments) && Arc::ptr_eq(&known.variables, variables);
         is_same.then(|| known.selections.clone())
@@ -241,7 +243,7 @@ impl ResolverSelections {
             variables: variables.clone(),
             selections: selections.clone(),
         };
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.by_field.lock().unwrap_or_else(PoisonError::into_inner);
         all.insert(Arc::as_ptr(&known.field) as usize, known);
     }
 }
@@ -259,11 +261,13 @@ pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionPara
 /// because one that gives something else the second time, or fails, would make the reader wait for fields that nobody
 /// fetches.
 #[derive(Default)]
-pub struct ResolvedVariables(Mutex<HashMap<usize, Arc<OnceCell<Outcome<JsonMap>>>>>);
+pub struct ResolvedVariables {
+    by_field: Mutex<HashMap<usize, Arc<OnceCell<Outcome<JsonMap>>>>>,
+}
 impl ResolvedVariables {
     /// Where the variables of this resolver are kept. By its address, which stays the same as long as the engine.
     fn of(&self, resolver: &Arc<dyn VariablesResolver>) -> Arc<OnceCell<Outcome<JsonMap>>> {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.by_field.lock().unwrap_or_else(PoisonError::into_inner);
         all.entry(Arc::as_ptr(resolver).cast::<()>() as usize).or_default().clone()
     }
 }

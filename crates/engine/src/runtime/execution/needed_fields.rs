@@ -309,7 +309,9 @@ struct FieldOnType {
 /// `name`, and a resolver requires the name, a resolver that is told both could only give a value for one of them.
 /// The same holds for one field with two sets of arguments, one on an interface and one on a type that implements it.
 #[derive(Default)]
-struct ResponseNames(HashMap<Name, Vec<FieldOnType>>);
+struct ResponseNames {
+    by_name: HashMap<Name, Vec<FieldOnType>>,
+}
 impl ResponseNames {
     /// Adds a field that is selected on this type. Gives a new alias for it if another field has its name already, or
     /// the same one with other arguments.
@@ -324,12 +326,12 @@ impl ResponseNames {
         let name = field.response_name();
         let mut alias = None;
         for number in 2.. {
-            if self.0.get(alias.as_ref().unwrap_or(name)).is_none_or(is_free) {
+            if self.by_name.get(alias.as_ref().unwrap_or(name)).is_none_or(is_free) {
                 break;
             }
             alias = Some(Name::new_unchecked(&format!("{name}_{number}")));
         }
-        let fields = self.0.entry(alias.as_ref().unwrap_or(name).clone()).or_default();
+        let fields = self.by_name.entry(alias.as_ref().unwrap_or(name).clone()).or_default();
         fields.push(FieldOnType { on: on.clone(), field: field.clone() });
         alias
     }

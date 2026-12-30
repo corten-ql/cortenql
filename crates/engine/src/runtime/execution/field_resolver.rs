@@ -72,7 +72,9 @@ type FieldResult = Arc<FieldResolutionResult>;
 
 /// Work that somebody waits for. It is done when the last clone is dropped, so what goes on in the background has one.
 #[derive(Clone)]
-struct Group(Arc<OpenGroup>);
+struct Group {
+    open: Arc<OpenGroup>,
+}
 struct OpenGroup {
     /// Set when the group is done, or when something in it failed.
     result: Arc<SetOnce<Outcome<()>>>,
@@ -86,17 +88,17 @@ impl Drop for OpenGroup {
 }
 impl Group {
     fn new(parent: Option<Group>) -> Self {
-        Self(Arc::new(OpenGroup { result: Arc::default(), parent }))
+        Self { open: Arc::new(OpenGroup { result: Arc::default(), parent }) }
     }
     fn fail(&self, failure: &Error) {
-        let _ = self.0.result.set(Err(failure.clone()));
-        if let Some(parent) = &self.0.parent {
+        let _ = self.open.result.set(Err(failure.clone()));
+        if let Some(parent) = &self.open.parent {
             parent.fail(failure);
         }
     }
     /// Gives up this clone. The value is there when the group is done.
     fn finish(self) -> Value<()> {
-        let result = self.0.result.clone();
+        let result = self.open.result.clone();
         drop(self);
         match result.get() {
             Some(outcome) => Value::from_outcome(outcome.clone()),
@@ -131,10 +133,12 @@ impl Waiters {
 }
 
 /// Tells an object that its fields are fetched, when the last clone in an `Arc` is dropped.
-struct FieldsFetched(ObjectEngineResult);
+struct FieldsFetched {
+    object: ObjectEngineResult,
+}
 impl Drop for FieldsFetched {
     fn drop(&mut self) {
-        self.0.set_fields_resolved();
+        self.object.set_fields_resolved();
     }
 }
 
@@ -165,7 +169,7 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode, w
     #[cfg(test)]
     parameters.request.probe.step(Step::FetchObject, parameters)?;
     let object = &parameters.current_object_engine_result;
-    let fetched = Arc::new(FieldsFetched(object.clone()));
+    let fetched = Arc::new(FieldsFetched { object: object.clone() });
     let object_type = object.object_type();
     let collected = collect_fields(object_type, parameters)?;
     if mode == ExecutionMode::Serial {
@@ -1016,15 +1020,17 @@ fn check_list_item(
 }
 
 /// An item of a list that could not be made. The other items stay.
-pub(crate) struct FailedItem(Error);
+pub(crate) struct FailedItem {
+    failure: Error,
+}
 impl FailedItem {
     /// The value to put into the list.
     pub fn value(failure: Error) -> EngineValue {
-        EngineValue::Opaque(Arc::new(Self(failure)))
+        EngineValue::Opaque(Arc::new(Self { failure }))
     }
     fn of(value: &EngineValue) -> Option<Error> {
         let EngineValue::Opaque(value) = value else { return None };
-        value.downcast_ref().map(|Self(failure)| failure.clone())
+        value.downcast_ref().map(|Self { failure }| failure.clone())
     }
 }
 

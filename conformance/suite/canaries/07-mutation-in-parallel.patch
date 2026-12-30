@@ -2,8 +2,8 @@ The fields of a mutation start together.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -158,7 +158,7 @@
-     let fetched = Arc::new(FieldsFetched(object.clone()));
+@@ -172,7 +172,7 @@
+     let fetched = Arc::new(FieldsFetched { object: object.clone() });
      let object_type = object.object_type();
      let collected = collect_fields(object_type, parameters)?;
 -    if mode == ExecutionMode::Serial {
