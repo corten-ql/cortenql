@@ -282,12 +282,14 @@ impl CortenQLBuilder {
         if self.module_source.is_none() {
             check_nothing_provided(&self.services)?;
         }
+        // Before the modules are made, because that can open a connection to a database.
+        let full_schema = schemas.full_schema.clone();
+        validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
+
         if let Some(create_modules) = self.module_source.take() {
             let modules = create_modules(&self.services)?;
             self.modules.extend(modules);
         }
-        let full_schema = schemas.full_schema.clone();
-        validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let dispatcher_registry = self.create_dispatcher_registry(&full_schema).map_err(to_build_error)?;
 
         let engine = StandardEngine::new(schemas, self.engine_configuration, dispatcher_registry);

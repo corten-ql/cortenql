@@ -190,8 +190,8 @@ impl Module {
 /// ```
 pub fn compose(modules: impl IntoIterator<Item = Module>) -> Result<CortenQLBuilder> {
     let modules: Vec<_> = modules.into_iter().collect();
-    let schema = combined_schema(&modules)?;
-    let schema = SchemaConfiguration::from_sdl(schema);
+    check_modules(&modules)?;
+    let schema = SchemaConfiguration::from_sdl(combined_schema(&modules));
     let create_modules = move |services: &Services| load_modules(create_resolvers(&modules, services)?);
     Ok(CortenQL::builder().with_schema_configuration(schema).with_module_source(create_modules))
 }
@@ -207,15 +207,14 @@ fn create_resolvers(modules: &[Module], services: &Services) -> Result<Vec<Resol
     Ok(resolvers)
 }
 
-/// The schemas of the modules, in their order. Fails if a module cannot be used.
-fn combined_schema(modules: &[Module]) -> Result<String> {
-    check_modules(modules)?;
+/// The schemas of the modules, in their order.
+fn combined_schema(modules: &[Module]) -> String {
     let mut schema = String::new();
     for module in modules {
         schema.push_str(module.sdl);
         schema.push('\n');
     }
-    Ok(schema)
+    schema
 }
 
 /// Fails if two modules have one name, or if the program was built without a schema file of a module.
@@ -249,7 +248,7 @@ mod tests {
     fn schemas_keep_the_order_of_the_modules() {
         // The first schema ends with a comment and no line break.
         let schema = combined_schema(&[module("b", "type B { b: Int }\n# b"), module("a", "type A { a: Int }")]);
-        assert_eq!("type B { b: Int }\n# b\ntype A { a: Int }\n", schema.unwrap());
+        assert_eq!("type B { b: Int }\n# b\ntype A { a: Int }\n", schema);
     }
 
     #[test]
