@@ -4,7 +4,7 @@ use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::api::access_check::{FieldCheckContext, OwnField};
+use crate::api::access_check::{FieldCheckContext, OwnField, OwnType, TypeCheckContext};
 use crate::api::reflect::{Field, GraphQLType};
 use crate::api::resolver::{
     BatchFieldContext, BatchFieldResult, BatchNodeContext, BatchNodeResult, BatchedField, BatchedNode, FieldResult,
@@ -14,6 +14,7 @@ use crate::api::resolver::{
 use crate::api::resolver_context::{FieldContext, NodeContext, SubscriptionContext};
 use apollo_compiler::ast::Document;
 use apollo_compiler::Name;
+use cortenql_engine::api::checker_executor::CheckerExecutorFactory;
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::field_resolver_executor::FieldResolverExecutor;
 use cortenql_engine::api::node_resolver_executor::NodeResolverExecutor;
@@ -27,7 +28,7 @@ use futures_util::future::{ready, FutureExt};
 use log::info;
 
 use crate::runtime::field_executor::{Batched, FieldExecutor, FieldInvoker, Subscribing, Unbatched};
-use crate::runtime::module_access_check::{CheckFunction, ModuleAccessCheck};
+use crate::runtime::module_access_check::{AddedAccessCheck, CheckFunction};
 use crate::runtime::node_executor::{NodeExecutor, NodeInvoker};
 
 /// What executors share with the rest of their module.
@@ -62,7 +63,7 @@ pub struct Resolvers {
     name: String,
     fields: Vec<AddedField>,
     nodes: Vec<AddedNode>,
-    access_checks: Vec<ModuleAccessCheck>,
+    access_checks: Vec<AddedAccessCheck>,
     /// Documents of fragments, as they were added.
     named_fragments: Vec<String>,
 }
@@ -148,21 +149,40 @@ impl Resolvers {
         self.add_node::<T, _>(Batched { name, function: Arc::new(function) })
     }
 
-    /// Adds an access check of the field `F`. `#[access_check]` calls it.
+    // `#[access_check]` calls the next two. `object` is what the check requires, or blank.
+
+    /// Adds an access check of the field `F`.
     #[doc(hidden)]
-    pub fn __field_check<F: OwnField, C, O>(mut self, name: &'static str, function: C) -> Self
+    pub fn __field_check<F: OwnField, C, O>(self, name: &'static str, object: &'static str, function: C) -> Self
     where
         C: Fn(FieldCheckContext<F>) -> O + Send + Sync + 'static,
         O: Future<Output = Result<(), Error>> + Send + 'static,
     {
-        let (type_name, field_name) = (<F::Parent as GraphQLType>::NAME, <F as Field>::NAME);
-        info!("- Adding access check {name} for '{type_name}.{field_name}'");
         let function: CheckFunction =
-            Arc::new(move |context, arguments| match FieldCheckContext::new(context, arguments) {
+            Arc::new(move |checked, arguments| match FieldCheckContext::new(checked, arguments) {
                 Ok(context) => function(context).boxed(),
                 Err(error) => ready(Err(error)).boxed(),
             });
-        self.access_checks.push(ModuleAccessCheck { type_name, field_name, function });
+        self.add_access_check(AddedAccessCheck {
+            name,
+            type_name: <F::Parent as GraphQLType>::NAME,
+            field_name: Some(<F as Field>::NAME),
+            object,
+            function,
+        })
+    }
+    /// Adds an access check of the type `T`.
+    #[doc(hidden)]
+    pub fn __type_check<T: OwnType, C, O>(self, name: &'static str, object: &'static str, function: C) -> Self
+    where
+        C: Fn(TypeCheckContext<T>) -> O + Send + Sync + 'static,
+        O: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        let function: CheckFunction = Arc::new(move |checked, _| function(TypeCheckContext::new(checked)).boxed());
+        self.add_access_check(AddedAccessCheck { name, type_name: T::NAME, field_name: None, object, function })
+    }
+    fn add_access_check(mut self, check: AddedAccessCheck) -> Self {
+        self.access_checks.push(check);
         self
     }
 
@@ -220,20 +240,24 @@ impl Resolvers {
 
     /// The resolvers as the engine takes them.
     ///
-    /// Fails with an `InvalidArgumentError` if the named fragments do not parse, if something among them is not a
-    /// fragment or is called `Main`, or if the module has two fragments with one name or two resolvers for one field or node type. The
-    /// executors are only created when the service is built. Fragments and required selections that do not fit the schema
-    /// are found then.
+    /// Fails with an `InvalidArgumentError` if what an access check requires does not parse, if the named fragments do not,
+    /// if something among them is not a fragment or is called `Main`, or if the module has two fragments with one name
+    /// or two resolvers for one field or node type. The executors are only created when the service is built. Fragments
+    /// and required selections that do not fit the schema are found then.
     pub fn resolvers(self) -> Result<ModuleResolvers, Error> {
         let fragments = Arc::new(self.parse_named_fragments()?);
         self.check_resolved_once()?;
 
+        let mut access_checks: Vec<Arc<dyn CheckerExecutorFactory>> = vec![];
+        for check in &self.access_checks {
+            info!("- Adding access check {}", check.name);
+            access_checks.push(Arc::new(check.load(&fragments)?));
+        }
+
         let metadata = ModuleMetadata { name: Some(self.name.clone()) };
         let module = Arc::new(ModuleInfo { fragments: fragments.clone(), metadata });
         let mut resolvers = ModuleResolvers::new(&self.name).with_fragments(fragments);
-        for check in self.access_checks {
-            resolvers.access_checks.push(Arc::new(check));
-        }
+        resolvers.access_checks = access_checks;
         for AddedField { type_name, field_name, create } in self.fields {
             let module = module.clone();
             let create: CreateExecutor<dyn FieldResolverExecutor> = Arc::new(move || create(&module));

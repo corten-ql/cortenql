@@ -98,9 +98,14 @@ impl ObjectBase {
     /// without `Option`. With an `alias`, reads the selection with that name.
     ///
     /// Still fails for a mistake of the module's code, such as a field that was not set or selected, and for
-    /// cancellation.
+    /// cancellation. In an access check, it also fails if the field did, because a check that takes a failure for null
+    /// could allow access by mistake.
     pub fn read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<Option<T>, Error> {
-        self.try_read::<Option<T>>(field_name, alias).or_else(null_if_the_field_failed)
+        let value = self.try_read::<Option<T>>(field_name, alias);
+        if self.context.is_for_access_check() {
+            return value;
+        }
+        value.or_else(null_if_the_field_failed)
     }
     /// Reads a field strictly: the value, or the failure of the field. With an `alias`, reads the selection with
     /// that name.

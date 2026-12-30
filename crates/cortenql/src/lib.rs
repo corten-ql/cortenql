@@ -34,7 +34,7 @@
 //!   the request.
 //! - [`FieldError`] in an [`ErroneousFieldError`]: an error whose message and extensions reach the client as
 //!   they are.
-//! - [`access_check`]: the attribute that makes an async function decide who may use a field of the module.
+//! - [`access_check`]: the attribute that makes an async function decide who may use a field or a type of the module.
 //! - [`AccessChecks`]: who may use which field, for rules of the whole app.
 //!
 //! [`prelude`] has what most services need. The modules below give access to everything else.
@@ -85,7 +85,7 @@ pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfi
 
 /// What most services and resolvers need: `use cortenql::prelude::*;`
 pub mod prelude {
-    pub use cortenql_module::api::access_check::FieldCheckContext;
+    pub use cortenql_module::api::access_check::{FieldCheckContext, TypeCheckContext};
     pub use cortenql_module::api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
     pub use cortenql_module::api::context::Context;
     pub use cortenql_module::api::global_id::GlobalId;

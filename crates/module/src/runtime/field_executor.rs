@@ -85,8 +85,11 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         let name = invoker.resolver_name();
         let parent_type = <F::Parent as GraphQLType>::NAME;
         let query_type = <F::Query as GraphQLType>::NAME;
-        let object_selections = parse_requirement(parent_type, parent_type == query_type, object_fragment, &fragments)?;
-        let query_selections = parse_requirement(query_type, true, query_fragment, &fragments)?;
+        let is_query = parent_type == query_type;
+        let object_selections =
+            object_fragment.map(|text| parse_requirement(parent_type, is_query, text, &fragments)).transpose()?;
+        let query_selections =
+            query_fragment.map(|text| parse_requirement(query_type, true, text, &fragments)).transpose()?;
 
         // Without any selections there is nothing that could use variables.
         let has_selections = object_selections.is_some() || query_selections.is_some();
@@ -137,14 +140,13 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
     }
 }
 
-/// Parses the required selections on `type_name`, if there are any. They can use the named fragments of the module.
-fn parse_requirement(
+/// Parses the required selections on `type_name`. They can use the named fragments of the module.
+pub(crate) fn parse_requirement(
     type_name: &str,
     is_query: bool,
-    selections: Option<&str>,
+    selections: &str,
     fragments: &FragmentDefinitions,
-) -> Result<Option<ParsedSelections>, Error> {
-    let Some(selections) = selections else { return Ok(None) };
+) -> Result<ParsedSelections, Error> {
     let form = classify_requirement(selections, is_query);
     let mut document = normalize_to_fragment_document(selections, form, type_name, |text| {
         let document = parse_document(text)?;
@@ -153,7 +155,7 @@ fn parse_requirement(
     })?;
     rename_entry_point_to_main(&mut document)?;
     let document = inline_reachable_fragments(document, fragments);
-    Ok(Some(ParsedSelections::from_document(type_name, &document)?))
+    ParsedSelections::from_document(type_name, &document)
 }
 
 /// Gives the fragment with the selections of the resolver the name `Main`. Fails if it is not clear which one it is.

@@ -1,0 +1,14 @@
+extend type Query {
+  diary(owner: String!): Diary @resolver
+  diaries: [Diary!]! @resolver
+}
+
+type Diary {
+  owner: String!
+  text: String
+  "Cannot be read from the object."
+  lock: String @resolver
+  secret: String
+  "Needs the text of the diary."
+  summary: String @resolver
+}
