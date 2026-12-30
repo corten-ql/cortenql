@@ -3,13 +3,15 @@ use serde_json::json;
 
 use super::harness::*;
 use crate::api::document_parser::MAX_DEPTH;
+use crate::runtime::execution::find_operation;
 use crate::wiring::document_validation::check_introspections;
 use crate::wiring::query_limits::QueryLimits;
 
 /// Whether the operation asks about the schema, and why it may not.
 fn check(query: &str, operation_name: Option<&str>) -> (bool, Option<String>) {
     let document = Document::parse(query, "query.graphql").unwrap();
-    let (is_introspection, error) = check_introspections(&document, operation_name);
+    let operation = find_operation(&document, operation_name).unwrap();
+    let (is_introspection, error) = check_introspections(&document, operation);
     (is_introspection, error.map(|error| error.message))
 }
 
@@ -53,8 +55,6 @@ fn the_named_operation_is_checked() {
     assert_eq!((true, None), check(document, Some("Introspection")));
     assert_eq!((false, None), check(document, Some("Data")));
     assert!(check(document, Some("Mixed")).1.is_some());
-    assert_eq!((true, None), check(document, None));
-    assert_eq!((true, None), check(document, Some("")));
 }
 
 #[tokio::test]
@@ -64,6 +64,11 @@ async fn the_engine_refuses_mixed_queries_and_invalid_documents() {
         (
             "{ hello __schema { queryType { name } } }",
             "Introspective queries cannot select non-introspective fields.",
+            "ValidationError",
+        ),
+        (
+            "query Mixed { hello __schema { queryType { name } } } query Data { hello }",
+            "Must provide operation name if query contains multiple operations.",
             "ValidationError",
         ),
         ("{ missing }", "Field 'missing' in type 'Query' is undefined", "ValidationError"),

@@ -4,8 +4,9 @@
 //!
 //! # Flow
 //!
-//! 1. `execute` takes an `OperationRequest`, picks the operation of the document and coerces its
-//!    variables. It then opens a `RequestScope` (`request_scope`), which owns all background work of the request.
+//! 1. The engine checks what the client sent, with `find_operation` and `checked_variables` for the operation and its
+//!    variables. `execute` takes the `OperationRequest` that this gives, and opens a `RequestScope` (`request_scope`),
+//!    which owns all background work of the request.
 //! 2. The plan of the operation comes from the `QueryPlanCache`. Together with the request state
 //!    (`context::RequestState`) it makes the root `ExecutionParameters` (`parameters`): an immutable value that
 //!    says where the execution is. Going to a field, a list item or an object makes new parameters, and
@@ -70,6 +71,7 @@ use cortenql_graphql::values_resolver::{
 use futures_util::future::{select, FutureExt};
 use serde_json::Value as JsonValue;
 
+use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
@@ -96,7 +98,26 @@ use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::error_handler::FieldErrorHandler;
 use crate::runtime::value::{Outcome, Value};
 
-/// An operation that is valid for the active schema of the request.
+/// An operation as the client sent it, with what its variables are checked against. The document is valid.
+pub(crate) struct SentOperation<'a> {
+    /// The text of the document.
+    pub query: &'a str,
+    /// The parsed document. It can have several operations.
+    pub document: &'a Document,
+    /// The operation of the document that is executed.
+    pub definition: &'a OperationDefinition,
+    /// The variables as the client sent them.
+    pub variables: &'a JsonMap,
+    /// The schema that the client sees.
+    pub scoped_schema: &'a EngineSchema,
+    /// The schema that the operation is executed against.
+    pub active_schema: &'a EngineSchema,
+    /// How many bytes of arguments an operation can have at most.
+    pub max_argument_bytes: usize,
+}
+
+/// An operation without mistakes of the client: its document is valid for the active schema of the request, and its
+/// variables are checked.
 pub struct OperationRequest {
     /// The request that this operation is a part of. `execute` releases what it remembers at the end.
     pub request: Arc<RequestState>,
@@ -104,10 +125,12 @@ pub struct OperationRequest {
     pub query: Arc<str>,
     /// The parsed and validated document. It can have several operations.
     pub document: Arc<Document>,
-    /// Which operation of the document to execute. `None` or empty if the document has only one.
+    /// The operation of the document to execute.
+    pub definition: Node<OperationDefinition>,
+    /// The name of the operation that the client asked for. `None` or empty if the document has only one.
     pub operation_name: Option<String>,
-    /// The variables as the client sent them, not coerced yet.
-    pub variables: JsonMap,
+    /// The variables that `checked_variables` gave.
+    pub variables: Arc<JsonMap>,
     /// What the fields of the root type are read from if they have no resolver.
     pub root: EngineValue,
     /// Has the plan of the operation, or builds it.
@@ -123,33 +146,21 @@ const ARGUMENT_BYTES_PER_BYTE: usize = 8;
 
 /// Executes an operation and gives its result, which is complete or incremental.
 ///
-/// A missing or ambiguous operation, wrong variables and a subscription without a field give a complete result with
-/// one validation error and no data. Errors of fields are in the result too. An `Err` is a mistake in the engine.
+/// A subscription without a field gives a complete result with one validation error and no data. Errors of fields are
+/// in the result too. An `Err` is a mistake in the engine.
 /// An operation that takes too long gives a complete result with that error, or a stream of updates that ends with it.
 ///
 /// The work runs in its own `RequestScope` and must be called on a Tokio runtime. With `@defer`, the request
 /// goes on after the first result. Its state is released when it ends, also if it is cancelled.
 pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResult> {
     let release = Release { request: operation.request.clone() };
-    let refused = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
-    let definition = match find_operation(&operation.document, operation.operation_name.as_deref()) {
-        Ok(definition) => definition.clone(),
-        Err(error) => return refused(error),
-    };
-    let variables = match checked_variables(&operation, &definition)? {
-        Ok(variables) => variables,
-        Err(error) => return refused(error),
-    };
-
     let (delivery, delivered) = delivery();
     let timeout = operation.request.timeout;
     let request = async move {
         // The request goes on after the first result if parts are deferred.
         let _release = release;
-        let name = definition.name.clone();
-        let work = RequestScope::run(|scope| async move {
-            execute_in_scope(scope, operation, &definition, variables, delivery).await
-        });
+        let name = operation.definition.name.clone();
+        let work = RequestScope::run(|scope| execute_in_scope(scope, operation, delivery));
         within(timeout, name.as_deref(), work).await
     };
     match delivered.from_request(request.boxed()).await {
@@ -161,21 +172,19 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
 
 /// The variables that the operation is executed with. The inner `Err` is a mistake of the client: the arguments are
 /// too large, or a variable is wrong. The outer one is a mistake in the engine.
-fn checked_variables(
-    operation: &OperationRequest,
-    definition: &OperationDefinition,
-) -> Outcome<Result<JsonMap, GraphQLError>> {
-    let fragments = FragmentDefinitions::of_document(&operation.document);
-    let schema = &operation.request.active_schema;
+pub(crate) fn checked_variables(operation: &SentOperation) -> Outcome<Result<JsonMap, GraphQLError>> {
+    let definition = operation.definition;
+    let fragments = FragmentDefinitions::of_document(operation.document);
+    let schema = operation.active_schema;
     // Before they are coerced, because that adds the default values.
     let sent_bytes = ArgumentSize::new(schema, &fragments, &JsonMap::new())
-        .sent_variables(&definition.variables, &operation.variables);
+        .sent_variables(&definition.variables, operation.variables);
     if let Some(error) = excessive_arguments(operation, sent_bytes) {
         return Ok(Err(error));
     }
-    let variables = match coerce_variables(operation, definition) {
+    let variables = match coerce_variables(operation) {
         Ok(variables) => variables,
-        Err(failure) => return variable_error(&failure, &operation.document, definition).map(Err).ok_or(failure),
+        Err(failure) => return variable_error(&failure, operation.document, definition).map(Err).ok_or(failure),
     };
     let argument_bytes = schema.schema().root_operation(definition.operation_type).map_or(0, |root| {
         ArgumentSize::new(schema, &fragments, &variables).selections(root, &definition.selection_set)
@@ -225,10 +234,10 @@ async fn within<T>(
 /// The error for an operation whose arguments take too much memory: all of them, or first of all its variables.
 ///
 /// Each object of a list, and each type that has the field, can need them again. So a small query is allowed less.
-fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<GraphQLError> {
-    let sent = operation.query.len().saturating_add(json_bytes(&operation.variables));
+fn excessive_arguments(operation: &SentOperation, bytes: usize) -> Option<GraphQLError> {
+    let sent = operation.query.len().saturating_add(json_bytes(operation.variables));
     let of_sent = sent.saturating_mul(ARGUMENT_BYTES_PER_BYTE).saturating_add(FREE_ARGUMENT_BYTES);
-    let maximum = operation.request.max_argument_bytes.min(of_sent);
+    let maximum = operation.max_argument_bytes.min(of_sent);
     (bytes > maximum)
         .then(|| GraphQLError { error_type: ErrorClassification::VALIDATION_ERROR, ..GraphQLError::new(TOO_LARGE) })
 }
@@ -238,13 +247,13 @@ fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<Gra
 /// They have to fit the schema of the client, as the document does: it must not send an input field or an enum
 /// value that it cannot see. The values are then made with the active schema, so that a resolver also gets the
 /// default values that the client cannot see.
-fn coerce_variables(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<JsonMap> {
-    let RequestState { scoped_schema, active_schema, .. } = &*operation.request;
-    let definitions = || definition.variables.iter().map(|variable| &**variable);
+fn coerce_variables(operation: &SentOperation) -> Outcome<JsonMap> {
+    let SentOperation { scoped_schema, active_schema, variables, .. } = operation;
+    let definitions = || operation.definition.variables.iter().map(|variable| &**variable);
     if scoped_schema != active_schema {
-        check_variable_values(scoped_schema.schema(), definitions(), &operation.variables)?;
+        check_variable_values(scoped_schema.schema(), definitions(), variables)?;
     }
-    coerce_variable_values(active_schema.schema(), definitions(), &operation.variables)
+    coerce_variable_values(active_schema.schema(), definitions(), variables)
 }
 
 /// Executes the operation in `scope`. Gives the complete result, or `None` if parts of it are deferred:
@@ -254,11 +263,10 @@ fn coerce_variables(operation: &OperationRequest, definition: &OperationDefiniti
 async fn execute_in_scope(
     scope: RequestScope,
     operation: OperationRequest,
-    definition: &Node<OperationDefinition>,
-    variables: JsonMap,
     delivery: Delivery,
 ) -> Outcome<Option<ExecutionResult>> {
-    let parameters = root_parameters(scope, operation, definition, Arc::new(variables))?;
+    let definition = &operation.definition.clone();
+    let parameters = root_parameters(scope, operation)?;
     if let Some(error) = missing_subscription_field(&parameters, definition)? {
         return Ok(Some(ExecutionResult::from_errors(vec![error])));
     }
@@ -353,12 +361,9 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
 /// the root type and of the query type (the same for a query), and the constants of the operation.
 ///
 /// Fails if the schema lacks the root type, or if the plan cannot be built.
-fn root_parameters(
-    scope: RequestScope,
-    operation: OperationRequest,
-    definition: &OperationDefinition,
-    coerced_variables: Arc<JsonMap>,
-) -> Outcome<Arc<ExecutionParameters>> {
+fn root_parameters(scope: RequestScope, operation: OperationRequest) -> Outcome<Arc<ExecutionParameters>> {
+    let definition = &operation.definition;
+    let coerced_variables = operation.variables.clone();
     let root_result = new_root_result(&operation.request, definition.operation_type)?;
     let query_result = match definition.operation_type {
         OperationType::Query => root_result.clone(),
@@ -366,7 +371,7 @@ fn root_parameters(
     };
     operation.request.add_result(&root_result);
     operation.request.add_result(&query_result);
-    let query_plan = plan_of_operation(&operation, definition)?;
+    let query_plan = plan_of_operation(&operation)?;
 
     let request = operation.request;
     let constants = Constants {
@@ -428,7 +433,7 @@ fn new_root_result(request: &RequestState, operation_type: OperationType) -> Out
 }
 
 /// The plan of the operation, from the cache of the request.
-fn plan_of_operation(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<Arc<QueryPlan>> {
+fn plan_of_operation(operation: &OperationRequest) -> Outcome<Arc<QueryPlan>> {
     let request = &operation.request;
     let registry = request.dispatcher_registry.clone();
     let parameters = Parameters {
@@ -438,7 +443,7 @@ fn plan_of_operation(operation: &OperationRequest, definition: &OperationDefinit
     };
     let requested_name = operation.operation_name.clone().filter(|name| !name.is_empty());
     let key = requested_name.map(|name| DocumentKey::Operation(Some(name)));
-    let attribution = ExecutionAttribution::from_operation(definition.name.as_deref());
+    let attribution = ExecutionAttribution::from_operation(operation.definition.name.as_deref());
     let query_plan = operation.plan_cache.build(&parameters, &operation.document, key, Some(attribution))?;
     // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
     // not slow each other down by counting those pointers.
