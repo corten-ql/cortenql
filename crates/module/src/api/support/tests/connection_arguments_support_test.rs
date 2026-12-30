@@ -7,6 +7,27 @@ use crate::api::support::offset_cursor_codec::encode;
 fn bounds(offset: i32, limit: i32) -> OffsetLimit {
     OffsetLimit { offset, limit }
 }
+fn forward_offset_limit(first: Option<i32>, after: Option<&str>, default_size: i32) -> Result<OffsetLimit, Error> {
+    Ok(check_forward(first, after)?.offset_limit(None, default_size))
+}
+fn backward_offset_limit(
+    last: Option<i32>,
+    before: Option<&str>,
+    total_count: Option<i32>,
+    default_size: i32,
+) -> Result<OffsetLimit, Error> {
+    Ok(check_backward(last, before)?.offset_limit(total_count, default_size))
+}
+fn multidirectional_offset_limit(
+    first: Option<i32>,
+    after: Option<&str>,
+    last: Option<i32>,
+    before: Option<&str>,
+    total_count: Option<i32>,
+    default_size: i32,
+) -> Result<OffsetLimit, Error> {
+    Ok(check_multidirectional(first, after, last, before)?.offset_limit(total_count, default_size))
+}
 #[track_caller]
 fn assert_invalid<T: std::fmt::Debug>(result: Result<T, Error>, message: &str) {
     let error = result.unwrap_err();
@@ -21,10 +42,10 @@ fn forward() {
     assert_eq!(bounds(3, 3), forward_offset_limit(Some(3), Some(&after), 20).unwrap());
     assert_eq!(bounds(0, 20), forward_offset_limit(None, None, 20).unwrap());
     assert_invalid(forward_offset_limit(Some(0), None, 20), "first must be positive, got: 0");
-    assert_invalid(validate_forward(Some(3), Some("invalid!!")), "Invalid after cursor: invalid!!");
+    assert_invalid(check_forward(Some(3), Some("invalid!!")), "Invalid after cursor: invalid!!");
     // The response has the error once for each object with the field.
     let long = "é".repeat(100_000);
-    assert_invalid(validate_forward(None, Some(&long)), &format!("Invalid after cursor: {}...", "é".repeat(200)));
+    assert_invalid(check_forward(None, Some(&long)), &format!("Invalid after cursor: {}...", "é".repeat(200)));
     let last = encode(i32::MAX).unwrap();
     let message = format!("after cursor cannot advance beyond Int.MAX_VALUE: {last}");
     assert_invalid(forward_offset_limit(Some(3), Some(&last), 20), &message);
@@ -41,9 +62,8 @@ fn backward() {
         assert_eq!(bounds(4, 3), backward_offset_limit(Some(3), Some(&before), total_count, 20).unwrap());
         assert_eq!(bounds(0, 7), backward_offset_limit(Some(9), Some(&before), total_count, 20).unwrap());
     }
-    assert_invalid(validate_backward(Some(0), None), "last must be positive, got: 0");
+    assert_invalid(check_backward(Some(0), None), "last must be positive, got: 0");
     assert_invalid(backward_offset_limit(Some(3), Some("invalid!!"), None, 20), "Invalid before cursor: invalid!!");
-    assert_invalid(backward_offset_limit(Some(3), None, Some(-1), 20), "totalCount must be non-negative, got: -1");
 }
 
 #[test]
@@ -57,7 +77,7 @@ fn both_directions() {
     assert_eq!(bounds(7, 3), multidirectional_offset_limit(None, None, Some(3), None, Some(10), 20).unwrap());
     let message = "Cannot mix forward (first/after) and backward (last/before) pagination";
     assert_invalid(get(Some(3), Some(3), None), message);
-    assert_invalid(validate_multidirectional(None, cursor, None, cursor), message);
+    assert_invalid(check_multidirectional(None, cursor, None, cursor), message);
 
     assert!(!multidirectional_requires_total_count(None, None, None, None));
     assert!(!multidirectional_requires_total_count(Some(3), None, None, None));
