@@ -172,7 +172,9 @@ fn find_composite_type(schema: &EngineSchema, name: &str) -> Option<Name> {
 /// plans below it go into an inner set of its own. They may be incomplete, because a required
 /// selection set that depends on itself is not built again, so no other plan may use them.
 #[derive(Default)]
-pub(crate) struct RequiredPlans(Mutex<HashMap<RequiredPlanKey, RequiredPlan>>);
+pub(crate) struct RequiredPlans {
+    plans: Mutex<HashMap<RequiredPlanKey, RequiredPlan>>,
+}
 
 /// A required selection set on one schema. An engine can plan the same set on several schemas.
 #[derive(PartialEq, Eq)]
@@ -197,13 +199,13 @@ struct RequiredPlan {
 impl RequiredPlans {
     /// The plan that was built for this required selection set, if any.
     fn get(&self, key: &RequiredPlanKey) -> Option<Arc<QueryPlan>> {
-        let plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let plans = self.plans.lock().unwrap_or_else(PoisonError::into_inner);
         plans.get(key).map(|found| found.plan.clone())
     }
     /// Adds `new` unless there is a plan for the key already. Gives the plan that is in the set
     /// afterwards.
     fn get_or_insert(&self, key: RequiredPlanKey, new: RequiredPlan) -> Arc<QueryPlan> {
-        let mut plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut plans = self.plans.lock().unwrap_or_else(PoisonError::into_inner);
         plans.entry(key).or_insert(new).plan.clone()
     }
 }

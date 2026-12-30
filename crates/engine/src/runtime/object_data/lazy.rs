@@ -535,13 +535,15 @@ impl RootFieldReference {
         context: &StandardExecutionContext,
     ) -> RootFieldResult {
         context.request.add_reference(LazyEngineObjectData::RootField(self.clone()));
-        let _fail_if_dropped = OnDrop(|| {
-            // Has no effect on a result.
-            let mut result = self.result.lock().unwrap_or_else(PoisonError::into_inner);
-            result.get_or_insert_with(|| Err(cancelled()));
-            drop(result);
-            let _ = self.ready.set(());
-        });
+        let _fail_if_dropped = OnDrop {
+            action: || {
+                // Has no effect on a result.
+                let mut result = self.result.lock().unwrap_or_else(PoisonError::into_inner);
+                result.get_or_insert_with(|| Err(cancelled()));
+                drop(result);
+                let _ = self.ready.set(());
+            },
+        };
         let result = self.resolve_alone(selections, context).await;
         {
             // Those who read the reference get what the first place has, or the next one if that gave up.
@@ -680,10 +682,12 @@ fn is_called(context: &StandardExecutionContext) -> bool {
 /// Runs a function when dropped.
 ///
 /// Nobody else finishes a resolution that its caller gave up, so those who wait for it must know.
-struct OnDrop<F: FnMut()>(F);
+struct OnDrop<F: FnMut()> {
+    action: F,
+}
 impl<F: FnMut()> Drop for OnDrop<F> {
     fn drop(&mut self) {
-        (self.0)();
+        (self.action)();
     }
 }
 /// The failure for reads of an object whose resolution was dropped.

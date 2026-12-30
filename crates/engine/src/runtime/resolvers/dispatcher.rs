@@ -76,28 +76,30 @@ pub trait RequiredSelectionSetRegistry: Send + Sync {
 /// Execution looks up every field of every object here. A map with a [`Coordinate`] as its key would need two new
 /// strings for each lookup, so this has a map of the fields for each type.
 #[derive(Clone)]
-pub struct ByCoordinate<T>(HashMap<String, HashMap<String, T>>);
+pub struct ByCoordinate<T> {
+    by_type: HashMap<String, HashMap<String, T>>,
+}
 impl<T> Default for ByCoordinate<T> {
     fn default() -> Self {
-        Self(HashMap::new())
+        Self { by_type: HashMap::new() }
     }
 }
 impl<T> ByCoordinate<T> {
     /// Sets the value of a field, and replaces the one that it had.
     pub fn insert(&mut self, coordinate: Coordinate, value: T) {
-        self.0.entry(coordinate.type_name).or_default().insert(coordinate.field_name, value);
+        self.by_type.entry(coordinate.type_name).or_default().insert(coordinate.field_name, value);
     }
     /// The value of the field, if it has one.
     pub fn get(&self, type_name: &str, field_name: &str) -> Option<&T> {
-        self.0.get(type_name)?.get(field_name)
+        self.by_type.get(type_name)?.get(field_name)
     }
     /// The number of fields that have a value.
     pub fn len(&self) -> usize {
-        self.0.values().map(HashMap::len).sum()
+        self.by_type.values().map(HashMap::len).sum()
     }
     /// Whether no field has a value.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.by_type.is_empty()
     }
 }
 

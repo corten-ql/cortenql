@@ -55,7 +55,9 @@ type Outcome<T> = Result<T, Error>;
 
 /// The engine of a service. It has one for all schemas that clients can see. Cheap to clone.
 #[derive(Clone)]
-pub struct StandardEngine(Arc<Shared>);
+pub struct StandardEngine {
+    shared: Arc<Shared>,
+}
 
 /// What the clones of an engine share.
 struct Shared {
@@ -112,19 +114,21 @@ impl StandardEngine {
         });
         let instrumentations = [config.instrumentation.clone()].into_iter().chain(metrics);
         let instrumentation = ChainedInstrumentation::of(instrumentations.collect());
-        Self(Arc::new(Shared {
-            documents: DocumentCache::new(config.document_cache_bytes),
-            error_handler: Arc::new(FieldErrorHandler {
-                error_reporter: config.resolver_error_reporter.clone(),
-                error_builder: config.resolver_error_builder.clone(),
+        Self {
+            shared: Arc::new(Shared {
+                documents: DocumentCache::new(config.document_cache_bytes),
+                error_handler: Arc::new(FieldErrorHandler {
+                    error_reporter: config.resolver_error_reporter.clone(),
+                    error_builder: config.resolver_error_builder.clone(),
+                }),
+                instrumentation,
+                config,
+                dispatcher_registry,
+                full_schema: schemas.full_schema.clone(),
+                schemas,
+                query_plan_cache: Arc::new(plan_cache),
             }),
-            instrumentation,
-            config,
-            dispatcher_registry,
-            full_schema: schemas.full_schema.clone(),
-            schemas,
-            query_plan_cache: Arc::new(plan_cache),
-        }))
+        }
     }
 
     /// Executes a request within the instrumentation.
@@ -139,7 +143,7 @@ impl StandardEngine {
 
     /// The instrumentation for one execution of `input`.
     pub(super) fn instrumentation_for(&self, input: &ExecutionInput) -> Outcome<Arc<dyn Instrumentation>> {
-        let shared = &self.0.instrumentation;
+        let shared = &self.shared.instrumentation;
         Ok(shared.for_request(input)?.unwrap_or_else(|| shared.clone()))
     }
 
@@ -151,7 +155,7 @@ impl StandardEngine {
         instrumentation: &Arc<dyn Instrumentation>,
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
-        let schema = match self.0.schemas.schema(&input.schema_id) {
+        let schema = match self.shared.schemas.schema(&input.schema_id) {
             Ok(schema) => schema,
             Err(error) if error.is::<SchemaNotFoundError>() => {
                 let message = format!("Schema not found for schemaId={}", input.schema_id);
@@ -178,7 +182,7 @@ impl StandardEngine {
     /// The document of a request, from the cache if it is there. The `Err` has all syntax errors and
     /// validation errors, and the one for introspection that is not allowed.
     fn valid_operation(&self, schema: &EngineSchema, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
-        let shared = &self.0;
+        let shared = &self.shared;
         let text = &input.operation_text;
         let prepare = || parse_and_validate(schema, &shared.config.query_limits, text);
         let prepared = shared.documents.get_or_prepare(schema, text, prepare);
@@ -201,7 +205,7 @@ impl StandardEngine {
         is_incremental: bool,
         subscription: Option<Arc<SubscriptionStep>>,
     ) -> Outcome<EngineExecutionResult> {
-        let shared = &self.0;
+        let shared = &self.shared;
         execute(OperationRequest {
             request: self.request_state(input, instrumentation, operation, is_incremental, subscription),
             query: input.operation_text.as_str().into(),
@@ -225,7 +229,7 @@ impl StandardEngine {
         incremental_execution_enabled: bool,
         subscription: Option<Arc<SubscriptionStep>>,
     ) -> Arc<RequestState> {
-        let Shared { config, dispatcher_registry, full_schema, .. } = &*self.0;
+        let Shared { config, dispatcher_registry, full_schema, .. } = &*self.shared;
         let schema = &operation.schema;
         Arc::new(RequestState {
             full_schema: full_schema.clone(),
@@ -257,7 +261,7 @@ impl StandardEngine {
             OperationType::Query => (RootType::Query, "query"),
             OperationType::Mutation => (RootType::Mutation, "mutation"),
         };
-        let schema = self.0.full_schema.schema();
+        let schema = self.shared.full_schema.schema();
         let object_type = schema.root_operation(root).and_then(|root| schema.get_object(root));
         object_type.ok_or_else(|| subquery_failure(format!("Schema does not have a {name} type")))
     }
@@ -329,7 +333,7 @@ impl StandardEngine {
         target: ChildQueryPlanTarget,
     ) -> Outcome<Arc<ExecutionParameters>> {
         let build = || {
-            let plan = self.0.query_plan_cache.build_from_selections(
+            let plan = self.shared.query_plan_cache.build_from_selections(
                 &self.plan_parameters(),
                 &**selection_set,
                 Some(attribution),
@@ -342,10 +346,10 @@ impl StandardEngine {
 
     /// The parameters for planning the selections of resolvers, against the full schema.
     fn plan_parameters(&self) -> Parameters {
-        let registry = self.0.dispatcher_registry.clone();
+        let registry = self.shared.dispatcher_registry.clone();
         Parameters {
             dispatcher_registry: registry.clone(),
-            ..Parameters::new("", (*self.0.full_schema).clone(), registry)
+            ..Parameters::new("", (*self.shared.full_schema).clone(), registry)
         }
     }
 
@@ -419,14 +423,14 @@ impl StandardEngine {
             selections: vec![ast::Selection::Field(Node::new(field))],
             ..ParsedSelections::empty(owner_type.name.as_str())
         };
-        create_selections(&self.0.full_schema, field, variables)
+        create_selections(&self.shared.full_schema, field, variables)
     }
 
     /// The arguments of a field as if they came from a client: input fields that were left out get their default values.
     ///
     /// An argument that does not exist, or a null, is refused where the field is executed.
     fn coerce_arguments(&self, type_name: &str, field_name: &str, arguments: &JsonMap) -> Outcome<JsonMap> {
-        let schema = self.0.full_schema.schema();
+        let schema = self.shared.full_schema.schema();
         let Ok(field) = schema.type_field(type_name, field_name) else { return Ok(arguments.clone()) };
         let mut definitions = Vec::new();
         for argument in &field.arguments {
@@ -462,7 +466,8 @@ impl StandardEngine {
             selections = format!("{name} {{ {selections} }}");
         }
         let query_type = &self.root_type(OperationType::Query)?.name;
-        let selections = create_selections_from_text(&self.0.full_schema, query_type, &selections, JsonMap::new())?;
+        let selections =
+            create_selections_from_text(&self.shared.full_schema, query_type, &selections, JsonMap::new())?;
         let options = ResolveSelectionSetOptions { attribution: attribution.clone(), ..Default::default() };
         self.resolve_selections(parameters, &selections, options, Some(&current)).await?;
         for name in path {
@@ -557,7 +562,7 @@ fn subquery_failure(message: impl Into<String>) -> Error {
 
 impl Engine for StandardEngine {
     fn schemas(&self) -> &Arc<SchemaRegistry> {
-        &self.0.schemas
+        &self.shared.schemas
     }
     fn execute(
         &self,

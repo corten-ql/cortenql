@@ -58,39 +58,45 @@ impl CheckerExecutor for CombinedChecker {
                 match checker.execute(arguments, &own_data, context, checker_type).await {
                     Ok(CheckerResult::Success) => {}
                     Ok(CheckerResult::Error(denial)) => denials.push(denial),
-                    Err(failure) => denials.push(Arc::new(FailedCheck(failure))),
+                    Err(failure) => denials.push(Arc::new(FailedCheck { failure })),
                 }
             }
             if denials.is_empty() {
                 return Ok(CheckerResult::Success);
             }
-            Ok(CheckerResult::Error(Arc::new(Denials(denials))))
+            Ok(CheckerResult::Error(Arc::new(Denials { denials })))
         }
         .boxed()
     }
 }
 
 /// What the checkers of one field or type said that do not allow access. At least one.
-struct Denials(Vec<Arc<dyn CheckerError>>);
+struct Denials {
+    denials: Vec<Arc<dyn CheckerError>>,
+}
 impl CheckerError for Denials {
     /// The first one, for the client.
     fn error(&self) -> Error {
-        self.0[0].error()
+        self.denials[0].error()
     }
     /// A resolver needs the permission of all checkers.
     fn is_error_for_resolver(&self, context: &CheckerResultContext) -> bool {
-        self.0.iter().any(|denial| denial.is_error_for_resolver(context))
+        self.denials.iter().any(|denial| denial.is_error_for_resolver(context))
     }
     fn combine(self: Arc<Self>, field_result: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
-        Arc::new(Self(self.0.iter().map(|denial| denial.clone().combine(field_result.clone())).collect()))
+        Arc::new(Self {
+            denials: self.denials.iter().map(|denial| denial.clone().combine(field_result.clone())).collect(),
+        })
     }
 }
 
 /// A check that could not be performed. Nobody has access then.
-struct FailedCheck(Error);
+struct FailedCheck {
+    failure: Error,
+}
 impl CheckerError for FailedCheck {
     fn error(&self) -> Error {
-        self.0.clone()
+        self.failure.clone()
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
         true

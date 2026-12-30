@@ -25,7 +25,9 @@ const FINISHED_PER_POLL: usize = 128;
 
 /// The tasks of one request. Clones share them.
 #[derive(Clone, Default)]
-pub struct RequestTasks(Arc<Inner>);
+pub struct RequestTasks {
+    inner: Arc<Inner>,
+}
 
 /// What the clones share.
 #[derive(Default)]
@@ -58,18 +60,22 @@ thread_local! {
 }
 
 /// Puts back the request that was current on this thread, also after a panic. Requests can be nested.
-struct Restore(Option<RequestTasks>);
+struct Restore {
+    before: Option<RequestTasks>,
+}
 impl Drop for Restore {
     fn drop(&mut self) {
-        RUNNING.set(self.0.take());
+        RUNNING.set(self.before.take());
     }
 }
 
 /// Drops what never ran when the request ends. It can refer to the request, which would then never be freed.
-struct End<'a>(&'a Inner);
+struct End<'a> {
+    tasks: &'a Inner,
+}
 impl Drop for End<'_> {
     fn drop(&mut self) {
-        let left = std::mem::replace(&mut *self.0.queues(), Queues { has_ended: true, ..Queues::default() });
+        let left = std::mem::replace(&mut *self.tasks.queues(), Queues { has_ended: true, ..Queues::default() });
         drop(left);
     }
 }
@@ -92,13 +98,13 @@ impl Wake for Woken {
 impl RequestTasks {
     /// Whether this thread is polling a task of this request.
     pub fn is_running_on_current_thread(&self) -> bool {
-        RUNNING.with_borrow(|running| running.as_ref().is_some_and(|running| Arc::ptr_eq(&running.0, &self.0)))
+        RUNNING.with_borrow(|running| running.as_ref().is_some_and(|running| Arc::ptr_eq(&running.inner, &self.inner)))
     }
 
     /// Starts a task, which runs as a part of [`Self::run`]. Drops it if that is over.
     pub fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
         let task = task.boxed();
-        let mut queues = self.0.queues();
+        let mut queues = self.inner.queues();
         if queues.has_ended {
             drop(queues);
             return;
@@ -107,19 +113,19 @@ impl RequestTasks {
         drop(queues);
         // Otherwise `run` looks for new tasks itself.
         if !self.is_running_on_current_thread() {
-            self.0.waker.wake();
+            self.inner.waker.wake();
         }
     }
 
     /// Runs the tasks until `main` is done. Then drops those that are left. Call it once.
     pub async fn run<T>(&self, main: impl Future<Output = T>) -> T {
         // Dropped after the tasks, which can start others until then.
-        let _end = End(&self.0);
+        let _end = End { tasks: &self.inner };
         let mut main = pin!(main);
         let mut tasks = FuturesUnordered::new();
         let run = poll_fn(|cx| {
-            self.0.waker.register(cx.waker());
-            let _restore = Restore(RUNNING.replace(Some(self.clone())));
+            self.inner.waker.register(cx.waker());
+            let _restore = Restore { before: RUNNING.replace(Some(self.clone())) };
             let woken = Arc::new(Woken { is_woken: AtomicBool::new(false), request: cx.waker().clone() });
             let waker = Waker::from(woken.clone());
             let cx = &mut Context::from_waker(&waker);
@@ -129,10 +135,10 @@ impl RequestTasks {
                     return Poll::Ready(result);
                 }
                 loop {
-                    tasks.extend(std::mem::take(&mut self.0.queues().spawned));
+                    tasks.extend(std::mem::take(&mut self.inner.queues().spawned));
                     if let Poll::Ready(Some(())) = tasks.poll_next_unpin(cx) {
                         finished += 1;
-                    } else if self.0.queues().spawned.is_empty() {
+                    } else if self.inner.queues().spawned.is_empty() {
                         break;
                     }
                     if finished == FINISHED_PER_POLL {
@@ -145,7 +151,7 @@ impl RequestTasks {
                     return Poll::Pending;
                 }
                 // All tasks wait.
-                let registered = std::mem::take(&mut self.0.queues().when_all_wait);
+                let registered = std::mem::take(&mut self.inner.queues().when_all_wait);
                 if registered.is_empty() {
                     return Poll::Pending;
                 }
@@ -177,7 +183,7 @@ pub fn when_all_wait(callback: impl Future<Output = ()> + Send + 'static) -> Res
             log::error!("A task that waited for the others failed: {}", PanicError::from_payload(payload));
         }
     };
-    request.0.queues().when_all_wait.push(callback.boxed());
+    request.inner.queues().when_all_wait.push(callback.boxed());
     Ok(())
 }
 

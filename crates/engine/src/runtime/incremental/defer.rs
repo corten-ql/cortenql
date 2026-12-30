@@ -171,12 +171,14 @@ impl ExecutionPlan {
 
 /// Gives each group an id for the response (6.4.7).
 #[derive(Default)]
-pub struct GroupIds(Mutex<DeliveryGroups>);
+pub struct GroupIds {
+    groups: Mutex<DeliveryGroups>,
+}
 impl GroupIds {
     /// The id of the group, which is given out on first use.
     ///
     /// Ids are the numbers 0, 1, 2 and so on as strings, in the order in which groups are first seen.
     pub fn ensure(&self, group: &Arc<DeliveryGroup>) -> String {
-        self.0.lock().unwrap().insert_full(group.clone()).0.to_string()
+        self.groups.lock().unwrap().insert_full(group.clone()).0.to_string()
     }
 }

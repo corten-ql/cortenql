@@ -85,7 +85,9 @@ fn caller(context: &Context) -> Option<CallId> {
 }
 
 /// Calls `batch_resolve` of a field resolver for the selectors of one batch.
-struct FieldBatchLoader(Arc<dyn FieldResolverExecutor>);
+struct FieldBatchLoader {
+    resolver: Arc<dyn FieldResolverExecutor>,
+}
 impl BatchLoader for FieldBatchLoader {
     type Key = Arc<FieldSelector>;
     /// A failure of the resolver is a value here, so that it is kept like one.
@@ -100,13 +102,13 @@ impl BatchLoader for FieldBatchLoader {
     ) -> BoxFuture<'_, Loaded<Arc<FieldSelector>, Self::Value>> {
         async move {
             let contexts = |fields| BatchContexts { fields, ..BatchContexts::default() };
-            let (selectors, context) = batch_context(batch, call, self.0.is_batching(), contexts)?;
-            self.0.batch_resolve(&selectors, &context).await
+            let (selectors, context) = batch_context(batch, call, self.resolver.is_batching(), contexts)?;
+            self.resolver.batch_resolve(&selectors, &context).await
         }
         .boxed()
     }
     fn is_batching(&self) -> bool {
-        self.0.is_batching()
+        self.resolver.is_batching()
     }
     fn caller(&self, context: &Context) -> Option<CallId> {
         caller(context)
@@ -134,7 +136,7 @@ impl FieldDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
     pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Self {
         let resolver_id = resolver.resolver_id().to_owned();
-        Self { resolver_id, loader: DataLoader::new(FieldBatchLoader(resolver)) }
+        Self { resolver_id, loader: DataLoader::new(FieldBatchLoader { resolver }) }
     }
     /// Resolves the field for one selector, in a batch with the other loads that are made before all tasks wait.
     ///
@@ -194,11 +196,13 @@ impl BatchLoader for NodeBatchLoader {
 }
 
 /// Loads the nodes of one type. A selective resolver is only called again for a node if other fields are needed of it.
-pub struct NodeDataLoader(DataLoader<NodeBatchLoader>);
+pub struct NodeDataLoader {
+    loader: DataLoader<NodeBatchLoader>,
+}
 impl NodeDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
-        Self(DataLoader::new(NodeBatchLoader { resolver }))
+        Self { loader: DataLoader::new(NodeBatchLoader { resolver }) }
     }
     /// Resolves one node, in a batch with the other loads that are made before all tasks wait.
     ///
@@ -206,12 +210,12 @@ impl NodeDataLoader {
     /// resolver returned no result for the selector.
     pub async fn load(&self, selector: NodeSelector, context: &Context) -> Result<ObjectData, Error> {
         let id = selector.id.clone();
-        let result = self.0.load(selector, context.clone()).await?;
+        let result = self.loader.load(selector, context.clone()).await?;
         result.unwrap_or_else(|| Err(Error::message(format!("Received null NodeDataLoader value for node ID: {id}"))))
     }
     /// The same for several nodes, with the results in the order of the selectors.
     pub async fn load_all(&self, selectors: Vec<NodeSelector>, context: &Context) -> Vec<Result<ObjectData, Error>> {
-        let results = self.0.load_all(selectors, context).await;
+        let results = self.loader.load_all(selectors, context).await;
         let missing = || Error::message("Received null NodeDataLoader value");
         results.into_iter().map(|result| result?.unwrap_or_else(|| Err(missing()))).collect()
     }

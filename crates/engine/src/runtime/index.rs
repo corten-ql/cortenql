@@ -9,7 +9,9 @@ use std::sync::{Arc, OnceLock};
 ///
 /// Merging takes constant time, because the result only refers to both parts. The first lookup after
 /// a merge goes through all entries. Cheap to clone. The default is the empty index.
-pub struct Index<K, V>(Option<Arc<Entries<K, V>>>);
+pub struct Index<K, V> {
+    entries: Option<Arc<Entries<K, V>>>,
+}
 
 /// What a non-empty index holds.
 enum Entries<K, V> {
@@ -23,26 +25,26 @@ enum Entries<K, V> {
 
 impl<K, V> Clone for Index<K, V> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { entries: self.entries.clone() }
     }
 }
 impl<K, V> Default for Index<K, V> {
     fn default() -> Self {
-        Self(None)
+        Self { entries: None }
     }
 }
 
 impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
     /// An index with one entry.
     pub fn single(key: K, value: V) -> Self {
-        Self(Some(Arc::new(Entries::Single(key, value))))
+        Self { entries: Some(Arc::new(Entries::Single(key, value))) }
     }
 
     /// The value for a key. On a merged index the first call builds a hash map of all entries and keeps it.
     pub fn get(&self, key: &K) -> Option<&V> {
         let mut index = self;
         loop {
-            match index.0.as_deref()? {
+            match index.entries.as_deref()? {
                 Entries::Single(own, value) => return (own == key).then_some(value),
                 Entries::Composite { flattened, .. } => return flattened.get_or_init(|| index.flatten()).get(key),
                 Entries::Layered { base, overrides } => match overrides.get(key) {
@@ -56,14 +58,16 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
     /// An index that looks in `overrides` first.
     #[must_use]
     pub fn merge(&self, overrides: &Self) -> Self {
-        match (&self.0, &overrides.0) {
+        match (&self.entries, &overrides.entries) {
             (None, _) => overrides.clone(),
             (_, None) => self.clone(),
-            _ => Self(Some(Arc::new(Entries::Composite {
-                base: self.clone(),
-                overrides: overrides.clone(),
-                flattened: OnceLock::new(),
-            }))),
+            _ => Self {
+                entries: Some(Arc::new(Entries::Composite {
+                    base: self.clone(),
+                    overrides: overrides.clone(),
+                    flattened: OnceLock::new(),
+                })),
+            },
         }
     }
 
@@ -71,10 +75,12 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
     /// is combined with many small ones. A lookup goes through all layers.
     #[must_use]
     pub fn layer(&self, overrides: &Self) -> Self {
-        match (&self.0, &overrides.0) {
+        match (&self.entries, &overrides.entries) {
             (None, _) => overrides.clone(),
             (_, None) => self.clone(),
-            _ => Self(Some(Arc::new(Entries::Layered { base: self.clone(), overrides: overrides.clone() }))),
+            _ => {
+                Self { entries: Some(Arc::new(Entries::Layered { base: self.clone(), overrides: overrides.clone() })) }
+            }
         }
     }
 
@@ -90,7 +96,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
         let mut result = HashMap::new();
         let mut to_visit = vec![self];
         while let Some(index) = to_visit.pop() {
-            match index.0.as_deref() {
+            match index.entries.as_deref() {
                 None => {}
                 Some(Entries::Single(key, value)) => {
                     result.insert(key.clone(), value.clone());
@@ -108,13 +114,13 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
 /// Dropping a deep index must not recurse either.
 impl<K, V> Drop for Index<K, V> {
     fn drop(&mut self) {
-        let mut to_drop = vec![self.0.take()];
+        let mut to_drop = vec![self.entries.take()];
         while let Some(entries) = to_drop.pop() {
             if let Some(
                 Entries::Composite { mut base, mut overrides, .. } | Entries::Layered { mut base, mut overrides },
             ) = entries.and_then(Arc::into_inner)
             {
-                to_drop.extend([base.0.take(), overrides.0.take()]);
+                to_drop.extend([base.entries.take(), overrides.entries.take()]);
             }
         }
     }
