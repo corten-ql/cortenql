@@ -18,17 +18,18 @@ struct ProvidedService {
 /// What `#[provide]` writes for `item`: the item as it is, and the registration of its service. After a mistake, `item`
 /// is still there next to the compile error, so that code which uses it does not fail as well.
 pub(crate) fn register_service(arguments: Tokens, item: Tokens) -> Tokens {
-    let registration = match read_service(arguments, item.clone()) {
+    if !arguments.is_empty() {
+        let error = Error::new_spanned(arguments, "#[provide] takes no arguments").into_compile_error();
+        return quote!(#item #error);
+    }
+    let registration = match read_service(item.clone()) {
         Ok(service) => write_registration(&service),
         Err(error) => error.into_compile_error(),
     };
     quote!(#item #registration)
 }
 
-fn read_service(arguments: Tokens, item: Tokens) -> Result<ProvidedService> {
-    if !arguments.is_empty() {
-        return Err(Error::new_spanned(arguments, "#[provide] takes no arguments"));
-    }
+fn read_service(item: Tokens) -> Result<ProvidedService> {
     match syn::parse2(item) {
         Ok(Item::Struct(item)) => {
             validate_struct(&item)?;
