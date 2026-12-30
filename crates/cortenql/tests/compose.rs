@@ -32,8 +32,8 @@ mod characters {
     }
     /// As `module!` makes it, so the app gives the answer.
     pub fn package() -> Module {
-        let rust_module = cortenql::module::runtime::__cortenql_registration_path!();
-        Module::__of_package("characters", "/missing", rust_module, generated::SDL, &[])
+        let location = cortenql::module::runtime::__cortenql_code_location!();
+        Module::__of_package("characters", "/missing", location, generated::SDL, &[])
     }
     pub fn without_services() -> Result<Module> {
         Ok(Module::new(generated::SDL, resolvers!("characters")?))
@@ -67,8 +67,8 @@ mod planets {
     }
     /// As `module!` makes it, so the app gives the answer.
     pub fn package() -> Module {
-        let rust_module = cortenql::module::runtime::__cortenql_registration_path!();
-        Module::__of_package("planets", "/missing", rust_module, generated::SDL, &[])
+        let location = cortenql::module::runtime::__cortenql_code_location!();
+        Module::__of_package("planets", "/missing", location, generated::SDL, &[])
     }
 }
 

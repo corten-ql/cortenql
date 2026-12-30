@@ -136,7 +136,7 @@ fn write_registration(service: &ProvidedService) -> Tokens {
         #[allow(deprecated)]
         const _: () = { ::cortenql::module::runtime::registration::inventory::submit! {
             ::cortenql::module::runtime::registration::Provider::new(
-                ::cortenql::module::runtime::__cortenql_registration_path!(),
+                ::cortenql::module::runtime::__cortenql_code_location!(),
                 || ::core::any::TypeId::of::<#service_type>(),
                 || ::core::any::type_name::<#service_type>(),
                 |__injector| {

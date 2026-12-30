@@ -68,7 +68,7 @@ fn write_registration(constant_name: &Ident) -> Tokens {
         #[allow(deprecated)]
         const _: () = { ::cortenql::module::runtime::registration::inventory::submit! {
             ::cortenql::module::runtime::registration::Fragments::new(
-                ::cortenql::module::runtime::__cortenql_registration_path!(),
+                ::cortenql::module::runtime::__cortenql_code_location!(),
                 #constant_name,
             )
         } };

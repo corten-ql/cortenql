@@ -9,7 +9,7 @@ use std::path::Path;
 
 use cortenql_errors::error::InvalidArgumentError;
 use cortenql_graphql::schema_files::schema_files;
-use cortenql_module::runtime::registration::{check_given, register_in, Needed, RustModule};
+use cortenql_module::runtime::registration::{check_given, register_in, CodeLocation, Needed};
 use cortenql_service::builder::CortenQLBuilder;
 
 use crate::{load_modules, CortenQL, Resolvers, Result, SchemaConfiguration, Services};
@@ -59,7 +59,7 @@ macro_rules! module {
             $crate::Module::__of_package(
                 ::core::env!("CARGO_PKG_NAME"),
                 ::core::env!("CARGO_MANIFEST_DIR"),
-                $crate::module::runtime::__cortenql_registration_path!(),
+                $crate::module::runtime::__cortenql_code_location!(),
                 schema::SDL,
                 schema::SCHEMA_FILES,
             )
@@ -99,8 +99,8 @@ pub struct Module {
 struct Package {
     /// The folder of its `Cargo.toml` on the computer that built it.
     directory: &'static str,
-    /// The Rust module that its resolvers are registered with.
-    rust_module: RustModule,
+    /// Where `module!` was called. Its resolvers are there or inside it.
+    location: CodeLocation,
     /// The schema files that were there when it was built, relative to `directory`.
     schema_files: &'static [&'static str],
 }
@@ -136,11 +136,11 @@ impl Module {
     pub fn __of_package(
         name: &str,
         directory: &'static str,
-        rust_module: RustModule,
+        location: CodeLocation,
         sdl: &'static str,
         schema_files: &'static [&'static str],
     ) -> Self {
-        let package = Package { directory, rust_module, schema_files };
+        let package = Package { directory, location, schema_files };
         Self { package: Some(package), ..Self::new(sdl, Resolvers::new(name)) }
     }
 
@@ -164,7 +164,7 @@ impl Module {
     /// The resolvers of the module, which are made now if they were not yet.
     fn into_resolvers(self, services: &Services, needed: &Needed) -> Result<Resolvers> {
         match self.package {
-            Some(package) => register_in(self.resolvers, package.rust_module, services, needed),
+            Some(package) => register_in(self.resolvers, package.location, services, needed),
             None => Ok(self.resolvers),
         }
     }
@@ -261,8 +261,8 @@ mod tests {
     fn a_schema_file_that_is_newer_than_the_program_is_noticed() {
         let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
         let films = |directory, files| {
-            let rust_module = cortenql_module::runtime::__cortenql_registration_path!();
-            Module::__of_package("films", directory, rust_module, "", files)
+            let location = cortenql_module::runtime::__cortenql_code_location!();
+            Module::__of_package("films", directory, location, "", files)
         };
         let without = &["schema/books.graphqls", "schema/characters.graphqls", "schema/clash.graphqls"];
         let error = compose([films(directory, without)]).err().unwrap();
