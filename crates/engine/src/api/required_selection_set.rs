@@ -21,11 +21,16 @@ pub struct RequiredSelectionSetId(u64);
 
 /// Selections that a resolver or a checker needs before it runs.
 pub struct RequiredSelectionSet {
-    id: RequiredSelectionSetId,
-    selections: ParsedSelections,
-    variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
-    for_checker: bool,
-    attribution: Option<ExecutionAttribution>,
+    /// Identifies this set. Two sets are equal if they have the same id.
+    pub id: RequiredSelectionSetId,
+    /// The selections, with the type that they are on and their fragments.
+    pub selections: ParsedSelections,
+    /// The resolvers that provide the variables of the selections.
+    pub variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
+    /// Whether these are for a checker, or for the variables of a checker.
+    pub for_checker: bool,
+    /// What the query plans for these selections are attributed to.
+    pub attribution: Option<ExecutionAttribution>,
 }
 impl RequiredSelectionSet {
     /// With the default attribution. Fails if the selections use a variable that no resolver provides.
@@ -58,26 +63,6 @@ impl RequiredSelectionSet {
     pub fn with_attribution(mut self, attribution: Option<ExecutionAttribution>) -> Self {
         self.attribution = attribution;
         self
-    }
-    /// Identifies this set. Two sets are equal if they have the same id.
-    pub fn id(&self) -> RequiredSelectionSetId {
-        self.id
-    }
-    /// The selections, with the type that they are on and their fragments.
-    pub fn selections(&self) -> &ParsedSelections {
-        &self.selections
-    }
-    /// The resolvers that provide the variables of the selections.
-    pub fn variables_resolvers(&self) -> &[Arc<dyn VariablesResolver>] {
-        &self.variables_resolvers
-    }
-    /// Whether these are for a checker, or for the variables of a checker.
-    pub fn for_checker(&self) -> bool {
-        self.for_checker
-    }
-    /// What the query plans for these selections are attributed to.
-    pub fn attribution(&self) -> Option<&ExecutionAttribution> {
-        self.attribution.as_ref()
     }
 }
 /// Compares by identity, as upstream.

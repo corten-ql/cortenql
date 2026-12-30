@@ -266,15 +266,15 @@ fn with_argument_variables(
         return Ok(required.clone());
     }
     let provides_argument = |name: &String| arguments.variables.contains_key(name);
-    let others = required.variables_resolvers().iter();
+    let others = required.variables_resolvers.iter();
     let mut resolvers: Vec<_> =
         others.filter(|resolver| !resolver.variable_names().iter().any(provides_argument)).cloned().collect();
     let variables = arguments.variables.iter().map(|(name, path)| SelectionSetVariable::from_argument(name, path));
     let variables: Vec<_> = variables.collect();
-    let selections = required.selections();
-    let attribution = required.attribution();
+    let selections = &required.selections;
+    let attribution = required.attribution.as_ref();
     resolvers.extend(from_selection_set_variables(Some(selections), Some(selections), &variables, false, attribution)?);
-    let adapted = RequiredSelectionSet::new(selections.clone(), resolvers, required.for_checker())?
+    let adapted = RequiredSelectionSet::new(selections.clone(), resolvers, required.for_checker)?
         .with_attribution(attribution.cloned());
     Ok(Arc::new(adapted))
 }

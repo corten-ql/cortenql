@@ -28,7 +28,7 @@ use crate::runtime::select::create_selections;
 /// Also checks the fragments that they use.
 pub fn validate_no_defer(coordinate: &TypeOrFieldCoordinate, all: &[Arc<RequiredSelectionSet>]) -> Result<(), Error> {
     for required in all {
-        let usages: Vec<_> = required.selections().find_defer_usages().iter().map(ToString::to_string).collect();
+        let usages: Vec<_> = required.selections.find_defer_usages().iter().map(ToString::to_string).collect();
         if !usages.is_empty() {
             return Err(InvalidArgumentError(format!(
                 "@defer is not allowed in required selection sets. Required selections for {coordinate} must \
@@ -50,7 +50,7 @@ pub fn validate_against_schema(
     all: &[Arc<RequiredSelectionSet>],
 ) -> Result<(), Error> {
     for required_selection_set in all {
-        let selections = required_selection_set.selections();
+        let selections = &required_selection_set.selections;
         // There is no operation, so the normal rule finds every fragment unused.
         let mut errors = validate_document(schema.schema(), &selections.to_document());
         errors.retain(|error| error.error_type != ValidationErrorType::UnusedFragment);
@@ -136,9 +136,9 @@ fn collect_from_required(
     required: &RequiredSelectionSet,
     coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
 ) -> Result<(), Error> {
-    let selections = create_selections(schema, required.selections().clone(), JsonMap::new())?;
+    let selections = create_selections(schema, required.selections.clone(), JsonMap::new())?;
     collect_from_selections(schema, &*selections, coordinates)?;
-    let mut nested = required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set());
+    let mut nested = required.variables_resolvers.iter().filter_map(|resolver| resolver.required_selection_set());
     nested.try_for_each(|required| collect_from_required(schema, required, coordinates))
 }
 
@@ -182,12 +182,12 @@ impl GraphBuilder<'_> {
     /// Adds what is required at a coordinate, and everything that this leads to.
     fn add_coordinate(&mut self, coordinate: &TypeOrFieldCoordinate) -> Result<(), Error> {
         for required in required_at(self.registry, coordinate) {
-            if !self.visited.insert((required.id(), coordinate.clone())) {
+            if !self.visited.insert((required.id, coordinate.clone())) {
                 continue;
             }
             let mut selected = IndexSet::default();
             collect_from_required(self.schema, &required, &mut selected)?;
-            if required.for_checker() {
+            if required.for_checker {
                 self.graph.add_checker_node(coordinate.clone(), selected.clone());
             } else {
                 self.graph.add_resolver_node(coordinate.clone(), selected.clone());

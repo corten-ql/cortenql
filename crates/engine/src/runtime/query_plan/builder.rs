@@ -234,7 +234,7 @@ fn build_required_plan(
     building: &mut Vec<RequiredSelectionSetId>,
     required: &RequiredSelectionSet,
 ) -> Result<Option<Arc<QueryPlan>>, Error> {
-    let id = required.id();
+    let id = required.id;
     let key = || RequiredPlanKey { id, schema: parameters.schema.clone() };
     if let Some(plan) = plans.get(&key()) {
         return Ok(Some(plan));
@@ -244,14 +244,14 @@ fn build_required_plan(
     }
     let is_outer = building.is_empty();
     let inner = if is_outer { Arc::default() } else { plans.clone() };
-    let selections = required.selections();
+    let selections = &required.selections;
     let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
     let fragments = Arc::new(selections.fragments.clone());
     building.push(id);
-    let plan = QueryPlanBuilder::new(parameters, &fragments, required.variables_resolvers(), &inner, building).build(
+    let plan = QueryPlanBuilder::new(parameters, &fragments, &required.variables_resolvers, &inner, building).build(
         &selections.selections,
         parent_type,
-        required.attribution().cloned(),
+        required.attribution.clone(),
         Some(required),
     );
     building.pop();
@@ -412,8 +412,8 @@ impl<'a> QueryPlanBuilder<'a> {
             base_index: dependencies.index,
             attribution,
             variable_definitions,
-            required_selection_set_id: required.map(RequiredSelectionSet::id),
-            is_for_checker: required.is_some_and(RequiredSelectionSet::for_checker),
+            required_selection_set_id: required.map(|required| required.id),
+            is_for_checker: required.is_some_and(|required| required.for_checker),
             contains_defer: OnceLock::new(),
             has_fixed_fields: OnceLock::new(),
             root_fields: Arc::default(),
@@ -470,7 +470,7 @@ impl<'a> QueryPlanBuilder<'a> {
         for object_type in parent_types.iter() {
             for required in self.parameters.registry.for_field(object_type, field_name) {
                 child_plans.push(FieldChildPlan {
-                    required_selection_set_id: required.id(),
+                    required_selection_set_id: required.id,
                     parent_type: self.plan_required(&required, &mut needed)?,
                     origin_coordinate: Coordinate::new(object_type.as_str(), field_name.as_str()),
                 });
@@ -664,7 +664,7 @@ impl<'a> QueryPlanBuilder<'a> {
             let resolver = self.resolver_by_variable.get(name).copied();
             if let Some(required) = resolver.and_then(|resolver| resolver.required_selection_set()) {
                 self.plan_required(required, dependencies)?;
-                dependencies.child_plan_ids.insert(required.id());
+                dependencies.child_plan_ids.insert(required.id);
             }
         }
         Ok(())
@@ -676,7 +676,7 @@ impl<'a> QueryPlanBuilder<'a> {
         required: &RequiredSelectionSet,
         dependencies: &mut Dependencies,
     ) -> Result<Name, Error> {
-        let parent_type = composite_type(&self.parameters.schema, &required.selections().type_name)?;
+        let parent_type = composite_type(&self.parameters.schema, &required.selections.type_name)?;
         if let Some(plan) = build_required_plan(self.parameters, self.required_plans, self.building, required)? {
             dependencies.index.add(&plan.index());
         }

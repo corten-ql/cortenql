@@ -49,7 +49,7 @@ impl Subject<'_> {
 
 /// The variables resolvers of `required` that are of the kind `T`.
 fn variables_of<T: VariablesResolver>(required: &RequiredSelectionSet) -> impl Iterator<Item = &T> {
-    required.variables_resolvers().iter().filter_map(|resolver| (&**resolver as &dyn Any).downcast_ref())
+    required.variables_resolvers.iter().filter_map(|resolver| (&**resolver as &dyn Any).downcast_ref())
 }
 
 /// Where each variable is used in the selections, with the type that is expected there. Without the places inside a
@@ -57,10 +57,11 @@ fn variables_of<T: VariablesResolver>(required: &RequiredSelectionSet) -> impl I
 ///
 /// Fails if the usages cannot be collected.
 fn variable_usages(schema: &EngineSchema, required: &RequiredSelectionSet) -> Result<VariableUsages, Error> {
-    let ParsedSelections { type_name, selections, fragments } = required.selections();
+    let ParsedSelections { type_name, selections, fragments } = &required.selections;
     let usages = collect_all_variable_usages(AstNode::SelectionSet(selections), schema.schema(), type_name, fragments);
     let mut usages = usages.map_err(|cause| {
-        let attribution = required.attribution().and_then(ExecutionAttribution::to_tag_string).unwrap_or_default();
+        let attribution =
+            required.attribution.as_ref().and_then(ExecutionAttribution::to_tag_string).unwrap_or_default();
         let message = format!("Variable usage collection failed for RSS with attribution {attribution}: {cause}");
         Error::message(message)
     })?;
@@ -81,13 +82,13 @@ pub fn validate_variables_from_arguments(
     for required in all {
         let mut all_usages = None;
         for variable in variables_of::<FromArgument>(required) {
-            let subject = Subject { coordinate, variable: variable.name() };
-            let source = source_type(schema, &subject, variable.path(), field)?;
+            let subject = Subject { coordinate, variable: &variable.name };
+            let source = source_type(schema, &subject, &variable.reader.path, field)?;
             let usages = match &all_usages {
                 Some(usages) => usages,
                 None => all_usages.insert(variable_usages(schema, required)?),
             };
-            for usage in usages.get(variable.name()).into_iter().flatten() {
+            for usage in usages.get(variable.name.as_str()).into_iter().flatten() {
                 if !are_types_compatible(usage.into(), source.clone()) {
                     return Err(subject.invalid(format!(
                         "Type mismatch: variable '{}' resolves to type '{}' but is used in {} expecting type '{}'",
@@ -165,7 +166,7 @@ pub fn validate_variables_from_fields(
     all: &[Arc<RequiredSelectionSet>],
 ) -> Result<(), Error> {
     // The checker of a field does not see the variables and selections of the resolver.
-    let (of_checker, of_resolver): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|required| required.for_checker());
+    let (of_checker, of_resolver): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|required| required.for_checker);
     validate_together(schema, coordinate, &of_resolver)?;
     validate_together(schema, coordinate, &of_checker)
 }
@@ -265,8 +266,8 @@ fn validate_together(
 ) -> Result<(), Error> {
     let mut sources: IndexMap<&str, Source> = IndexMap::default();
     for variable in all.iter().flat_map(|required| variables_of::<FromField>(required)) {
-        let subject = Subject { coordinate, variable: variable.name() };
-        sources.insert(variable.name(), (variable, selection_set_with_value(&subject, variable, all)?));
+        let subject = Subject { coordinate, variable: &variable.name };
+        sources.insert(&variable.name, (variable, selection_set_with_value(&subject, variable, all)?));
     }
     for (name, usages) in usages_of_variables(schema, &sources, all)? {
         let subject = Subject { coordinate, variable: name };
@@ -282,14 +283,14 @@ fn selection_set_with_value<'a>(
     all: &'a [Arc<RequiredSelectionSet>],
 ) -> Result<&'a RequiredSelectionSet, Error> {
     // The object and the query can have the same path. The variable says which one it is from.
-    let type_name = &variable.source().type_name;
+    let type_name = &variable.required_selection_set.selections.type_name;
     let mut selecting = Vec::new();
-    for required in all.iter().filter(|required| required.selections().type_name == *type_name) {
-        if required.selections().filter_to_path(variable.path())?.is_some() {
+    for required in all.iter().filter(|required| required.selections.type_name == *type_name) {
+        if required.selections.filter_to_path(&variable.reader.path)?.is_some() {
             selecting.push(&**required);
         }
     }
-    let path = variable.path().join(", ");
+    let path = variable.reader.path.join(", ");
     match selecting[..] {
         [] => Err(subject.invalid(format!("No source found for variable path [{path}]"))),
         [source] => Ok(source),
@@ -322,11 +323,11 @@ fn check_type_fits_usages(
     (variable, source): Source,
     usages: &[VariableUsageInfo],
 ) -> Result<(), Error> {
-    let selections = create_selections(schema, source.selections().clone(), JsonMap::new())?;
-    let mut ty = variable_type(schema, subject, selections, variable.path())?;
-    let ParsedSelections { selections, fragments, .. } = source.selections();
+    let selections = create_selections(schema, source.selections.clone(), JsonMap::new())?;
+    let mut ty = variable_type(schema, subject, selections, &variable.reader.path)?;
+    let ParsedSelections { selections, fragments, .. } = &source.selections;
     // A field that `@skip` or `@include` leaves out reads as null.
-    let is_conditional = !is_always_selected(&[selections], fragments, variable.path());
+    let is_conditional = !is_always_selected(&[selections], fragments, &variable.reader.path);
     ty.nullable_traversal_path |= is_conditional;
     for usage in usages {
         // A field always has a value, so a null of it never becomes the default.
@@ -335,7 +336,7 @@ fn check_type_fits_usages(
             continue;
         }
         let context = &usage.context_string;
-        let path = variable.path().join(", ");
+        let path = variable.reader.path.join(", ");
         let hint = match is_conditional {
             true => ". @skip or @include can leave the value out, so select it without a condition",
             false => "",
@@ -385,7 +386,7 @@ pub fn validate_declared_types(
 ) -> Result<(), Error> {
     for required in all {
         let types: IndexMap<_, _> =
-            required.variables_resolvers().iter().flat_map(|resolver| resolver.declared_types()).collect();
+            required.variables_resolvers.iter().flat_map(|resolver| resolver.declared_types()).collect();
         if types.is_empty() {
             continue;
         }
@@ -434,17 +435,17 @@ pub fn validate_conditions_use_no_fields(
     all: &[Arc<RequiredSelectionSet>],
 ) -> Result<(), Error> {
     for required in all {
-        let names: HashSet<&str> = variables_of::<FromField>(required).map(FromField::name).collect();
+        let names: HashSet<&str> = variables_of::<FromField>(required).map(|variable| variable.name.as_str()).collect();
         if names.is_empty() {
             continue;
         }
-        let conditions = condition_variables(required.selections());
+        let conditions = condition_variables(&required.selections);
         if let Some(name) = conditions.iter().find(|name| names.contains(name.as_str())) {
             let subject = Subject { coordinate, variable: name };
             return Err(subject.invalid(format!(
                 "From-field variables cannot be used in @skip or @include directives (found in {} required \
                  selections). Select the value instead and fetch the conditional data with ctx.query().",
-                if required.for_checker() { "checker" } else { "resolver" }
+                if required.for_checker { "checker" } else { "resolver" }
             )));
         }
     }

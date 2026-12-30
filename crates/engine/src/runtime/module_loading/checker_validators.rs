@@ -33,7 +33,7 @@ pub fn validate_checker_selection_types(
     let type_name = &coordinate.type_name;
     let query = query_type_name(schema);
     let required = executor.required_selection_sets().values().flatten();
-    let types = required.map(|required| required.selections().type_name.as_str());
+    let types = required.map(|required| required.selections.type_name.as_str());
     let mismatches: IndexSet<_> = types.filter(|actual| actual != type_name && *actual != query).collect();
     if mismatches.is_empty() {
         return Ok(());
@@ -77,10 +77,10 @@ pub fn validate_checker_selects_no_parent_fields(
 
 /// Adds the `@parent` fields that `required` or the selections of its variables select, as `Type.field`.
 fn collect_from_required(schema: &EngineSchema, required: &RequiredSelectionSet, found: &mut BTreeSet<String>) {
-    let ParsedSelections { type_name, selections, fragments } = required.selections();
+    let ParsedSelections { type_name, selections, fragments } = &required.selections;
     let mut finder = ParentFieldFinder { schema, fragments, visited: HashSet::new(), found };
     finder.selections_on(type_name, selections);
-    for nested in required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set()) {
+    for nested in required.variables_resolvers.iter().filter_map(|resolver| resolver.required_selection_set()) {
         collect_from_required(schema, nested, found);
     }
 }

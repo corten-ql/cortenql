@@ -352,11 +352,9 @@ impl VariableSource {
     ) -> Outcome<Arc<dyn SyncEngineObjectData>> {
         let (selections, result) = match required {
             None => (None, &self.current_result),
-            Some(required) => {
-                (Some(self.selections(required).await?), self.result_for(&required.selections().type_name))
-            }
+            Some(required) => (Some(self.selections(required).await?), self.result_for(&required.selections.type_name)),
         };
-        let is_for_checker = required.is_some_and(|required| required.for_checker());
+        let is_for_checker = required.is_some_and(|required| required.for_checker);
         let reader = Reader { error_message: "missing from variable RSS", skip_access_check: is_for_checker };
         Ok(Arc::new(reader.read(result, selections.as_ref()).await?))
     }
@@ -364,9 +362,9 @@ impl VariableSource {
     /// The selections with the values of their variables, which are resolved first. Fails before execution
     /// starts, or if the operation has no plan for them.
     pub async fn selections(&self, required: &RequiredSelectionSet) -> Outcome<Arc<dyn EngineSelectionSet>> {
-        let plan = find_required_plan(required.id(), self.context.require_execution()?)?;
+        let plan = find_required_plan(required.id, self.context.require_execution()?)?;
         let schema = self.context.full_schema();
-        let with = |variables: &JsonMap| create_selections(schema, required.selections().clone(), variables.clone());
+        let with = |variables: &JsonMap| create_selections(schema, required.selections.clone(), variables.clone());
         if let Some(shared) = self.shared(&plan)? {
             return shared.selections.get_or_init(|| with(&*shared.variables.clone()?)).clone();
         }

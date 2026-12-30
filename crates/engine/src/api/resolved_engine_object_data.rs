@@ -128,7 +128,8 @@ impl ObjectTypeInfo for TypeInfo<'_> {
 /// Collects the values of an object. Can be reused after [`build`](Self::build).
 #[derive(Clone)]
 pub struct EngineObjectDataBuilder {
-    object_type: GraphQLObjectType,
+    /// The type of the object that is being built.
+    pub object_type: GraphQLObjectType,
     data: IndexMap<String, EngineValue>,
     renamed: RenamedSelections,
 }
@@ -136,10 +137,6 @@ impl EngineObjectDataBuilder {
     /// A builder for an object of this type, without values.
     pub fn from(object_type: GraphQLObjectType) -> Self {
         Self { object_type, data: IndexMap::default(), renamed: IndexMap::default() }
-    }
-    /// The type of the object that is being built.
-    pub fn object_type(&self) -> &GraphQLObjectType {
-        &self.object_type
     }
     /// `selection` is the alias, or the field name if there is none. This replaces what `put_selection` set for the name.
     pub fn put(&mut self, selection: impl Into<String>, value: impl Into<EngineValue>) -> &mut Self {

@@ -25,7 +25,7 @@ fn definition_with_variables() {
     let fragment = Fragment::new(text, variables.clone());
     let selections = &fragment.definition().unwrap().selection_set;
     assert_eq!("field1(arg1: $arg1, arg2: $arg2, arg3: $arg3) __typename", compact(selections));
-    assert_eq!(&variables, fragment.variables());
+    assert_eq!(&variables, &fragment.variables);
 }
 #[test]
 fn unbound_variables() {

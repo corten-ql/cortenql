@@ -84,9 +84,9 @@ fn variables_of_variables() {
     assert_eq!(3, resolvers.len());
     let required = |resolver: &Arc<dyn VariablesResolver>| resolver.required_selection_set().unwrap().clone();
     let a = resolvers.iter().find(|resolver| resolver.variable_names().contains("a")).unwrap();
-    let b = required(a).variables_resolvers()[0].clone();
+    let b = required(a).variables_resolvers[0].clone();
     assert!(b.variable_names().contains("b"));
-    assert!(variable_names(required(&b).variables_resolvers()).contains("c"));
+    assert!(variable_names(&required(&b).variables_resolvers).contains("c"));
 }
 #[test]
 fn cycles() {
@@ -103,7 +103,7 @@ fn for_checker_is_passed_on() {
     let variables = [SelectionSetVariable::from_object_field("a", "a")];
     for for_checker in [true, false] {
         let resolvers = from_selection_set_variables(Some(&selections), None, &variables, for_checker, None).unwrap();
-        assert_eq!(for_checker, resolvers[0].required_selection_set().unwrap().for_checker());
+        assert_eq!(for_checker, resolvers[0].required_selection_set().unwrap().for_checker);
     }
 }
 #[tokio::test]

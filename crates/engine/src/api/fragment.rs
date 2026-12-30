@@ -18,7 +18,8 @@ use crate::api::JsonMap;
 #[derive(Debug, Clone)]
 pub struct Fragment {
     source: FragmentSource,
-    variables: JsonMap,
+    /// The values of the variables that the fragment uses.
+    pub variables: JsonMap,
     definition: OnceLock<Result<Node<FragmentDefinition>, Error>>,
 }
 impl Fragment {
@@ -29,14 +30,6 @@ impl Fragment {
     /// The text of the fragment.
     pub fn document(&self) -> String {
         self.source.document_string()
-    }
-    /// The whole document. Text is parsed here, through the document cache. Fails if it is not valid syntax.
-    pub fn parsed_document(&self) -> Result<Arc<Document>, Error> {
-        self.source.document()
-    }
-    /// The values of the variables that the fragment uses.
-    pub fn variables(&self) -> &JsonMap {
-        &self.variables
     }
     /// The fragment, with `__typename` added to its selections. Fails if the text is not one
     /// fragment, or if it uses a variable that has no value.
@@ -53,7 +46,7 @@ impl Fragment {
 
     /// Finds the single fragment of the document, checks its variables and adds `__typename`.
     fn find_definition(&self) -> Result<Node<FragmentDefinition>, Error> {
-        let document = self.parsed_document()?;
+        let document = self.source.document()?;
         let mut fragments = document.definitions.iter().filter_map(|definition| definition.as_fragment_definition());
         let (Some(fragment), None) = (fragments.next(), fragments.next()) else {
             return Err(InvalidArgumentError("Invalid fragment definition".into()).into());

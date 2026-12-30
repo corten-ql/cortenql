@@ -497,7 +497,7 @@ fn impossible_fragments_are_left_out() {
     let fixture = Fixture::new(sdl, registry);
     let required = fixture.parameters.registry.for_field("Foo", "x").remove(0);
     let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
-    assert_eq!(Some(required.id()), plan.required_selection_set_id);
+    assert_eq!(Some(required.id), plan.required_selection_set_id);
     assert_eq!("Foo{on Shared{}}", describe(&plan, &fixture.parameters.schema));
 }
 
@@ -764,7 +764,7 @@ fn plans_are_freed() {
     let required = fixture.parameters.registry.for_type_checker("X").remove(0);
     let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
     let again = field(&plan.selection_set, "y").plans_for_type_checkers("X").unwrap();
-    assert_eq!(Some(required.id()), again[0].required_selection_set_id);
+    assert_eq!(Some(required.id), again[0].required_selection_set_id);
 }
 
 #[test]

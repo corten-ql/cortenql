@@ -182,7 +182,7 @@ impl Resolver {
         let is_usual = !dispatcher.resolver.is_batching()
             || dispatcher.resolver.is_selective()
             || dispatcher.query_selection_set.is_some();
-        let required = dispatcher.object_selection_set.as_ref().map(|set| set.id());
+        let required = dispatcher.object_selection_set.as_ref().map(|set| set.id);
         let others = field.field().child_plans.iter().any(|child| Some(child.required_selection_set_id) != required);
         if is_usual || others {
             return None;

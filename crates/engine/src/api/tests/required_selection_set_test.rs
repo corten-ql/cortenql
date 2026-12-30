@@ -36,13 +36,13 @@ fn variables_in_reachable_fragments_must_be_bound() {
 #[test]
 fn instances_are_distinct() {
     let (first, second) = (required("x", None).unwrap(), required("x", None).unwrap());
-    assert_ne!(first.id(), second.id());
+    assert_ne!(first.id, second.id);
     assert_ne!(first, second);
 }
 #[test]
 fn defaults() {
     let required = required("x", None).unwrap();
-    assert_eq!(Some(&ExecutionAttribution::default()), required.attribution());
+    assert_eq!(Some(&ExecutionAttribution::default()), required.attribution.as_ref());
 }
 #[test]
 fn pairs() {

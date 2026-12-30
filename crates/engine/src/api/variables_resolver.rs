@@ -109,8 +109,10 @@ pub fn constant(variables: JsonMap) -> Arc<dyn VariablesResolver> {
 /// either, so that default values apply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FromArgument {
-    name: String,
-    reader: InputValueReader,
+    /// The name of the variable.
+    pub name: String,
+    /// Its path is the name of the argument, followed by the names of input fields.
+    pub(crate) reader: InputValueReader,
 }
 impl FromArgument {
     /// Fails for an empty path.
@@ -120,14 +122,6 @@ impl FromArgument {
             return Err(InvalidArgumentError(format!("Argument path for variable `{name}` is empty")));
         }
         Ok(Self { name, reader: InputValueReader::new(path)? })
-    }
-    /// The name of the variable.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-    /// The name of the argument, followed by the names of input fields.
-    pub fn path(&self) -> &[String] {
-        self.reader.path()
     }
 }
 impl FromArgument {
@@ -154,9 +148,12 @@ impl VariablesResolver for FromArgument {
 /// Reads one variable from the data of its required selection set.
 #[derive(Debug)]
 pub struct FromField {
-    name: String,
-    reader: EngineDataReader,
-    required_selection_set: Arc<RequiredSelectionSet>,
+    /// The name of the variable.
+    pub name: String,
+    /// Its path has the response keys that lead to the value.
+    pub(crate) reader: EngineDataReader,
+    /// The selections that the value comes from.
+    pub(crate) required_selection_set: Arc<RequiredSelectionSet>,
 }
 impl FromField {
     /// Fails for an empty path, or one with an empty element.
@@ -170,18 +167,6 @@ impl FromField {
             return Err(empty_path(&name));
         }
         Ok(Self { name, reader: EngineDataReader::new(path)?, required_selection_set })
-    }
-    /// The name of the variable.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-    /// The response keys that lead to the value.
-    pub fn path(&self) -> &[String] {
-        self.reader.path()
-    }
-    /// The selections that the value comes from.
-    pub fn source(&self) -> &ParsedSelections {
-        self.required_selection_set.selections()
     }
     /// Reads the value. Fails if it is not an input value, such as an object.
     fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<JsonMap, Error> {
