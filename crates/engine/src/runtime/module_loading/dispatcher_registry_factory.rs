@@ -2,7 +2,7 @@
 //!
 //! [`DispatcherRegistryFactory::create`] is the entry point of this group. The registry that it returns is what
 //! execution uses to find resolvers and checkers, and what the planner uses to find required selections.
-use std::hash::Hash;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -57,14 +57,12 @@ impl DispatcherRegistryFactory {
         modules: &[ModuleResolvers],
         builtin_modules: &[ModuleResolvers],
     ) -> Result<Arc<DispatcherRegistry>, Error> {
-        let mut resolvers = CollectedResolvers::default();
-        for module in modules {
-            self.add_module(&mut resolvers, module, false, schema)?;
-        }
-        for module in builtin_modules {
-            self.add_module(&mut resolvers, module, true, schema)?;
-        }
+        let mut loaded = load_modules(modules, false, schema)?;
+        loaded.extend(load_modules(builtin_modules, true, schema)?);
+        check_unique_resolvers(&loaded)?;
         self.check_that_checkers_run(schema)?;
+
+        let resolvers = CollectedResolvers::of(loaded);
         let (field_checkers, type_checkers) = self.checkers(schema)?;
         let registry = Arc::new(new_registry(&resolvers, &field_checkers, &type_checkers)?);
 
@@ -83,44 +81,6 @@ impl DispatcherRegistryFactory {
             module.check_fragments(schema)?;
         }
         Ok(registry)
-    }
-
-    /// Creates the executors of one module and adds them to `resolvers`.
-    ///
-    /// A module that fails with a `ModuleError` adds nothing. Fails if a field or node has a resolver
-    /// already.
-    fn add_module(
-        &self,
-        resolvers: &mut CollectedResolvers,
-        module: &ModuleResolvers,
-        is_builtin: bool,
-        schema: &EngineSchema,
-    ) -> Result<(), Error> {
-        let fields = module.field_resolver_executors(schema);
-        let executors = fields.and_then(|fields| Ok((fields, module.node_resolver_executors(schema)?)));
-        let (fields, nodes) = match executors {
-            Err(error) if error.is::<ModuleError>() => {
-                warn!("Could not bootstrap {module}: {error:?}");
-                return Ok(());
-            }
-            executors => executors?,
-        };
-        if fields.is_empty() && nodes.is_empty() {
-            warn!("Bootstrapping {module} did not contribute any executors");
-        }
-        for ResolverOfField { coordinate, executor } in fields {
-            let description = format!("field resolver for {coordinate}");
-            let origin = format!("{module} [{}]", executor.metadata().name);
-            record_origin(&mut resolvers.field_origins, &coordinate, &description, origin, is_builtin)?;
-            resolvers.fields.insert(coordinate, executor);
-        }
-        for ResolverOfNode { type_name, executor } in nodes {
-            let description = format!("node resolver for {type_name}");
-            let origin = format!("{module} [{}]", executor.metadata().name);
-            record_origin(&mut resolvers.node_origins, &type_name, &description, origin, is_builtin)?;
-            resolvers.nodes.insert(type_name, executor);
-        }
-        Ok(())
     }
 
     /// The checkers for the fields and object types of the schema, without introspection.
@@ -256,39 +216,94 @@ fn new_registry(
     Ok(registry)
 }
 
-/// The executors of all modules so far.
-#[derive(Default)]
+/// The executors that one module created.
+struct LoadedModule<'a> {
+    /// For error messages.
+    module: &'a ModuleResolvers,
+    /// Whether the module comes with CortenQL.
+    is_builtin: bool,
+    fields: Vec<ResolverOfField>,
+    nodes: Vec<ResolverOfNode>,
+}
+
+/// Creates the executors of the modules. Leaves out a module that fails with a `ModuleError`.
+fn load_modules<'a>(
+    modules: &'a [ModuleResolvers],
+    is_builtin: bool,
+    schema: &EngineSchema,
+) -> Result<Vec<LoadedModule<'a>>, Error> {
+    let mut loaded = Vec::with_capacity(modules.len());
+    for module in modules {
+        let fields = module.field_resolver_executors(schema);
+        let executors = fields.and_then(|fields| Ok((fields, module.node_resolver_executors(schema)?)));
+        let (fields, nodes) = match executors {
+            Err(error) if error.is::<ModuleError>() => {
+                warn!("Could not bootstrap {module}: {error:?}");
+                continue;
+            }
+            executors => executors?,
+        };
+        if fields.is_empty() && nodes.is_empty() {
+            warn!("Bootstrapping {module} did not contribute any executors");
+        }
+        loaded.push(LoadedModule { module, is_builtin, fields, nodes });
+    }
+    Ok(loaded)
+}
+
+/// Fails if two modules have a resolver for the same field or node. A module has checked its own already.
+fn check_unique_resolvers(modules: &[LoadedModule]) -> Result<(), Error> {
+    // Where the resolver of each field and node comes from.
+    let (mut field_origins, mut node_origins) = (HashMap::new(), HashMap::new());
+    for LoadedModule { module, is_builtin, fields, nodes } in modules {
+        for ResolverOfField { coordinate, executor } in fields {
+            let origin = format!("{module} [{}]", executor.metadata().name);
+            if let Some(previous) = field_origins.insert(coordinate, origin.clone()) {
+                return Err(duplicate(&format!("field resolver for {coordinate}"), &previous, &origin, *is_builtin));
+            }
+        }
+        for ResolverOfNode { type_name, executor } in nodes {
+            let origin = format!("{module} [{}]", executor.metadata().name);
+            if let Some(previous) = node_origins.insert(type_name, origin.clone()) {
+                return Err(duplicate(&format!("node resolver for {type_name}"), &previous, &origin, *is_builtin));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The error for two resolvers of one field or node. It names both, and says so if a built-in module is the second.
+fn duplicate(description: &str, previous: &str, origin: &str, is_builtin: bool) -> Error {
+    let message = if is_builtin {
+        format!(
+            "Cannot replace built-in {description}: registration from {previous} conflicts with built-in \
+             registration from {origin}."
+        )
+    } else {
+        format!("Duplicate {description}: registrations from {previous} and {origin}.")
+    };
+    InvalidArgumentError(message).into()
+}
+
+/// The executors of all modules. There is one for each field and node.
 struct CollectedResolvers {
     /// The field resolvers of all modules.
     fields: FieldResolvers,
     /// The node resolvers of all modules.
     nodes: NodeResolvers,
-    /// Where the resolvers come from, for error messages.
-    field_origins: IndexMap<Coordinate, String>,
-    /// Like `field_origins`, for node resolvers.
-    node_origins: IndexMap<String, String>,
 }
-
-/// Remembers that `origin` registered a resolver for `key`.
-///
-/// Fails if another registration exists. The message names both, and says so if a built-in module is the second.
-fn record_origin<K: Hash + Eq + Clone>(
-    origins: &mut IndexMap<K, String>,
-    key: &K,
-    description: &str,
-    origin: String,
-    is_builtin: bool,
-) -> Result<(), Error> {
-    let message = match origins.get(key) {
-        None => {
-            origins.insert(key.clone(), origin);
-            return Ok(());
+impl CollectedResolvers {
+    /// Puts the executors of the modules together.
+    fn of(modules: Vec<LoadedModule>) -> Self {
+        let (mut fields, mut nodes) = (IndexMap::default(), IndexMap::default());
+        for module in modules {
+            for ResolverOfField { coordinate, executor } in module.fields {
+                fields.insert(coordinate, executor);
+            }
+            for ResolverOfNode { type_name, executor } in module.nodes {
+                nodes.insert(type_name, executor);
+            }
         }
-        Some(previous) if is_builtin => format!(
-            "Cannot replace built-in {description}: registration from {previous} conflicts with built-in \
-             registration from {origin}."
-        ),
-        Some(previous) => format!("Duplicate {description}: registrations from {previous} and {origin}."),
-    };
-    Err(InvalidArgumentError(message).into())
+        Self { fields, nodes }
+    }
 }
