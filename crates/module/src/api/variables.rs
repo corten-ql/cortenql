@@ -24,7 +24,9 @@ type Convert = Box<dyn FnOnce(&Context) -> Result<Value, Error> + Send>;
 /// # fn main() {}
 /// ```
 #[derive(Default)]
-pub struct Variables(Vec<GivenVariable>);
+pub struct Variables {
+    given: Vec<GivenVariable>,
+}
 struct GivenVariable {
     name: String,
     convert: Convert,
@@ -37,17 +39,17 @@ impl Variables {
     /// Adds the variable `name`, without the `$`. A later value for the same name replaces an earlier one.
     pub fn with(mut self, name: impl Into<String>, value: impl InputValue + 'static) -> Self {
         let convert = Box::new(move |context: &Context| value.to_json(context));
-        self.0.push(GivenVariable { name: name.into(), convert });
+        self.given.push(GivenVariable { name: name.into(), convert });
         self
     }
     /// The values by name, in their internal form. Fails if a value can not be converted, such as a float that
     /// is not finite.
     pub fn into_data(self, context: &Context) -> Result<JsonMap, Error> {
-        self.0.into_iter().map(|variable| Ok((variable.name, (variable.convert)(context)?))).collect()
+        self.given.into_iter().map(|variable| Ok((variable.name, (variable.convert)(context)?))).collect()
     }
 }
 impl fmt::Debug for Variables {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_set().entries(self.0.iter().map(|variable| &variable.name)).finish()
+        f.debug_set().entries(self.given.iter().map(|variable| &variable.name)).finish()
     }
 }
