@@ -1,4 +1,5 @@
 // Ported from StandardViaductTest.kt
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
 
 use cortenql_engine::api::default_global_id_codec::DefaultGlobalIdCodec;
@@ -66,6 +67,31 @@ async fn default_values_that_are_no_global_ids_are_refused() {
     let node = format!("id: ID {}", id_of("Node", &person));
     assert!(start(node, id_of("Film", &format!("[{film}]"))).await.is_ok());
     assert!(start(r#"id: ID = "x""#.into(), r#"@idOf(type: "Film")"#.into()).await.is_ok());
+}
+
+/// Making them can open a connection, or do something else that a service that cannot start should not do.
+#[tokio::test]
+async fn a_wrong_default_id_is_found_before_the_modules_are_made() {
+    let is_made = Arc::new(AtomicBool::new(false));
+    let start = |default: &str| {
+        let sdl = format!(
+            r#"type Film implements Node @resolver {{ id: ID! }}
+            extend type Query {{ film(id: ID = {default} @idOf(type: "Film")): String @resolver }}"#
+        );
+        let seen = is_made.clone();
+        let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
+        builder.with_module_source(move |_| {
+            seen.store(true, SeqCst);
+            Ok(vec![])
+        })
+    };
+    let (message, _) = build_error(start(r#""x""#).build().await);
+    assert!(message.contains("Invalid default value \"x\""), "{message}");
+    assert!(!is_made.load(SeqCst));
+    // With a right one they are made.
+    let film = DefaultGlobalIdCodec.serialize("Film", "1");
+    let _ = start(&format!("{film:?}")).build().await;
+    assert!(is_made.load(SeqCst));
 }
 
 /// With its old name the directive hides nothing, so a schema that still has it must not start.
