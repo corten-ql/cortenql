@@ -14,16 +14,18 @@ pub type Events = BoxStream<'static, Result<EngineValue, Error>>;
 
 /// What the resolver of a subscription field returns to the engine, as an opaque value. The engine takes the events
 /// out of it once.
-pub struct EventSource(Mutex<Option<Events>>);
+pub struct EventSource {
+    events: Mutex<Option<Events>>,
+}
 impl EventSource {
     /// The value for the engine.
     pub fn value(events: Events) -> EngineValue {
-        EngineValue::Opaque(Arc::new(Self(Mutex::new(Some(events)))))
+        EngineValue::Opaque(Arc::new(Self { events: Mutex::new(Some(events)) }))
     }
     /// The events in a value that a resolver returned. `None` if it is another value, or if they were taken before.
     pub(crate) fn take(value: &EngineValue) -> Option<Events> {
         let EngineValue::Opaque(value) = value else { return None };
         let source: &Self = value.downcast_ref()?;
-        source.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+        source.events.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }

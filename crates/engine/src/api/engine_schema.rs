@@ -15,7 +15,9 @@ use cortenql_graphql::type_relations::GraphQLTypeRelations;
 /// A schema and the relations between its types. Cheap to clone, but expensive to create, so create
 /// one per schema and not one per request.
 #[derive(Clone)]
-pub struct EngineSchema(Arc<Inner>);
+pub struct EngineSchema {
+    inner: Arc<Inner>,
+}
 
 /// The shared part of an [`EngineSchema`].
 struct Inner {
@@ -29,19 +31,22 @@ impl EngineSchema {
     /// Computes the relations between the types, which is why this is expensive.
     pub fn new(schema: GraphQLSchema) -> Self {
         let rels = GraphQLTypeRelations::new(&schema);
-        Self(Arc::new(Inner { schema, rels, mutation_namespace_types: OnceLock::new() }))
+        Self { inner: Arc::new(Inner { schema, rels, mutation_namespace_types: OnceLock::new() }) }
     }
     /// The schema itself.
     pub fn schema(&self) -> &GraphQLSchema {
-        &self.0.schema
+        &self.inner.schema
     }
     /// Which types implement an interface or belong to a union, and the reverse.
     pub fn rels(&self) -> &GraphQLTypeRelations {
-        &self.0.rels
+        &self.inner.rels
     }
     /// Whether this is a `@namespaceType` that the mutation type reaches through other such types.
     pub fn is_mutation_namespace_type(&self, type_name: &str) -> bool {
-        self.0.mutation_namespace_types.get_or_init(|| collect_mutation_namespaces(&self.0.schema)).contains(type_name)
+        self.inner
+            .mutation_namespace_types
+            .get_or_init(|| collect_mutation_namespaces(&self.inner.schema))
+            .contains(type_name)
     }
 }
 
@@ -66,13 +71,13 @@ fn collect_mutation_namespaces(schema: &GraphQLSchema) -> HashSet<Name> {
 /// Whether both wrap the same schema instance.
 impl PartialEq for EngineSchema {
     fn eq(&self, other: &Self) -> bool {
-        self.0.schema.same(&other.0.schema)
+        self.inner.schema.same(&other.inner.schema)
     }
 }
 impl Eq for EngineSchema {}
 impl Hash for EngineSchema {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.schema.address().hash(state);
+        self.inner.schema.address().hash(state);
     }
 }
 impl fmt::Debug for EngineSchema {
@@ -84,21 +89,23 @@ impl fmt::Debug for EngineSchema {
 /// The full schema of an engine, as opposed to one scoped for clients. The type documents that a
 /// value is meant to be the full schema. It does not check it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FullSchema(EngineSchema);
+pub struct FullSchema {
+    schema: EngineSchema,
+}
 impl FullSchema {
     /// Wraps `schema` in a new [`EngineSchema`].
     pub fn new(schema: GraphQLSchema) -> Self {
-        Self(EngineSchema::new(schema))
+        Self { schema: EngineSchema::new(schema) }
     }
 }
 impl From<EngineSchema> for FullSchema {
     fn from(schema: EngineSchema) -> Self {
-        Self(schema)
+        Self { schema }
     }
 }
 impl Deref for FullSchema {
     type Target = EngineSchema;
     fn deref(&self) -> &EngineSchema {
-        &self.0
+        &self.schema
     }
 }

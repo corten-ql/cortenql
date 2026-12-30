@@ -193,12 +193,12 @@ impl Delivered {
             },
         };
         let (result, pending) = initial;
-        let rest = (updates, Some(AbortOnDrop(tokio::spawn(request))));
+        let rest = (updates, Some(AbortOnDrop { task: tokio::spawn(request) }));
         let updates = stream::unfold(rest, |(mut updates, mut request)| async move {
             if let Some(update) = updates.recv().await {
                 return Some((Ok(update), (updates, request)));
             }
-            let end = (&mut request.take()?.0).await;
+            let end = (&mut request.take()?.task).await;
             let end = end.unwrap_or_else(|_| Err(cancellation("Incremental execution cancelled")));
             end.err().map(|failure| (Err(failure), (updates, None)))
         });
@@ -214,10 +214,12 @@ fn complete(result: Outcome<Option<ExecutionResult>>) -> Outcome<EngineExecution
 }
 
 /// Aborts the task when it is dropped.
-struct AbortOnDrop<T>(JoinHandle<T>);
+struct AbortOnDrop<T> {
+    task: JoinHandle<T>,
+}
 impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
-        self.0.abort();
+        self.task.abort();
     }
 }
 

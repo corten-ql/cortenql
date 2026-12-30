@@ -638,7 +638,7 @@ impl EngineObjectData for LazyData {
         let value = match selection {
             "value" => Ok(json!(1).into()),
             "empty" => Ok(EngineValue::Null),
-            _ => Err(UnsetFieldError::new(selection, &TypeInfo(&self.0), None).into()),
+            _ => Err(UnsetFieldError::new(selection, &TypeInfo { object_type: &self.0 }, None).into()),
         };
         ready(value).boxed()
     }

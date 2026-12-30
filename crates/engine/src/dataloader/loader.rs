@@ -101,7 +101,9 @@ impl<V> Found<V> {
 type Cache<L> = HashMap<<L as BatchLoader>::CacheKey, Arc<LoadResult<<L as BatchLoader>::Value>>>;
 
 /// A [`BatchLoader`] with caching and batching. Clones share the cache.
-pub struct DataLoader<L: BatchLoader>(Arc<Inner<L>>);
+pub struct DataLoader<L: BatchLoader> {
+    inner: Arc<Inner<L>>,
+}
 
 /// What the clones of a loader share.
 struct Inner<L: BatchLoader> {
@@ -120,14 +122,14 @@ struct Entry<L: BatchLoader> {
 
 impl<L: BatchLoader> Clone for DataLoader<L> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { inner: self.inner.clone() }
     }
 }
 
 impl<L: BatchLoader> DataLoader<L> {
     /// A loader with an empty cache, which lives as long as the loader.
     pub fn new(loader: L) -> Self {
-        Self(Arc::new(Inner { loader, cache: Mutex::default(), waiting: Mutex::default() }))
+        Self { inner: Arc::new(Inner { loader, cache: Mutex::default(), waiting: Mutex::default() }) }
     }
 
     /// Loads one key. `None` if the loader has no value for it.
@@ -139,7 +141,7 @@ impl<L: BatchLoader> DataLoader<L> {
     /// again on its own then. If it does need the call, both wait until the time of the request is over.
     pub async fn load(&self, key: L::Key, context: L::Context) -> Result<Option<L::Value>, Error> {
         loop {
-            let Found { result, is_new } = self.0.result_for(&key, &context);
+            let Found { result, is_new } = self.inner.result_for(&key, &context);
             if is_new {
                 self.start(Entry { key: key.clone(), context: context.clone(), result: result.clone() }).await;
             }
@@ -155,7 +157,7 @@ impl<L: BatchLoader> DataLoader<L> {
         let mut entries = Vec::with_capacity(keys.len());
         let mut results = Vec::with_capacity(keys.len());
         for key in &keys {
-            let Found { result, is_new } = self.0.result_for(key, context);
+            let Found { result, is_new } = self.inner.result_for(key, context);
             if is_new {
                 entries.push(Entry { key: key.clone(), context: context.clone(), result: result.clone() });
             }
@@ -176,8 +178,8 @@ impl<L: BatchLoader> DataLoader<L> {
 
     /// Loads the entry now, or registers it for the next batch.
     async fn start(&self, entry: Entry<L>) {
-        if !self.0.loader.is_batching() {
-            return self.0.load(vec![entry]).await;
+        if !self.inner.loader.is_batching() {
+            return self.inner.load(vec![entry]).await;
         }
         self.start_all(vec![entry]).await;
     }
@@ -187,7 +189,7 @@ impl<L: BatchLoader> DataLoader<L> {
             return;
         }
         let is_first = {
-            let mut waiting = lock(&self.0.waiting);
+            let mut waiting = lock(&self.inner.waiting);
             let is_first = waiting.is_empty();
             waiting.extend(entries);
             is_first
@@ -195,7 +197,7 @@ impl<L: BatchLoader> DataLoader<L> {
         if !is_first {
             return;
         }
-        let inner = self.0.clone();
+        let inner = self.inner.clone();
         let scheduled = when_all_wait(async move {
             let mut groups: IndexMap<usize, Vec<_>> = IndexMap::default();
             for entry in std::mem::take(&mut *lock(&inner.waiting)) {
@@ -213,9 +215,9 @@ impl<L: BatchLoader> DataLoader<L> {
         });
         if let Err(failure) = scheduled {
             // Nothing will ever load these.
-            let entries = std::mem::take(&mut *lock(&self.0.waiting));
+            let entries = std::mem::take(&mut *lock(&self.inner.waiting));
             let results = entries.into_iter().map(|entry| Unset { key: entry.key, result: entry.result }).collect();
-            Loading { inner: &self.0, results }.fail(&failure);
+            Loading { inner: &self.inner, results }.fail(&failure);
         }
     }
 }
