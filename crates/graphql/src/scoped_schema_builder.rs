@@ -144,8 +144,8 @@ fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &S
         );
         SchemaScopeValidationError::new(message, full.registry().source_location(input.location())).into()
     };
-    for (type_name, ty) in &visible.types {
-        let Some(members) = children_of_type(ty) else { continue };
+    for (type_name, type_definition) in &visible.types {
+        let Some(members) = children_of_type(type_definition) else { continue };
         for member in members {
             let SchemaChild::Field(field) = member else { continue };
             let Ok(definition) = full.type_field(type_name, &field.name) else { continue };
@@ -155,7 +155,8 @@ fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &S
                 return Err(error(hidden, format!("the field '{type_name}.{}'", field.name), "argument"));
             }
         }
-        let (Some(input), Some(definition)) = (ty.as_input_object(), full.get_input_object(type_name)) else {
+        let (Some(input), Some(definition)) = (type_definition.as_input_object(), full.get_input_object(type_name))
+        else {
             continue;
         };
         let mut hidden = definition.fields.values().filter(|field| !input.fields.contains_key(&field.name));

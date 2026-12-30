@@ -43,8 +43,12 @@ fn assert_query_fields(schema: &GraphQLSchema, present: &[&str], absent: &[&str]
 /// Everything except the order of types and members, without scalars and `@scope`.
 fn print(schema: &GraphQLSchema) -> String {
     let mut types: Vec<String> = Vec::new();
-    for (name, ty) in schema.types.iter().filter(|(_, ty)| !ty.is_built_in() && !ty.is_scalar()) {
-        let mut members: Vec<String> = children_of_type(ty)
+    for (name, type_definition) in schema
+        .types
+        .iter()
+        .filter(|(_, type_definition)| !type_definition.is_built_in() && !type_definition.is_scalar())
+    {
+        let mut members: Vec<String> = children_of_type(type_definition)
             .unwrap()
             .iter()
             .map(|child| match child {
@@ -57,8 +61,8 @@ fn print(schema: &GraphQLSchema) -> String {
             .collect();
         members.sort();
         let directives: Vec<String> =
-            ty.directives().iter().filter(|d| d.name != "scope").map(|d| d.to_string()).collect();
-        let description = ty.description().map(|d| d.to_string()).unwrap_or_default();
+            type_definition.directives().iter().filter(|d| d.name != "scope").map(|d| d.to_string()).collect();
+        let description = type_definition.description().map(|d| d.to_string()).unwrap_or_default();
         types.push(format!("# {description}\n{name} {}\n  {}\n", directives.join(" "), members.join("\n  ")));
     }
     types.sort();

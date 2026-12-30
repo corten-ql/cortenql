@@ -30,9 +30,9 @@ fn wrappers_are_read_from_sdl() {
     let fields: String = all.iter().enumerate().map(|(i, (sdl, _))| format!("f{i}: {sdl}\n")).collect();
     let schema = schema(&format!("type T {{ {fields} }} type Query {{ t: T }}"));
     for (i, (sdl, wrappers)) in all.iter().enumerate() {
-        let ty = &get(&schema, "T").field(&format!("f{i}")).unwrap().data.ty;
-        assert_eq!(ty.unparse_wrappers(), *wrappers, "{sdl}");
-        assert_eq!(ty.is_list(), wrappers.len() > 1, "{sdl}");
-        assert_eq!(ty.is_nullable(), wrappers.starts_with('?'), "{sdl}");
+        let field_type = &get(&schema, "T").field(&format!("f{i}")).unwrap().data.field_type;
+        assert_eq!(field_type.unparse_wrappers(), *wrappers, "{sdl}");
+        assert_eq!(field_type.is_list(), wrappers.len() > 1, "{sdl}");
+        assert_eq!(field_type.is_nullable(), wrappers.starts_with('?'), "{sdl}");
     }
 }

@@ -62,8 +62,8 @@ impl GraphQLTypeRelations {
 
         let mut types: Vec<_> = schema.types.iter().collect();
         types.sort_by_key(|(name, _)| *name);
-        for (name, ty) in types {
-            let related: &IndexSet<ComponentName> = match ty {
+        for (name, type_definition) in types {
+            let related: &IndexSet<ComponentName> = match type_definition {
                 ExtendedType::Object(t) => &t.implements_interfaces,
                 ExtendedType::Interface(t) => &t.implements_interfaces,
                 ExtendedType::Union(t) => &t.members,
@@ -73,7 +73,7 @@ impl GraphQLTypeRelations {
             add(&mut spreadable_types, name, name);
             add(&mut possible_types, name, name);
             for other in related.iter().map(|component| &component.name).filter(|name| *name != "CORTENQL_IGNORE") {
-                let (object, abstract_type) = match ty {
+                let (object, abstract_type) = match type_definition {
                     ExtendedType::Object(_) => (name, other),
                     ExtendedType::Union(_) => (other, name),
                     // Interfaces are only related by the objects that implement both, but may have none.

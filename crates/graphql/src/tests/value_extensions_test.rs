@@ -86,7 +86,7 @@ fn usages(sdl: &str, type_name: &str, document: &str) -> Vec<String> {
     let describe = |(name, usages): (_, &apollo_compiler::collections::IndexSet<_>)| {
         let describe = |usage: &crate::variable_usages::VariableUsageInfo| {
             let default = if usage.has_default_value { " =" } else { "" };
-            format!("{name}: {}{default} in {}", usage.ty, usage.context_string)
+            format!("{name}: {}{default} in {}", usage.expected_type, usage.context_string)
         };
         usages.iter().map(describe).collect::<Vec<_>>()
     };

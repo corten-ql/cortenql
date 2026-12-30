@@ -80,8 +80,8 @@ pub fn argument_values(
         let literal = arguments.iter().rfind(|argument| argument.name == definition.name).map(|a| &*a.value);
         let value = input_value(schema, definition, literal, variables)?;
         if value.as_ref().is_none_or(JsonValue::is_null) && definition.ty.is_non_null() {
-            let InputValueDefinition { name, ty, .. } = &**definition;
-            let message = format!("Argument '{name}' has coerced Null value for NonNull type '{ty}'");
+            let InputValueDefinition { name, ty: argument_type, .. } = &**definition;
+            let message = format!("Argument '{name}' has coerced Null value for NonNull type '{argument_type}'");
             return Err(NonNullableValueCoercedAsNullError(message).into());
         }
         let Some(value) = value else { continue };
@@ -109,12 +109,14 @@ fn input_value(
     literal: Option<&Value>,
     variables: &JsonMap,
 ) -> Result<Option<JsonValue>, Error> {
-    let ty = &definition.ty;
+    let argument_type = &definition.ty;
     match literal.filter(|_| has_value(literal, variables)) {
-        Some(literal) => literal_to_internal_value(schema, ty, literal, variables).map(Some),
+        Some(literal) => literal_to_internal_value(schema, argument_type, literal, variables).map(Some),
         None => {
             let default = definition.default_value.as_ref();
-            default.map(|default| literal_to_internal_value(schema, ty, default, &JsonMap::new())).transpose()
+            default
+                .map(|default| literal_to_internal_value(schema, argument_type, default, &JsonMap::new()))
+                .transpose()
         }
     }
 }
@@ -128,7 +130,7 @@ fn input_value(
 /// ends up null.
 pub fn literal_to_internal_value(
     schema: &Schema,
-    ty: &Type,
+    expected_type: &Type,
     literal: &Value,
     variables: &JsonMap,
 ) -> Result<JsonValue, Error> {
@@ -137,7 +139,7 @@ pub fn literal_to_internal_value(
         Value::Null => return Ok(JsonValue::Null),
         _ => {}
     }
-    let name = match ty {
+    let name = match expected_type {
         Type::List(item) | Type::NonNullList(item) => {
             let coerce_item = |literal: &Node<Value>| {
                 let value = literal_to_internal_value(schema, item, literal, variables)?;
@@ -192,8 +194,13 @@ fn input_object(
 }
 
 /// Checks the `@oneOf` inputs in a coerced value. `literal` is what it was made from.
-fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Option<&Value>) -> Result<(), Error> {
-    if let (Type::List(item) | Type::NonNullList(item), JsonValue::Array(values)) = (ty, value) {
+fn validate_one_of(
+    schema: &Schema,
+    expected_type: &Type,
+    value: &JsonValue,
+    literal: Option<&Value>,
+) -> Result<(), Error> {
+    if let (Type::List(item) | Type::NonNullList(item), JsonValue::Array(values)) = (expected_type, value) {
         for (index, value) in values.iter().enumerate() {
             let literal = match literal {
                 Some(Value::List(literals)) => literals.get(index).map(|literal| &**literal),
@@ -203,7 +210,7 @@ fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Optio
             validate_one_of(schema, item, value, literal)?;
         }
     }
-    let (Type::Named(name) | Type::NonNullNamed(name), JsonValue::Object(values)) = (ty, value) else {
+    let (Type::Named(name) | Type::NonNullNamed(name), JsonValue::Object(values)) = (expected_type, value) else {
         return Ok(());
     };
     let Some(definition) = schema.get_input_object(name) else { return Ok(()) };
@@ -279,16 +286,16 @@ fn variable_values<'a>(
     defaults: Defaults,
 ) -> Result<JsonMap, Error> {
     let mut coerced = JsonMap::new();
-    for VariableDefinition { name, ty, default_value, .. } in definitions {
+    for VariableDefinition { name, ty: variable_type, default_value, .. } in definitions {
         let value = match (raw.get(name.as_str()), default_value) {
             (None, Some(_)) if defaults == Defaults::LeaveOut => continue,
-            (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new()),
-            (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
-                let message = format!("Variable '{name}' has coerced Null value for NonNull type '{ty}'");
+            (None, Some(default)) => literal_to_internal_value(schema, variable_type, default, &JsonMap::new()),
+            (None | Some(JsonValue::Null), _) if variable_type.is_non_null() => {
+                let message = format!("Variable '{name}' has coerced Null value for NonNull type '{variable_type}'");
                 Err(NonNullableValueCoercedAsNullError(message).into())
             }
             (None, None) => continue,
-            (Some(value), _) => external_value(schema, ty, value, defaults),
+            (Some(value), _) => external_value(schema, variable_type, value, defaults),
         };
         let value = value.map_err(|failure| {
             let is_parse_failure =
@@ -303,15 +310,20 @@ fn variable_values<'a>(
     Ok(coerced)
 }
 
-fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defaults) -> Result<JsonValue, Error> {
+fn external_value(
+    schema: &Schema,
+    expected_type: &Type,
+    value: &JsonValue,
+    defaults: Defaults,
+) -> Result<JsonValue, Error> {
     if value.is_null() {
-        if ty.is_non_null() {
-            let message = format!("Coerced Null value for NonNull type '{ty}'");
+        if expected_type.is_non_null() {
+            let message = format!("Coerced Null value for NonNull type '{expected_type}'");
             return Err(NonNullableValueCoercedAsNullError(message).into());
         }
         return Ok(JsonValue::Null);
     }
-    let name = match ty {
+    let name = match expected_type {
         Type::List(item) | Type::NonNullList(item) => {
             let coerce = |value| external_value(schema, item, value, defaults);
             return match value {
@@ -330,7 +342,7 @@ fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defau
                 return Err(CoercionError { stage: CoercionStage::ParseValue, message }.into());
             };
             let value = external_input_object(schema, definition, fields, defaults)?.into();
-            validate_one_of(schema, ty, &value, None)?;
+            validate_one_of(schema, expected_type, &value, None)?;
             Ok(value)
         }
         _ => Err(Error::message(format!("'{name}' is not an input type"))),
@@ -355,16 +367,16 @@ fn external_input_object(
     }
     let mut coerced = JsonMap::new();
     for field in definition.fields.values() {
-        let (name, ty) = (&field.name, &*field.ty);
+        let (name, field_type) = (&field.name, &*field.ty);
         let value = match (values.get(name.as_str()), &field.default_value) {
             (None, Some(_)) if defaults == Defaults::LeaveOut => continue,
-            (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new())?,
-            (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
-                let message = format!("Field '{name}' has coerced Null value for NonNull type '{ty}'");
+            (None, Some(default)) => literal_to_internal_value(schema, field_type, default, &JsonMap::new())?,
+            (None | Some(JsonValue::Null), _) if field_type.is_non_null() => {
+                let message = format!("Field '{name}' has coerced Null value for NonNull type '{field_type}'");
                 return Err(NonNullableValueCoercedAsNullError(message).into());
             }
             (None, None) => continue,
-            (Some(value), _) => external_value(schema, ty, value, defaults)?,
+            (Some(value), _) => external_value(schema, field_type, value, defaults)?,
         };
         coerced.insert(name.to_string(), value);
     }
