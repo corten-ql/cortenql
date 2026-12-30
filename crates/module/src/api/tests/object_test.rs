@@ -127,7 +127,7 @@ fn objects_of_another_type() {
     assert_error(expected, to_object::<Film>(&context(), EngineObjectRef::Data(human)));
     let film = engine_film(|it| {
         let film = engine_film(|_| ());
-        it.put("characters", EngineValue::List(vec![EngineValue::from(film.base().engine_object().clone())].into()));
+        it.put("characters", EngineValue::List(vec![EngineValue::from(film.base().object.clone())].into()));
         it.put("director", json!("a"));
     });
     assert_error("Expected value to be a subtype of Character, got Film. If Film is one", film.characters());

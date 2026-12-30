@@ -90,7 +90,7 @@ impl CheckerExecutorFactory for AccessChecks {
         if checks.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Arc::new(FieldChecks(checks))))
+        Ok(Some(Arc::new(FieldChecks { checks })))
     }
     fn checker_executor_for_type(&self, _: &EngineSchema, _: &str) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
         Ok(None)
@@ -98,7 +98,9 @@ impl CheckerExecutorFactory for AccessChecks {
 }
 
 /// The checks of one field.
-struct FieldChecks(Vec<Check>);
+struct FieldChecks {
+    checks: Vec<Check>,
+}
 impl CheckerExecutor for FieldChecks {
     fn execute<'a>(
         &'a self,
@@ -108,17 +110,19 @@ impl CheckerExecutor for FieldChecks {
         _: CheckerType,
     ) -> BoxFuture<'a, Result<CheckerResult, Error>> {
         let context = Context::from_engine(&**context);
-        let result = self.0.iter().try_for_each(|check| check(&context));
-        let denied = |error| CheckerResult::Error(Arc::new(Denied(error)));
+        let result = self.checks.iter().try_for_each(|check| check(&context));
+        let denied = |error| CheckerResult::Error(Arc::new(Denied { error }));
         ready(Ok(result.map_or_else(denied, |()| CheckerResult::Success))).boxed()
     }
 }
 
 /// The error of a check.
-struct Denied(Error);
+struct Denied {
+    error: Error,
+}
 impl CheckerError for Denied {
     fn error(&self) -> Error {
-        self.0.clone()
+        self.error.clone()
     }
     fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
         true

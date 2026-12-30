@@ -64,7 +64,7 @@ proptest! {
     fn any_text_is_decoded_or_refused(text in any::<String>(), base64 in "[-_+/=A-Za-z0-9]{0,24}") {
         for text in [text, base64] {
             let _ = DefaultGlobalIdCodec.deserialize(&text);
-            prop_assert_eq!(cursor::is_valid(&text), cursor::decode(&text).is_ok());
+            let _ = cursor::decode(&text);
         }
     }
 }

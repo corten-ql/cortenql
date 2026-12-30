@@ -14,12 +14,12 @@ fn defaults_are_only_for_missing_fields() {
     assert_eq!(None, filter.text().unwrap());
     assert!(filter.is_present(search_filter::Episode));
     assert!(!filter.is_present(search_filter::Text));
-    assert_eq!(&map(json!({})), filter.base().data());
+    assert_eq!(&map(json!({})), &*filter.base().data);
 
     let filter = filter.to_builder().episode(None).text(None).build().unwrap();
     assert_eq!(None, filter.episode().unwrap());
     assert!(filter.is_present(search_filter::Text));
-    assert_eq!(&map(json!({ "episode": null, "text": null })), filter.base().data());
+    assert_eq!(&map(json!({ "episode": null, "text": null })), &*filter.base().data);
 }
 
 #[test]
@@ -30,7 +30,7 @@ fn values_are_kept_in_their_internal_form() {
     let filter = filter.build().unwrap();
     let id = context().global_id_string_for::<Droid>("r2");
     let expected = json!({ "text": "a", "episode": "EMPIRE", "ids": [id], "nested": { "text": "b" } });
-    assert_eq!(&map(expected), filter.base().data());
+    assert_eq!(&map(expected), &*filter.base().data);
     assert_eq!("GlobalId(Droid:r2)", format!("{:?}", filter.ids().unwrap().unwrap()[0]));
     assert_eq!(Some(nested), filter.nested().unwrap());
 }

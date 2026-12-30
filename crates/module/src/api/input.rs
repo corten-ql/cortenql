@@ -21,8 +21,8 @@ use crate::api::input_value::{check_nulls, InputValue};
 use crate::api::output_value::usage_error;
 use crate::api::reflect::{Field, GraphQLType};
 use crate::api::support::connection_arguments_support::{
-    backward_offset_limit, backward_requires_total_count, forward_offset_limit, multidirectional_offset_limit,
-    multidirectional_requires_total_count, validate_backward, validate_forward, validate_multidirectional, OffsetLimit,
+    backward_offset_limit, forward_offset_limit, multidirectional_offset_limit, multidirectional_requires_total_count,
+    validate_backward, validate_forward, validate_multidirectional, OffsetLimit,
 };
 use crate::api::support::input_data_validator::validate_fields;
 
@@ -32,7 +32,8 @@ use crate::api::support::input_data_validator::validate_fields;
 pub struct InputBase {
     context: Context,
     input_type: Node<InputObjectType>,
-    data: Arc<JsonMap>,
+    /// The values by field name, in their internal form. Fields that were not given are missing.
+    pub data: Arc<JsonMap>,
 }
 impl InputBase {
     /// Fails if a required field is missing. `data` has the internal form of the values.
@@ -41,10 +42,6 @@ impl InputBase {
             FrameworkError::new(format!("Failed to init {} ({})", input_type.name, e.client_message()), Some(e))
         })?;
         Ok(Self { context: context.clone(), input_type, data })
-    }
-    /// The values by field name, in their internal form. Fields that were not given are missing.
-    pub fn data(&self) -> &JsonMap {
-        &self.data
     }
     /// Reads a field, or its default value if it was not given.
     pub fn read<T: InputValue>(&self, field_name: &str) -> Result<T, Error> {
@@ -224,7 +221,8 @@ pub trait ConnectionArguments: Arguments {
     fn requires_total_count_for_offset_limit(&self) -> Result<bool, Error> {
         Ok(match self.paging()? {
             Paging::Forward { .. } => false,
-            Paging::Backward { before, .. } => backward_requires_total_count(before.as_deref()),
+            // Without `before`, the page is at the end of the list.
+            Paging::Backward { before, .. } => before.is_none(),
             Paging::Multidirectional { first, after, last, before } => {
                 multidirectional_requires_total_count(first, after.as_deref(), last, before.as_deref())
             }

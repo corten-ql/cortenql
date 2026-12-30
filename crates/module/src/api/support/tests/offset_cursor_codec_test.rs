@@ -1,5 +1,5 @@
 // Ported from OffsetCursorCodecTest.kt
-use crate::api::support::offset_cursor_codec::{decode, encode, is_valid};
+use crate::api::support::offset_cursor_codec::{decode, encode};
 
 #[test]
 fn offsets_round_trip() {
@@ -19,7 +19,7 @@ fn the_format_does_not_change() {
         (42, "X19jb3J0ZW5xbDppZHg6NDI"),
     ] {
         assert_eq!(cursor, encode(offset).unwrap());
-        assert!(is_valid(cursor));
+        assert_eq!(offset, decode(cursor).unwrap());
     }
     assert_eq!(42, decode("X19jb3J0ZW5xbDppZHg6NDI=").unwrap());
 }
@@ -37,6 +37,5 @@ fn invalid_cursors() {
     ] {
         let error = decode(cursor).unwrap_err().to_string();
         assert!(error.contains(problem) && error.contains(cursor), "{error}");
-        assert!(!is_valid(cursor));
     }
 }

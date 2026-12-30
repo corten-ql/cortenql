@@ -41,7 +41,9 @@ use cortenql_engine::runtime::select::create_selections;
 /// What all resolvers can do: run a query, and refer to nodes and root fields that the engine resolves.
 /// Dereferences to the [`Context`] that builders need.
 #[derive(Clone)]
-pub struct ResolverContext(Arc<ResolverInner>);
+pub struct ResolverContext {
+    inner: Arc<ResolverInner>,
+}
 
 /// The shared content of a [`ResolverContext`].
 struct ResolverInner {
@@ -56,7 +58,7 @@ struct ResolverInner {
 impl Deref for ResolverContext {
     type Target = Context;
     fn deref(&self) -> &Context {
-        &self.0.context
+        &self.inner.context
     }
 }
 
@@ -64,7 +66,7 @@ impl ResolverContext {
     /// Called by the runtime. `fragments` are the named fragments of the module.
     pub fn new(engine: Arc<dyn EngineExecutionContext>, fragments: Arc<FragmentDefinitions>) -> Self {
         let context = Context::from_engine(&*engine);
-        Self(Arc::new(ResolverInner { context, engine, fragments, stream_runs: AtomicBool::new(false) }))
+        Self { inner: Arc::new(ResolverInner { context, engine, fragments, stream_runs: AtomicBool::new(false) }) }
     }
 
     /// Runs a query within the same request and returns its result as the query type. `operation` is a document
@@ -103,7 +105,7 @@ impl ResolverContext {
         options: ResolveSelectionSetOptions,
     ) -> Result<T, Error> {
         let name = operation_type.name();
-        if self.0.stream_runs.load(Ordering::Relaxed) {
+        if self.inner.stream_runs.load(Ordering::Relaxed) {
             return Err(usage_error(format!(
                 "ctx.{name} only works before the resolver of a subscription returns its stream. An event can refer to \
                  nodes with ctx.node_ref, and the engine loads them for each event."
@@ -113,7 +115,7 @@ impl ResolverContext {
             self.selections(T::NAME, operation_type, operation, variables)
         })?;
         handle_framework_errors_async(name, async {
-            let data = self.0.engine.resolve_selection_set(&selections, options).await?;
+            let data = self.inner.engine.resolve_selection_set(&selections, options).await?;
             to_object(self, EngineObjectRef::Data(data))
         })
         .await
@@ -128,7 +130,8 @@ impl ResolverContext {
         text: &str,
         variables: Variables,
     ) -> Result<Arc<dyn EngineSelectionSet>, Error> {
-        let parsed = parse_operation_selections(type_name, operation_type, text, &self.0.fragments, parse_document)?;
+        let parsed =
+            parse_operation_selections(type_name, operation_type, text, &self.inner.fragments, parse_document)?;
         let selections = &parsed.selections;
         let usages = selections.find_defer_usages();
         if !usages.is_empty() {
@@ -139,7 +142,7 @@ impl ResolverContext {
                 usages.join(", ")
             )));
         }
-        let schema = self.0.engine.full_schema().schema();
+        let schema = self.inner.engine.full_schema().schema();
         check_operation(schema, operation_type, &parsed)?;
         let mut variables = variables.into_data(self)?;
         if parsed.is_operation {
@@ -147,7 +150,7 @@ impl ResolverContext {
         } else {
             check_undeclared_variables(schema, operation_type, selections, &mut variables)?;
         }
-        create_selections(self.0.engine.full_schema(), parsed.selections, variables)
+        create_selections(self.inner.engine.full_schema(), parsed.selections, variables)
     }
 
     /// A reference to the node with this ID, to return from a field resolver or to put into a builder. The engine
@@ -166,7 +169,7 @@ impl ResolverContext {
     pub fn node_ref<T: NodeObject>(&self, id: &GlobalId<T>) -> Result<T, Error> {
         handle_framework_errors(&format!("nodeRef({})", id.type_name()), || {
             let object_type = self.object_type(id.type_name())?;
-            let node = self.0.engine.create_node_reference(&self.serialize_global_id(id), &object_type);
+            let node = self.inner.engine.create_node_reference(&self.serialize_global_id(id), &object_type);
             to_object(self, EngineObjectRef::Node(node))
         })
     }
@@ -178,7 +181,7 @@ impl ResolverContext {
         handle_framework_errors(&format!("rootFieldRef({type_name})"), || {
             let object_type = self.object_type(type_name)?;
             let path = F::PATH.iter().map(|name| name.to_string()).collect();
-            let field = self.0.engine.create_root_field_reference(path, &object_type, arguments.to_data());
+            let field = self.inner.engine.create_root_field_reference(path, &object_type, arguments.to_data());
             to_object(self, EngineObjectRef::RootField(field))
         })
     }
@@ -288,7 +291,9 @@ fn coerce_variables<'a>(
 /// }
 /// # fn main() {}
 /// ```
-pub struct FieldContext<F: ResolverField>(Arc<FieldInner<F>>);
+pub struct FieldContext<F: ResolverField> {
+    inner: Arc<FieldInner<F>>,
+}
 
 /// The shared content of a [`FieldContext`].
 struct FieldInner<F: ResolverField> {
@@ -301,13 +306,13 @@ struct FieldInner<F: ResolverField> {
 
 impl<F: ResolverField> Clone for FieldContext<F> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { inner: self.inner.clone() }
     }
 }
 impl<F: ResolverField> Deref for FieldContext<F> {
     type Target = ResolverContext;
     fn deref(&self) -> &ResolverContext {
-        &self.0.resolver
+        &self.inner.resolver
     }
 }
 
@@ -315,23 +320,24 @@ impl<F: ResolverField> FieldContext<F> {
     /// Called by the runtime.
     pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Error> {
         let arguments = F::Arguments::from_data(&resolver, selector.arguments.clone())?;
-        Ok(Self(Arc::new(FieldInner {
+        let inner = FieldInner {
             arguments,
             resolver,
             selections: selector.selections.clone(),
             object_value: selector.sync_object_value_getter.clone(),
             query_value: selector.sync_query_value_getter.clone(),
-        })))
+        };
+        Ok(Self { inner: Arc::new(inner) })
     }
     /// The arguments of the field, as the generated arguments type, or `NoArguments`. Each argument has a method
     /// that reads it, such as `ctx.arguments().name()?`.
     pub fn arguments(&self) -> &F::Arguments {
-        &self.0.arguments
+        &self.inner.arguments
     }
     /// The resolver that needs the value of this field, if it is not the client. Do not use this for
     /// authorization, since the engine can give the same value to other callers.
     pub fn caller(&self) -> Option<&Caller> {
-        self.0.resolver.0.engine.field_scope().caller.as_deref()
+        self.inner.resolver.inner.engine.field_scope().caller.as_deref()
     }
 }
 
@@ -339,12 +345,12 @@ impl<F: HasObjectValue> FieldContext<F> {
     /// The object that has the field, with the fields that the resolver requires with `object = "..."`.
     /// Waits until they are resolved. Only those fields can be read; reading another one fails.
     pub async fn object_value(&self) -> Result<F::Parent, Error> {
-        self.value("getObjectValue", &self.0.object_value).await
+        self.value("getObjectValue", &self.inner.object_value).await
     }
     /// The query type, with the fields that the resolver requires with `query = "..."`. Waits until they
     /// are resolved. Only those fields can be read.
     pub async fn query_value(&self) -> Result<F::Query, Error> {
-        self.value("getQueryValue", &self.0.query_value).await
+        self.value("getQueryValue", &self.inner.query_value).await
     }
     /// Waits for required values and wraps them as the generated type.
     async fn value<T: Object>(&self, name: &str, getter: &SyncValueGetter) -> Result<T, Error> {
@@ -377,12 +383,12 @@ impl<F: SelectiveField + CompositeField> FieldContext<F> {
     /// What is needed of the field: what the client selects, and what resolvers and access checks require. The
     /// resolver is called once for all of it.
     pub fn selections(&self) -> SelectionSet<F::Type> {
-        SelectionSet::of(self.0.selections.iter().cloned().collect())
+        SelectionSet::of(self.inner.selections.iter().cloned().collect())
     }
     /// The part of the selections that this resolver must provide. Leaves out fields and nodes that
     /// have their own resolver.
     pub fn owned_selections(&self) -> Result<SelectionSet<F::Type>, Error> {
-        owned(self, self.0.selections.as_ref(), ResolverType::Field)
+        owned(self, self.inner.selections.as_ref(), ResolverType::Field)
     }
 }
 
@@ -394,7 +400,9 @@ impl<F: SelectiveField + CompositeField> FieldContext<F> {
 /// The stream goes on after the request that started it. There, [`node_ref`](ResolverContext::node_ref),
 /// [`root_field_ref`](ResolverContext::root_field_ref) and builders work, and the engine loads what they refer to anew
 /// for each event. But [`query`](ResolverContext::query) only works before the resolver returns the stream.
-pub struct SubscriptionContext<F: SubscriptionField>(Arc<SubscriptionInner<F>>);
+pub struct SubscriptionContext<F: SubscriptionField> {
+    inner: Arc<SubscriptionInner<F>>,
+}
 
 /// The shared content of a [`SubscriptionContext`].
 struct SubscriptionInner<F: SubscriptionField> {
@@ -404,28 +412,28 @@ struct SubscriptionInner<F: SubscriptionField> {
 
 impl<F: SubscriptionField> Clone for SubscriptionContext<F> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { inner: self.inner.clone() }
     }
 }
 impl<F: SubscriptionField> Deref for SubscriptionContext<F> {
     type Target = ResolverContext;
     fn deref(&self) -> &ResolverContext {
-        &self.0.resolver
+        &self.inner.resolver
     }
 }
 impl<F: SubscriptionField> SubscriptionContext<F> {
     /// Called by the module runtime.
     pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Error> {
         let arguments = F::Arguments::from_data(&resolver, selector.arguments.clone())?;
-        Ok(Self(Arc::new(SubscriptionInner { resolver, arguments })))
+        Ok(Self { inner: Arc::new(SubscriptionInner { resolver, arguments }) })
     }
     /// Called by the module runtime when the resolver has returned its stream. Queries fail from then on.
     pub fn stream_runs(&self) {
-        self.0.resolver.0.stream_runs.store(true, Ordering::Relaxed);
+        self.inner.resolver.inner.stream_runs.store(true, Ordering::Relaxed);
     }
     /// The arguments of the field, as the generated arguments type, or `NoArguments`.
     pub fn arguments(&self) -> &F::Arguments {
-        &self.0.arguments
+        &self.inner.arguments
     }
 }
 
@@ -435,7 +443,7 @@ fn owned<T>(
     selections: Option<&Arc<dyn EngineSelectionSet>>,
     resolver_type: ResolverType,
 ) -> Result<SelectionSet<T>, Error> {
-    let project = |selections| context.0.engine.project_owned_selections(selections, resolver_type);
+    let project = |selections| context.inner.engine.project_owned_selections(selections, resolver_type);
     Ok(SelectionSet::of(selections.map(project).transpose()?.into_iter().collect()))
 }
 
@@ -454,7 +462,9 @@ fn owned<T>(
 /// }
 /// # fn main() {}
 /// ```
-pub struct NodeContext<T>(Arc<NodeInner<T>>);
+pub struct NodeContext<T> {
+    inner: Arc<NodeInner<T>>,
+}
 
 /// The shared content of a [`NodeContext`].
 struct NodeInner<T> {
@@ -465,29 +475,29 @@ struct NodeInner<T> {
 
 impl<T> Clone for NodeContext<T> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self { inner: self.inner.clone() }
     }
 }
 impl<T> Deref for NodeContext<T> {
     type Target = ResolverContext;
     fn deref(&self) -> &ResolverContext {
-        &self.0.resolver
+        &self.inner.resolver
     }
 }
 impl<T> PartialEq for NodeContext<T> {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 }
 impl<T> Eq for NodeContext<T> {}
 impl<T> Hash for NodeContext<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        Arc::as_ptr(&self.0).hash(state);
+        Arc::as_ptr(&self.inner).hash(state);
     }
 }
 impl<T> fmt::Debug for NodeContext<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "NodeContext({:?})", self.0.id)
+        write!(f, "NodeContext({:?})", self.inner.id)
     }
 }
 
@@ -495,23 +505,24 @@ impl<T: NodeObject> NodeContext<T> {
     /// Called by the runtime.
     pub fn new(resolver: ResolverContext, selector: &NodeSelector) -> Result<Self, Error> {
         let id = resolver.deserialize_global_id(&selector.id)?;
-        Ok(Self(Arc::new(NodeInner { resolver, id, selections: selector.selections.clone() })))
+        let selections = selector.selections.clone();
+        Ok(Self { inner: Arc::new(NodeInner { resolver, id, selections }) })
     }
     /// The ID of the node to load. Use `internal_id()` for the key of the module's own data.
     pub fn id(&self) -> &GlobalId<T> {
-        &self.0.id
+        &self.inner.id
     }
 }
 /// For types with `@resolver(isSelective: true)`.
 impl<T: SelectiveNode> NodeContext<T> {
     /// Everything that is needed of the node: by the client, by other resolvers and by access checks.
     pub fn selections(&self) -> SelectionSet<T> {
-        SelectionSet::of(vec![self.0.selections.clone()])
+        SelectionSet::of(vec![self.inner.selections.clone()])
     }
     /// The part of the selections that this resolver must provide. Leaves out fields and nodes that
     /// have their own resolver.
     pub fn owned_selections(&self) -> Result<SelectionSet<T>, Error> {
-        owned(self, Some(&self.0.selections), ResolverType::Node)
+        owned(self, Some(&self.inner.selections), ResolverType::Node)
     }
 }
 

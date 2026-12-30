@@ -54,8 +54,3 @@ pub fn decode_with(prefix: &str, cursor: &str) -> Result<i32, Error> {
     }
     Ok(offset)
 }
-
-/// Whether [`decode`] accepts the cursor.
-pub fn is_valid(cursor: &str) -> bool {
-    decode(cursor).is_ok()
-}

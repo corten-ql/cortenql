@@ -135,7 +135,7 @@ fn is_same_id(id: &str, requested: &str, codec: &dyn GlobalIdCodec) -> bool {
 
 /// Only an object that was built can be the result of a node resolver.
 fn data_of_built_node<T: Object>(node: T) -> NodeResult {
-    match node.base().engine_object() {
+    match &node.base().object {
         EngineObjectRef::Data(data) => Ok(data.clone()),
         EngineObjectRef::Node(_) => {
             let message = "NodeReference returned from node resolver. Use a GRT builder instead of Context.node_ref \

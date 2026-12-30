@@ -101,7 +101,7 @@ pub fn input_from_json<T: InputObject>(context: &Context, json: &Value) -> Resul
 pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Value, Error> {
     handle_framework_errors("Error in input_to_json", || {
         let input_type = T::input_type(context.schema())?;
-        Mapper { context }.write_input(&input_type, input.base().data())
+        Mapper { context }.write_input(&input_type, &input.base().data)
     })
 }
 
