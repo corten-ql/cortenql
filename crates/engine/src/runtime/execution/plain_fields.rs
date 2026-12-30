@@ -75,8 +75,8 @@ impl Shape {
         let registry = &parameters.request.dispatcher_registry;
         let Some(definition) = object_type.fields.get(name) else { return Ok(None) };
         let does_something = !field.child_plans().is_empty()
-            || registry.field_resolver(&object_type.name, name).is_some()
-            || registry.field_checker(&object_type.name, name).is_some()
+            || registry.field_resolvers.get(&object_type.name, name).is_some()
+            || registry.field_checkers.get(&object_type.name, name).is_some()
             // Their values can be wrong, which fails the field.
             || !definition.arguments.is_empty()
             || is_parent_field(definition);
@@ -103,8 +103,8 @@ impl Shape {
         };
         // The value can be a reference to a node, or needs a check of its own.
         if levels == 0
-            || registry.node_resolver(&nested.name).is_some()
-            || registry.type_checker(&nested.name).is_some()
+            || registry.node_resolvers.contains_key(nested.name.as_str())
+            || registry.type_checkers.contains_key(nested.name.as_str())
         {
             return Ok(None);
         }

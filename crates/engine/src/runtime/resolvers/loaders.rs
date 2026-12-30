@@ -23,7 +23,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector, SyncValueGetter};
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::variable_definitions::VariableFromArgumentDefinitions;
 use crate::api::variables_resolver::from_selection_set_variables;
@@ -229,13 +228,13 @@ fn resolver_context(
 /// Runs the resolver of a field through the loader of the request, and the instrumentation around it.
 pub struct FieldResolverDispatcher {
     /// The executor of the module.
-    resolver: Arc<dyn FieldResolverExecutor>,
+    pub resolver: Arc<dyn FieldResolverExecutor>,
     /// Of what the resolver executes.
     attribution: ExecutionAttribution,
     /// What the resolver requires on its parent, with variables from arguments added.
-    object_selection_set: Option<Arc<RequiredSelectionSet>>,
+    pub object_selection_set: Option<Arc<RequiredSelectionSet>>,
     /// What the resolver requires on the query type, with variables from arguments added.
-    query_selection_set: Option<Arc<RequiredSelectionSet>>,
+    pub query_selection_set: Option<Arc<RequiredSelectionSet>>,
 }
 impl FieldResolverDispatcher {
     /// Wraps `resolver`, and binds the variables that it takes from arguments into its required selection sets.
@@ -281,18 +280,6 @@ fn with_argument_variables(
 }
 
 impl FieldResolverDispatcher {
-    /// The selections that the resolver requires on its parent object.
-    pub fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
-        self.object_selection_set.as_ref()
-    }
-    /// The selections that the resolver requires on the query type.
-    pub fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
-        self.query_selection_set.as_ref()
-    }
-    /// Whether the resolver takes several objects in one call.
-    pub fn is_batching(&self) -> bool {
-        self.resolver.is_batching()
-    }
     /// Resolves the field for all `objects` of one place, with the same arguments. The results are in their order.
     ///
     /// For resolvers that take several objects in one call and require nothing of the query type. Does not call the
@@ -327,14 +314,6 @@ impl FieldResolverDispatcher {
         let loader = context.request.field_data_loader(&self.resolver);
         loader.load_all(selectors, &(context.clone() as Context)).await
     }
-    /// Whether the result depends on what is selected on the field.
-    pub fn is_selective(&self) -> bool {
-        self.resolver.is_selective()
-    }
-    /// Describes the resolver for instrumentation and error reports.
-    pub fn resolver_metadata(&self) -> &ResolverMetadata {
-        self.resolver.metadata()
-    }
     /// Runs the resolver for one field of one object and returns its value.
     ///
     /// `object_value` and `query_value` are what the resolver requires, and are only read if the resolver asks for
@@ -362,7 +341,7 @@ impl FieldResolverDispatcher {
                 wait_for_object(&context, &object_value).await?;
             }
             let resolver = ResolverCall {
-                metadata: self.resolver_metadata(),
+                metadata: self.resolver.metadata(),
                 coordinate: context.current_resolver.as_deref().and_then(Caller::coordinate),
                 path: context.field_path.as_ref(),
                 operation_name: context.operation_name(),
@@ -412,7 +391,7 @@ fn getter(required: RequiredData) -> SyncValueGetter {
 /// Runs the resolver of a node type through the loader of the request, and the instrumentation around it.
 pub struct NodeResolverDispatcher {
     /// The executor of the module.
-    resolver: Arc<dyn NodeResolverExecutor>,
+    pub resolver: Arc<dyn NodeResolverExecutor>,
     /// Of what the resolver executes.
     attribution: ExecutionAttribution,
 }
@@ -420,18 +399,6 @@ impl NodeResolverDispatcher {
     /// Wraps `resolver`.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
         Self { attribution: ExecutionAttribution::from_resolver(&resolver.metadata().name), resolver }
-    }
-    /// Describes the resolver for instrumentation and error reports.
-    pub fn resolver_metadata(&self) -> &ResolverMetadata {
-        self.resolver.metadata()
-    }
-    /// Whether the result depends on what is selected on the node.
-    pub fn is_selective(&self) -> bool {
-        self.resolver.is_selective()
-    }
-    /// Whether the resolver takes several ids in one call. Otherwise each id is resolved right away.
-    pub fn is_batching(&self) -> bool {
-        self.resolver.is_batching()
     }
     /// Resolves several nodes for one place, with the results in their order. Does not call the instrumentation.
     pub async fn resolve_all(
@@ -459,7 +426,7 @@ impl NodeResolverDispatcher {
         async move {
             let context = resolver_context(context, &self.attribution)?;
             let resolver = ResolverCall {
-                metadata: self.resolver_metadata(),
+                metadata: self.resolver.metadata(),
                 coordinate: None,
                 path: None,
                 operation_name: context.operation_name(),

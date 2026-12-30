@@ -519,7 +519,7 @@ impl<'a> QueryPlanBuilder<'a> {
         self.plan_variables(&variable_references, dependencies)?;
         let (child_plans, needed) = self.child_plans_of(parent_type, possible_parent_types, &field.name)?;
         dependencies.index.add(&needed);
-        let has_resolver = parameters.dispatcher_registry.field_resolver(parent_type, &field.name).is_some();
+        let has_resolver = parameters.dispatcher_registry.field_resolvers.get(parent_type, &field.name).is_some();
         let resolved_by_coordinate = match has_resolver {
             true => Some(Coordinate::new(parent_type.as_str(), field.name.as_str())),
             false => scope.resolved_by_coordinate.clone(),

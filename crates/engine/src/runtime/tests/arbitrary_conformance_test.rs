@@ -76,8 +76,8 @@ fn setup(schema: &EngineSchema, seed: u64) -> Setup {
         for (name, field) in &schema.schema().get_object(type_name).unwrap().fields {
             let (schema, ty, name) = (schema.clone(), field.ty.clone(), name.clone());
             setup = setup.fetch(&format!("{type_name}.{name}"), move |environment| {
-                let n = environment.shared_arguments().get("n");
-                let hash = hash_of_field(seed, environment.path(), type_name, &name, n);
+                let n = environment.arguments.get("n");
+                let hash = hash_of_field(seed, &environment.parameters.step_info.path, type_name, &name, n);
                 if chance(hash, "failure", 15) {
                     return Err(error("failed"));
                 }

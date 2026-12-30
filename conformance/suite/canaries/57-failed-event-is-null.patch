@@ -1,7 +1,7 @@
 --- a/crates/engine/src/runtime/resolvers/data_fetcher.rs
 +++ b/crates/engine/src/runtime/resolvers/data_fetcher.rs
-@@ -164,7 +164,7 @@
-     let resolver = parameters.request.dispatcher_registry.field_resolver(type_name, field_name);
+@@ -137,7 +137,7 @@
+     let resolver = parameters.request.dispatcher_registry.field_resolvers.get(type_name, field_name);
      if let Some(step) = parameters.request.subscription.as_ref().filter(|_| is_subscription_root(environment)) {
          return match (&**step, resolver) {
 -            (SubscriptionStep::Event { event, .. }, _) => Ok(Value::from_outcome(event.clone())),

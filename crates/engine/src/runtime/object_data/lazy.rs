@@ -310,7 +310,7 @@ impl NodeReference {
     }
     fn resolver(&self) -> Result<&Arc<NodeResolverDispatcher>, Error> {
         let type_name = &self.object_type.name;
-        let resolver = self.registry.node_resolver(type_name);
+        let resolver = self.registry.node_resolvers.get(type_name.as_str());
         resolver.ok_or_else(|| Error::message(format!("No node resolver found for type {type_name}")))
     }
     /// The context for the node resolver, with the creator of the reference as the caller.

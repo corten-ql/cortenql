@@ -181,13 +181,13 @@ async fn merges_fields_with_arguments() {
         .fetch_value("Query.foo", json!({}))
         .fetch("Foo.bar", move |environment| {
             bar_count.fetch_add(1, Ordering::SeqCst);
-            value(json!({"inputArg": environment.arguments()["arg"]}))
+            value(json!({"inputArg": environment.arguments["arg"]}))
         })
         .fetch_value("Foo.baz", json!("baz"))
         .fetch("Bar.value", move |environment| {
             value_count.fetch_add(1, Ordering::SeqCst);
             let source = environment.parameters.source.to_json().unwrap();
-            let multiplier = environment.arguments()["multiplier"].as_i64().unwrap();
+            let multiplier = environment.arguments["multiplier"].as_i64().unwrap();
             let product = source["inputArg"].as_i64().unwrap() * multiplier;
             value(json!(product))
         })
@@ -232,8 +232,8 @@ async fn merges_fields_with_all_kinds_of_arguments() {
         let seen = Arc::new(Mutex::new(vec![]));
         let calls = seen.clone();
         let setup = Setup::new(&sdl).fetch("Query.field", move |environment| {
-            calls.lock().unwrap().push(JsonValue::Object(environment.arguments().clone()));
-            let argument = environment.arguments()["value"].clone();
+            calls.lock().unwrap().push(JsonValue::Object(environment.arguments.as_ref().clone()));
+            let argument = environment.arguments["value"].clone();
             value(argument.get("count").cloned().unwrap_or(argument))
         });
         let query = format!("{{ a: field({first}) a: field({first}) b: field({second}) }}");

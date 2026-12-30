@@ -42,7 +42,7 @@ async fn finds_the_operation() {
 #[tokio::test]
 async fn variables_are_coerced() {
     let mut setup = Setup::new("type Query { echo(value: Int): Int }").fetch("Query.echo", |environment| {
-        super::execution_test_helpers::value(environment.arguments()["value"].clone())
+        super::execution_test_helpers::value(environment.arguments["value"].clone())
     });
     let query = "query ($v: Int! = 5) { echo(value: $v) }";
     assert_eq!(json!({"echo": 5}), setup.data(query).await);
@@ -602,7 +602,7 @@ async fn variables_can_come_from_fields() {
     resolver.object_selections = Some(Arc::new(RequiredSelectionSet::new(selections, resolvers, false).unwrap()));
     let mut setup = Setup::new("type Query { foo: Foo number: Int } type Foo { field: Int twice(value: Int): Int }")
         .fetch("Foo.twice", |environment| {
-            super::execution_test_helpers::value(json!(environment.arguments()["value"].as_i64().unwrap() * 2))
+            super::execution_test_helpers::value(json!(environment.arguments["value"].as_i64().unwrap() * 2))
         })
         .resolver("Foo.field", resolver);
     setup.root = json!({"foo": {}, "number": 21});

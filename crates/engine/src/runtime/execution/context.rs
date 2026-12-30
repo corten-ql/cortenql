@@ -157,8 +157,8 @@ impl RequestState {
         if let Some(caller) = callers.get(type_name) {
             return Some(caller.clone());
         }
-        let resolver = self.dispatcher_registry.node_resolver(type_name)?;
-        let caller = Arc::new(resolver.resolver_metadata().caller(type_name, None));
+        let dispatcher = self.dispatcher_registry.node_resolvers.get(type_name.as_str())?;
+        let caller = Arc::new(dispatcher.resolver.metadata().caller(type_name, None));
         callers.insert(type_name.clone(), caller.clone());
         Some(caller)
     }

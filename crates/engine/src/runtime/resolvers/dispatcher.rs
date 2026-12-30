@@ -11,7 +11,7 @@ use cortenql_errors::error::Error;
 use cortenql_errors::types::result_of_module_call_async;
 use futures_util::future::try_join_all;
 
-use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
+use crate::api::checker_executor::{CheckerExecutor, CheckerType};
 use crate::api::checker_result::CheckerResult;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -23,16 +23,13 @@ use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDi
 /// Runs the access check of a field or a type: it reads all required data at once, and then calls the executor. A panic
 /// of the executor is a failed check, so it denies access to what it guards and not the whole request.
 pub struct CheckerDispatcher {
-    executor: Arc<dyn CheckerExecutor>,
+    /// The executor of the module.
+    pub executor: Arc<dyn CheckerExecutor>,
 }
 impl CheckerDispatcher {
     /// Wraps `executor`.
     pub fn new(executor: Arc<dyn CheckerExecutor>) -> Self {
         Self { executor }
-    }
-    /// The selections that the checker requires, by the key that it reads them under.
-    pub fn required_selection_sets(&self) -> &CheckerSelectionSets {
-        self.executor.required_selection_sets()
     }
     /// Runs the check. `Err` is a failure to run it, not a denial: a denial is in the `CheckerResult`.
     ///
@@ -117,22 +114,6 @@ pub struct DispatcherRegistry {
     pub type_checkers: HashMap<String, Arc<CheckerDispatcher>>,
 }
 impl DispatcherRegistry {
-    /// The resolver of the field, if it has one.
-    pub fn field_resolver(&self, type_name: &str, field_name: &str) -> Option<&Arc<FieldResolverDispatcher>> {
-        self.field_resolvers.get(type_name, field_name)
-    }
-    /// The checker of the field, if it has one.
-    pub fn field_checker(&self, type_name: &str, field_name: &str) -> Option<&Arc<CheckerDispatcher>> {
-        self.field_checkers.get(type_name, field_name)
-    }
-    /// The node resolver of the type, if it has one.
-    pub fn node_resolver(&self, type_name: &str) -> Option<&Arc<NodeResolverDispatcher>> {
-        self.node_resolvers.get(type_name)
-    }
-    /// The checker of the type, if it has one.
-    pub fn type_checker(&self, type_name: &str) -> Option<&Arc<CheckerDispatcher>> {
-        self.type_checkers.get(type_name)
-    }
     /// Whether there is no resolver and no checker at all.
     pub fn is_empty(&self) -> bool {
         self.field_resolvers.is_empty()
@@ -143,17 +124,18 @@ impl DispatcherRegistry {
 }
 /// All selection sets of a checker, without the entries that have none.
 fn required_by_checker(checker: Option<&Arc<CheckerDispatcher>>) -> RequiredSelections {
-    checker.into_iter().flat_map(|checker| checker.required_selection_sets().values().flatten()).cloned().collect()
+    let Some(checker) = checker else { return Vec::new() };
+    checker.executor.required_selection_sets().values().flatten().cloned().collect()
 }
 impl RequiredSelectionSetRegistry for DispatcherRegistry {
     fn for_field_resolver(&self, type_name: &str, field_name: &str) -> RequiredSelections {
-        let Some(resolver) = self.field_resolver(type_name, field_name) else { return Vec::new() };
-        resolver.object_selection_set().into_iter().chain(resolver.query_selection_set()).cloned().collect()
+        let Some(dispatcher) = self.field_resolvers.get(type_name, field_name) else { return Vec::new() };
+        [&dispatcher.object_selection_set, &dispatcher.query_selection_set].into_iter().flatten().cloned().collect()
     }
     fn for_field_checker(&self, type_name: &str, field_name: &str) -> RequiredSelections {
-        required_by_checker(self.field_checker(type_name, field_name))
+        required_by_checker(self.field_checkers.get(type_name, field_name))
     }
     fn for_type_checker(&self, type_name: &str) -> RequiredSelections {
-        required_by_checker(self.type_checker(type_name))
+        required_by_checker(self.type_checkers.get(type_name))
     }
 }

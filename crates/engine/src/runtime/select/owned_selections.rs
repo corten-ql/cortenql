@@ -54,20 +54,17 @@ impl Owner<'_> {
     fn is_object(&self, type_name: &str) -> bool {
         self.schema.schema().get_object(type_name).is_some()
     }
-    /// Whether another resolver is responsible for objects of this type.
-    fn is_node(&self, object_type: &str) -> bool {
-        self.registry.node_resolver(object_type).is_some()
-    }
     /// A node resolver is responsible for the node at the top.
     fn ends_at(&self, object_type: &str, top_level: bool) -> bool {
-        self.is_node(object_type) && !(top_level && self.resolver_type == ResolverType::Node)
+        self.registry.node_resolvers.contains_key(object_type)
+            && !(top_level && self.resolver_type == ResolverType::Node)
     }
     /// Whether the field is not the resolver's: an introspection field, the `id` of the node that a
     /// node resolver resolves, or a field with its own resolver.
     fn omits(&self, object_type: &str, field_name: &str, top_level: bool) -> bool {
         field_name.starts_with("__")
             || top_level && self.resolver_type == ResolverType::Node && field_name == "id"
-            || self.registry.field_resolver(object_type, field_name).is_some()
+            || self.registry.field_resolvers.get(object_type, field_name).is_some()
     }
 
     /// The owned part of `set`. Empty if `set` is on an object type that another resolver resolves.
@@ -135,7 +132,7 @@ impl Owner<'_> {
         }
         let output_type = set.ctx().subselection_type(object_type, &field.name)?;
         let is_object = self.is_object(output_type);
-        if is_object && self.is_node(output_type) {
+        if is_object && self.registry.node_resolvers.contains_key(output_type.as_str()) {
             return Ok(None);
         }
         let below = self.project(&set.below(output_type, &field.selection_set)?, false)?;

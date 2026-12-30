@@ -90,11 +90,12 @@ impl Selected {
         let registry = &parameters.request.dispatcher_registry;
         let schema = parameters.schema().schema();
         let ExtendedType::Object(object_type) = schema.types.get(ty.inner_named_type())? else { return None };
-        let node_resolver = registry.node_resolver(&object_type.name);
+        let node_resolver = registry.node_resolvers.get(object_type.name.as_str());
         let is_usual = levels == 0
             || object_type.name.starts_with("__")
-            || registry.type_checker(&object_type.name).is_some()
-            || node_resolver.is_some_and(|resolver| resolver.is_selective() || !resolver.is_batching());
+            || registry.type_checkers.contains_key(object_type.name.as_str())
+            || node_resolver
+                .is_some_and(|dispatcher| dispatcher.resolver.is_selective() || !dispatcher.resolver.is_batching());
         if is_usual {
             return None;
         }
@@ -154,10 +155,10 @@ impl SelectedField {
         }
         let registry = &parameters.request.dispatcher_registry;
         let definition = object_type.fields.get(name)?;
-        if registry.field_checker(&object_type.name, name).is_some() || is_parent_field(definition) {
+        if registry.field_checkers.get(&object_type.name, name).is_some() || is_parent_field(definition) {
             return None;
         }
-        let resolver = match registry.field_resolver(&object_type.name, name) {
+        let resolver = match registry.field_resolvers.get(&object_type.name, name) {
             Some(dispatcher) => Some(Resolver::of(parameters, object_type, dispatcher, field)?),
             None if definition.arguments.is_empty() && field.child_plans().is_empty() => None,
             None => return None,
@@ -177,9 +178,10 @@ impl Resolver {
         dispatcher: &Arc<FieldResolverDispatcher>,
         field: &CollectedField,
     ) -> Option<Self> {
-        let is_usual =
-            !dispatcher.is_batching() || dispatcher.is_selective() || dispatcher.query_selection_set().is_some();
-        let required = dispatcher.object_selection_set().map(|set| set.id());
+        let is_usual = !dispatcher.resolver.is_batching()
+            || dispatcher.resolver.is_selective()
+            || dispatcher.query_selection_set.is_some();
+        let required = dispatcher.object_selection_set.as_ref().map(|set| set.id());
         let others = field.child_plans().iter().any(|child| Some(child.required_selection_set_id) != required);
         if is_usual || others {
             return None;
