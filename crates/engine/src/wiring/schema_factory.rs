@@ -42,11 +42,12 @@ pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Error> {
                        schema definition.";
         return Err(load_error(message.into(), None));
     }
-    let registry = TypeDefinitionRegistry::parse(sdl, "schema.graphqls").map_err(|error| {
+    let mut registry = TypeDefinitionRegistry::parse(sdl, "schema.graphqls").map_err(|error| {
         let message = format!("Failed to parse GraphQL schema. Original error: {}", error);
         load_error(message, Some(error))
     })?;
-    with_defaults(registry)
+    add_own_definitions(&mut registry)?;
+    assemble(registry)
 }
 
 /// For a registry that already contains CortenQL's own definitions.
@@ -86,7 +87,11 @@ pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Erro
         );
         return Err(load_error(message, None));
     }
-    schema_definition_reconciler::parse_sources(sources).and_then(with_defaults).map_err(|error| {
+    let schema = schema_definition_reconciler::parse_sources(sources).and_then(|mut registry| {
+        add_own_definitions(&mut registry)?;
+        assemble(registry)
+    });
+    schema.map_err(|error| {
         if error.is::<SchemaProblem>() {
             return error;
         }
@@ -95,14 +100,13 @@ pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Erro
     })
 }
 
-/// Adds CortenQL's own definitions and builds the schema.
-fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<EngineSchema, Error> {
-    add_defaults(&mut registry, AddDefaults::default())
-        .map_err(|error| load_error("Failed to add default schema components.".into(), Some(error)))?;
-    assemble(registry)
+/// Adds CortenQL's own definitions, such as the root types and the directives.
+fn add_own_definitions(registry: &mut TypeDefinitionRegistry) -> Result<(), Error> {
+    add_defaults(registry, AddDefaults::default())
+        .map_err(|error| load_error("Failed to add default schema components.".into(), Some(error)))
 }
 
-/// Scalars have to be known to CortenQL.
+/// Builds the schema. Scalars have to be known to CortenQL.
 fn assemble(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Error> {
     for definition in registry.type_definitions() {
         let Definition::ScalarTypeDefinition(scalar) = definition else { continue };

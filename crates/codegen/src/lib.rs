@@ -145,18 +145,16 @@ pub fn generate(schema: &GraphQLSchema) -> Result<String, Error> {
 
 /// The code for one schema text. It refers to `cortenql_module` directly, as the tests of the crates need it.
 pub fn generate_from_sdl(sdl: &str) -> Result<String, Error> {
-    generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
-}
-
-fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
+    let mut registry = TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?;
     add_defaults(&mut registry, AddDefaults::default())?;
-    GraphQLSchema::make_unexecutable_schema(registry)
+    generate(&GraphQLSchema::make_unexecutable_schema(registry)?)
 }
 
-/// Adds CortenQL's own definitions, and checks the rules that schemas have to follow beyond those of GraphQL, such
-/// as that the arguments of a connection can be left out.
-fn checked(registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
-    let schema = with_defaults(registry)?;
+/// Adds CortenQL's own definitions, builds the schema, and checks the rules that schemas have to follow beyond those of
+/// GraphQL, such as that the arguments of a connection can be left out.
+fn checked(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Error> {
+    add_defaults(&mut registry, AddDefaults::default())?;
+    let schema = GraphQLSchema::make_unexecutable_schema(registry)?;
     check_schema(&schema)?;
     Ok(schema)
 }

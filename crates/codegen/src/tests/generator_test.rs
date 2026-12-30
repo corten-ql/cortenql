@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
+use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::{generate_for_module, generate_from_files, generate_from_sdl, generate_from_sources};
@@ -19,8 +21,9 @@ fn the_code_for_the_tests_is_up_to_date() {
         let schema = directory.join(format!("{name}.graphqls"));
         let file = directory.join(format!("{name}.rs"));
         // `cortenql_module` cannot depend on `cortenql`, so its copy names that crate itself.
-        let registry = TypeDefinitionRegistry::parse_files(&[schema]).unwrap();
-        let code = crate::generate(&crate::with_defaults(registry).unwrap()).unwrap();
+        let mut registry = TypeDefinitionRegistry::parse_files(&[schema]).unwrap();
+        add_defaults(&mut registry, AddDefaults::default()).unwrap();
+        let code = crate::generate(&GraphQLSchema::make_unexecutable_schema(registry).unwrap()).unwrap();
         if std::env::var_os("UPDATE_GENERATED").is_some() {
             std::fs::write(&file, &code).unwrap();
         }
