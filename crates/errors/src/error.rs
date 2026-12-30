@@ -67,7 +67,9 @@ pub enum Kind {
 /// `Error` dereferences to its message. Two values are equal only if they are the same error, not if they look the
 /// same.
 #[derive(Clone)]
-pub struct Error(Arc<Failure>);
+pub struct Error {
+    failure: Arc<Failure>,
+}
 
 struct Failure {
     kind: Kind,
@@ -85,16 +87,18 @@ trait Held: Send + Sync {
     fn type_name(&self) -> &'static str;
 }
 /// Any Rust error, which knows its own source.
-struct Foreign<E>(E);
+struct Foreign<E> {
+    error: E,
+}
 impl<E: StdError + Send + Sync + 'static> Held for Foreign<E> {
     fn as_any(&self) -> &dyn Any {
-        &self.0
+        &self.error
     }
     fn message(&self) -> &(dyn fmt::Display + 'static) {
-        &self.0
+        &self.error
     }
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        self.0.source()
+        self.error.source()
     }
     fn type_name(&self) -> &'static str {
         type_name::<E>()
@@ -102,13 +106,15 @@ impl<E: StdError + Send + Sync + 'static> Held for Foreign<E> {
 }
 /// An error of the framework. The cause is in the [`Failure`]. Clients can read the message, so it must not have the text
 /// of its cause, only the [`client_message`](Error::client_message).
-struct Own<T>(T);
+struct Own<T> {
+    error: T,
+}
 impl<T: fmt::Display + Send + Sync + 'static> Held for Own<T> {
     fn as_any(&self) -> &dyn Any {
-        &self.0
+        &self.error
     }
     fn message(&self) -> &(dyn fmt::Display + 'static) {
-        &self.0
+        &self.error
     }
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         None
@@ -136,8 +142,9 @@ impl Error {
     }
 
     fn foreign(error: impl StdError + Send + Sync + 'static, is_for_clients: bool) -> Self {
-        let error = Box::new(Foreign(error));
-        Self(Arc::new(Failure { kind: Kind::Resolver, is_attributed: false, is_for_clients, cause: None, error }))
+        let error = Box::new(Foreign { error });
+        let failure = Failure { kind: Kind::Resolver, is_attributed: false, is_for_clients, cause: None, error };
+        Self { failure: Arc::new(failure) }
     }
 
     /// Wraps any error.
@@ -175,30 +182,31 @@ impl Error {
         cause: Option<Error>,
         error: impl fmt::Display + Send + Sync + 'static,
     ) -> Self {
-        let error = Box::new(Own(error));
-        Self(Arc::new(Failure { kind, is_attributed, is_for_clients: true, cause: cause.map(ErrorOf), error }))
+        let error = Box::new(Own { error });
+        let cause = cause.map(|error| ErrorOf { error });
+        Self { failure: Arc::new(Failure { kind, is_attributed, is_for_clients: true, cause, error }) }
     }
 
     /// Whose failure this is.
     pub fn kind(&self) -> Kind {
-        self.0.kind
+        self.failure.kind
     }
 
     /// Whether the error already says where it comes from, so the `handle_*` wrappers leave it as it is. All
     /// [`Kind::Internal`] errors do.
     pub fn is_attributed(&self) -> bool {
-        self.0.is_attributed
+        self.failure.is_attributed
     }
 
     /// The failure of CortenQL that led to this one, if there is one.
     pub fn cause(&self) -> Option<&Error> {
-        self.0.cause.as_ref().map(|cause| &cause.0)
+        self.failure.cause.as_ref().map(|cause| &cause.error)
     }
 
     /// What a client may read of the error: its message, or only that there was one.
     pub fn client_message(&self) -> &dyn fmt::Display {
-        if self.0.is_for_clients {
-            self.0.error.message()
+        if self.failure.is_for_clients {
+            self.failure.error.message()
         } else {
             &"The field could not be loaded."
         }
@@ -207,17 +215,17 @@ impl Error {
     /// Whether the message of the error or of one of its causes is not for clients.
     pub fn has_hidden_message(&self) -> bool {
         let mut chain = std::iter::successors(Some(self), |error| error.cause());
-        chain.any(|error| !error.0.is_for_clients)
+        chain.any(|error| !error.failure.is_for_clients)
     }
 
     /// The name of the Rust type of the error, without its module path and type parameters.
     pub fn type_name(&self) -> &'static str {
-        self.0.error.type_name()
+        self.failure.error.type_name()
     }
 
     /// The error as the type `T`, or `None` if it has another type. Does not look at causes.
     pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
-        self.0.error.as_any().downcast_ref()
+        self.failure.error.as_any().downcast_ref()
     }
 
     /// Whether the error has the type `T`. Does not look at causes.
@@ -227,14 +235,14 @@ impl Error {
 
     /// Whether both values are the same error, that is, clones of one `Error`.
     pub fn same(&self, other: &Error) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.failure, &other.failure)
     }
 }
 
 /// The message of the error, without the name of its type.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.error.message().fmt(f)
+        self.failure.error.message().fmt(f)
     }
 }
 
@@ -266,32 +274,34 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
 }
 
 /// An [`Error`] where Rust wants a [`std::error::Error`].
-struct ErrorOf(Error);
+struct ErrorOf {
+    error: Error,
+}
 impl fmt::Display for ErrorOf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        fmt::Display::fmt(&self.error, f)
     }
 }
 impl fmt::Debug for ErrorOf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
+        fmt::Debug::fmt(&self.error, f)
     }
 }
 impl StdError for ErrorOf {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        let Failure { cause, error, .. } = &*self.0 .0;
+        let Failure { cause, error, .. } = &*self.error.failure;
         cause.as_ref().map(|cause| cause as &(dyn StdError + 'static)).or_else(|| error.source())
     }
 }
 /// For `?` in a function that returns Rust's general error type, such as `main`.
 impl From<Error> for Box<dyn StdError + Send + Sync> {
     fn from(error: Error) -> Self {
-        Box::new(ErrorOf(error))
+        Box::new(ErrorOf { error })
     }
 }
 impl From<Error> for Box<dyn StdError> {
     fn from(error: Error) -> Self {
-        Box::new(ErrorOf(error))
+        Box::new(ErrorOf { error })
     }
 }
 

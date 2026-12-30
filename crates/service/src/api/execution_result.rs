@@ -22,7 +22,9 @@ use crate::execution_result::standard_result;
 ///
 /// If the input allows a partial response, a subscription gives a result, too. It [has no data
 /// itself](Self::is_subscription), and `into_payloads` gives a complete result for each event.
-pub struct OperationResult(Kind);
+pub struct OperationResult {
+    kind: Kind,
+}
 enum Kind {
     Complete(StandardResult),
     Partial(InitialResult, Payloads),
@@ -33,27 +35,28 @@ type Payloads = BoxStream<'static, Result<ExecutionResult, Error>>;
 
 impl OperationResult {
     pub(crate) fn complete(result: StandardResult) -> Self {
-        Self(Kind::Complete(result))
+        Self { kind: Kind::Complete(result) }
     }
     pub(crate) fn partial(initial: InitialResult, updates: Payloads) -> Self {
-        Self(Kind::Partial(initial, updates))
+        Self { kind: Kind::Partial(initial, updates) }
     }
     pub(crate) fn subscription(events: Payloads) -> Self {
         let message = "This is a subscription, and this server only sends one result";
         let error = engine_error::GraphQLError::new(message);
-        Self(Kind::Subscription(standard_result(engine::ExecutionResult::from_errors(vec![error])), events))
+        let result = standard_result(engine::ExecutionResult::from_errors(vec![error]));
+        Self { kind: Kind::Subscription(result, events) }
     }
 
     /// Whether this is only the first part, and more follows.
     pub fn is_partial(&self) -> bool {
-        matches!(self.0, Kind::Partial(..))
+        matches!(self.kind, Kind::Partial(..))
     }
     /// Whether this is a subscription that has started. Its events come from [`into_payloads`](Self::into_payloads).
     /// A server that does not call that sends an error, since that is what everything else here gives for it.
     ///
     /// A subscription that cannot start is a complete result with the errors.
     pub fn is_subscription(&self) -> bool {
-        matches!(self.0, Kind::Subscription(..))
+        matches!(self.kind, Kind::Subscription(..))
     }
     /// All parts in the order to send them, each as soon as it is ready. The first is this result, and a complete
     /// result is the only one.
@@ -64,7 +67,7 @@ impl OperationResult {
     /// An `Err` means that the engine itself failed after the first part, and is the last one.
     pub fn into_payloads(self) -> BoxStream<'static, Result<ExecutionResult, Error>> {
         let first = |result| stream::once(ready(Ok(result)));
-        match self.0 {
+        match self.kind {
             Kind::Complete(result) => first(ExecutionResult::Standard(result)).boxed(),
             Kind::Partial(initial, updates) => first(ExecutionResult::Initial(initial)).chain(updates).boxed(),
             Kind::Subscription(_, events) => events,
@@ -74,28 +77,28 @@ impl OperationResult {
     /// The data by response name. `None` if it is absent or execution failed at the root. See
     /// [`is_data_present`](Self::is_data_present) to tell these apart.
     pub fn data(&self) -> Option<&Map<String, Value>> {
-        match &self.0 {
+        match &self.kind {
             Kind::Complete(result) | Kind::Subscription(result, _) => result.data(),
             Kind::Partial(result, _) => result.data(),
         }
     }
     /// Errors from parsing, validation or execution.
     pub fn errors(&self) -> &[GraphQLError] {
-        match &self.0 {
+        match &self.kind {
             Kind::Complete(result) | Kind::Subscription(result, _) => result.errors(),
             Kind::Partial(result, _) => result.errors(),
         }
     }
     /// Whether the response has a `data` field, even if that is null.
     pub fn is_data_present(&self) -> bool {
-        match &self.0 {
+        match &self.kind {
             Kind::Complete(result) | Kind::Subscription(result, _) => result.is_data_present(),
             Kind::Partial(result, _) => result.result.is_data_present,
         }
     }
     /// The `extensions` of the response, if there are any.
     pub fn extensions(&self) -> Option<&Map<String, Value>> {
-        match &self.0 {
+        match &self.kind {
             Kind::Complete(result) | Kind::Subscription(result, _) => result.extensions(),
             Kind::Partial(result, _) => result.extensions(),
         }
@@ -103,7 +106,7 @@ impl OperationResult {
     /// The GraphQL response format: `data` if present, and `errors` and `extensions` if there are any. The first part
     /// of a partial result also has `pending` and `hasNext`.
     pub fn to_specification(&self) -> Map<String, Value> {
-        match &self.0 {
+        match &self.kind {
             Kind::Complete(result) | Kind::Subscription(result, _) => result.to_specification(),
             Kind::Partial(result, _) => result.to_specification(),
         }
@@ -111,7 +114,7 @@ impl OperationResult {
     /// Like [`to_specification`](Self::to_specification), but moves the data into the response and does not copy it. For
     /// a server, which needs the result only once.
     pub fn into_specification(self) -> Map<String, Value> {
-        match self.0 {
+        match self.kind {
             Kind::Complete(result) | Kind::Subscription(result, _) => result.result.into_specification(),
             Kind::Partial(result, _) => result.specification,
         }
@@ -119,7 +122,7 @@ impl OperationResult {
 }
 impl fmt::Debug for OperationResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
+        match &self.kind {
             Kind::Complete(result) => f.debug_tuple("Complete").field(result).finish(),
             Kind::Partial(result, _) => f.debug_tuple("Partial").field(result).finish_non_exhaustive(),
             Kind::Subscription(..) => f.debug_struct("Subscription").finish_non_exhaustive(),
