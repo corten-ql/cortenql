@@ -47,7 +47,7 @@ impl Probe {
     }
     /// What the test wants to run in place of the data fetcher of the field, if anything.
     pub fn fetcher(&self, environment: &DataFetchingEnvironment) -> Option<&Fetcher> {
-        let type_name = environment.parent_type().name.as_str();
+        let type_name = environment.parameters.current_object_engine_result.object_type().name.as_str();
         self.fetchers.get(&Coordinate::new(type_name, environment.field.field_name().as_str()))
     }
 }

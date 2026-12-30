@@ -40,7 +40,7 @@ impl FieldErrorHandler {
     pub fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Vec<GraphQLError> {
         let handled = guard_error_handling("The exception handler", || self.report_and_convert(exception, environment));
         handled.unwrap_or_else(|panic| {
-            let path = environment.path();
+            let path = &environment.parameters.step_info.path;
             vec![environment.error(format!("Exception while fetching data ({path}) : {panic}"))]
         })
     }
@@ -86,9 +86,10 @@ impl FieldErrorHandler {
                 return erroneous.field_errors.iter().map(|error| error_of_field(error, environment)).collect();
             }
         }
+        let path = &environment.parameters.step_info.path;
         vec![GraphQLError {
             extensions: Some(metadata.to_extensions()),
-            ..environment.error(message_for_client(exception, environment.path(), &environment.parameters))
+            ..environment.error(message_for_client(exception, path, &environment.parameters))
         }]
     }
 }
@@ -134,7 +135,7 @@ fn error_of_field(error: &cortenql_errors::types::FieldError, environment: &Data
 
 /// The path that an error has itself, or else the one of the field.
 fn path_or_own(path: Option<Vec<PathSegment>>, environment: &DataFetchingEnvironment) -> ResultPath {
-    let Some(segments) = path else { return environment.path().clone() };
+    let Some(segments) = path else { return environment.parameters.step_info.path.clone() };
     let mut path = ResultPath::root();
     for segment in segments {
         path = path.segment(segment);
@@ -164,14 +165,14 @@ fn metadata(exception: &Error, environment: &DataFetchingEnvironment) -> Metadat
         None
     };
     let parameters = &environment.parameters;
-    let definition = environment.field_definition();
+    let definition = &environment.definition;
     Metadata {
         field_name: Some(definition.name.to_string()),
-        parent_type: Some(environment.parent_type().name.to_string()),
+        parent_type: Some(environment.parameters.current_object_engine_result.object_type().name.to_string()),
         operation_name: parameters.constants.operation.operation_name.clone(),
         is_framework_error,
         resolvers: resolver_failure.map(ResolverError::resolvers),
-        execution_path: Some(environment.path().to_vec()),
+        execution_path: Some(environment.parameters.step_info.path.to_vec()),
         source_location: definition
             .location()
             .and_then(|span| SourceLocation::from_span(span, &parameters.schema().schema().sources)),
@@ -182,12 +183,13 @@ fn metadata(exception: &Error, environment: &DataFetchingEnvironment) -> Metadat
 /// The message for the reporter: operation, path, parent type, field type and the metadata.
 fn error_message(environment: &DataFetchingEnvironment, metadata: &Metadata) -> String {
     let operation = metadata.operation_name.as_deref().unwrap_or("null");
-    let field_type = &environment.field_definition().ty;
+    let field_type = &environment.definition.ty;
     // Only the name of a type without lists and non-null.
     let field_type = match field_type {
         apollo_compiler::ast::Type::Named(name) => name.as_str(),
         _ => "null",
     };
-    let parent_type = &environment.parent_type().name;
-    format!("Error fetching {operation}:{} of type {parent_type}.{field_type}: {metadata}", environment.path())
+    let parent_type = &environment.parameters.current_object_engine_result.object_type().name;
+    let path = &environment.parameters.step_info.path;
+    format!("Error fetching {operation}:{path} of type {parent_type}.{field_type}: {metadata}")
 }

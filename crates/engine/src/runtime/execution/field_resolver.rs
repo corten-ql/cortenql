@@ -540,7 +540,7 @@ fn launch_field_child_plans(
         let known_object = if is_for_object { required_in_memory(parameters, &plan)? } else { None };
         if let Some(object) = known_object {
             // The resolver reads what it requires from there, so nothing has to be fetched.
-            environment.set_known_object(object);
+            let _ = environment.known_object.set(object);
             seen.push(id);
             continue;
         }

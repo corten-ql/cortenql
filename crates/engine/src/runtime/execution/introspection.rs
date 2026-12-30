@@ -44,10 +44,10 @@ pub fn fetch(environment: &DataFetchingEnvironment) -> Outcome<EngineValue> {
     let schema = environment.parameters.request.scoped_schema.schema();
     let name = environment.field.field_name().as_str();
     Ok(match name {
-        "__typename" => text(&environment.parent_type().name),
+        "__typename" => text(&environment.parameters.current_object_engine_result.object_type().name),
         "__schema" => item(Item::Schema),
         "__type" => {
-            let type_name = environment.arguments().get("name").and_then(JsonValue::as_str).unwrap_or_default();
+            let type_name = environment.arguments.get("name").and_then(JsonValue::as_str).unwrap_or_default();
             schema.types.get(type_name).map_or(EngineValue::Null, |ty| named(ty.name()))
         }
         _ => {
@@ -56,7 +56,7 @@ pub fn fetch(environment: &DataFetchingEnvironment) -> Outcome<EngineValue> {
                 _ => None,
             };
             let source = source.ok_or_else(|| internal_error("Expected a part of the schema"))?;
-            let include_deprecated = environment.arguments().get("includeDeprecated");
+            let include_deprecated = environment.arguments.get("includeDeprecated");
             source.read(name, schema, include_deprecated == Some(&JsonValue::Bool(true)))
         }
     })

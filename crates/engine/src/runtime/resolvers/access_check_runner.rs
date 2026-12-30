@@ -44,7 +44,7 @@ pub fn field_check(
         return Ok(Value::Ready(SlotValue::Null));
     };
     let result = &parameters.current_object_engine_result;
-    let arguments = environment.shared_arguments().clone();
+    let arguments = environment.arguments.clone();
     let resolved = environment.resolved_variables();
     execute(parameters, environment, checker, result, arguments, resolved, CheckerType::Field)
 }

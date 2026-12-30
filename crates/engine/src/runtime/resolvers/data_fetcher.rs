@@ -15,12 +15,11 @@ use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
 use crate::api::coordinate::Coordinate;
-use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
+use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::StandardExecutionContext;
@@ -60,13 +59,13 @@ pub struct DataFetchingEnvironment {
     /// The field as collected from the plan, with all its occurrences.
     pub field: Arc<CollectedField>,
     /// The definition of the field in the schema.
-    definition: Node<FieldDefinition>,
+    pub definition: Node<FieldDefinition>,
     /// The argument values, with variables and defaults applied.
-    arguments: Arc<JsonMap>,
+    pub arguments: Arc<JsonMap>,
     /// The variables of what the resolver and the checker of the field require.
     resolved_variables: OnceLock<Arc<ResolvedVariables>>,
-    /// See `known_object`.
-    known_object: OnceLock<Arc<dyn SyncEngineObjectData>>,
+    /// What the resolver requires of its object, if all of it was in memory. Nothing is fetched for it then.
+    pub known_object: OnceLock<Arc<dyn SyncEngineObjectData>>,
 }
 impl DataFetchingEnvironment {
     /// Fails if the parameters are not for a field, or if its arguments are invalid.
@@ -88,25 +87,14 @@ impl DataFetchingEnvironment {
             known_object: OnceLock::new(),
         }))
     }
-    /// The argument values, shared so that they can be passed on without a copy.
-    pub fn shared_arguments(&self) -> &Arc<JsonMap> {
-        &self.arguments
-    }
     /// The variables of what the resolver and the checker of this field require, as far as they are resolved.
     pub fn resolved_variables(&self) -> &Arc<ResolvedVariables> {
         self.resolved_variables.get_or_init(Arc::default)
     }
-    /// What the resolver requires of its object, if all of it was in memory. Nothing is fetched for it then.
-    pub fn known_object(&self) -> Option<&Arc<dyn SyncEngineObjectData>> {
-        self.known_object.get()
-    }
-    pub(crate) fn set_known_object(&self, object: Arc<dyn SyncEngineObjectData>) {
-        let _ = self.known_object.set(object);
-    }
     /// The engine execution context of this field.
     pub fn context_impl(&self) -> StandardExecutionContext {
         let mut context = self.parameters.engine_execution_context();
-        context.field_path = Some(self.path().clone());
+        context.field_path = Some(self.parameters.step_info.path.clone());
         context
     }
     /// Where the first occurrence of the field is in its document, if that is known.
@@ -123,25 +111,9 @@ impl DataFetchingEnvironment {
     pub fn error(&self, message: impl Into<String>) -> GraphQLError {
         GraphQLError {
             locations: Some(self.location().into_iter().collect()),
-            path: Some(self.path().clone()),
+            path: Some(self.parameters.step_info.path.clone()),
             ..GraphQLError::new(message)
         }
-    }
-    /// The definition of the field in the schema.
-    pub fn field_definition(&self) -> &Node<FieldDefinition> {
-        &self.definition
-    }
-    /// The object type that the field is resolved on.
-    pub fn parent_type(&self) -> &GraphQLObjectType {
-        self.parameters.current_object_engine_result.object_type()
-    }
-    /// The coerced arguments.
-    pub fn arguments(&self) -> &JsonMap {
-        &self.arguments
-    }
-    /// Where the value of the field goes in the response.
-    pub fn path(&self) -> &ResultPath {
-        self.parameters.path()
     }
 }
 
@@ -157,7 +129,8 @@ pub fn field_location(parameters: &ExecutionParameters, field: &CollectedField) 
 /// failure of the fetch itself is in the pending value.
 pub fn start_fetch(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
     let parameters = &environment.parameters;
-    let (type_name, field_name) = (&environment.parent_type().name, environment.field.field_name());
+    let type_name = &parameters.current_object_engine_result.object_type().name;
+    let field_name = environment.field.field_name();
     if field_name.starts_with("__") || type_name.starts_with("__") {
         return introspection::fetch(environment).map(Value::Ready);
     }
@@ -183,7 +156,8 @@ pub fn start_fetch(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<
 /// Whether the field is on the subscription type of the schema.
 fn is_subscription_root(environment: &DataFetchingEnvironment) -> bool {
     let root = &environment.parameters.schema().schema().schema_definition.subscription;
-    root.as_ref().is_some_and(|root| root.name == environment.parent_type().name)
+    let object_type = environment.parameters.current_object_engine_result.object_type();
+    root.as_ref().is_some_and(|root| root.name == object_type.name)
 }
 
 /// Reads the field from the source. It has no arguments, because a service only starts if the fields with arguments have
@@ -209,7 +183,7 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
         data = object.data().unwrap_or(data);
     }
     if let Some(sync) = data.as_sync() {
-        let value = sync.get_field(field_name, environment.arguments(), environment.field.response_key());
+        let value = sync.get_field(field_name, &environment.arguments, environment.field.response_key());
         return value_or_missing(environment, value).map(Value::Ready);
     }
     let environment = environment.clone();
@@ -223,7 +197,7 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
             data = object.data().unwrap_or(data);
         }
         let field = &environment.field;
-        let value = data.fetch_field(field.field_name(), environment.arguments(), field.response_key()).await;
+        let value = data.fetch_field(field.field_name(), &environment.arguments, field.response_key()).await;
         value_or_missing(&environment, value)
     }))
 }

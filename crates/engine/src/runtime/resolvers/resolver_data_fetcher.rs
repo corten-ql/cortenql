@@ -47,12 +47,12 @@ async fn resolve(
     context.current_resolver = resolver;
     let source = VariableSource {
         context: context.clone(),
-        arguments: environment.shared_arguments().clone(),
+        arguments: environment.arguments.clone(),
         current_result: parameters.current_object_engine_result.clone(),
         query_result: parameters.plan.query_engine_result.clone(),
         resolved: environment.resolved_variables().clone(),
     };
-    let object_value = match environment.known_object() {
+    let object_value = match environment.known_object.get() {
         Some(known) => RequiredData::Known(known.clone()),
         None => RequiredData::Selected {
             result: source.current_result.clone(),
@@ -66,7 +66,7 @@ async fn resolve(
         error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
     };
     let selected = engine_selection_set(parameters, &context, false)?;
-    let arguments = environment.shared_arguments().clone();
+    let arguments = environment.arguments.clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
     dispatcher.resolve(arguments, object_value, query_value, selected, &context).await
 }
@@ -76,7 +76,7 @@ async fn loaded_together(environment: &DataFetchingEnvironment) -> Option<Outcom
     let parameters = &environment.parameters;
     let loaded = parameters.current_object_engine_result.loaded()?;
     let field_name = parameters.field().ok()?.field_name().clone();
-    let what = What::Field(field_name, environment.shared_arguments().clone());
+    let what = What::Field(field_name, environment.arguments.clone());
     loaded.find(&what, &as_object_data(&parameters.source)?).await
 }
 
