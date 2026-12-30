@@ -12,7 +12,7 @@ use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::{EnumType, ExtendedType, InputObjectType};
 use apollo_compiler::Name;
 use cortenql_engine::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
-use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
+use cortenql_engine::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::resolved_engine_object_data::{EngineObjectDataBuilder, RenamedSelection};
 use cortenql_engine::api::JsonMap;
@@ -124,6 +124,19 @@ fn check_enum(definition: &EnumType, value: &Value) -> Result<(), Error> {
     } else {
         Err(wrong_value(&definition.name, value))
     }
+}
+
+/// Fails if `__typename` is the alias of another field. In JSON it is the type of the object.
+fn check_typename_is_no_alias(selections: &[EngineSelection]) -> Result<(), Error> {
+    for selection in selections {
+        if selection.selection_name == TYPENAME && selection.field_name != TYPENAME {
+            return Err(usage_error(format!(
+                "`{TYPENAME}` cannot be an alias of `{}`, because it is the type of the object in JSON",
+                selection.field_name
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Converts between JSON and the values of the engine, with the types of the schema.
@@ -424,20 +437,15 @@ impl<'a> Keys<'a> {
     ) -> Result<Self, Error> {
         let Some(selections) = selections else { return Ok(Self { context, object, selected: None }) };
         let selections = selections.selection_set_for_type(&object.name)?;
+        let mut on_object = selections.selections();
+        // There can be selections of other types that the object could have had.
+        on_object.retain(|selection| {
+            selection.field_name == TYPENAME || object.fields.contains_key(selection.field_name.as_str())
+        });
+        check_typename_is_no_alias(&on_object)?;
+
         let mut fields = IndexMap::default();
-        for selection in selections.selections() {
-            // There can be selections of other types that the object could have had.
-            let is_on_object =
-                selection.field_name == TYPENAME || object.fields.contains_key(selection.field_name.as_str());
-            if !is_on_object {
-                continue;
-            }
-            if selection.selection_name == TYPENAME && selection.field_name != TYPENAME {
-                return Err(usage_error(format!(
-                    "`{TYPENAME}` cannot be an alias of `{}`, because it is the type of the object in JSON",
-                    selection.field_name
-                )));
-            }
+        for selection in on_object {
             fields
                 .entry(selection.selection_name)
                 .or_insert(SelectedField { name: selection.field_name, has_selections: false });
