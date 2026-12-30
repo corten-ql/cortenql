@@ -16,8 +16,8 @@ use crate::types::{plain, refuse_cfg, refuse_generics, refuse_impl_trait};
 
 /// The name and the argument of a type with one type as its argument, such as `FieldContext` and `query::Books` for
 /// `FieldContext<query::Books>`. A path in front of the name is left out.
-pub(crate) fn split_generic_type(ty: &Type) -> Option<(&PathSegment, &Type)> {
-    let Type::Path(path) = plain(ty) else { return None };
+pub(crate) fn split_generic_type(rust_type: &Type) -> Option<(&PathSegment, &Type)> {
+    let Type::Path(path) = plain(rust_type) else { return None };
     let segment = path.path.segments.last()?;
     let PathArguments::AngleBracketed(arguments) = &segment.arguments else { return None };
     match arguments.args.first()? {
@@ -55,21 +55,21 @@ struct Service {
     /// The variable that holds the service in the generated code.
     variable: Ident,
     /// The type of the variable, always an `Arc`.
-    ty: Tokens,
+    variable_type: Tokens,
     /// How the variable is passed to the function: as it is for an `Arc<T>`, or borrowed for a `&T`.
     argument: Tokens,
 }
 impl Service {
     /// Describes a parameter that `check_service` let through, so it is an `Arc<T>` or a `&T`.
-    fn new(position: usize, ty: &Type) -> Self {
+    fn new(position: usize, service_type: &Type) -> Self {
         let variable = format_ident!("__service_{position}");
-        match plain(ty) {
+        match plain(service_type) {
             Type::Reference(reference) => {
                 let service = plain(&reference.elem);
                 let argument = quote!(&*#variable);
-                Self { variable, ty: quote_spanned!(service.span()=> ::std::sync::Arc<#service>), argument }
+                Self { variable, variable_type: quote_spanned!(service.span()=> ::std::sync::Arc<#service>), argument }
             }
-            arc => Self { argument: quote!(#variable), ty: quote!(#arc), variable },
+            arc => Self { argument: quote!(#variable), variable_type: quote!(#arc), variable },
         }
     }
 }
@@ -107,16 +107,16 @@ fn validate_function(function: &ItemFn) -> Result<(RegisteredFunction<'_>, Requi
 
 /// Fails if one of the parameters after the context cannot be given a service.
 pub(crate) fn check_services(types: &[&Type]) -> Result<()> {
-    for ty in types {
-        check_service(ty)?;
+    for service_type in types {
+        check_service(service_type)?;
     }
     Ok(())
 }
 
 /// Fails if a parameter of this type cannot be given a service: it is neither an `Arc<T>` nor a `&T`.
-fn check_service(ty: &Type) -> Result<()> {
-    refuse_impl_trait(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
-    let plain_type = plain(ty);
+fn check_service(service_type: &Type) -> Result<()> {
+    refuse_impl_trait(service_type, "`&dyn Trait` or `Arc<dyn Trait>`")?;
+    let plain_type = plain(service_type);
     if is_arc(plain_type) {
         return Ok(());
     }
@@ -135,13 +135,13 @@ fn check_service(ty: &Type) -> Result<()> {
     }
     if is_arc(&reference.elem) {
         let message = "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
-        return Err(Error::new_spanned(ty, message));
+        return Err(Error::new_spanned(service_type, message));
     }
     Ok(())
 }
 
-fn is_arc(ty: &Type) -> bool {
-    split_generic_type(ty).is_some_and(|(outer, _)| outer.ident == "Arc")
+fn is_arc(rust_type: &Type) -> bool {
+    split_generic_type(rust_type).is_some_and(|(outer, _)| outer.ident == "Arc")
 }
 
 /// The type of each parameter.
@@ -232,8 +232,8 @@ pub(crate) fn write_registered(
 fn write_registration(function: &RegisteredFunction, requirements: Option<Tokens>, is_access_check: bool) -> Tokens {
     let RegisteredFunction { name, register, target, service_types, output } = function;
     let mut services = vec![];
-    for (position, ty) in service_types.iter().enumerate() {
-        services.push(Service::new(position, ty));
+    for (position, service_type) in service_types.iter().enumerate() {
+        services.push(Service::new(position, service_type));
     }
     let text = name.unraw().to_string();
     let path = quote!(::core::concat!(::core::module_path!(), "::", #text));
@@ -246,7 +246,7 @@ fn write_registration(function: &RegisteredFunction, requirements: Option<Tokens
         return quote!(|__module, _| ::core::result::Result::Ok(#add(#path, #requirements #name)));
     }
     let variables: Vec<_> = services.iter().map(|service| &service.variable).collect();
-    let types = services.iter().map(|service| &service.ty);
+    let types = services.iter().map(|service| &service.variable_type);
     let arguments = services.iter().map(|service| &service.argument);
     let wanted_by = format!("{} {text}", if is_access_check { "The access check" } else { "Resolver" });
     // The closure keeps the services. Each call gets its own `Arc` of them, because its future can outlive the closure.

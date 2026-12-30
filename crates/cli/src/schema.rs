@@ -81,13 +81,13 @@ fn query_type(schema: &str) -> Option<String> {
 fn query_fields(schema: &str) -> Vec<String> {
     let mut names = vec![];
     for definition in Parser::new(schema).parse().document().definitions() {
-        let (ty, fields) = match definition {
+        let (type_name, fields) = match definition {
             Definition::ObjectTypeDefinition(object) => (object.name(), object.fields_definition()),
             Definition::ObjectTypeExtension(object) => (object.name(), object.fields_definition()),
             _ => continue,
         };
-        let (Some(ty), Some(fields)) = (ty, fields) else { continue };
-        if ty.text() != "Query" {
+        let (Some(type_name), Some(fields)) = (type_name, fields) else { continue };
+        if type_name.text() != "Query" {
             continue;
         }
         for field in fields.field_definitions() {
