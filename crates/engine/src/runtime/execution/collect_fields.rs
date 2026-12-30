@@ -251,6 +251,20 @@ pub fn collect_selections(
     object_type: &Name,
     defer_usage: Option<&Arc<DeferUsage>>,
 ) -> Result<Arc<Collected>, Error> {
+    collect_occurrence(ctx, selection_set, object_type, defer_usage, &[])
+}
+
+/// The same as [`collect_selections`], for one of several occurrences of a field.
+///
+/// `known_usages` are the usages that the other occurrences started at the object. If a `@defer` is among them, its
+/// fields are added to that usage, so that the client gets one part for it and not two.
+fn collect_occurrence(
+    ctx: &CollectContext,
+    selection_set: &Arc<SelectionSet>,
+    object_type: &Name,
+    defer_usage: Option<&Arc<DeferUsage>>,
+    known_usages: &[Arc<DeferUsage>],
+) -> Result<Arc<Collected>, Error> {
     let parent_types = MaskedSet::new([object_type.clone()]);
     let known = Ctx { variables: Some(&ctx.variables), parent_types: Some(&parent_types) };
     let mut visited: HashMap<&Name, HashSet<Option<Defer>>> = HashMap::new();
@@ -276,7 +290,9 @@ pub fn collect_selections(
         enabled_defer = enabled_defer.or_else(|| directive.cloned());
         let new_usage = match directive {
             Some(directive) if ctx.incremental_execution_enabled => {
-                Some(new_defer_usage(directive, &ctx.variables, usage.clone()))
+                let new = new_defer_usage(directive, &ctx.variables, usage.clone());
+                let known = known_usages.iter().find(|known| known.defer == new.defer && known.parent == new.parent);
+                Some(known.cloned().unwrap_or(new))
             }
             _ => None,
         };
@@ -526,11 +542,11 @@ pub fn collect_subfields(
     field: &Arc<CollectedField>,
 ) -> Result<Arc<Collected>, Error> {
     let mut occurrences: IndexMap<Name, Vec<FieldDetails>> = IndexMap::default();
-    let mut new_usages = Vec::new();
+    let mut new_usages: Vec<Arc<DeferUsage>> = Vec::new();
     let mut enabled_defer = None;
     for FieldDetails { field, defer_usage } in &field.occurrences {
         let Some(set) = field.selection_set.as_ref().filter(|set| !set.selections.is_empty()) else { continue };
-        let collected = collect_selections(ctx, set, object_type, defer_usage.as_ref())?;
+        let collected = collect_occurrence(ctx, set, object_type, defer_usage.as_ref(), &new_usages)?;
         for (key, subfield) in &collected.fields {
             let all = occurrences.entry(key.clone()).or_default();
             // If two occurrences spread the same fragment, its fields are found twice.
@@ -540,7 +556,11 @@ pub fn collect_subfields(
                 }
             }
         }
-        new_usages.extend_from_slice(&collected.new_defer_usages);
+        for usage in &collected.new_defer_usages {
+            if !new_usages.contains(usage) {
+                new_usages.push(usage.clone());
+            }
+        }
         enabled_defer = enabled_defer.or_else(|| collected.enabled_defer.clone());
     }
     Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))

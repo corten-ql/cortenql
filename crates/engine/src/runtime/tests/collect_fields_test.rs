@@ -341,12 +341,12 @@ fn inherited_defer() {
 }
 
 #[test]
-fn defer_usages_are_equal_if_the_directive_and_label_are() {
+fn defers_are_equal_if_the_directive_and_label_are() {
     let fixture = Fixture::new(XY, "{ ... @defer(label: $label) { x y @include(if: $includeY) } }");
     for cache in caches() {
         let collect = |label: JsonValue, include: bool| {
             let collected = fixture.root(cache.as_ref(), json!({"label": label, "includeY": include}));
-            (describe(&collected), collected.new_defer_usages[0].clone())
+            (describe(&collected), collected.new_defer_usages[0].defer.clone())
         };
         let first = collect(json!("first"), true);
         let filtered = collect(json!("first"), false);
@@ -359,7 +359,7 @@ fn defer_usages_are_equal_if_the_directive_and_label_are() {
         assert_eq!(first.1, collect(json!("first"), true).1);
     }
     let fixture = Fixture::new(XY, "{ ... @defer { x } }");
-    let [a, b] = caches().map(|cache| fixture.root(cache.as_ref(), json!({})).new_defer_usages[0].clone());
+    let [a, b] = caches().map(|cache| fixture.root(cache.as_ref(), json!({})).new_defer_usages[0].defer.clone());
     assert_eq!(a, b);
 }
 
@@ -462,9 +462,9 @@ fn cache_depends_on_the_context() {
     let cache = CachedCollectFields::default();
     let fixture = Fixture::new(XY, "{ obj { x ... @defer(label: \"nested\") { y } } }");
     let a = usage(Some("A"), None);
-    // Equal, but not the same one.
+    // The same `@defer`, but at another object.
     let b = DeferUsage::new(a.defer.clone(), None);
-    assert_eq!(a, b);
+    assert_ne!(a, b);
     let collect = |usage| fixture.below(Some(&cache), "Query", json!({}), usage);
     let [none, in_a, in_b] = [None, Some(&a), Some(&b)].map(collect);
     assert_eq!(describe(&none), "x(-) y(nested) | nested !");
@@ -578,8 +578,7 @@ fn subfields_of_repeated_fragments() {
     let fixture = Fixture::new(OBJ, query);
     let occurrences: Vec<_> = fixture.fields().iter().map(|field| details(field, None)).collect();
     let collected = subfields(&fixture, occurrences, json!({}));
-    assert_eq!(describe(&collected), "name(S) id(-) | S S !");
-    assert_eq!(collected.new_defer_usages[0], collected.new_defer_usages[1]);
+    assert_eq!(describe(&collected), "name(S) id(-) | S !");
     let fixture = fixture.not_incremental();
     let occurrences: Vec<_> = fixture.fields().iter().map(|field| details(field, None)).collect();
     let collected = subfields(&fixture, occurrences, json!({}));

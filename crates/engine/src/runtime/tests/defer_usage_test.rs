@@ -20,7 +20,7 @@ pub fn usage(label: Option<&str>, parent: Option<&Arc<DeferUsage>>) -> Arc<Defer
     let directive = Node::new(Directive::new(super::name("defer")));
     DeferUsage::new(Defer::new(label.map(str::to_owned), directive), parent.cloned())
 }
-/// An equal usage that is not the same one.
+/// A usage of the same directive at another object.
 fn copy(usage: &Arc<DeferUsage>) -> Arc<DeferUsage> {
     DeferUsage::new(usage.defer.clone(), usage.parent.clone())
 }
@@ -46,7 +46,9 @@ fn filtered_usages() {
     for usages in [[Some(&a), None, Some(&d)], [None, Some(&a), Some(&a)], [Some(&a), Some(&a), None]] {
         check(&usages, &[]);
     }
-    check(&[Some(&a), Some(&a), Some(&copy(&a))], &[&a]);
+    check(&[Some(&a), Some(&a)], &[&a]);
+    let further_down = copy(&a);
+    check(&[Some(&a), Some(&further_down)], &[&a, &further_down]);
     check(&[Some(&unlabeled[0]), Some(&unlabeled[1])], &[&unlabeled[0], &unlabeled[1]]);
     // The outermost usage wins in any order, even if the one between is missing.
     for usages in [[&a, &b, &c], [&a, &c, &b], [&b, &a, &c], [&b, &c, &a], [&c, &a, &b], [&c, &b, &a], [&c, &a, &a]] {
@@ -74,15 +76,17 @@ fn execution_plan() {
     };
     assert_eq!(describe_groups(fields(), &[]), "d | A:a | B:b | A+B:c");
     // Only fields of exactly the parent's usages are in the current group.
-    assert_eq!(describe_groups(fields(), &[&copy(&b), &copy(&a)]), "c | A:a | B:b | :d");
+    assert_eq!(describe_groups(fields(), &[&b, &a]), "c | A:a | B:b | :d");
     let more = vec![field("a", &[Some(&a), Some(&b), Some(&c)])];
     assert_eq!(describe_groups(more, &[&a, &b]), " | A+B+C:a");
     let fields = vec![field("d", &[Some(&a)]), field("c", &[None]), field("b", &[Some(&a)]), field("a", &[None])];
     assert_eq!(describe_groups(fields, &[]), "c,a | A:d,b");
     // The order and number of occurrences do not matter.
-    let (a2, b2) = (copy(&a), copy(&b));
-    let fields = vec![field("a", &[Some(&a), Some(&b)]), field("b", &[Some(&b2), Some(&a2), Some(&a)])];
+    let fields = vec![field("a", &[Some(&a), Some(&b)]), field("b", &[Some(&b), Some(&a), Some(&a)])];
     assert_eq!(describe_groups(fields, &[]), " | A+B:a,b");
+    let further_down = copy(&a);
+    let fields = vec![field("a", &[Some(&a)]), field("b", &[Some(&further_down)])];
+    assert_eq!(describe_groups(fields, &[]), " | A:a | A:b");
     let inner = usage(Some("I"), Some(&a));
     let innermost = usage(Some("J"), Some(&inner));
     let fields =
