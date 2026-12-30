@@ -288,15 +288,14 @@ fn a_module_can_only_check_access_to_what_is_its_own() {
     let sources = [("own", own), ("other", other)];
     let checked = |own_file: &str| {
         let code = generate_for_module(&sources, |file| file.ends_with(own_file)).unwrap();
-        let impls = code
-            .lines()
-            .filter_map(|line| line.strip_prefix("impl ::cortenql::module::api::access_check::OwnField for "));
+        let impls =
+            code.lines().filter_map(|line| line.strip_prefix("impl ::cortenql::module::api::access_check::Own"));
         impls.map(|line| line.trim_end_matches([' ', '{', '}']).to_owned()).collect::<Vec<_>>()
     };
-    // Without what CortenQL adds, such as `PageInfo`.
-    let own = ["film::Title", "actor::Age", "query::Film"];
+    // Without the root types, whose objects are never checked, and without what CortenQL adds, such as `PageInfo`.
+    let own = ["Type for Film", "Field for film::Title", "Field for actor::Age", "Field for query::Film"];
     assert_eq!(own, checked("own")[..]);
-    assert_eq!(["actor::Name", "mutation::Save"], checked("other")[..]);
+    assert_eq!(["Type for Actor", "Field for actor::Name", "Field for mutation::Save"], checked("other")[..]);
 }
 
 #[test]

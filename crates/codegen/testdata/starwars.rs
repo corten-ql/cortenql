@@ -40,6 +40,7 @@ impl StatisticsBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for Statistics {}
 /// Markers for the fields of [`Statistics`], which name a field in resolvers and selections.
 pub mod statistics {
     ::cortenql_module::api::graphql_fields! {
@@ -82,6 +83,7 @@ impl ::cortenql_module::api::reflect::RootObjectField for statistics::LatestFilm
 }
 impl ::cortenql_module::api::access_check::OwnField for statistics::LatestFilm {
     type Arguments = StatisticsLatestFilmArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for statistics::LatestFilm {
     type Query = Query;
@@ -92,6 +94,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for statistics::LatestFilm
 impl ::cortenql_module::api::resolver::HasObjectValue for statistics::LatestFilm {}
 impl ::cortenql_module::api::access_check::OwnField for statistics::FilmCount {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for statistics::FilmCount {
     type Query = Query;
@@ -293,6 +296,7 @@ impl ::cortenql_module::api::resolver::ResolverNode for Film {
     const IS_SELECTIVE: bool = false;
 }
 impl ::cortenql_module::api::resolver::UnbatchedNode for Film {}
+impl ::cortenql_module::api::access_check::OwnType for Film {}
 /// Markers for the fields of [`Film`], which name a field in resolvers and selections.
 pub mod film {
     ::cortenql_module::api::graphql_fields! {
@@ -324,18 +328,23 @@ pub mod film {
 }
 impl ::cortenql_module::api::access_check::OwnField for film::Id {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film::Title {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film::Episode {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film::DirectorId {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film::Director {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_input! {
@@ -364,6 +373,7 @@ pub mod film_characters_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for film::Characters {
     type Arguments = FilmCharactersArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for film::Characters {
     type Query = Query;
@@ -375,9 +385,11 @@ impl ::cortenql_module::api::resolver::HasObjectValue for film::Characters {}
 impl ::cortenql_module::api::resolver::SelectiveField for film::Characters {}
 impl ::cortenql_module::api::access_check::OwnField for film::Type {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film::Summary {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for film::Summary {
     type Query = Query;
@@ -388,6 +400,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for film::Summary {}
 impl ::cortenql_module::api::resolver::HasObjectValue for film::Summary {}
 impl ::cortenql_module::api::access_check::OwnField for film::Rating {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for film::Rating {
     type Query = Query;
@@ -398,9 +411,11 @@ impl ::cortenql_module::api::resolver::BatchedField for film::Rating {}
 impl ::cortenql_module::api::resolver::HasObjectValue for film::Rating {}
 impl ::cortenql_module::api::access_check::OwnField for film::Notes {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film::Sources {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_abstract! {
@@ -539,6 +554,7 @@ impl ::cortenql_module::api::resolver::ResolverNode for Human {
 }
 impl ::cortenql_module::api::resolver::BatchedNode for Human {}
 impl ::cortenql_module::api::resolver::SelectiveNode for Human {}
+impl ::cortenql_module::api::access_check::OwnType for Human {}
 /// Markers for the fields of [`Human`], which name a field in resolvers and selections.
 pub mod human {
     ::cortenql_module::api::graphql_fields! {
@@ -558,18 +574,23 @@ pub mod human {
 }
 impl ::cortenql_module::api::access_check::OwnField for human::Id {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for human::Name {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for human::Friends {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for human::Homeworld {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for human::Scores {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_object! {
@@ -634,6 +655,7 @@ impl ::cortenql_module::api::resolver::ResolverNode for Droid {
     const IS_SELECTIVE: bool = false;
 }
 impl ::cortenql_module::api::resolver::UnbatchedNode for Droid {}
+impl ::cortenql_module::api::access_check::OwnType for Droid {}
 /// Markers for the fields of [`Droid`], which name a field in resolvers and selections.
 pub mod droid {
     ::cortenql_module::api::graphql_fields! {
@@ -649,12 +671,15 @@ pub mod droid {
 }
 impl ::cortenql_module::api::access_check::OwnField for droid::Id {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for droid::Name {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for droid::Function {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_abstract! {
@@ -851,6 +876,7 @@ impl FilmConnectionBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for FilmConnection {}
 impl ::cortenql_module::api::reflect::Connection for FilmConnection {
     type Edge = FilmEdge;
 }
@@ -873,9 +899,11 @@ pub mod film_connection {
 }
 impl ::cortenql_module::api::access_check::OwnField for film_connection::Edges {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film_connection::PageInfo {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_object! {
@@ -918,6 +946,7 @@ impl FilmEdgeBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for FilmEdge {}
 impl ::cortenql_module::api::reflect::Edge for FilmEdge {
     type Node = Film;
 }
@@ -934,9 +963,11 @@ pub mod film_edge {
 }
 impl ::cortenql_module::api::access_check::OwnField for film_edge::Node {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for film_edge::Cursor {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_object! {
@@ -1171,6 +1202,7 @@ impl ScalarsBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for Scalars {}
 /// Markers for the fields of [`Scalars`], which name a field in resolvers and selections.
 pub mod scalars {
     ::cortenql_module::api::graphql_fields! {
@@ -1208,45 +1240,59 @@ pub mod scalars {
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Int {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Short {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Byte {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Long {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Float {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Boolean {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::String {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Id {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Date {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::DateTime {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Time {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::BigInteger {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::BigDecimal {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for scalars::Json {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_input! {
@@ -1490,6 +1536,7 @@ impl PageInfoBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for PageInfo {}
 /// Markers for the fields of [`PageInfo`], which name a field in resolvers and selections.
 pub mod page_info {
     ::cortenql_module::api::graphql_fields! {
@@ -1507,15 +1554,19 @@ pub mod page_info {
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::HasNextPage {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::HasPreviousPage {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::StartCursor {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::EndCursor {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_abstract! {
@@ -1737,6 +1788,7 @@ impl ::cortenql_module::api::reflect::RootObjectField for query::Film {
 }
 impl ::cortenql_module::api::access_check::OwnField for query::Film {
     type Arguments = QueryFilmArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for query::Film {
     type Query = Query;
@@ -1819,6 +1871,7 @@ impl ::cortenql_module::api::reflect::RootObjectField for query::Films {
 }
 impl ::cortenql_module::api::access_check::OwnField for query::Films {
     type Arguments = QueryFilmsArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for query::Films {
     type Query = Query;
@@ -1865,6 +1918,7 @@ pub mod query_search_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for query::Search {
     type Arguments = QuerySearchArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for query::Search {
     type Query = Query;
@@ -1875,6 +1929,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for query::Search {}
 impl ::cortenql_module::api::resolver::HasObjectValue for query::Search {}
 impl ::cortenql_module::api::access_check::OwnField for query::Heroes {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for query::Heroes {
     type Query = Query;
@@ -1889,6 +1944,7 @@ impl ::cortenql_module::api::reflect::RootObjectField for query::Statistics {
 }
 impl ::cortenql_module::api::access_check::OwnField for query::Statistics {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 
 ::cortenql_module::api::graphql_input! {
@@ -1921,6 +1977,7 @@ impl ::cortenql_module::api::reflect::RootObjectField for query::Echo {
 }
 impl ::cortenql_module::api::access_check::OwnField for query::Echo {
     type Arguments = QueryEchoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for query::Echo {
     type Query = Query;
@@ -1956,6 +2013,7 @@ pub mod query_node_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for query::Node {
     type Arguments = QueryNodeArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for query::Node {
     type Query = Query;
@@ -1991,6 +2049,7 @@ pub mod query_nodes_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for query::Nodes {
     type Arguments = QueryNodesArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for query::Nodes {
     type Query = Query;
@@ -2061,6 +2120,7 @@ pub mod mutation_rename_film_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for mutation::RenameFilm {
     type Arguments = MutationRenameFilmArguments;
+    const IS_MUTATION: bool = true;
 }
 impl ::cortenql_module::api::resolver::ResolverField for mutation::RenameFilm {
     type Query = Query;

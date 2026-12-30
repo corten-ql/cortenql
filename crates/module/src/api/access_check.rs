@@ -19,7 +19,17 @@ use crate::api::reflect::OutputField;
 pub trait OwnField: OutputField<Parent: Object> {
     /// The arguments of the field, or `NoArguments` if it has none.
     type Arguments: Arguments;
+    /// Whether the field is a mutation. Its object has no fields that a check could read.
+    const IS_MUTATION: bool;
 }
+
+/// An object type that is in the schema files of this module, and is no root type.
+#[diagnostic::on_unimplemented(
+    message = "this module cannot have an access check for the type `{Self}`",
+    note = "it has to be an object type in the schema files of this module. For the query type, the mutation type and \
+            types that group mutations, check their fields"
+)]
+pub trait OwnType: Object {}
 
 /// What the access check of the field `F` gets: the arguments of the field.
 ///
