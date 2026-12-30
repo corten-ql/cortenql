@@ -395,10 +395,12 @@ impl StandardEngine {
     }
 
     /// Resolves a root field reference: first the namespaces on the path, then the field itself, with
-    /// the arguments passed as variables. Returns what the resolver of the field returned, or `None`
-    /// for null. The selections are printed into the field for the resolver to look at.
+    /// the arguments passed as variables. The field and its arguments are checked before anything is resolved.
+    /// Returns what the resolver of the field returned, or `None` for null. The selections are printed into the field
+    /// for the resolver to look at.
     ///
-    /// Fails for an empty path, and if the resolver returned something that is not an object.
+    /// Fails if the path does not lead to a field, if an argument does not fit its type, and if the resolver returned
+    /// something that is not an object.
     async fn resolve_reference(
         &self,
         parent: &Arc<ExecutionParameters>,
@@ -410,6 +412,10 @@ impl StandardEngine {
         let Some((field_name, namespaces)) = path.split_last() else {
             return Err(InvalidArgumentError("rootFieldPath must not be empty".into()).into());
         };
+        let (owner_type, field) = self.root_field(namespaces, field_name)?;
+        let arguments = self.coerce_arguments(field, arguments)?;
+        let selected_field = self.select_field(owner_type, field_name, &arguments, selection_set)?;
+
         let parent = parent.for_operation()?;
         let parent = parent.with_plan(PlanParameters {
             caller_override: options.caller.or_else(|| parent.plan.caller_override.clone()),
@@ -418,24 +424,40 @@ impl StandardEngine {
         });
 
         let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
-        let owner_type = owner.object_type().clone();
-        let arguments = self.coerce_arguments(&owner_type.name, field_name, arguments)?;
-        let selected_field = self.select_field(&owner_type, field_name, &arguments, selection_set)?;
-
         let target = ChildQueryPlanTarget::ExplicitObjectResult(owner);
         let object_parameters = self.parameters_for(&parent, &selected_field, options.attribution, target)?;
-        let collected = collect_fields(&owner_type, &object_parameters)?;
+        let collected = collect_fields(owner_type, &object_parameters)?;
         let fields: Vec<_> = collected.fields.values().cloned().collect();
         let [field] = fields.as_slice() else {
             let message = format!("Expected a single field for the root field reference `{field_name}`");
             return Err(InvalidArgumentError(message).into());
         };
-        let field_parameters = object_parameters.for_field(&owner_type, field)?;
+        let field_parameters = object_parameters.for_field(owner_type, field)?;
         // The value can be another reference, so this needs a new stack as well.
         let (scope, field) = (field_parameters.constants.scope.clone(), field.clone());
         let resolved = async move { resolve_shallow_field_result(&field_parameters, &field).await };
         let result = scope.start_on_new_stack(resolved).wait().await?;
         object_of_reference(&result)
+    }
+
+    /// Finds a field of the schema with the object type that has it. `namespaces` lead there from the query type.
+    fn root_field(
+        &self,
+        namespaces: &[String],
+        field_name: &str,
+    ) -> Outcome<(&GraphQLObjectType, &ast::FieldDefinition)> {
+        let schema = self.shared.full_schema.schema();
+        let mut owner = self.root_type(OperationType::Query)?;
+        for namespace in namespaces {
+            let field = owner.fields.get(namespace.as_str()).ok_or_else(|| no_root_field(owner, namespace))?;
+            // A list has no single object to go on from.
+            let object = schema.get_object(field.ty.inner_named_type()).filter(|_| !field.ty.is_list());
+            owner = object.ok_or_else(|| {
+                subquery_failure(format!("Root field reference namespace `{namespace}` is not an object"))
+            })?;
+        }
+        let field = owner.fields.get(field_name).ok_or_else(|| no_root_field(owner, field_name))?;
+        Ok((owner, field))
     }
 
     /// Selects a field of `owner_type`, with its arguments as variables and `selection_set` below it.
@@ -470,9 +492,8 @@ impl StandardEngine {
     /// The arguments of a field as if they came from a client: input fields that were left out get their default values.
     ///
     /// An argument that does not exist, or a null, is refused where the field is executed.
-    fn coerce_arguments(&self, type_name: &str, field_name: &str, arguments: &JsonMap) -> Outcome<JsonMap> {
+    fn coerce_arguments(&self, field: &ast::FieldDefinition, arguments: &JsonMap) -> Outcome<JsonMap> {
         let schema = self.shared.full_schema.schema();
-        let Ok(field) = schema.type_field(type_name, field_name) else { return Ok(arguments.clone()) };
         let mut definitions = Vec::new();
         for argument in &field.arguments {
             let has_value = arguments.get(argument.name.as_str()).is_some_and(|value| !value.is_null());
@@ -527,6 +548,11 @@ impl StandardEngine {
 /// The result of a request that was not executed.
 fn refused(errors: Vec<GraphQLError>) -> EngineExecutionResult {
     EngineExecutionResult::Complete(ExecutionResult::from_errors(errors))
+}
+
+/// The error for a reference to a root field that the schema does not have.
+fn no_root_field(owner: &GraphQLObjectType, field_name: &str) -> Error {
+    subquery_failure(format!("The root field reference leads to `{field_name}`, which {} does not have", owner.name))
 }
 
 /// Refuses selections that are not on this root type.
