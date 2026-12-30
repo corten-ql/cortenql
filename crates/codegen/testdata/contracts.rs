@@ -214,6 +214,9 @@ pub mod custom_query_greeting_arguments {
         pub Mark: super::CustomQueryGreetingArguments, "mark";
     }
 }
+impl ::cortenql_module::api::access_check::OwnField for custom_query::Greeting {
+    type Arguments = CustomQueryGreetingArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Greeting {
     type Query = CustomQuery;
     type Arguments = CustomQueryGreetingArguments;
@@ -221,6 +224,9 @@ impl ::cortenql_module::api::resolver::ResolverField for custom_query::Greeting 
 }
 impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Greeting {}
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Greeting {}
+impl ::cortenql_module::api::access_check::OwnField for custom_query::SelectedGreeting {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::SelectedGreeting {
     type Query = CustomQuery;
     type Arguments = ::cortenql_module::api::input::NoArguments;
@@ -228,6 +234,9 @@ impl ::cortenql_module::api::resolver::ResolverField for custom_query::SelectedG
 }
 impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::SelectedGreeting {}
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::SelectedGreeting {}
+impl ::cortenql_module::api::access_check::OwnField for custom_query::QueriedGreeting {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::QueriedGreeting {
     type Query = CustomQuery;
     type Arguments = ::cortenql_module::api::input::NoArguments;
@@ -259,6 +268,9 @@ pub mod custom_query_inner_arguments {
         /// The field `inp` of [`CustomQueryInnerArguments`](super::CustomQueryInnerArguments).
         pub Inp: super::CustomQueryInnerArguments, "inp";
     }
+}
+impl ::cortenql_module::api::access_check::OwnField for custom_query::Inner {
+    type Arguments = CustomQueryInnerArguments;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Inner {
     type Query = CustomQuery;
@@ -292,6 +304,9 @@ pub mod custom_query_outer_arguments {
         pub Arg: super::CustomQueryOuterArguments, "arg";
     }
 }
+impl ::cortenql_module::api::access_check::OwnField for custom_query::Outer {
+    type Arguments = CustomQueryOuterArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Outer {
     type Query = CustomQuery;
     type Arguments = CustomQueryOuterArguments;
@@ -324,6 +339,9 @@ pub mod custom_query_choose_arguments {
         pub Choice: super::CustomQueryChooseArguments, "choice";
     }
 }
+impl ::cortenql_module::api::access_check::OwnField for custom_query::Choose {
+    type Arguments = CustomQueryChooseArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Choose {
     type Query = CustomQuery;
     type Arguments = CustomQueryChooseArguments;
@@ -331,6 +349,9 @@ impl ::cortenql_module::api::resolver::ResolverField for custom_query::Choose {
 }
 impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Choose {}
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Choose {}
+impl ::cortenql_module::api::access_check::OwnField for custom_query::Chosen {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Chosen {
     type Query = CustomQuery;
     type Arguments = ::cortenql_module::api::input::NoArguments;
@@ -363,6 +384,9 @@ pub mod custom_query_parents_arguments {
         pub Names: super::CustomQueryParentsArguments, "names";
     }
 }
+impl ::cortenql_module::api::access_check::OwnField for custom_query::Parents {
+    type Arguments = CustomQueryParentsArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Parents {
     type Query = CustomQuery;
     type Arguments = CustomQueryParentsArguments;
@@ -394,6 +418,9 @@ pub mod custom_query_items_arguments {
         /// The field `modes` of [`CustomQueryItemsArguments`](super::CustomQueryItemsArguments).
         pub Modes: super::CustomQueryItemsArguments, "modes";
     }
+}
+impl ::cortenql_module::api::access_check::OwnField for custom_query::Items {
+    type Arguments = CustomQueryItemsArguments;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Items {
     type Query = CustomQuery;
@@ -480,6 +507,9 @@ pub mod custom_mutation_save_arguments {
         pub Content: super::CustomMutationSaveArguments, "content";
     }
 }
+impl ::cortenql_module::api::access_check::OwnField for custom_mutation::Save {
+    type Arguments = CustomMutationSaveArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for custom_mutation::Save {
     type Query = CustomQuery;
     type Arguments = CustomMutationSaveArguments;
@@ -511,6 +541,9 @@ pub mod custom_mutation_relay_arguments {
         /// The field `content` of [`CustomMutationRelayArguments`](super::CustomMutationRelayArguments).
         pub Content: super::CustomMutationRelayArguments, "content";
     }
+}
+impl ::cortenql_module::api::access_check::OwnField for custom_mutation::Relay {
+    type Arguments = CustomMutationRelayArguments;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_mutation::Relay {
     type Query = CustomQuery;
@@ -650,6 +683,12 @@ pub mod parent {
         pub Typename: super::Parent, "__typename";
     }
 }
+impl ::cortenql_module::api::access_check::OwnField for parent::Name {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
+impl ::cortenql_module::api::access_check::OwnField for parent::FirstChild {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for parent::FirstChild {
     type Query = CustomQuery;
     type Arguments = ::cortenql_module::api::input::NoArguments;
@@ -657,6 +696,9 @@ impl ::cortenql_module::api::resolver::ResolverField for parent::FirstChild {
 }
 impl ::cortenql_module::api::resolver::UnbatchedField for parent::FirstChild {}
 impl ::cortenql_module::api::resolver::HasObjectValue for parent::FirstChild {}
+impl ::cortenql_module::api::access_check::OwnField for parent::SecondChild {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for parent::SecondChild {
     type Query = CustomQuery;
     type Arguments = ::cortenql_module::api::input::NoArguments;
@@ -716,6 +758,12 @@ pub mod child {
         pub Typename: super::Child, "__typename";
     }
 }
+impl ::cortenql_module::api::access_check::OwnField for child::Parent {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
+impl ::cortenql_module::api::access_check::OwnField for child::ParentName {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
 impl ::cortenql_module::api::resolver::ResolverField for child::ParentName {
     type Query = CustomQuery;
     type Arguments = ::cortenql_module::api::input::NoArguments;
@@ -774,6 +822,12 @@ pub mod item {
         /// The name of the object type, for selections.
         pub Typename: super::Item, "__typename";
     }
+}
+impl ::cortenql_module::api::access_check::OwnField for item::Mode {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
+impl ::cortenql_module::api::access_check::OwnField for item::Value {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
 }
 impl ::cortenql_module::api::resolver::ResolverField for item::Value {
     type Query = CustomQuery;
@@ -870,4 +924,16 @@ pub mod page_info {
         /// The name of the object type, for selections.
         pub Typename: super::PageInfo, "__typename";
     }
+}
+impl ::cortenql_module::api::access_check::OwnField for page_info::HasNextPage {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
+impl ::cortenql_module::api::access_check::OwnField for page_info::HasPreviousPage {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
+impl ::cortenql_module::api::access_check::OwnField for page_info::StartCursor {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
+}
+impl ::cortenql_module::api::access_check::OwnField for page_info::EndCursor {
+    type Arguments = ::cortenql_module::api::input::NoArguments;
 }

@@ -23,6 +23,7 @@
 //! The other modules ([`object`], [`object_builder`], [`input`], [`input_value`], [`output_value`],
 //! [`reflect`], [`enums`], [`json`], [`support`]) hold what the generated types are made of. Resolvers use them
 //! through the generated types.
+pub mod access_check;
 pub mod batching;
 pub mod connection;
 pub mod context;

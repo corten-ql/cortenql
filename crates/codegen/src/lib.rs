@@ -63,14 +63,13 @@ pub fn generate_for_module<N: AsRef<Path>>(
     for (name, sdl) in sources {
         registry.parse_more(sdl, name)?;
     }
-    let schema_sources = registry.sources();
+    let schema = checked(registry)?;
     let mut foreign = HashSet::new();
-    for (id, file) in schema_sources.iter() {
+    for (id, file) in schema.sources.iter() {
         if !is_own(file.path()) {
             foreign.insert(*id);
         }
     }
-    let schema = checked(registry)?;
     Ok(generate_with(&schema, ApiPath::Facade, foreign))
 }
 

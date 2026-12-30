@@ -282,6 +282,24 @@ fn backing_data_of_another_module_is_left_out() {
 }
 
 #[test]
+fn a_module_can_only_check_access_to_what_is_its_own() {
+    let own = "extend type Query { film: Film } type Film { title: String } extend type Actor { age: Int }";
+    let other = "type Actor { name: String } extend type Mutation { save(id: ID!): Int @resolver }";
+    let sources = [("own", own), ("other", other)];
+    let checked = |own_file: &str| {
+        let code = generate_for_module(&sources, |file| file.ends_with(own_file)).unwrap();
+        let impls = code
+            .lines()
+            .filter_map(|line| line.strip_prefix("impl ::cortenql::module::api::access_check::OwnField for "));
+        impls.map(|line| line.trim_end_matches([' ', '{', '}']).to_owned()).collect::<Vec<_>>()
+    };
+    // Without what CortenQL adds, such as `PageInfo`.
+    let own = ["film::Title", "actor::Age", "query::Film"];
+    assert_eq!(own, checked("own")[..]);
+    assert_eq!(["actor::Name", "mutation::Save"], checked("other")[..]);
+}
+
+#[test]
 fn a_schema_has_to_follow_the_rules_of_cortenql() {
     let connection = "extend type Query { films(first: Int!, after: String): FilmConnection @resolver }
         type Film { title: String }
