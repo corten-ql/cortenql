@@ -116,7 +116,7 @@ impl DataFetchingEnvironment {
     /// The resolver that resolves this field, possibly as part of an object above it.
     pub fn resolver_metadata(&self) -> Option<&ResolverMetadata> {
         let Coordinate { type_name, field_name } = self.field.field().resolved_by_coordinate.as_ref()?;
-        let resolver = self.parameters.request.dispatcher_registry.field_resolver(type_name, field_name)?;
+        let resolver = self.parameters.request.dispatcher_registry.field_resolvers.get(type_name, field_name)?;
         Some(resolver.resolver_metadata())
     }
     /// An error at this field. graphql-java: `GraphqlErrorBuilder.newError(environment)`.
@@ -161,7 +161,7 @@ pub fn start_fetch(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<
     if field_name.starts_with("__") || type_name.starts_with("__") {
         return introspection::fetch(environment).map(Value::Ready);
     }
-    let resolver = parameters.request.dispatcher_registry.field_resolver(type_name, field_name);
+    let resolver = parameters.request.dispatcher_registry.field_resolvers.get(type_name, field_name);
     if let Some(step) = parameters.request.subscription.as_ref().filter(|_| is_subscription_root(environment)) {
         return match (&**step, resolver) {
             (SubscriptionStep::Event { event, .. }, _) => Ok(Value::from_outcome(event.clone())),

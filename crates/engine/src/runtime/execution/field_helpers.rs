@@ -196,12 +196,12 @@ pub(crate) fn is_selective(
     value_type: &str,
 ) -> Outcome<bool> {
     let registry = &request.dispatcher_registry;
-    if registry.field_resolver(object_type, field).is_some_and(|resolver| resolver.is_selective()) {
+    if registry.field_resolvers.get(object_type, field).is_some_and(|resolver| resolver.is_selective()) {
         return Ok(true);
     }
     let types = request.full_schema.rels().possible_object_types(value_type)?;
-    let is_selective = |name| registry.node_resolver(name).is_some_and(|resolver| resolver.is_selective());
-    Ok(types.iter().any(|name| is_selective(name)))
+    let mut resolvers = types.iter().filter_map(|name| registry.node_resolvers.get(name.as_str()));
+    Ok(resolvers.any(|resolver| resolver.is_selective()))
 }
 
 /// The selections that resolvers got in this operation, so that all nodes of a list share theirs. By the address of

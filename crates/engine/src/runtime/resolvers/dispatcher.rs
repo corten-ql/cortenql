@@ -117,22 +117,6 @@ pub struct DispatcherRegistry {
     pub type_checkers: HashMap<String, Arc<CheckerDispatcher>>,
 }
 impl DispatcherRegistry {
-    /// The resolver of the field, if it has one.
-    pub fn field_resolver(&self, type_name: &str, field_name: &str) -> Option<&Arc<FieldResolverDispatcher>> {
-        self.field_resolvers.get(type_name, field_name)
-    }
-    /// The checker of the field, if it has one.
-    pub fn field_checker(&self, type_name: &str, field_name: &str) -> Option<&Arc<CheckerDispatcher>> {
-        self.field_checkers.get(type_name, field_name)
-    }
-    /// The node resolver of the type, if it has one.
-    pub fn node_resolver(&self, type_name: &str) -> Option<&Arc<NodeResolverDispatcher>> {
-        self.node_resolvers.get(type_name)
-    }
-    /// The checker of the type, if it has one.
-    pub fn type_checker(&self, type_name: &str) -> Option<&Arc<CheckerDispatcher>> {
-        self.type_checkers.get(type_name)
-    }
     /// Whether there is no resolver and no checker at all.
     pub fn is_empty(&self) -> bool {
         self.field_resolvers.is_empty()
@@ -147,13 +131,13 @@ fn required_by_checker(checker: Option<&Arc<CheckerDispatcher>>) -> RequiredSele
 }
 impl RequiredSelectionSetRegistry for DispatcherRegistry {
     fn for_field_resolver(&self, type_name: &str, field_name: &str) -> RequiredSelections {
-        let Some(resolver) = self.field_resolver(type_name, field_name) else { return Vec::new() };
+        let Some(resolver) = self.field_resolvers.get(type_name, field_name) else { return Vec::new() };
         resolver.object_selection_set().into_iter().chain(resolver.query_selection_set()).cloned().collect()
     }
     fn for_field_checker(&self, type_name: &str, field_name: &str) -> RequiredSelections {
-        required_by_checker(self.field_checker(type_name, field_name))
+        required_by_checker(self.field_checkers.get(type_name, field_name))
     }
     fn for_type_checker(&self, type_name: &str) -> RequiredSelections {
-        required_by_checker(self.type_checker(type_name))
+        required_by_checker(self.type_checkers.get(type_name))
     }
 }

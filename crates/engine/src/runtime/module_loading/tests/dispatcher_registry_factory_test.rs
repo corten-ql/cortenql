@@ -109,10 +109,10 @@ fn registers_resolvers_and_checkers() {
     let registry = factory.create(&schema, &[first, second, third, module("empty", vec![])], &[]).unwrap();
 
     assert_eq!(2, registry.field_resolvers.len());
-    assert_eq!("Foo.a", registry.field_resolver("Foo", "a").unwrap().resolver_metadata().name);
-    assert!(registry.field_resolver("Foo", "b").is_some());
+    assert_eq!("Foo.a", registry.field_resolvers.get("Foo", "a").unwrap().resolver_metadata().name);
+    assert!(registry.field_resolvers.get("Foo", "b").is_some());
     assert_eq!(1, registry.node_resolvers.len());
-    assert!(registry.node_resolver("Foo").unwrap().is_batching());
+    assert!(registry.node_resolvers.get("Foo").unwrap().is_batching());
     assert_eq!((1, 1), (registry.field_checkers.len(), registry.type_checkers.len()));
     assert_eq!(1, registry.for_field("Foo", "a").len());
     assert_contains(registry.for_type_checker("Foo")[0].selections(), &["id"]);
@@ -123,8 +123,8 @@ fn registers_resolvers_and_checkers() {
 fn modules_that_can_not_be_loaded_are_skipped() {
     let broken = module_of("broken", &["Foo.a"], Executors::default());
     let registry = create(&[broken, module("working", resolvers(&["Foo.b"]))]).unwrap();
-    assert!(registry.field_resolver("Foo", "a").is_none());
-    assert!(registry.field_resolver("Foo", "b").is_some());
+    assert!(registry.field_resolvers.get("Foo", "a").is_none());
+    assert!(registry.field_resolvers.get("Foo", "b").is_some());
 
     let schema = schema("extend type Query { broken: Int }");
     let broken = module_of("broken", &[BROKEN], Executors::default());

@@ -311,7 +311,7 @@ impl ExecutionParameters {
         let field = self.field.as_ref()?;
         let type_name = &self.step_info.object_type().ok()?.name;
         let caller = || {
-            let resolver = self.request.dispatcher_registry.field_resolver(type_name, field.field_name())?;
+            let resolver = self.request.dispatcher_registry.field_resolvers.get(type_name, field.field_name())?;
             Some(Arc::new(resolver.resolver_metadata().caller(type_name, Some(field.field_name()))))
         };
         field.resolver_caller.get_or_init(caller).clone()
@@ -387,8 +387,8 @@ impl ExecutionParameters {
     fn is_resolver_output(&self, field: &CollectedField, source: &EngineValue) -> Result<bool, Error> {
         let registry = &self.request.dispatcher_registry;
         Ok(match as_node(source) {
-            Some(node) => registry.node_resolver(&node.object_type().name).is_some(),
-            None => registry.field_resolver(&self.step_info.object_type()?.name, field.field_name()).is_some(),
+            Some(node) => registry.node_resolvers.contains_key(node.object_type().name.as_str()),
+            None => registry.field_resolvers.get(&self.step_info.object_type()?.name, field.field_name()).is_some(),
         })
     }
 

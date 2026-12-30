@@ -2,12 +2,12 @@ What a resolver requires of the query is read from its object.
 
 --- a/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
 +++ b/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
-@@ -56,7 +56,7 @@ async fn resolve(
+@@ -61,7 +61,7 @@
          },
      };
      let query_value = RequiredData::Selected {
 -        result: source.query_result.clone(),
 +        result: source.current_result.clone(),
-         selections: selections(&source, dispatcher.query_selection_set()).await?,
+         selections: selections(&source, dispatcher.query_selection_set.as_ref()).await?,
          error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
      };

@@ -231,8 +231,8 @@ fn is_only_read(parameters: &ExecutionParameters, object_type: &GraphQLObjectTyp
     field_name != "id"
         && !field_name.starts_with("__")
         && field.child_plans().is_empty()
-        && registry.field_resolver(type_name, field_name).is_none()
-        && registry.field_checker(type_name, field_name).is_none()
+        && registry.field_resolvers.get(type_name, field_name).is_none()
+        && registry.field_checkers.get(type_name, field_name).is_none()
         && definition.is_ok_and(|definition| !is_parent_field(definition))
 }
 
@@ -523,7 +523,7 @@ fn launch_field_child_plans(
     }
     let object_type = &parameters.current_object_engine_result.object_type().name;
     let field_name = field.field_name();
-    let resolver = parameters.request.dispatcher_registry.field_resolver(object_type, field_name);
+    let resolver = parameters.request.dispatcher_registry.field_resolvers.get(object_type, field_name);
     let object_selections = resolver.and_then(|resolver| resolver.object_selection_set()).map(|set| set.id());
     let query_selections = resolver.and_then(|resolver| resolver.query_selection_set()).map(|set| set.id());
     let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
@@ -640,7 +640,7 @@ fn start_field_check(
 ) -> Outcome<CheckValue> {
     let is_checked = {
         let object_type = &parameters.step_info.object_type()?.name;
-        parameters.request.dispatcher_registry.field_checker(object_type, field.field_name()).is_some()
+        parameters.request.dispatcher_registry.field_checkers.get(object_type, field.field_name()).is_some()
     };
     if !is_checked || !parameters.plan.query_plan.is_for_checker {
         return field_check(parameters, environment);
@@ -1008,7 +1008,7 @@ fn check_list_item(
     index: usize,
 ) -> Outcome<CheckValue> {
     let EngineResult::Object(object) = &result.engine_result else { return Ok(Value::Ready(SlotValue::Null)) };
-    let checker = parameters.request.dispatcher_registry.type_checker(&object.object_type().name);
+    let checker = parameters.request.dispatcher_registry.type_checkers.get(object.object_type().name.as_str());
     if checker.is_none() {
         return Ok(Value::Ready(SlotValue::Null));
     }

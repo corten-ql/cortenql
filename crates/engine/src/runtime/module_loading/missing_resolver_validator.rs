@@ -21,11 +21,11 @@ pub fn validate_no_missing_resolvers(schema: &EngineSchema, registry: &Dispatche
     let mut missing = MissingResolversError::default();
     let objects = schema.types.values().filter_map(|ty| ty.as_object());
     for object in objects.filter(|object| !object.name.starts_with("__")) {
-        if object.directives.has(directive) && registry.node_resolver(&object.name).is_none() {
+        if object.directives.has(directive) && !registry.node_resolvers.contains_key(object.name.as_str()) {
             missing.nodes.push(object.name.to_string());
         }
         for (name, field) in object.fields.iter().filter(|(name, _)| !name.starts_with("__")) {
-            if registry.field_resolver(&object.name, name).is_some() {
+            if registry.field_resolvers.get(&object.name, name).is_some() {
                 continue;
             }
             if field.directives.has(directive) {

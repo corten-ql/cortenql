@@ -40,7 +40,7 @@ pub fn field_check(
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<CheckValue> {
     let (type_name, field_name) = (&parameters.step_info.object_type()?.name, environment.field.field_name());
-    let Some(checker) = parameters.request.dispatcher_registry.field_checker(type_name, field_name) else {
+    let Some(checker) = parameters.request.dispatcher_registry.field_checkers.get(type_name, field_name) else {
         return Ok(Value::Ready(SlotValue::Null));
     };
     let result = &parameters.current_object_engine_result;
@@ -75,7 +75,7 @@ pub async fn type_check(
     field_result: &FieldResolutionResult,
 ) -> Outcome<SlotValue> {
     let object_type = object.object_type();
-    let Some(checker) = parameters.request.dispatcher_registry.type_checker(&object_type.name) else {
+    let Some(checker) = parameters.request.dispatcher_registry.type_checkers.get(object_type.name.as_str()) else {
         return Ok(SlotValue::Null);
     };
     let plans = environment.field.field().plans_for_type_checkers(&object_type.name)?;
@@ -140,7 +140,9 @@ pub fn combine_with_type_check(
 fn can_have_type_check(parameters: &ExecutionParameters, field_type: &Type) -> bool {
     let Type::Named(type_name) = field_type else { return false };
     match parameters.schema().schema().types.get(type_name) {
-        Some(ExtendedType::Object(_)) => parameters.request.dispatcher_registry.type_checker(type_name).is_some(),
+        Some(ExtendedType::Object(_)) => {
+            parameters.request.dispatcher_registry.type_checkers.contains_key(type_name.as_str())
+        }
         Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => true,
         _ => false,
     }
