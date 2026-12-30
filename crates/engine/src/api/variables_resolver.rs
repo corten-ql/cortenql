@@ -4,11 +4,12 @@
 //! required ([`FromField`]), from a constant, or from a function of the module. A
 //! `RequiredSelectionSet` holds the resolvers for its variables.
 use std::any::Any;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use apollo_compiler::Name;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{ready, BoxFuture, FutureExt};
@@ -203,6 +204,9 @@ fn empty_path(name: &str) -> InvalidArgumentError {
 
 /// Creates one resolver per variable. A variable from a field gets a required selection set with
 /// just that field, and the arguments of that field may in turn use other variables of the list.
+///
+/// All variables are checked first. Fails if two have the same name, if the path of one is empty or selects nothing,
+/// if a selected field uses a variable that is not in the list, or if variables need each other in a circle.
 pub fn from_selection_set_variables(
     object_selections: Option<&ParsedSelections>,
     query_selections: Option<&ParsedSelections>,
@@ -210,109 +214,159 @@ pub fn from_selection_set_variables(
     for_checker: bool,
     attribution: Option<&ExecutionAttribution>,
 ) -> Result<Vec<Arc<dyn VariablesResolver>>, Error> {
-    let mut by_name = HashMap::new();
+    let sources = check_variables(object_selections, query_selections, variables)?;
+    // The attributions are nested, so the name shows the whole chain.
+    let attribution =
+        attribution.and_then(ExecutionAttribution::to_tag_string).map(ExecutionAttribution::from_variables_resolver);
+
+    let mut resolvers: IndexMap<&str, Arc<dyn VariablesResolver>> = IndexMap::default();
+    for (name, source) in sources {
+        let resolver: Arc<dyn VariablesResolver> = match source {
+            Source::Argument(reader) => Arc::new(FromArgument { name: name.to_owned(), reader }),
+            Source::Field(field) => {
+                // The check has put them before this one, so they are all there.
+                let nested = field.uses.iter().map(|used| resolvers[used.as_str()].clone()).collect();
+                let required = RequiredSelectionSet::of_checked(field.selections, nested, for_checker)
+                    .with_attribution(attribution.clone());
+                let required_selection_set = Arc::new(required);
+                Arc::new(FromField { name: name.to_owned(), reader: field.reader, required_selection_set })
+            }
+        };
+        resolvers.insert(name, resolver);
+    }
+    Ok(resolvers.into_values().collect())
+}
+
+/// Where the value of a variable comes from.
+enum Source<'a> {
+    /// An argument of the field.
+    Argument(InputValueReader),
+    /// A field that is itself required.
+    Field(Box<SourceField<'a>>),
+}
+
+/// The field that a variable gets its value from.
+struct SourceField<'a> {
+    /// Reads the value.
+    reader: EngineDataReader,
+    /// Selects only this field, with the ones that lead to it.
+    selections: ParsedSelections,
+    /// The variables in `selections`.
+    uses: IndexSet<Name>,
+    /// The selections that the field was found in, for messages.
+    found_in: &'a ParsedSelections,
+}
+
+/// Checks the declarations of variables, and says for each where its value comes from.
+///
+/// The result has the variables in the order in which they can be built: each one after those that it uses.
+fn check_variables<'a>(
+    object_selections: Option<&'a ParsedSelections>,
+    query_selections: Option<&'a ParsedSelections>,
+    variables: &'a [SelectionSetVariable],
+) -> Result<IndexMap<&'a str, Source<'a>>, Error> {
+    check_unique_names(variables)?;
+    let mut sources = IndexMap::default();
     for variable in variables {
-        if by_name.insert(variable.name(), variable).is_some() {
+        let source = match variable {
+            SelectionSetVariable::FromArgument { value_from_path, .. } => {
+                Source::Argument(InputValueReader::new(split(value_from_path))?)
+            }
+            SelectionSetVariable::FromObjectField { .. } => {
+                Source::Field(source_field(variable, object_selections, "object")?)
+            }
+            SelectionSetVariable::FromQueryField { .. } => {
+                Source::Field(source_field(variable, query_selections, "query")?)
+            }
+        };
+        sources.insert(variable.name(), source);
+    }
+    let order = build_order(&sources)?;
+    sources.sort_by_key(|name, _| order.get_index_of(name));
+    Ok(sources)
+}
+
+/// Fails if two variables have the same name.
+fn check_unique_names(variables: &[SelectionSetVariable]) -> Result<(), Error> {
+    let mut names = HashSet::new();
+    for variable in variables {
+        let is_new = names.insert(variable.name());
+        if !is_new {
             let message = format!("Found duplicate bindings for variable `{}`", variable.name());
             return Err(Error::message(message));
         }
     }
-    let mut builder = Builder {
-        object_selections,
-        query_selections,
-        by_name,
-        for_checker,
-        // The attributions are nested, so the name shows the whole chain.
-        attribution: attribution
-            .and_then(ExecutionAttribution::to_tag_string)
-            .map(ExecutionAttribution::from_variables_resolver),
-        bindings: IndexMap::default(),
-        building: Vec::new(),
+    Ok(())
+}
+
+/// The field of `selections` that the path of the variable leads to. `kind` says which selections they are.
+fn source_field<'a>(
+    variable: &SelectionSetVariable,
+    selections: Option<&'a ParsedSelections>,
+    kind: &str,
+) -> Result<Box<SourceField<'a>>, Error> {
+    let (name, path) = (variable.name(), variable.value_from_path());
+    let Some(found_in) = selections else {
+        return Err(Error::message(format!(
+            "No {kind} selections provided, can't resolve variable `{name}` from {kind} field `{path}`"
+        )));
     };
-    for variable in variables {
-        builder.build(variable)?;
+    if path.trim().is_empty() {
+        return Err(empty_path(name).into());
     }
-    Ok(builder.bindings.into_values().collect())
+    let path = split(path);
+    let Some(selections) = found_in.filter_to_path(&path)? else {
+        return Err(InvalidArgumentError(format!(
+            "No selections found for path `[{}]` in selection set:\n{}",
+            path.join(", "),
+            print_selections(&found_in.selections)
+        ))
+        .into());
+    };
+    let uses = selections.collect_variable_references();
+    Ok(Box::new(SourceField { reader: EngineDataReader::new(path)?, selections, uses, found_in }))
 }
 
-/// Builds the resolvers of [`from_selection_set_variables`], and those of nested variables first.
-struct Builder<'a> {
-    /// Where variables from object fields are looked up.
-    object_selections: Option<&'a ParsedSelections>,
-    /// Where variables from query fields are looked up.
-    query_selections: Option<&'a ParsedSelections>,
-    /// The declarations by variable name.
-    by_name: HashMap<&'a str, &'a SelectionSetVariable>,
-    /// Passed on to the required selection sets that are created.
-    for_checker: bool,
-    /// The attribution of the required selection sets that are created.
-    attribution: Option<ExecutionAttribution>,
-    /// The resolvers built so far, in the order in which they were finished.
-    bindings: IndexMap<&'a str, Arc<dyn VariablesResolver>>,
-    /// The variables that depend on the one being built right now.
-    building: Vec<&'a str>,
-}
-impl<'a> Builder<'a> {
-    /// The resolver for a variable. Each variable is built once.
-    fn build(&mut self, variable: &'a SelectionSetVariable) -> Result<Arc<dyn VariablesResolver>, Error> {
-        let name = variable.name();
-        if let Some(resolver) = self.bindings.get(name) {
-            return Ok(resolver.clone());
-        }
-        let path = variable.value_from_path();
-        let missing = |selections, source| {
-            Error::message(format!(
-                "No {selections} selections provided, can't resolve variable `{name}` from {source} field `{path}`"
-            ))
-        };
-        let resolver: Arc<dyn VariablesResolver> = match variable {
-            SelectionSetVariable::FromArgument { .. } => Arc::new(FromArgument::new(name, split(path))?),
-            SelectionSetVariable::FromObjectField { .. } => {
-                let selections = self.object_selections.ok_or_else(|| missing("object", "object"))?;
-                Arc::new(self.from_field(name, path, selections)?)
-            }
-            SelectionSetVariable::FromQueryField { .. } => {
-                let selections = self.query_selections.ok_or_else(|| missing("query", "query"))?;
-                Arc::new(self.from_field(name, path, selections)?)
-            }
-        };
-        self.bindings.insert(name, resolver.clone());
-        Ok(resolver)
+/// The names of the variables, each after those that its field uses. Fails if a field uses a variable that is not
+/// there, or if variables need each other in a circle.
+fn build_order<'a>(sources: &IndexMap<&'a str, Source<'a>>) -> Result<IndexSet<&'a str>, Error> {
+    let mut order = IndexSet::default();
+    for name in sources.keys() {
+        add_after_used(name, sources, &mut Vec::new(), &mut order)?;
     }
+    Ok(order)
+}
 
-    /// A resolver for a variable from a field. Its required selection set is the part of `selections` on
-    /// the path, and the variables used there are built first. Fails for a cycle.
-    fn from_field(&mut self, name: &'a str, path: &str, selections: &ParsedSelections) -> Result<FromField, Error> {
-        if path.trim().is_empty() {
-            return Err(empty_path(name).into());
-        }
-        let path = split(path);
-        let view = selections.filter_to_path(&path)?.ok_or_else(|| {
-            InvalidArgumentError(format!(
-                "No selections found for path `[{}]` in selection set:\n{}",
-                path.join(", "),
-                print_selections(&selections.selections)
-            ))
-        })?;
+/// Adds the variables that `name` uses to `order`, and then `name` itself. `waiting` has the variables that wait for
+/// this one, from the first to the last.
+fn add_after_used<'a>(
+    name: &str,
+    sources: &IndexMap<&'a str, Source<'a>>,
+    waiting: &mut Vec<&'a str>,
+    order: &mut IndexSet<&'a str>,
+) -> Result<(), Error> {
+    let Some((name, source)) = sources.get_key_value(name) else {
+        return Err(Error::message(format!("Unknown variable {name}")));
+    };
+    if order.contains(name) {
+        return Ok(());
+    }
+    if let Source::Field(field) = source {
         // The selections for a variable can use that same variable. For example, with the
         // selections `x(a: $a)`, there is a cycle if `$a` is the value of `x`.
-        if self.building.contains(&name) {
-            let selections = print_selections(&selections.selections);
+        if waiting.contains(name) {
+            let selections = print_selections(&field.found_in.selections);
             let message = format!("Detected cycle for variable `{name}` in selection set:\n{selections}");
             return Err(GraphQLBuildError::because(message).into());
         }
-        self.building.push(name);
-        let mut nested = Vec::new();
-        for reference in view.collect_variable_references() {
-            let variable = self.by_name.get(reference.as_str()).copied();
-            let variable = variable.ok_or_else(|| Error::message(format!("Unknown variable {reference}")))?;
-            nested.push(self.build(variable)?);
+        waiting.push(name);
+        for used in &field.uses {
+            add_after_used(used, sources, waiting, order)?;
         }
-        self.building.pop();
-        let required = RequiredSelectionSet::new(view, nested, self.for_checker)?;
-        let required = required.with_attribution(self.attribution.clone());
-        Ok(FromField::new(name, path, Arc::new(required))?)
+        waiting.pop();
     }
+    order.insert(name);
+    Ok(())
 }
 
 /// Splits a path at its dots.
