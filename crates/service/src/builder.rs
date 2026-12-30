@@ -266,7 +266,7 @@ impl CortenQLBuilder {
             schema_configuration = schema_configuration.with_scopes(scopes);
         }
         let schemas = SchemaRegistry::new(&schema_configuration)?;
-        self.build_with(Arc::new(schemas)).await
+        self.create_service(Arc::new(schemas)).await
     }
 
     /// Uses the schemas of another service, also those that are not built yet. Everything else is new.
@@ -274,11 +274,11 @@ impl CortenQLBuilder {
     /// The schema and the scopes that were set on this builder are not used, also not those of
     /// [`with_scopes`](Self::with_scopes). For other scopes, use [`build`](Self::build).
     pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Error> {
-        self.build_with(existing.schemas().clone()).await
+        self.create_service(existing.schemas().clone()).await
     }
 
     /// Checks the modules against the full schema, and creates the service.
-    async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Error> {
+    async fn create_service(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Error> {
         if self.module_source.is_none() {
             check_nothing_provided(&self.services)?;
         }

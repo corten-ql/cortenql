@@ -94,7 +94,7 @@ impl SchemaRegistry {
             schemas: scopes.iter().map(|scope| (scope.schema_id(), ClientSchema::new(scope))).collect(),
         };
         if !configuration.are_scopes_lazy {
-            registry.build_all()?;
+            registry.create_client_schemas()?;
         }
         info!(
             "Schemas initialized in {} ms, with {} for clients ({}).",
@@ -111,18 +111,18 @@ impl SchemaRegistry {
         Self { full_schema, schemas: IndexMap::from_iter([(SchemaId::Base, ClientSchema::built(base))]) }
     }
 
-    /// Builds every schema for clients on a few threads. Returns the first error; a panic of a worker continues
+    /// Creates every schema for clients, on a few threads. Returns the first error; a panic of a worker continues
     /// on the caller.
-    fn build_all(&self) -> Result<(), Error> {
+    fn create_client_schemas(&self) -> Result<(), Error> {
         let next = AtomicUsize::new(0);
-        let build = || {
+        let create = || {
             while let Some((id, _)) = self.schemas.get_index(next.fetch_add(1, Ordering::Relaxed)) {
                 self.schema(id)?;
             }
             Ok(())
         };
         thread::scope(|scope| {
-            let workers: Vec<_> = (0..self.schemas.len().min(WORKERS)).map(|_| scope.spawn(build)).collect();
+            let workers: Vec<_> = (0..self.schemas.len().min(WORKERS)).map(|_| scope.spawn(create)).collect();
             workers.into_iter().try_for_each(|worker| worker.join().unwrap_or_else(|panic| resume_unwind(panic)))
         })
     }
@@ -142,14 +142,14 @@ impl SchemaRegistry {
         let ClientSchema { scope, schema } = self.schemas.get(id).ok_or_else(|| SchemaNotFoundError(id.clone()))?;
         schema.get_or_create(|| {
             let start = Instant::now();
-            let schema = self.build(scope)?;
+            let schema = self.derive_client_schema(scope)?;
             info!("Schema for schema ID {id} built in {} ms.", start.elapsed().as_millis());
             Ok(schema)
         })
     }
 
     /// Derives the schema of a scope from the full schema. If nothing is left out, it is the full schema itself.
-    fn build(&self, scope: &ScopeConfig) -> Result<EngineSchema, Error> {
+    fn derive_client_schema(&self, scope: &ScopeConfig) -> Result<EngineSchema, Error> {
         let full_schema = self.full_schema.schema();
         let mode = scoping_mode(&self.full_schema)?;
         let builder = ScopedSchemaBuilder::new(full_schema.clone(), mode);
