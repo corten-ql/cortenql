@@ -36,7 +36,7 @@ async fn resolvers_must_not_be_missing() {
         assert!(message.contains("Query.missing"), "{message}");
         assert!(cause.unwrap().is::<MissingResolversError>());
         let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
-        assert!(builder.with_lenient_resolver_validation(true).build().await.is_ok());
+        assert!(builder.with_missing_resolvers_allowed(true).build().await.is_ok());
     }
 }
 
@@ -51,7 +51,7 @@ async fn default_values_that_are_no_global_ids_are_refused() {
             extend type Query {{ film({argument}): Int @resolver }}"#
         );
         let schema = SchemaConfiguration::from_sdl(&sdl);
-        CortenQL::builder().with_schema_configuration(schema).with_lenient_resolver_validation(true).build().await
+        CortenQL::builder().with_schema_configuration(schema).with_missing_resolvers_allowed(true).build().await
     };
     let id_of = |ty: &str, default: &str| format!(r#"= {default} @idOf(type: "{ty}")"#);
     let (film, person) = (format!("{:?}", id("Film")), format!("{:?}", id("Person")));
@@ -112,7 +112,7 @@ async fn builtin_resolvers_can_not_be_replaced() {
         ("listings", "cortenql.builtin.namespace_type"),
     ] {
         let module = Module::new("test/conflict").value(&format!("Query.{field}"), json!(null));
-        let (message, cause) = build_error(module.builder(sdl).with_lenient_resolver_validation(true).build().await);
+        let (message, cause) = build_error(module.builder(sdl).with_missing_resolvers_allowed(true).build().await);
         let problem = format!("Cannot replace built-in field resolver for Query.{field}");
         for part in [problem.as_str(), "test/conflict", builtin] {
             assert!(message.contains(part), "{part} in {message}");
@@ -122,7 +122,7 @@ async fn builtin_resolvers_can_not_be_replaced() {
     let module = ["node", "nodes", "listings"]
         .iter()
         .fold(Module::new("test"), |module, field| module.value(&format!("Query.{field}"), json!(null)));
-    let builder = module.builder(sdl).with_lenient_resolver_validation(true);
+    let builder = module.builder(sdl).with_missing_resolvers_allowed(true);
     builder.without_builtin_resolvers().build().await.unwrap();
 }
 
