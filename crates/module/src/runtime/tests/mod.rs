@@ -133,7 +133,7 @@ fn builder(modules: impl IntoIterator<Item = Resolvers>) -> Result<CortenQLBuild
 fn builder_for(sdl: &str, modules: impl IntoIterator<Item = Resolvers>) -> Result<CortenQLBuilder> {
     let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     // Each test only has the resolvers that it needs.
-    Ok(builder.with_modules(load_modules(modules)?).with_lenient_resolver_validation(true))
+    Ok(builder.with_modules(load_modules(modules)?).with_missing_resolvers_allowed(true))
 }
 
 #[derive(Debug, PartialEq)]

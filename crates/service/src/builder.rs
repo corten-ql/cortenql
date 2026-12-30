@@ -69,7 +69,7 @@ pub struct CortenQLBuilder {
     has_builtin_resolvers: bool,
     /// The access checks of all of them count. Empty if nothing is checked.
     checker_factories: Vec<Arc<dyn CheckerExecutorFactory>>,
-    lenient_resolver_validation: bool,
+    allows_missing_resolvers: bool,
 }
 impl Default for CortenQLBuilder {
     fn default() -> Self {
@@ -82,7 +82,7 @@ impl Default for CortenQLBuilder {
             services: Services::default(),
             has_builtin_resolvers: true,
             checker_factories: Vec::new(),
-            lenient_resolver_validation: false,
+            allows_missing_resolvers: false,
         }
     }
 }
@@ -145,8 +145,8 @@ impl CortenQLBuilder {
     ///
     /// Such a field is read from its object, which has one value for it. If the field has arguments, that value is used
     /// for all of them, so a request can get a wrong one.
-    pub fn with_lenient_resolver_validation(mut self, is_lenient: bool) -> Self {
-        self.lenient_resolver_validation = is_lenient;
+    pub fn with_missing_resolvers_allowed(mut self, is_allowed: bool) -> Self {
+        self.allows_missing_resolvers = is_allowed;
         self
     }
     /// Adds access checks of fields and types. By default nothing is checked.
@@ -256,7 +256,7 @@ impl CortenQLBuilder {
     /// Fails with an `InvalidArgumentError` if there is no schema configuration, with the error of the schema
     /// if it is invalid or breaks a rule, such as that a field with arguments has `@resolver`, and with a
     /// `GraphQLBuildError` if the modules do not fit the schema: a field or type with `@resolver` has no resolver
-    /// (unless validation is lenient), or a required selection is invalid.
+    /// (unless missing resolvers are allowed), or a required selection is invalid.
     pub async fn build(mut self) -> Result<CortenQL, Error> {
         let Some(mut schema_configuration) = self.schema_configuration.take() else {
             let message = "A service needs a schema: call with_schema_configuration";
@@ -266,7 +266,7 @@ impl CortenQLBuilder {
             schema_configuration = schema_configuration.with_scopes(scopes);
         }
         let schemas = SchemaRegistry::new(&schema_configuration)?;
-        self.build_with(Arc::new(schemas)).await
+        self.create_service(Arc::new(schemas)).await
     }
 
     /// Uses the schemas of another service, also those that are not built yet. Everything else is new.
@@ -274,11 +274,11 @@ impl CortenQLBuilder {
     /// The schema and the scopes that were set on this builder are not used, also not those of
     /// [`with_scopes`](Self::with_scopes). For other scopes, use [`build`](Self::build).
     pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Error> {
-        self.build_with(existing.schemas().clone()).await
+        self.create_service(existing.schemas().clone()).await
     }
 
     /// Checks the modules against the full schema, and creates the service.
-    async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Error> {
+    async fn create_service(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Error> {
         if self.module_source.is_none() {
             check_nothing_provided(&self.services)?;
         }
@@ -300,7 +300,7 @@ impl CortenQLBuilder {
     fn create_dispatcher_registry(&self, full_schema: &EngineSchema) -> Result<Arc<DispatcherRegistry>, Error> {
         let factory = DispatcherRegistryFactory {
             checker_factories: self.checker_factories.clone(),
-            allows_missing_resolvers: self.lenient_resolver_validation,
+            allows_missing_resolvers: self.allows_missing_resolvers,
         };
         let builtin = if self.has_builtin_resolvers { builtin_modules(full_schema) } else { Vec::new() };
         factory.create(full_schema, &self.modules, &builtin)

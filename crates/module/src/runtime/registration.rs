@@ -20,13 +20,15 @@ use crate::runtime::resolvers::Resolvers;
 #[doc(hidden)]
 pub use inventory;
 
-/// Where the code of a registration is, made by `__cortenql_registration_path!`.
+/// A place in the code of a program: a Rust module, and the crate that has it. Made by `__cortenql_code_location!`.
+///
+/// `module!()` takes the resolvers whose place is inside its own.
 ///
 /// Two crates of one program can have the same `path`: `src/main.rs` and `src/lib.rs` of one package, a test file with
 /// the name of its package, or a library and the build of it that has its unit tests. The other fields keep them apart.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RustModule {
+pub struct CodeLocation {
     /// The package with its version, and the path of the Rust module, such as `films@0.1.0::films::nodes`.
     pub path: &'static str,
     /// The name of the binary that the code is compiled into directly. `None` in a library.
@@ -34,7 +36,7 @@ pub struct RustModule {
     /// Whether the crate is compiled as a test.
     pub is_test: bool,
 }
-impl RustModule {
+impl CodeLocation {
     /// Whether this is `parent` or below it, in the same crate. `app::films_extra` is not inside `app::films`.
     pub(crate) fn is_inside(&self, parent: &Self) -> bool {
         let below = self.path.strip_prefix(parent.path);
@@ -49,15 +51,15 @@ type Register = fn(Resolvers, &Injector<'_>) -> Result<Resolvers, Error>;
 /// Made by `#[resolver]`.
 #[doc(hidden)]
 pub struct Registration {
-    /// The Rust module that has the function.
-    rust_module: RustModule,
+    /// Where the function is.
+    location: CodeLocation,
     /// Makes the resolver and adds it to a module.
     register: Register,
 }
 impl Registration {
     /// Called by the code that `#[resolver]` generates.
-    pub const fn new(rust_module: RustModule, register: Register) -> Self {
-        Self { rust_module, register }
+    pub const fn new(location: CodeLocation, register: Register) -> Self {
+        Self { location, register }
     }
 }
 inventory::collect!(Registration);
@@ -65,15 +67,15 @@ inventory::collect!(Registration);
 /// Made by `#[fragment]`: a document of named fragments.
 #[doc(hidden)]
 pub struct Fragments {
-    /// The Rust module that has the constant.
-    rust_module: RustModule,
+    /// Where the constant is.
+    location: CodeLocation,
     /// The value of the constant.
     document: &'static str,
 }
 impl Fragments {
     /// Called by the code that `#[fragment]` generates.
-    pub const fn new(rust_module: RustModule, document: &'static str) -> Self {
-        Self { rust_module, document }
+    pub const fn new(location: CodeLocation, document: &'static str) -> Self {
+        Self { location, document }
     }
 }
 inventory::collect!(Fragments);
@@ -84,8 +86,8 @@ type Service = Box<dyn Any + Send + Sync>;
 /// Made by `#[provide]`: how a module makes the service of one type.
 #[doc(hidden)]
 pub struct Provider {
-    /// The Rust module that has the struct or the function.
-    rust_module: RustModule,
+    /// Where the struct or the function is.
+    location: CodeLocation,
     /// The `T` of the `Arc<T>` that resolvers ask for.
     type_id: fn() -> TypeId,
     /// The name of that type, for messages.
@@ -97,19 +99,19 @@ impl Provider {
     /// Called by the code that `#[provide]` generates. `provide` must return an `Arc` of the type of `type_id`, and
     /// `type_name` is the name of the same type.
     pub const fn new(
-        rust_module: RustModule,
+        location: CodeLocation,
         type_id: fn() -> TypeId,
         type_name: fn() -> &'static str,
         provide: fn(&Injector<'_>) -> Result<Service, Error>,
     ) -> Self {
-        Self { rust_module, type_id, type_name, provide }
+        Self { location, type_id, type_name, provide }
     }
 }
 inventory::collect!(Provider);
 
-/// The types that resolvers and providers asked for, with their names.
+/// The types of the services that resolvers and providers asked for, with their names.
 #[doc(hidden)]
-pub type Needed = RefCell<HashMap<TypeId, &'static str>>;
+pub type RequestedServices = RefCell<HashMap<TypeId, &'static str>>;
 
 /// Where the resolvers of one module get their services while the module is put together: first from the
 /// [`Services`] that were given to it, then from what the module provides with `#[provide]`.
@@ -118,9 +120,10 @@ pub type Needed = RefCell<HashMap<TypeId, &'static str>>;
 /// not made.
 #[doc(hidden)]
 pub struct Injector<'a> {
-    rust_module: RustModule,
+    /// Where the module is, whose providers it uses.
+    location: CodeLocation,
     given: &'a Services,
-    needed: &'a Needed,
+    requested_services: &'a RequestedServices,
     made: RefCell<HashMap<TypeId, Service>>,
     /// The types that are being made, outermost first. Finds services that need each other in a circle.
     making: RefCell<Vec<ServiceType>>,
@@ -148,14 +151,14 @@ impl Injector<'_> {
     /// `wanted_by` is who needs it, for the message.
     fn find_or_make<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Error> {
         let (id, name) = (TypeId::of::<T>(), type_name::<T>());
-        self.needed.borrow_mut().insert(id, name);
+        self.requested_services.borrow_mut().insert(id, name);
         if let Some(given) = self.given.get() {
             return Ok(given);
         }
         if let Some(made) = self.already_made() {
             return Ok(made);
         }
-        let providers = providers_of(&self.rust_module);
+        let providers = providers_of(&self.location);
         let Some(provider) = providers.iter().find(|provider| (provider.type_id)() == id) else {
             return Err(self.missing_service(name, wanted_by, &providers));
         };
@@ -218,19 +221,19 @@ fn sentence_with_names(start: &str, mut names: Vec<&str>) -> String {
     format!(". {start}: {}", names.join(", "))
 }
 
-/// The functions and structs with `#[provide]` in this Rust module and below it.
-fn providers_of(rust_module: &RustModule) -> Vec<&'static Provider> {
-    inventory::iter::<Provider>().filter(|provider| provider.rust_module.is_inside(rust_module)).collect()
+/// The functions and structs with `#[provide]` at this place and inside it.
+fn providers_of(location: &CodeLocation) -> Vec<&'static Provider> {
+    inventory::iter::<Provider>().filter(|provider| provider.location.is_inside(location)).collect()
 }
 
 /// Fails if a service was given that nothing asked for. It is most likely there as the wrong type, and a module uses its
 /// own in its place, such as the real one in a test that gives a fake. `given_to` starts the message.
 #[doc(hidden)]
-pub fn check_given(given_to: &str, given: &Services, needed: &Needed) -> Result<(), Error> {
-    let needed = needed.borrow();
-    let unused = given.types().filter(|(id, _)| !needed.contains_key(id)).map(|(_, name)| name);
+pub fn check_given(given_to: &str, given: &Services, requested_services: &RequestedServices) -> Result<(), Error> {
+    let requested_services = requested_services.borrow();
+    let unused = given.types().filter(|(id, _)| !requested_services.contains_key(id)).map(|(_, name)| name);
     let Some(name) = unused.min() else { return Ok(()) };
-    let mut names: Vec<_> = needed.values().copied().collect();
+    let mut names: Vec<_> = requested_services.values().copied().collect();
     names.sort_unstable();
     let needs = if names.is_empty() { "no services".to_owned() } else { names.join(", ") };
     Err(InvalidArgumentError(format!(
@@ -294,7 +297,7 @@ macro_rules! resolvers {
     ($name:expr, $services:expr $(,)?) => {
         $crate::runtime::registration::register(
             $crate::runtime::resolvers::Resolvers::new($name),
-            $crate::__cortenql_registration_path!(),
+            $crate::__cortenql_code_location!(),
             &$services,
         )
     };
@@ -303,9 +306,9 @@ macro_rules! resolvers {
 /// Shared by the resolver attribute and resolvers! so both use the caller's package identity.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __cortenql_registration_path {
+macro_rules! __cortenql_code_location {
     () => {
-        $crate::runtime::registration::RustModule {
+        $crate::runtime::registration::CodeLocation {
             path: ::core::concat!(
                 ::core::env!("CARGO_PKG_NAME"),
                 "@",
@@ -319,37 +322,42 @@ macro_rules! __cortenql_registration_path {
     };
 }
 
-/// Adds the fragments and the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
+/// Adds the fragments and the registrations that are at `location` or inside it to `module`. Used by
 /// [`resolvers!`].
 #[doc(hidden)]
-pub fn register(module: Resolvers, rust_module: RustModule, services: &Services) -> Result<Resolvers, Error> {
-    let needed = Needed::default();
-    let module = register_in(module, rust_module, services, &needed)?;
-    check_given(&format!("Module '{}'", module.name()), services, &needed)?;
+pub fn register(module: Resolvers, location: CodeLocation, services: &Services) -> Result<Resolvers, Error> {
+    let requested_services = RequestedServices::default();
+    let module = register_in(module, location, services, &requested_services)?;
+    check_given(&format!("Module '{}'", module.name()), services, &requested_services)?;
     Ok(module)
 }
 
 /// Like [`register`], for one of several modules that are given the same services. Adds the types that it asks for to
-/// `needed`, for [`check_given`]. Used by `compose`.
+/// `requested_services`, for [`check_given`]. Used by `compose`.
 #[doc(hidden)]
 pub fn register_in(
     module: Resolvers,
-    rust_module: RustModule,
+    location: CodeLocation,
     services: &Services,
-    needed: &Needed,
+    requested_services: &RequestedServices,
 ) -> Result<Resolvers, Error> {
-    check_provided_once(module.name(), &rust_module)?;
+    check_provided_once(module.name(), &location)?;
 
     let mut module = module;
     for fragments in inventory::iter::<Fragments>() {
-        if fragments.rust_module.is_inside(&rust_module) {
+        if fragments.location.is_inside(&location) {
             module = module.with_named_fragments(fragments.document);
         }
     }
-    let injector =
-        Injector { rust_module, given: services, needed, made: RefCell::default(), making: RefCell::default() };
+    let injector = Injector {
+        location,
+        given: services,
+        requested_services,
+        made: RefCell::default(),
+        making: RefCell::default(),
+    };
     for registration in inventory::iter::<Registration>() {
-        if registration.rust_module.is_inside(&rust_module) {
+        if registration.location.is_inside(&location) {
             module = (registration.register)(module, &injector)?;
         }
     }
@@ -358,9 +366,9 @@ pub fn register_in(
 
 /// Fails if the module has two providers of one type. Also if nothing needs the service or the app gives one. Otherwise
 /// a test with a fake would pass, and the app that uses the real one would not start.
-fn check_provided_once(module_name: &str, rust_module: &RustModule) -> Result<(), Error> {
+fn check_provided_once(module_name: &str, location: &CodeLocation) -> Result<(), Error> {
     let mut provided = HashSet::new();
-    for provider in providers_of(rust_module) {
+    for provider in providers_of(location) {
         let is_first = provided.insert((provider.type_id)());
         if !is_first {
             let message = format!("Module '{module_name}' provides a {} more than once", (provider.type_name)());

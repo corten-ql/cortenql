@@ -200,7 +200,7 @@ fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
         const _: () = {
             ::cortenql::module::runtime::registration::inventory::submit! {
                 ::cortenql::module::runtime::registration::Registration::new(
-                    ::cortenql::module::runtime::__cortenql_registration_path!(),
+                    ::cortenql::module::runtime::__cortenql_code_location!(),
                     #registration,
                 )
             }

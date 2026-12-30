@@ -362,8 +362,8 @@ fn services_of_the_same_type_replace_each_other() {
 
 #[test]
 fn a_module_is_matched_as_a_whole_path() {
-    use crate::runtime::registration::RustModule;
-    let library = |path| RustModule { path, binary: None, is_test: false };
+    use crate::runtime::registration::CodeLocation;
+    let library = |path| CodeLocation { path, binary: None, is_test: false };
     let films = library("app::films");
     assert!(films.is_inside(&films));
     assert!(library("app::films::resolvers::nodes").is_inside(&films));
@@ -371,6 +371,6 @@ fn a_module_is_matched_as_a_whole_path() {
         assert!(!library(path).is_inside(&films), "{path}");
     }
     // Other crates with the same path: `src/main.rs`, and the tests.
-    assert!(!RustModule { binary: Some("app"), ..films }.is_inside(&films));
-    assert!(!RustModule { is_test: true, ..films }.is_inside(&films));
+    assert!(!CodeLocation { binary: Some("app"), ..films }.is_inside(&films));
+    assert!(!CodeLocation { is_test: true, ..films }.is_inside(&films));
 }

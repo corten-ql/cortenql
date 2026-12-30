@@ -24,7 +24,7 @@ async fn cortenql() -> (CortenQL, SchemaId, SchemaId) {
         module
             .builder("")
             .with_schema_configuration(configuration)
-            .with_lenient_resolver_validation(true)
+            .with_missing_resolvers_allowed(true)
             .build()
             .await
             .unwrap(),
