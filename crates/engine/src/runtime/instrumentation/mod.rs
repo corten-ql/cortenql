@@ -63,7 +63,7 @@ pub trait Instrumentation: Send + Sync {
     /// A request is executed, from its text to its result. It can get another input.
     ///
     /// Each event of a subscription is a request of its own, after the one that starts it. It has the input that the
-    /// start was executed with, but its text is not read again.
+    /// start was executed with, but its text and its variables are not read again.
     fn around_request<'a>(
         &'a self,
         input: ExecutionInput,

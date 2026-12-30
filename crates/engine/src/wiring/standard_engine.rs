@@ -5,7 +5,7 @@
 //! each execution, and implements the `Engine` trait of `api` on top of that.
 use std::sync::Arc;
 
-use apollo_compiler::ast::{self, Document, OperationType as RootType, VariableDefinition};
+use apollo_compiler::ast::{self, Document, OperationDefinition, OperationType as RootType, VariableDefinition};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
@@ -33,7 +33,7 @@ use crate::runtime::execution::field_resolver::{
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
-use crate::runtime::execution::{execute, find_operation, OperationRequest};
+use crate::runtime::execution::{checked_variables, execute, find_operation, OperationRequest, SentOperation};
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
 use crate::runtime::instrumentation::tagged_metric::TaggedMetricInstrumentation;
 use crate::runtime::instrumentation::Instrumentation;
@@ -79,21 +79,25 @@ struct Shared {
     instrumentation: Arc<dyn Instrumentation>,
 }
 
-/// A valid document of a client, ready to be executed.
+/// The operation of a request, ready to be executed: everything that the client sent is checked.
 pub(super) struct Operation {
     /// The schema that the client sees. The document is valid for this one, and maybe not for others.
     schema: EngineSchema,
+    /// The schema that the operation is executed against.
+    active_schema: EngineSchema,
     document: Arc<Document>,
-    /// Whether it asks about the schema.
-    is_introspective: bool,
+    /// The operation of the document that the client asked for.
+    definition: Node<OperationDefinition>,
+    /// The variables, with the default values of input fields filled in.
+    variables: Arc<JsonMap>,
 }
 
-impl Operation {
-    /// Whether the request asks for a subscription of the document.
-    fn is_subscription(&self, input: &ExecutionInput) -> bool {
-        find_operation(&self.document, input.operation_name.as_deref())
-            .is_ok_and(|definition| definition.operation_type == RootType::Subscription)
-    }
+/// The operation of a valid document that the client asked for.
+struct CheckedOperation {
+    document: Arc<Document>,
+    definition: Node<OperationDefinition>,
+    /// Whether it asks about the schema.
+    is_introspective: bool,
 }
 
 impl StandardEngine {
@@ -155,48 +159,87 @@ impl StandardEngine {
         instrumentation: &Arc<dyn Instrumentation>,
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
-        let schema = match self.shared.schemas.schema(&input.schema_id) {
-            Ok(schema) => schema,
-            Err(error) if error.is::<SchemaNotFoundError>() => {
-                let message = format!("Schema not found for schemaId={}", input.schema_id);
-                return Ok(refused(vec![GraphQLError::new(message)]));
-            }
-            Err(error) => return Err(error),
-        };
-        let operation = match self.valid_operation(&schema, input) {
+        let operation = match self.check_request(input, is_incremental)? {
             Ok(operation) => operation,
             Err(errors) => return Ok(refused(errors)),
         };
-        let is_subscription = operation.is_subscription(input);
-        if is_subscription && !is_incremental {
-            let message = "This is a subscription, and only one result can be returned here";
-            return Ok(refused(vec![GraphQLError::new(message)]));
-        }
-
-        if is_subscription {
+        if operation.definition.operation_type == RootType::Subscription {
             return self.start_subscription(input, instrumentation, operation).await;
         }
         self.execute_document(input, instrumentation, &operation, is_incremental, None).await
     }
 
-    /// The document of a request, from the cache if it is there. The `Err` has all syntax errors and
-    /// validation errors, and the one for introspection that is not allowed.
-    fn valid_operation(&self, schema: &EngineSchema, input: &ExecutionInput) -> Result<Operation, Vec<GraphQLError>> {
+    /// Checks everything that the client sent: the schema, the document, the name of the operation, whether it may be a
+    /// subscription, and the variables. After this, a request only fails while it is executed.
+    ///
+    /// The inner `Err` has the mistakes of the client. The outer one is a mistake in the engine.
+    fn check_request(
+        &self,
+        input: &ExecutionInput,
+        is_incremental: bool,
+    ) -> Outcome<Result<Operation, Vec<GraphQLError>>> {
+        let schema = match self.shared.schemas.schema(&input.schema_id) {
+            Ok(schema) => schema,
+            Err(error) if error.is::<SchemaNotFoundError>() => {
+                let message = format!("Schema not found for schemaId={}", input.schema_id);
+                return Ok(Err(vec![GraphQLError::new(message)]));
+            }
+            Err(error) => return Err(error),
+        };
+        let CheckedOperation { document, definition, is_introspective } = match self.check_document(&schema, input) {
+            Ok(operation) => operation,
+            Err(errors) => return Ok(Err(errors)),
+        };
+        if definition.operation_type == RootType::Subscription && !is_incremental {
+            let message = "This is a subscription, and only one result can be returned here";
+            return Ok(Err(vec![GraphQLError::new(message)]));
+        }
+        // Questions about the schema get the answers that this client may see.
+        let active_schema = if is_introspective { schema.clone() } else { (*self.shared.full_schema).clone() };
+        let variables = checked_variables(&SentOperation {
+            query: &input.operation_text,
+            document: &document,
+            definition: &definition,
+            variables: &input.variables,
+            scoped_schema: &schema,
+            active_schema: &active_schema,
+            max_argument_bytes: self.shared.config.query_limits.max_argument_bytes,
+        })?;
+        let variables = match variables {
+            Ok(variables) => Arc::new(variables),
+            Err(error) => return Ok(Err(vec![error])),
+        };
+        Ok(Ok(Operation { schema, active_schema, document, definition, variables }))
+    }
+
+    /// The document of a request, from the cache if it is there, and its operation that the client asked for. The
+    /// `Err` has all syntax errors and validation errors, and the one for introspection that is not allowed.
+    fn check_document(
+        &self,
+        schema: &EngineSchema,
+        input: &ExecutionInput,
+    ) -> Result<CheckedOperation, Vec<GraphQLError>> {
         let shared = &self.shared;
         let text = &input.operation_text;
         let prepare = || parse_and_validate(schema, &shared.config.query_limits, text);
         let prepared = shared.documents.get_or_prepare(schema, text, prepare);
         let mut errors = prepared.errors.to_vec();
         let Some(document) = prepared.document else { return Err(errors) };
-        let (is_introspective, introspection_error) = check_introspections(&document, input.operation_name.as_deref());
+        let definition = match find_operation(&document, input.operation_name.as_deref()) {
+            Ok(definition) => definition.clone(),
+            // The mistakes in the document come first.
+            Err(error) if errors.is_empty() => return Err(vec![error]),
+            Err(_) => return Err(errors),
+        };
+        let (is_introspective, introspection_error) = check_introspections(&document, &definition);
         errors.extend(introspection_error);
         if !errors.is_empty() {
             return Err(errors);
         }
-        Ok(Operation { schema: schema.clone(), document, is_introspective })
+        Ok(CheckedOperation { document, definition, is_introspective })
     }
 
-    /// Executes an operation of a valid document. `subscription` says what to do if it is a subscription.
+    /// Executes an operation that is checked. `subscription` says what to do if it is a subscription.
     pub(super) async fn execute_document(
         &self,
         input: &ExecutionInput,
@@ -210,8 +253,9 @@ impl StandardEngine {
             request: self.request_state(input, instrumentation, operation, is_incremental, subscription),
             query: input.operation_text.as_str().into(),
             document: operation.document.clone(),
+            definition: operation.definition.clone(),
             operation_name: input.operation_name.clone(),
-            variables: input.variables.clone(),
+            variables: operation.variables.clone(),
             root: EngineValue::Null,
             plan_cache: shared.query_plan_cache.clone(),
             error_handler: shared.error_handler.clone(),
@@ -219,8 +263,7 @@ impl StandardEngine {
         .await
     }
 
-    /// The state that all parts of one request share. An introspective operation runs against the
-    /// schema of the client, and any other against the full schema.
+    /// The state that all parts of one request share.
     fn request_state(
         &self,
         input: &ExecutionInput,
@@ -230,12 +273,10 @@ impl StandardEngine {
         subscription: Option<Arc<SubscriptionStep>>,
     ) -> Arc<RequestState> {
         let Shared { config, dispatcher_registry, full_schema, .. } = &*self.shared;
-        let schema = &operation.schema;
         Arc::new(RequestState {
             full_schema: full_schema.clone(),
-            scoped_schema: schema.clone(),
-            // Questions about the schema get the answers that this client may see.
-            active_schema: if operation.is_introspective { schema.clone() } else { (**full_schema).clone() },
+            scoped_schema: operation.schema.clone(),
+            active_schema: operation.active_schema.clone(),
             request_context: input.request_context.clone(),
             dispatcher_registry: dispatcher_registry.clone(),
             instrumentation: instrumentation.clone(),

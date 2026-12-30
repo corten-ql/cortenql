@@ -127,15 +127,10 @@ impl Introspections {
 
 /// Whether the operation asks about the schema, with an error if it may not do that. Only queries
 /// may, and only if they ask for nothing else.
-pub(crate) fn check_introspections(document: &Document, operation_name: Option<&str>) -> (bool, Option<GraphQLError>) {
-    let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
-    // Like execution, this takes an empty name for no name. Upstream does not find an operation
-    // then, so such a request could see the parts of the schema that are hidden from the client.
-    let operation = match operation_name.filter(|name| !name.is_empty()) {
-        Some(name) => operations.find(|operation| operation.name.as_ref().is_some_and(|own| own == name)),
-        None => operations.next(),
-    };
-    let Some(operation) = operation else { return (false, None) };
+pub(crate) fn check_introspections(
+    document: &Document,
+    operation: &OperationDefinition,
+) -> (bool, Option<GraphQLError>) {
     let found = Introspections::of(operation, document).unwrap_or_default();
     if !found.has_introspection {
         return (false, None);

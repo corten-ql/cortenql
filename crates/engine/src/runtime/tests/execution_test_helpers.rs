@@ -32,7 +32,7 @@ use crate::api::JsonMap;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::probe::{Probe, Step};
-use crate::runtime::execution::{execute, OperationRequest};
+use crate::runtime::execution::{checked_variables, execute, find_operation, OperationRequest, SentOperation};
 use crate::runtime::instrumentation::NoInstrumentation;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
@@ -189,12 +189,31 @@ impl Setup {
     pub async fn try_run(&self, query: &str) -> Outcome<ExecutionResult> {
         let request = self.request_state();
         *self.last_request.lock().unwrap() = Some(request.clone());
+        let document = Arc::new(Document::parse(query, "query.graphql").unwrap());
+        let definition = match find_operation(&document, self.operation_name.as_deref()) {
+            Ok(definition) => definition.clone(),
+            Err(error) => return Ok(ExecutionResult::from_errors(vec![error])),
+        };
+        let variables = checked_variables(&SentOperation {
+            query,
+            document: &document,
+            definition: &definition,
+            variables: &map(self.variables.clone()),
+            scoped_schema: &request.scoped_schema,
+            active_schema: &request.active_schema,
+            max_argument_bytes: usize::MAX,
+        })?;
+        let variables = match variables {
+            Ok(variables) => Arc::new(variables),
+            Err(error) => return Ok(ExecutionResult::from_errors(vec![error])),
+        };
         let operation = OperationRequest {
             request,
             query: query.into(),
-            document: Arc::new(Document::parse(query, "query.graphql").unwrap()),
+            document,
+            definition,
             operation_name: self.operation_name.clone(),
-            variables: map(self.variables.clone()),
+            variables,
             root: self.root.clone().into(),
             plan_cache: Arc::default(),
             error_handler: self.error_handler.clone(),
