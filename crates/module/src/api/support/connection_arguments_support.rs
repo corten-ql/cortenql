@@ -2,7 +2,7 @@
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_errors::types::shortened;
 
-use crate::api::support::offset_cursor_codec::{decode, is_valid};
+use crate::api::support::offset_cursor_codec::decode;
 
 /// A negative offset counts from the end, for when the total count is needed but not known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub fn validate_backward(last: Option<i32>, before: Option<&str>) -> Result<(), 
     if let Some(last) = last.filter(|last| *last <= 0) {
         return invalid(format!("last must be positive, got: {last}"));
     }
-    match before.filter(|before| !is_valid(before)) {
+    match before.filter(|before| decode(before).is_err()) {
         Some(before) => invalid(format!("Invalid before cursor: {}", shortened(before))),
         None => Ok(()),
     }
@@ -57,12 +57,6 @@ pub fn validate_multidirectional(
     Ok(())
 }
 
-/// Whether the offset of a backward page depends on the number of items: without `before`, the page is at
-/// the end of the list.
-pub fn backward_requires_total_count(before: Option<&str>) -> bool {
-    before.is_none()
-}
-
 /// Whether the offset depends on the number of items: only `last` is given.
 pub fn multidirectional_requires_total_count(
     first: Option<i32>,
@@ -70,7 +64,7 @@ pub fn multidirectional_requires_total_count(
     last: Option<i32>,
     before: Option<&str>,
 ) -> bool {
-    first.is_none() && after.is_none() && last.is_some() && backward_requires_total_count(before)
+    first.is_none() && after.is_none() && last.is_some() && before.is_none()
 }
 
 /// Fails if the total count is negative.

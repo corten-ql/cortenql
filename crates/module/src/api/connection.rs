@@ -35,7 +35,7 @@ impl OffsetCursor {
     }
     /// Whether the text is a cursor of this kind.
     pub fn is_valid(cursor: &str) -> bool {
-        offset_cursor_codec::is_valid(cursor)
+        offset_cursor_codec::decode(cursor).is_ok()
     }
 }
 
@@ -132,7 +132,7 @@ pub trait ConnectionBuilder: Sized {
         has_next_page: bool,
         build_node: impl FnMut(I) -> Result<Option<Node<Self::Connection>>, Error>,
     ) -> Self {
-        let context = self.object_builder().context().clone();
+        let context = self.object_builder().context.clone();
         let page = build_page(&context, offset_limit, items, has_next_page, build_node);
         put_page(self.object_builder(), page);
         self
@@ -256,7 +256,7 @@ fn put_page<C: Connection>(builder: &mut ObjectBuilder<C>, page: Result<Page<C>,
         Ok(page) => page,
         Err(error) => return builder.fail(error),
     };
-    let page_info = page_info(builder.context(), &page);
+    let page_info = page_info(&builder.context, &page);
     builder.put("edges", page.edges);
     match page_info {
         Ok(page_info) => builder.put("pageInfo", PageInfo(page_info)),
@@ -267,7 +267,7 @@ fn put_page<C: Connection>(builder: &mut ObjectBuilder<C>, page: Result<Page<C>,
 /// The cursor of an edge that was built. Fails if the edge has none.
 fn cursor(edge: &ObjectBase) -> Result<String, Error> {
     let missing = || invalid("Cursor not found in edge".into());
-    let EngineObjectRef::Data(data) = edge.engine_object() else { return Err(missing()) };
+    let EngineObjectRef::Data(data) = &edge.object else { return Err(missing()) };
     let Some(data) = data.as_sync().filter(|data| data.is_present("cursor")) else { return Err(missing()) };
     let cursor = data.get("cursor")?.to_json();
     cursor.as_ref().and_then(serde_json::Value::as_str).map(str::to_owned).ok_or_else(missing)

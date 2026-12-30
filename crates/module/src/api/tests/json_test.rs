@@ -70,7 +70,7 @@ fn all_scalars() {
     assert_eq!(JsonValue::Object(expected.clone()), object_to_json(&context(), scalars).unwrap());
     expected.insert("__typename".into(), json!("ScalarsInput"));
     let input: ScalarsInput = input_from_json(&context(), &json).unwrap();
-    assert_eq!(&map(json), input.base().data());
+    assert_eq!(&map(json), &*input.base().data);
     assert_eq!(JsonValue::Object(expected), input_to_json(&context(), &input).unwrap());
 }
 
@@ -100,8 +100,8 @@ fn unknown_keys_are_ignored_and_wrong_values_fail() {
     assert_error("Got null value for non-null type Film!", read(json!(null)));
     let reference = context().object_type("Film").unwrap();
     let empty = read(json!({})).unwrap();
-    assert_eq!(&reference, empty.base().engine_object().object_type());
-    assert!(matches!(empty.base().engine_object(), EngineObjectRef::Data(_)));
+    assert_eq!(&reference, empty.base().object.object_type());
+    assert!(matches!(empty.base().object, EngineObjectRef::Data(_)));
 }
 
 #[test]
@@ -140,14 +140,14 @@ fn aliases_do_not_hide_which_field_it_is() {
     let selections = select::<Film>("title: type name: title rating");
     let json = json!({ "title": "secret", "name": "A", "rating": 1.5 });
     let film = selected_object_from_json(&context(), &json, &selections).unwrap();
-    let EngineObjectRef::Data(data) = film.base().engine_object() else { panic!("is a reference") };
+    let EngineObjectRef::Data(data) = &film.base().object else { panic!("is a reference") };
     let read = |field: &str| data.as_sync().unwrap().get_field(field, &JsonMap::new(), "").unwrap();
     let expected = [Some(json!("secret").into()), Some(json!("A").into()), Some(json!(1.5).into()), None];
     assert_eq!(expected, ["type", "title", "rating", "name"].map(read));
 
     let selections = select::<Film>("title: type");
     let film = selected_object_from_json(&context(), &json!({ "title": "secret" }), &selections).unwrap();
-    let EngineObjectRef::Data(data) = film.base().engine_object() else { panic!("is a reference") };
+    let EngineObjectRef::Data(data) = &film.base().object else { panic!("is a reference") };
     assert_eq!(None, data.as_sync().unwrap().get_field("title", &JsonMap::new(), "title").unwrap());
     // Nor does a resolver that reads the title.
     assert_error("the selection with this name is another field", film.try_title());
@@ -271,7 +271,7 @@ fn the_same_field_can_be_selected_twice() {
     let selections = select::<Film>("a: director { name } b: director { homeworld }");
     let human = json!({ "name": "Luke", "homeworld": "Tatooine" });
     let film = selected_object_from_json(&context(), &json!({ "a": human, "b": human }), &selections).unwrap();
-    let EngineObjectRef::Data(data) = film.base().engine_object() else { panic!("is a reference") };
+    let EngineObjectRef::Data(data) = &film.base().object else { panic!("is a reference") };
     for (key, has_name) in [("a", true), ("b", false)] {
         let director = data.as_sync().unwrap().get_field("director", &JsonMap::new(), key).unwrap();
         let Some(EngineValue::Object(director)) = director else { panic!("{key} is missing") };

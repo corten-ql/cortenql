@@ -79,25 +79,15 @@ pub(crate) fn null_if_the_field_failed<T>(failure: Error) -> Result<Option<T>, E
 /// mistake in the module's code, such as reading a field that was not selected.
 #[derive(Clone)]
 pub struct ObjectBase {
-    context: Context,
-    object: EngineObjectRef,
+    /// The context that the values are converted with.
+    pub context: Context,
+    /// The object of the engine: resolved data, or a reference.
+    pub object: EngineObjectRef,
 }
 impl ObjectBase {
     /// Wraps a value of the engine. Does not check its type.
     pub fn new(context: Context, object: EngineObjectRef) -> Self {
         Self { context, object }
-    }
-    /// The context that the values of fields are converted with.
-    pub fn context(&self) -> &Context {
-        &self.context
-    }
-    /// The value of the engine behind this object.
-    pub fn engine_object(&self) -> &EngineObjectRef {
-        &self.object
-    }
-    /// Gives up the object for the value of the engine behind it.
-    pub fn into_engine_object(self) -> EngineObjectRef {
-        self.object
     }
     /// The name of the type of this object, also if it was reached through an interface or a union.
     pub fn type_name(&self) -> &str {

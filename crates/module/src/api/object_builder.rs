@@ -21,7 +21,8 @@ use crate::api::support::overlay_engine_object_data::OverlayEngineObjectData;
 /// [`put`](Self::put) reports no errors, to allow chained calls. [`build`](Self::build) gives the
 /// first error.
 pub struct ObjectBuilder<T> {
-    context: Context,
+    /// The context that the values are converted with.
+    pub context: Context,
     data: Result<EngineObjectDataBuilder, Error>,
     /// The object that this one is a changed copy of.
     base: Option<Arc<dyn EngineObjectData>>,
@@ -35,9 +36,9 @@ impl<T: Object> ObjectBuilder<T> {
     }
     /// Starts with the fields of an object. The building fails if the object is a reference.
     pub fn from_object(object: &T) -> Self {
-        let mut builder = Self::new(object.base().context());
+        let mut builder = Self::new(&object.base().context);
         let unresolved = |kind| Err(usage_error(format!("Cannot call to_builder() on an unresolved {kind}.")));
-        match object.base().engine_object() {
+        match &object.base().object {
             EngineObjectRef::Data(data) if data.as_sync().is_some() => builder.base = Some(data.clone()),
             EngineObjectRef::Data(_) => {
                 builder.data = Err(FrameworkError::new("Expected resolved data", None).into());
@@ -46,10 +47,6 @@ impl<T: Object> ObjectBuilder<T> {
             EngineObjectRef::RootField(_) => builder.data = unresolved("RootFieldReference"),
         }
         builder
-    }
-    /// The context that the values are converted with.
-    pub fn context(&self) -> &Context {
-        &self.context
     }
     /// Sets a field. The value is checked against the schema.
     pub fn put(&mut self, field_name: &str, value: impl OutputValue) {

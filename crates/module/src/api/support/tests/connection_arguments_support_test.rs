@@ -33,8 +33,6 @@ fn forward() {
 #[test]
 fn backward() {
     let before = encode(7).unwrap();
-    assert!(backward_requires_total_count(None));
-    assert!(!backward_requires_total_count(Some(&before)));
     assert_eq!(bounds(-3, 3), backward_offset_limit(Some(3), None, None, 20).unwrap());
     assert_eq!(bounds(7, 3), backward_offset_limit(Some(3), None, Some(10), 20).unwrap());
     assert_eq!(bounds(0, 10), backward_offset_limit(None, None, Some(10), 20).unwrap());

@@ -92,7 +92,7 @@ macro_rules! graphql_object {
                 $crate::api::object::to_object(context, $crate::api::object::EngineObjectRef::from_value(value)?)
             }
             fn to_engine(self, _: &$crate::api::context::Context) -> $crate::api::Result<$crate::api::reexports::EngineValue> {
-                ::core::result::Result::Ok(self.0.into_engine_object().into())
+                ::core::result::Result::Ok(self.0.object.into())
             }
         }
         impl $name {
@@ -195,7 +195,7 @@ macro_rules! graphql_input {
                 $crate::api::input::from_json(context, value)
             }
             fn to_json(self, _: &$crate::api::context::Context) -> $crate::api::Result<$crate::api::reexports::JsonValue> {
-                ::core::result::Result::Ok(self.0.data().clone().into())
+                ::core::result::Result::Ok($crate::api::reexports::JsonMap::clone(&self.0.data).into())
             }
         }
     };
@@ -212,7 +212,7 @@ macro_rules! graphql_input {
                 $crate::api::input::from_data(context, data)
             }
             fn to_data(&self) -> $crate::api::reexports::JsonMap {
-                self.0.data().clone()
+                $crate::api::reexports::JsonMap::clone(&self.0.data)
             }
         }
     };
