@@ -18,10 +18,22 @@ use crate::api::errors::ModuleError;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 
-/// Field resolver executors with the coordinates of their fields.
-pub type FieldExecutors = Vec<(Coordinate, Arc<dyn FieldResolverExecutor>)>;
-/// Node resolver executors with the names of their types.
-pub type NodeExecutors = Vec<(String, Arc<dyn NodeResolverExecutor>)>;
+/// The resolver of a field.
+#[derive(Clone)]
+pub struct ResolverOfField {
+    /// The field that it resolves.
+    pub coordinate: Coordinate,
+    /// Runs the resolver.
+    pub executor: Arc<dyn FieldResolverExecutor>,
+}
+/// The resolver of a node type.
+#[derive(Clone)]
+pub struct ResolverOfNode {
+    /// The type that it resolves.
+    pub type_name: String,
+    /// Runs the resolver.
+    pub executor: Arc<dyn NodeResolverExecutor>,
+}
 
 /// Creates an executor when the service starts. Its errors are errors of the service's build.
 pub type CreateExecutor<E> = Arc<dyn Fn() -> Result<Arc<E>, Error> + Send + Sync>;
@@ -48,9 +60,9 @@ impl ModuleResolvers {
         Self { name: name.into(), fields: vec![], nodes: vec![], fragments: Arc::default() }
     }
     /// A module of executors that already exist.
-    pub fn of_executors(name: impl Into<String>, fields: FieldExecutors, nodes: NodeExecutors) -> Self {
-        let fields = fields.into_iter().map(|(coordinate, executor)| (coordinate, ready(executor)));
-        let nodes = nodes.into_iter().map(|(type_name, executor)| (type_name, ready(executor)));
+    pub fn of_executors(name: impl Into<String>, fields: Vec<ResolverOfField>, nodes: Vec<ResolverOfNode>) -> Self {
+        let fields = fields.into_iter().map(|field| (field.coordinate, ready(field.executor)));
+        let nodes = nodes.into_iter().map(|node| (node.type_name, ready(node.executor)));
         Self { fields: fields.collect(), nodes: nodes.collect(), ..Self::new(name) }
     }
     /// Adds the resolver of a field. `create` runs each time the executors are asked for.
@@ -91,35 +103,50 @@ impl ModuleResolvers {
     ///
     /// Unknown fields are left out with a warning. Fails if an executor cannot be created, or with a
     /// `ModuleError` if two are for the same field.
-    pub fn field_resolver_executors(&self, schema: &EngineSchema) -> Result<FieldExecutors, Error> {
+    pub fn field_resolver_executors(&self, schema: &EngineSchema) -> Result<Vec<ResolverOfField>, Error> {
         let is_known = |(coordinate, _): &&(Coordinate, _)| is_known_field(schema, coordinate);
         let known = self.fields.iter().filter(is_known);
-        let executors = known.map(|(coordinate, create)| Ok((coordinate.clone(), create()?)));
-        let executors = executors.collect::<Result<FieldExecutors, Error>>()?;
-        check_duplicates(&executors, |first, second| {
-            let (Coordinate { type_name, field_name }, executor) = second;
-            let (one, other) = (&first.1.metadata().name, &executor.metadata().name);
-            format!(
+        let resolvers = known.map(|(coordinate, create)| {
+            let coordinate = coordinate.clone();
+            Ok(ResolverOfField { coordinate, executor: create()? })
+        });
+        let resolvers = resolvers.collect::<Result<Vec<_>, Error>>()?;
+        check_duplicates(
+            &resolvers,
+            |resolver| &resolver.coordinate,
+            |first, second| {
+                let Coordinate { type_name, field_name } = &second.coordinate;
+                let (one, other) = (&first.executor.metadata().name, &second.executor.metadata().name);
+                format!(
                 "Duplicate resolver for type {type_name} and field {field_name}: {one} and {other} both define this \
                  field."
             )
-        })?;
-        Ok(executors)
+            },
+        )?;
+        Ok(resolvers)
     }
 
     /// Creates the executors of the node types that `schema` has, in the order in which they were added.
     ///
     /// Types that are unknown, not objects, or do not implement `Node` are left out with a warning. Fails if an
     /// executor cannot be created, or with a `ModuleError` if two are for the same type.
-    pub fn node_resolver_executors(&self, schema: &EngineSchema) -> Result<NodeExecutors, Error> {
+    pub fn node_resolver_executors(&self, schema: &EngineSchema) -> Result<Vec<ResolverOfNode>, Error> {
         let known = self.nodes.iter().filter(|(type_name, _)| is_known_node(schema, type_name));
-        let executors = known.map(|(type_name, create)| Ok((type_name.clone(), create()?)));
-        let executors = executors.collect::<Result<NodeExecutors, Error>>()?;
-        check_duplicates(&executors, |first, second| {
-            let (one, other) = (&first.1.metadata().name, &second.1.metadata().name);
-            format!("Duplicate node resolver for type {}: {one} and {other} both define this node.", second.0)
-        })?;
-        Ok(executors)
+        let resolvers = known.map(|(type_name, create)| {
+            let type_name = type_name.clone();
+            Ok(ResolverOfNode { type_name, executor: create()? })
+        });
+        let resolvers = resolvers.collect::<Result<Vec<_>, Error>>()?;
+        check_duplicates(
+            &resolvers,
+            |resolver| &resolver.type_name,
+            |first, second| {
+                let (one, other) = (&first.executor.metadata().name, &second.executor.metadata().name);
+                let type_name = &second.type_name;
+                format!("Duplicate node resolver for type {type_name}: {one} and {other} both define this node.")
+            },
+        )?;
+        Ok(resolvers)
     }
 }
 /// Names the module in error messages.
@@ -177,12 +204,13 @@ pub(super) fn is_known_node(schema: &EngineSchema, type_name: &str) -> bool {
 
 /// Fails with a `ModuleError` if two items have the same key. `message` gets the first and the second.
 fn check_duplicates<K: Hash + Eq, T>(
-    items: &[(K, T)],
-    message: impl Fn(&(K, T), &(K, T)) -> String,
+    items: &[T],
+    key: impl Fn(&T) -> &K,
+    message: impl Fn(&T, &T) -> String,
 ) -> Result<(), Error> {
     let mut seen = IndexMap::default();
     for item in items {
-        if let Some(first) = seen.insert(&item.0, item) {
+        if let Some(first) = seen.insert(key(item), item) {
             return Err(ModuleError::new(message(first, item), None).into());
         }
     }

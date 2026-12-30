@@ -36,7 +36,7 @@ use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::api::selections_parser::parse_selections;
 use cortenql_engine::api::variables_resolver::from_selection_set_variables;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use cortenql_engine::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
+use cortenql_engine::runtime::module_loading::module_resolvers::{ModuleResolvers, ResolverOfField, ResolverOfNode};
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::schema_registry::SchemaRegistry;
 use cortenql_engine::wiring::standard_engine::StandardEngine;
@@ -125,7 +125,7 @@ fn parse(sdl: &str) -> Result<EngineSchema, Error> {
 pub fn engine(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Result<Arc<dyn Engine>, Error> {
     let shared = Arc::new(Shared { case: case.clone(), schema: schema.clone() });
 
-    let mut resolvers: FieldExecutors = Vec::new();
+    let mut resolvers: Vec<ResolverOfField> = Vec::new();
     for ty in &case.schema.types {
         let TypeKind::Object { fields, .. } = &ty.kind else { continue };
         let is_root = is_root(&ty.name);
@@ -147,19 +147,22 @@ pub fn engine(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Resul
                 is_batching: spec.is_some_and(|spec| spec.is_batching),
                 is_selective: spec.is_some_and(|spec| spec.is_selective),
             };
-            resolvers.push((Coordinate::new(&ty.name, &field.name), Arc::new(resolver)));
+            let coordinate = Coordinate::new(&ty.name, &field.name);
+            resolvers.push(ResolverOfField { coordinate, executor: Arc::new(resolver) });
         }
     }
     for name in case.schema.objects().filter(|_| case.is_by_reference) {
         let (shared, metadata) = (shared.clone(), ResolverMetadata::new("conformance", ResolverType::Field, None));
         let referred = Referred { shared, type_name: name.to_owned(), metadata };
-        resolvers.push((Coordinate::new(QUERY, format!("{REFERENCE}{name}")), Arc::new(referred)));
+        let coordinate = Coordinate::new(QUERY, format!("{REFERENCE}{name}"));
+        resolvers.push(ResolverOfField { coordinate, executor: Arc::new(referred) });
     }
-    let mut nodes: NodeExecutors = Vec::new();
+    let mut nodes: Vec<ResolverOfNode> = Vec::new();
     for spec in &case.nodes {
         let (shared, spec, metadata) =
             (shared.clone(), spec.clone(), ResolverMetadata::new("conformance", ResolverType::Node, None));
-        nodes.push((spec.type_name.clone(), Arc::new(NodeResolver { shared, spec, metadata })));
+        let type_name = spec.type_name.clone();
+        nodes.push(ResolverOfNode { type_name, executor: Arc::new(NodeResolver { shared, spec, metadata }) });
     }
     let mut checkers = Checkers(HashMap::new());
     for spec in &case.checkers {

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::OperationType;
 use futures_util::future::BoxFuture;
 
+use crate::api::coordinate::CoordinateRef;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::resolver_metadata::ResolverMetadata;
@@ -40,8 +41,8 @@ pub struct OperationCall<'a> {
 pub struct ResolverCall<'a> {
     /// Its name and module, and whether it resolves a field or a node.
     pub metadata: &'a ResolverMetadata,
-    /// The type and the name of the field. `None` for a node resolver.
-    pub coordinate: Option<(&'a str, &'a str)>,
+    /// The field that the resolver is for. `None` for a node resolver.
+    pub coordinate: Option<CoordinateRef<'a>>,
     /// Where the value goes in the response. `None` for a node resolver.
     pub path: Option<&'a ResultPath>,
     /// The name of the operation, if it has one.

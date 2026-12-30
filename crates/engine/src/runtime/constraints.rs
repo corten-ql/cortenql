@@ -63,7 +63,16 @@ pub enum Constraints {
         possible_types: Option<MaskedSet<Name>>,
     },
     /// Both constraints have to be met. Built by `and` when neither side is trivial.
-    And(Arc<(Constraints, Constraints)>),
+    And(Arc<Both>),
+}
+
+/// Two constraints that both have to be met.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Both {
+    /// The constraints that were there first.
+    pub first: Constraints,
+    /// Those that were added.
+    pub second: Constraints,
 }
 
 /// Different `@skip` and `@include` directives, the last one first.
@@ -71,14 +80,24 @@ pub enum Constraints {
 /// Each selection has those of everything around it. They share them, because a query can nest hundreds of conditions
 /// around thousands of fields.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Directives(Option<Arc<(ConditionalDirective, Directives)>>);
+pub struct Directives {
+    /// `None` if there is no directive.
+    last: Option<Arc<AddedDirective>>,
+}
+
+/// A directive with those that were there before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AddedDirective {
+    directive: ConditionalDirective,
+    before: Directives,
+}
 impl Directives {
     fn iter(&self) -> impl Iterator<Item = &ConditionalDirective> {
-        std::iter::successors(self.0.as_deref(), |(_, rest)| rest.0.as_deref()).map(|(directive, _)| directive)
+        std::iter::successors(self.last.as_deref(), |added| added.before.last.as_deref()).map(|added| &added.directive)
     }
     /// Also has `directive`, which is not in it yet.
     fn with(&self, directive: ConditionalDirective) -> Self {
-        Self(Some(Arc::new((directive, self.clone()))))
+        Self { last: Some(Arc::new(AddedDirective { directive, before: self.clone() })) }
     }
 }
 
@@ -106,7 +125,7 @@ impl Constraints {
                 let by_type = solve_types(possible_types.as_ref(), ctx.parent_types);
                 directives.iter().fold(by_type, |result, directive| result.and(directive.solve(ctx.variables)))
             }
-            Self::And(both) => both.0.solve(ctx).and(both.1.solve(ctx)),
+            Self::And(both) => both.first.solve(ctx).and(both.second.solve(ctx)),
         }
     }
 
@@ -127,7 +146,7 @@ impl Constraints {
                 }
                 Self::Conditions { directives: directives.clone(), possible_types: Some(narrowed) }
             }
-            Self::And(both) => both.0.narrow_types(types).and(both.1.narrow_types(types)),
+            Self::And(both) => both.first.narrow_types(types).and(both.second.narrow_types(types)),
         }
     }
 
@@ -145,7 +164,7 @@ impl Constraints {
             Self::Conditions { directives, .. } => {
                 Self::Conditions { directives: directives.clone(), possible_types: None }
             }
-            Self::And(both) => both.0.clear_types().and(both.1.clear_types()),
+            Self::And(both) => both.first.clear_types().and(both.second.clear_types()),
         }
     }
 
@@ -158,7 +177,9 @@ impl Constraints {
         let nothing = Directives::default();
         let (directives, possible_types) = match self {
             Self::Drop => return Ok(Self::Drop),
-            Self::And(both) => return Ok(both.0.with_directive(directive)?.and(both.1.with_directive(directive)?)),
+            Self::And(both) => {
+                return Ok(both.first.with_directive(directive)?.and(both.second.with_directive(directive)?))
+            }
             Self::Unconstrained => (&nothing, &None),
             Self::Conditions { directives, possible_types } => (directives, possible_types),
         };
@@ -187,7 +208,7 @@ impl Constraints {
         match (self, other) {
             (Self::Drop, _) | (_, Self::Drop) => Self::Drop,
             (Self::Unconstrained, other) | (other, Self::Unconstrained) => other,
-            both => Self::And(Arc::new(both)),
+            (first, second) => Self::And(Arc::new(Both { first, second })),
         }
     }
 }

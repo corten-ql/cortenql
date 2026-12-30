@@ -2,6 +2,8 @@
 //!
 //! It travels in the `FieldExecutionScope` of the execution context and in the options of a root field
 //! reference, for attribution only.
+use crate::api::coordinate::CoordinateRef;
+
 /// The resolver that caused an execution to run.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Caller {
@@ -13,8 +15,8 @@ pub struct Caller {
     pub field_name: Option<String>,
 }
 impl Caller {
-    /// The type and the name of the field. `None` for a node resolver.
-    pub fn coordinate(&self) -> Option<(&str, &str)> {
-        Some((&self.type_name, self.field_name.as_deref()?))
+    /// The field that the resolver is for. `None` for a node resolver.
+    pub fn coordinate(&self) -> Option<CoordinateRef<'_>> {
+        Some(CoordinateRef { type_name: &self.type_name, field_name: self.field_name.as_deref()? })
     }
 }

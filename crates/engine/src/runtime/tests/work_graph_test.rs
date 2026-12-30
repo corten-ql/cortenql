@@ -8,7 +8,7 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::runtime::execution::group::{ExecutionGroupResult, ExecutionGroupTask, Work};
 use crate::runtime::incremental::defer::DeliveryGroup;
-use crate::runtime::work_graph::{TaskId, WorkEvent, WorkGraph};
+use crate::runtime::work_graph::{CompletedTask, TaskId, WorkEvent, WorkGraph};
 
 pub(super) fn group(label: &str, parent: Option<&Arc<DeliveryGroup>>) -> Arc<DeliveryGroup> {
     group_at(label, parent, &[])
@@ -57,7 +57,7 @@ pub(super) fn describe(events: &[WorkEvent]) -> Vec<String> {
 }
 
 fn claim(graph: &mut WorkGraph) -> Vec<TaskId> {
-    graph.claim_tasks().into_iter().map(|(id, _)| id).collect()
+    graph.claim_tasks().into_iter().map(|claimed| claimed.id).collect()
 }
 /// A graph whose first groups are announced and whose first tasks are running.
 fn started(work: Work) -> WorkGraph {
@@ -66,9 +66,12 @@ fn started(work: Work) -> WorkGraph {
     graph.claim_tasks();
     graph
 }
+fn complete(graph: &mut WorkGraph, results: Vec<(TaskId, ExecutionGroupResult)>) {
+    graph.complete_tasks(results.into_iter().map(|(id, result)| CompletedTask { id, result }).collect());
+}
 #[track_caller]
 fn assert_after(graph: &mut WorkGraph, results: Vec<(TaskId, ExecutionGroupResult)>, events: &[&str]) {
-    graph.complete_tasks(results);
+    complete(graph, results);
     assert_eq!(events, describe(&graph.process_pending_groups()));
     assert_eq!(events.last() != Some(&"end"), graph.has_pending_groups());
 }
@@ -212,12 +215,12 @@ fn tasks_have_groups() {
 #[should_panic(expected = "not claimed")]
 fn tasks_complete_once() {
     let mut graph = started(vec![task(&[&group("a", None)])]);
-    graph.complete_tasks(vec![(0, done("x", vec![])), (0, done("y", vec![]))]);
+    complete(&mut graph, vec![(0, done("x", vec![])), (0, done("y", vec![]))]);
 }
 #[test]
 #[should_panic(expected = "not claimed")]
 fn tasks_are_claimed_first() {
-    WorkGraph::new(vec![task(&[&group("a", None)])]).complete_tasks(vec![(0, done("x", vec![]))]);
+    complete(&mut WorkGraph::new(vec![task(&[&group("a", None)])]), vec![(0, done("x", vec![]))]);
 }
 #[test]
 #[should_panic(expected = "succeeded or skipped")]
@@ -225,5 +228,5 @@ fn groups_that_are_done_get_no_tasks() {
     let (a, b) = (group("a", None), group("b", None));
     let mut graph = started(vec![task(&[&a]), task(&[&b])]);
     assert_after(&mut graph, vec![(0, done("x", vec![]))], &["a: x", "a done"]);
-    graph.complete_tasks(vec![(1, done("y", vec![task(&[&a])]))]);
+    complete(&mut graph, vec![(1, done("y", vec![task(&[&a])]))]);
 }

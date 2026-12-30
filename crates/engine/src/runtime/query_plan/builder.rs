@@ -317,6 +317,15 @@ struct Dependencies {
     index: QueryPlanIndex,
 }
 
+/// The plans for what the resolvers and checkers of a field require.
+#[derive(Clone)]
+struct PlannedChildren {
+    /// One for each required selection set.
+    plans: Arc<[FieldChildPlan]>,
+    /// Finds these plans and those that they need.
+    needed: QueryPlanIndex,
+}
+
 /// Builds one plan. The plans that it needs are built by other builders, see `build_required_plan`.
 struct QueryPlanBuilder<'a> {
     parameters: &'a Parameters,
@@ -336,9 +345,9 @@ struct QueryPlanBuilder<'a> {
     building: &'a mut Vec<RequiredSelectionSetId>,
     /// Shared by all fields of the plan whose value can be an object.
     type_checker_plans: Arc<TypeCheckerPlans>,
-    /// The child plans of the fields so far with all plans that they need, by the parent type and name of the field. A
+    /// The child plans of the fields so far, by the parent type and name of the field. A
     /// query can select a field many times, and there is a child plan for each type that implements an interface.
-    child_plans: HashMap<(Name, Name), (Arc<[FieldChildPlan]>, QueryPlanIndex)>,
+    child_plans: HashMap<(Name, Name), PlannedChildren>,
     /// The fragments that were planned so far, by name.
     planned_fragments: IndexMap<Name, Arc<FragmentDefinition>>,
     /// The fragments that the current selection is in.
@@ -460,7 +469,7 @@ impl<'a> QueryPlanBuilder<'a> {
         parent_type: &Name,
         parent_types: &MaskedSet<Name>,
         field_name: &Name,
-    ) -> Result<(Arc<[FieldChildPlan]>, QueryPlanIndex), Error> {
+    ) -> Result<PlannedChildren, Error> {
         let key = (parent_type.clone(), field_name.clone());
         if let Some(known) = self.child_plans.get(&key) {
             return Ok(known.clone());
@@ -476,7 +485,7 @@ impl<'a> QueryPlanBuilder<'a> {
                 });
             }
         }
-        let planned = (Arc::from(child_plans), needed.index);
+        let planned = PlannedChildren { plans: child_plans.into(), needed: needed.index };
         self.child_plans.insert(key, planned.clone());
         Ok(planned)
     }
@@ -517,8 +526,8 @@ impl<'a> QueryPlanBuilder<'a> {
 
         let variable_references = variable_references(&field.arguments, &field.directives)?;
         self.plan_variables(&variable_references, dependencies)?;
-        let (child_plans, needed) = self.child_plans_of(parent_type, possible_parent_types, &field.name)?;
-        dependencies.index.add(&needed);
+        let children = self.child_plans_of(parent_type, possible_parent_types, &field.name)?;
+        dependencies.index.add(&children.needed);
         let has_resolver = parameters.dispatcher_registry.field_resolvers.get(parent_type, &field.name).is_some();
         let resolved_by_coordinate = match has_resolver {
             true => Some(Coordinate::new(parent_type.as_str(), field.name.as_str())),
@@ -541,7 +550,7 @@ impl<'a> QueryPlanBuilder<'a> {
             constraints,
             field: field.clone(),
             selection_set,
-            child_plans,
+            child_plans: children.plans,
             type_checker_plans: can_be_object.then(|| self.type_checker_plans.clone()),
             resolved_by_coordinate,
             variable_references,

@@ -84,6 +84,20 @@ impl<V> LoadResult<V> {
         self.call.get().copied().filter(|_| !self.value.initialized())
     }
 }
+
+/// What a caller of the loader gets for a key.
+struct Found<V> {
+    /// The result to wait for.
+    result: Arc<LoadResult<V>>,
+    /// Whether nobody loads it yet, so that this caller has to start the load.
+    is_new: bool,
+}
+impl<V> Found<V> {
+    fn new() -> Self {
+        Self { result: Arc::new(LoadResult::new()), is_new: true }
+    }
+}
+
 type Cache<L> = HashMap<<L as BatchLoader>::CacheKey, Arc<LoadResult<<L as BatchLoader>::Value>>>;
 
 /// A [`BatchLoader`] with caching and batching. Clones share the cache.
@@ -125,7 +139,7 @@ impl<L: BatchLoader> DataLoader<L> {
     /// again on its own then. If it does need the call, both wait until the time of the request is over.
     pub async fn load(&self, key: L::Key, context: L::Context) -> Result<Option<L::Value>, Error> {
         loop {
-            let (result, is_new) = self.0.result_for(&key, &context);
+            let Found { result, is_new } = self.0.result_for(&key, &context);
             if is_new {
                 self.start(Entry { key: key.clone(), context: context.clone(), result: result.clone() }).await;
             }
@@ -141,7 +155,7 @@ impl<L: BatchLoader> DataLoader<L> {
         let mut entries = Vec::with_capacity(keys.len());
         let mut results = Vec::with_capacity(keys.len());
         for key in &keys {
-            let (result, is_new) = self.0.result_for(key, context);
+            let Found { result, is_new } = self.0.result_for(key, context);
             if is_new {
                 entries.push(Entry { key: key.clone(), context: context.clone(), result: result.clone() });
             }
@@ -207,23 +221,27 @@ impl<L: BatchLoader> DataLoader<L> {
 }
 
 impl<L: BatchLoader> Inner<L> {
-    /// The result to wait for, and whether this caller has to start the load. A call that is loading the key itself
+    /// The result to wait for. A call that is loading the key itself
     /// gets a new result, because it would wait for itself otherwise.
-    fn result_for(&self, key: &L::Key, context: &L::Context) -> (Arc<LoadResult<L::Value>>, bool) {
-        let (result, is_new) = self.find_or_create(key);
+    fn result_for(&self, key: &L::Key, context: &L::Context) -> Found<L::Value> {
+        let found = self.find_or_create(key);
         let caller = self.loader.caller(context);
-        if caller.is_some() && result.running() == caller {
-            return (Arc::new(LoadResult::new()), true);
+        if caller.is_some() && found.result.running() == caller {
+            return Found::new();
         }
-        (result, is_new)
+        found
     }
 
-    /// The shared result for a key, and whether it was just created.
-    fn find_or_create(&self, key: &L::Key) -> (Arc<LoadResult<L::Value>>, bool) {
-        let Some(cache_key) = self.loader.cache_key(key) else { return (Arc::new(LoadResult::new()), true) };
+    /// The shared result for a key.
+    fn find_or_create(&self, key: &L::Key) -> Found<L::Value> {
+        let Some(cache_key) = self.loader.cache_key(key) else { return Found::new() };
         match lock(&self.cache).entry(cache_key) {
-            CacheEntry::Occupied(cached) => (cached.get().clone(), false),
-            CacheEntry::Vacant(free) => (free.insert(Arc::new(LoadResult::new())).clone(), true),
+            CacheEntry::Occupied(cached) => Found { result: cached.get().clone(), is_new: false },
+            CacheEntry::Vacant(free) => {
+                let found = Found::new();
+                free.insert(found.result.clone());
+                found
+            }
         }
     }
 
