@@ -697,6 +697,38 @@ async fn a_place_that_gives_up_does_not_fail_the_others() {
     assert!(calls.load(Ordering::SeqCst) <= 2);
 }
 
+/// Nothing on the way to the field may run if the reference is wrong.
+#[tokio::test]
+async fn wrong_references_fail_before_anything_is_resolved() {
+    let checks = Arc::new(AtomicUsize::new(0));
+    let seen = checks.clone();
+    let checker = Checker::new(move |_, _| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    });
+    let sdl = PRODUCTS.replace("product: Product", "product: Product missing: Product nowhere: Product wrong: Product");
+    let runner = module(&sdl)
+        .object("ProductFactory.create", json!({"name": "Widget"}))
+        .field("Query.product", refer_with("Product", "productFactory.create", json!({"limit": 1})))
+        .field("Query.missing", refer("Product", "productFactory.missing"))
+        .field("Query.nowhere", refer("Product", "productFactory.create.name.create"))
+        .field("Query.wrong", refer_with("Product", "productFactory.create", json!({"limit": "many"})))
+        .checker("Query.productFactory", checker)
+        .engine();
+    for (field, message) in [
+        ("missing", "leads to `missing`, which ProductFactory does not have"),
+        ("nowhere", "namespace `name` is not an object"),
+        ("wrong", "Variable 'limit' has an invalid value"),
+    ] {
+        let result = runner.run(&format!("{{ {field} {{ name }} }}")).await;
+        let errors = errors(&result);
+        assert!(errors.len() == 1 && errors[0].contains(message), "{field}: {errors:?}");
+    }
+    assert_eq!(0, checks.load(Ordering::SeqCst));
+    runner.assert_data("{ product { name } }", json!({"product": {"name": "Widget"}})).await;
+    assert_eq!(1, checks.load(Ordering::SeqCst));
+}
+
 #[tokio::test]
 async fn references_to_null() {
     // The checker would fail without an object.
