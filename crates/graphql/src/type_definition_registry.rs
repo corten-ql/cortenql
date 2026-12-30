@@ -7,8 +7,8 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use apollo_compiler::ast::{
-    Definition, DirectiveDefinition, Document, ObjectTypeExtension, ScalarTypeDefinition, SchemaDefinition,
-    SchemaExtension,
+    Definition, DirectiveDefinition, Document, ObjectTypeExtension, OperationType, ScalarTypeDefinition,
+    SchemaDefinition, SchemaExtension,
 };
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
@@ -44,10 +44,14 @@ static SPECIFICATION_SCALAR_DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::n
 pub struct TypeDefinitionRegistry {
     sources: SourceMap,
     schema_definition: Option<Node<SchemaDefinition>>,
-    schema_extensions: Vec<Node<SchemaExtension>>,
-    directive_definitions: IndexMap<Name, Node<DirectiveDefinition>>,
-    types: IndexMap<Name, Definition>,
-    extensions: IndexMap<Name, Vec<Definition>>,
+    /// The `extend schema` definitions, in source order.
+    pub(crate) schema_extensions: Vec<Node<SchemaExtension>>,
+    /// The directive definitions by name, in the order they were added.
+    pub(crate) directive_definitions: IndexMap<Name, Node<DirectiveDefinition>>,
+    /// The base definitions by name, without the scalars of the specification.
+    pub(crate) types: IndexMap<Name, Definition>,
+    /// The extensions by the name of the type that they extend.
+    pub(crate) extensions: IndexMap<Name, Vec<Definition>>,
 }
 
 impl TypeDefinitionRegistry {
@@ -174,11 +178,6 @@ impl TypeDefinitionRegistry {
         self.schema_definition.as_ref()
     }
 
-    /// The `extend schema` definitions, in source order.
-    pub fn schema_extensions(&self) -> &[Node<SchemaExtension>] {
-        &self.schema_extensions
-    }
-
     /// The definition of the directive called `name`, without the `@`.
     pub fn directive_definition(&self, name: &str) -> Option<&Node<DirectiveDefinition>> {
         self.directive_definitions.get(name)
@@ -251,28 +250,17 @@ impl TypeDefinitionRegistry {
         document
     }
 
-    /// The base definitions by name, for editing in place. Specification scalars are not in this map.
-    pub(crate) fn types_mut(&mut self) -> &mut IndexMap<Name, Definition> {
-        &mut self.types
-    }
-
-    /// The extensions by type name, for editing in place.
-    pub(crate) fn extensions_mut(&mut self) -> &mut IndexMap<Name, Vec<Definition>> {
-        &mut self.extensions
-    }
-
-    /// The directive definitions, for editing in place.
-    pub(crate) fn directive_definitions_mut(&mut self) -> impl Iterator<Item = &mut Node<DirectiveDefinition>> {
-        self.directive_definitions.values_mut()
-    }
-
     /// Unwires root operations whose type is gone.
     pub(crate) fn retain_root_types(&mut self, keep: impl Fn(&Name) -> bool) {
+        let is_kept = |root: &Node<(OperationType, Name)>| {
+            let (_, type_name) = &**root;
+            keep(type_name)
+        };
         if let Some(schema) = &mut self.schema_definition {
-            schema.make_mut().root_operations.retain(|op| keep(&op.1));
+            schema.make_mut().root_operations.retain(is_kept);
         }
         for extension in &mut self.schema_extensions {
-            extension.make_mut().root_operations.retain(|op| keep(&op.1));
+            extension.make_mut().root_operations.retain(is_kept);
         }
     }
 }

@@ -33,7 +33,7 @@ fn numbers_keep_their_text() {
         assert_eq!(int(text).to_string(), text);
     }
     for text in ["0.0", "3.14159", "-1.5", "1e10", "1E10", "1e+10", "1e-10", "1.5e10", "-1.5E-10"] {
-        assert_eq!(FloatLiteral::new(text).unwrap().as_str(), text);
+        assert_eq!(FloatLiteral::new(text).unwrap().text, text);
     }
     assert_ne!(FloatLiteral::new("3.14").unwrap(), FloatLiteral::new("3.140").unwrap());
 }

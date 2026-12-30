@@ -12,15 +12,15 @@ impl ValidationRule for ParentFieldConstraintsRule {
         if !field.has_applied_directive("parent") {
             return;
         }
-        let child = field.containing_def();
+        let child = field.extension.def;
         let target = field.base_type();
         let target_name = target.name();
         let start = format!("Field {} is marked @parent", field.coordinate());
-        let fields_by_type = context.fields_by_type();
+        let fields_by_type = context.fields_by_type.clone();
         let mut report = |code, rest: &str| {
             context.report_error(code, format!("{start}{rest}"), SchemaLocation::of_field(field));
         };
-        if !child.kind().is_output() {
+        if !child.data.kind.is_output() {
             let rest = ", but parent fields can only be declared on object types.";
             report("PARENT_FIELD_ON_NON_OUTPUT_TYPE", rest);
         }
@@ -34,7 +34,7 @@ impl ValidationRule for ParentFieldConstraintsRule {
                         interfaces.";
             report("PARENT_FIELD_IMPLEMENTED_INTERFACE_FIELD", rest);
         }
-        if !target.kind().is_composite() {
+        if !target.data.kind.is_composite() {
             let rest = format!(
                 " but returns '{target_name}'. @parent fields must return an object, interface, or union type."
             );
@@ -43,7 +43,7 @@ impl ValidationRule for ParentFieldConstraintsRule {
         if field.has_args() {
             report("PARENT_FIELD_HAS_ARGS", " but has arguments. @parent fields cannot take arguments.");
         }
-        if field.ty().is_list() {
+        if field.data.ty.is_list() {
             report("PARENT_FIELD_IS_LIST", " but returns a list. @parent fields cannot return lists.");
         }
         if field.has_applied_directive("resolver") {
@@ -51,7 +51,7 @@ impl ValidationRule for ParentFieldConstraintsRule {
                  resolver directive — @parent fields are resolved by the engine.";
             report("PARENT_FIELD_HAS_CONFLICTING_RESOLVER", rest);
         }
-        if !child.kind().is_output_record() || !target.kind().is_composite() {
+        if !child.data.kind.is_output_record() || !target.data.kind.is_composite() {
             return;
         }
         let producers: BTreeMap<_, _> = with_possible_objects(child)
@@ -66,10 +66,10 @@ impl ValidationRule for ParentFieldConstraintsRule {
         let abstract_producers =
             child.supers().chain(child.unions()).flat_map(|def| producers_of(&fields_by_type, def));
         let abstract_producers: Vec<_> = abstract_producers.collect();
-        if producers.is_empty() && abstract_producers.iter().any(|producer| can_fit(producer.containing_def())) {
+        if producers.is_empty() && abstract_producers.iter().any(|producer| can_fit(producer.extension.def)) {
             return;
         }
-        if producers.is_empty() || !producers.values().all(|producer| fits(producer.containing_def())) {
+        if producers.is_empty() || !producers.values().all(|producer| fits(producer.extension.def)) {
             let names = match producers.is_empty() {
                 true => "<none>".to_owned(),
                 false => producers.keys().cloned().collect::<Vec<_>>().join(", "),
@@ -93,6 +93,6 @@ fn with_possible_objects(def: TypeDef<'_>) -> Vec<TypeDef<'_>> {
 /// The output fields without `@parent` that return the type.
 fn producers_of<'s>(fields_by_type: &FieldsByType<'s>, def: TypeDef<'s>) -> Vec<Field<'s>> {
     let mut fields = fields_by_type.get(def.name()).cloned().unwrap_or_default();
-    fields.retain(|it| !it.has_applied_directive("parent") && it.containing_def().kind().is_output_record());
+    fields.retain(|it| !it.has_applied_directive("parent") && it.extension.def.data.kind.is_output_record());
     fields
 }

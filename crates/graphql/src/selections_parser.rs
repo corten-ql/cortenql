@@ -45,7 +45,7 @@ pub fn classify(selections: &str) -> SelectionsForm {
 /// They only read, so `mutation` and `subscription` are fields there, and `query` is one except on the query type.
 pub fn classify_requirement(selections: &str, is_on_query: bool) -> SelectionsForm {
     let text = after_comments(selections);
-    let is_operation = text.starts_with('{') || is_on_query && split_word(text).0 == "query";
+    let is_operation = text.starts_with('{') || is_on_query && first_word(text).word == "query";
     match classify(selections) {
         SelectionsForm::Operation if !is_operation => SelectionsForm::Shorthand,
         form => form,
@@ -55,7 +55,7 @@ pub fn classify_requirement(selections: &str, is_on_query: bool) -> SelectionsFo
 /// Whether the first thing after leading comments is `{` or an operation keyword.
 fn starts_with_operation(text: &str) -> bool {
     let text = after_comments(text);
-    text.starts_with('{') || ["query", "mutation", "subscription"].contains(&split_word(text).0)
+    text.starts_with('{') || ["query", "mutation", "subscription"].contains(&first_word(text).word)
 }
 
 /// The text without the whitespace, commas and comments at its start.
@@ -69,9 +69,18 @@ fn after_comments(mut text: &str) -> &str {
     }
 }
 
-/// The name at the start of the text, which can be empty, and what follows it.
-fn split_word(text: &str) -> (&str, &str) {
-    text.split_at(text.find(|c: char| c != '_' && !c.is_ascii_alphanumeric()).unwrap_or(text.len()))
+/// The start of a text.
+struct FirstWord<'a> {
+    /// The name that the text starts with. Empty if it starts with something else.
+    word: &'a str,
+    /// What follows the name.
+    rest: &'a str,
+}
+
+fn first_word(text: &str) -> FirstWord<'_> {
+    let end = text.find(|c: char| c != '_' && !c.is_ascii_alphanumeric()).unwrap_or(text.len());
+    let (word, rest) = text.split_at(end);
+    FirstWord { word, rest }
 }
 
 /// Whether a selections string is a field set, such as `id name`, as opposed to having a full
@@ -81,9 +90,10 @@ fn split_word(text: &str) -> (&str, &str) {
 pub fn is_shorthand_form(selections: &str) -> bool {
     let mut line_starts = std::iter::once(0).chain(selections.match_indices('\n').map(|(at, _)| at + 1));
     !line_starts.any(|start| {
-        let (keyword, rest) = split_word(selections[start..].trim_start());
-        let (name, rest) = split_word(after_comments(rest));
-        keyword == "fragment" && !name.is_empty() && split_word(after_comments(rest)).0 == "on"
+        let keyword = first_word(selections[start..].trim_start());
+        let name = first_word(after_comments(keyword.rest));
+        let on = first_word(after_comments(name.rest));
+        keyword.word == "fragment" && !name.word.is_empty() && on.word == "on"
     })
 }
 

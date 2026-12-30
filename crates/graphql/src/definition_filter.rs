@@ -21,7 +21,7 @@ pub(crate) fn transform_schema(
     visible: &VisibleSchema,
 ) -> Result<crate::graphql_schema::GraphQLSchema, cortenql_errors::error::Error> {
     let registry = transform_registry(schema.registry(), visible);
-    crate::graphql_schema::GraphQLSchema::make_view(registry)
+    crate::graphql_schema::GraphQLSchema::assemble(registry)
 }
 
 /// A copy of `registry` with only what is visible.
@@ -34,16 +34,16 @@ pub(crate) fn transform_schema(
 pub(crate) fn transform_registry(registry: &TypeDefinitionRegistry, visible: &VisibleSchema) -> TypeDefinitionRegistry {
     let removed = &visible.removed_types;
     let mut registry = registry.clone();
-    registry.types_mut().retain(|name, _| !removed.contains(name));
-    registry.extensions_mut().retain(|name, _| !removed.contains(name));
+    registry.types.retain(|name, _| !removed.contains(name));
+    registry.extensions.retain(|name, _| !removed.contains(name));
     registry.retain_root_types(|name| !removed.contains(name));
-    for directive in registry.directive_definitions_mut() {
+    for directive in registry.directive_definitions.values_mut() {
         if uses_removed_type(&directive.arguments, removed) {
             retain_arguments(&mut directive.make_mut().arguments, removed);
         }
     }
     for (name, children) in &visible.members {
-        let Some(definition) = registry.types_mut().get(name).cloned() else { continue };
+        let Some(definition) = registry.types.get(name).cloned() else { continue };
         let extensions = registry.type_extensions(name).to_vec();
         let retained: HashSet<ChildKey> = children
             .iter()
@@ -67,7 +67,7 @@ pub(crate) fn transform_registry(registry: &TypeDefinitionRegistry, visible: &Vi
         let mut base = keep(&definition);
         let is_generated = |key: &ChildKey| retained.contains(key) && !declared_keys.contains(key);
         base.extend(children.iter().filter(|child| is_generated(&child.key())).cloned());
-        registry.types_mut().insert(name.clone(), with_members(definition, base, removed));
+        registry.types.insert(name.clone(), with_members(definition, base, removed));
 
         let extensions: Vec<Definition> = extensions
             .into_iter()
@@ -78,9 +78,9 @@ pub(crate) fn transform_registry(registry: &TypeDefinitionRegistry, visible: &Vi
             })
             .collect();
         if extensions.is_empty() {
-            registry.extensions_mut().shift_remove(name);
+            registry.extensions.shift_remove(name);
         } else {
-            registry.extensions_mut().insert(name.clone(), extensions);
+            registry.extensions.insert(name.clone(), extensions);
         }
     }
     registry

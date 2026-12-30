@@ -4,7 +4,7 @@ Two fields with the same key only need the same number of arguments.
 +++ b/crates/graphql/src/validation.rs
 @@ -1219,7 +1219,7 @@
          let is_same = |argument: &Node<Argument>| {
-             find(&first.arguments, &argument.name).is_some_and(|other| same_value(&argument.value, &other.value))
+             find(&first.arguments, &argument.name).is_some_and(|other| argument.value == other.value)
          };
 -        if field.arguments.len() != first.arguments.len() || !field.arguments.iter().all(is_same) {
 +        if field.arguments.len() != first.arguments.len() || !field.arguments.iter().all(|it| is_same(it) || true) {

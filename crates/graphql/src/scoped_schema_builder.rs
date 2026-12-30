@@ -109,7 +109,7 @@ impl ScopedSchemaBuilder {
             }
         };
         let visible = VisibleSchema::new(members);
-        let filtered = GraphQLSchema::make_view(transform_registry(schema.registry(), &visible))?;
+        let filtered = GraphQLSchema::assemble(transform_registry(schema.registry(), &visible))?;
         check_required_inputs(schema, &filtered, view)?;
         Ok(filtered)
     }

@@ -134,7 +134,11 @@ fn members_of(definition: &Definition) -> (&'static str, Vec<Member>) {
     };
     let names = |all: &[Name]| all.iter().map(|it| Member { name: it.to_string(), span: it.location() }).collect();
     let operations = |all: &[Node<(OperationType, Name)>]| {
-        all.iter().map(|it| Member { name: it.0.to_string(), span: it.location() }).collect()
+        let member = |root: &Node<(OperationType, Name)>| {
+            let (operation, _) = &**root;
+            Member { name: operation.to_string(), span: root.location() }
+        };
+        all.iter().map(member).collect()
     };
     match definition {
         Definition::ObjectTypeDefinition(it) => ("object-field", fields(&it.fields)),

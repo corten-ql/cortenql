@@ -16,7 +16,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
         if !is_namespace(def) {
             return;
         }
-        let parent = field.containing_def();
+        let parent = field.extension.def;
         let start = format!("Field {} has @namespaceType type '{}'", field.coordinate(), def.name());
         let mut report = |code, rest: &str| {
             context.report_error(code, format!("{start}{rest}"), SchemaLocation::of_field(field));
@@ -25,13 +25,13 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
             let rest = " but has arguments. Fields with @namespaceType types cannot take arguments.";
             report("NAMESPACE_TYPE_FIELD_HAS_ARGS", rest);
         }
-        if field.ty().is_list() {
+        if field.data.ty.is_list() {
             report("NAMESPACE_TYPE_FIELD_IS_LIST", " as a list. @namespaceType types cannot appear in lists.");
         }
-        if !field.ty().is_nullable() {
+        if !field.data.ty.is_nullable() {
             report("NAMESPACE_TYPE_FIELD_IS_NON_NULL", " but is non-null. Namespace fields must be nullable.");
         }
-        let schema = parent.schema();
+        let schema = parent.schema;
         let is_root = [schema.query_type(), schema.mutation_type()].contains(&Some(parent));
         if !is_root && !is_namespace(parent) {
             let rest =
@@ -70,7 +70,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
             let location = SchemaLocation::of_type(object);
             context.report_error("NAMESPACE_TYPE_HAS_CONFLICTING_DIRECTIVE", message, location);
         }
-        let fields_by_type = context.fields_by_type();
+        let fields_by_type = context.fields_by_type.clone();
         let users_of = |def: TypeDef<'s>| fields_by_type.get(def.name()).map_or(&[][..], Vec::as_slice);
         let users = users_of(object);
         if users.len() != 1 {
@@ -86,7 +86,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
         // Up through the only parent of each namespace. Where one does not have a single parent is reported there.
         let (mut current, mut path) = (object, vec![]);
         while let [field] = users_of(current) {
-            current = field.containing_def();
+            current = field.extension.def;
             path.push(field.coordinate());
             if current == object {
                 path.reverse();
@@ -98,7 +98,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
                 break;
             }
             // Another namespace that contains itself is reported for that one.
-            if !is_namespace(current) || path.len() > context.schema().types().count() {
+            if !is_namespace(current) || path.len() > context.schema.types().count() {
                 break;
             }
         }

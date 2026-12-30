@@ -210,7 +210,9 @@ pub struct DirectiveData {
 /// Cloning shares the data. Parts are reached through handles such as [`TypeDef`] and [`Field`], which
 /// borrow from the schema.
 #[derive(Clone)]
-pub struct CortenQLSchema(Arc<Inner>);
+pub struct CortenQLSchema {
+    inner: Arc<Inner>,
+}
 /// The data of a schema with the indexes computed from it.
 struct Inner {
     data: SchemaData,
@@ -247,24 +249,20 @@ impl CortenQLSchema {
                 }
             }
         }
-        Ok(Self(Arc::new(Inner { data, subtypes, unions })))
+        Ok(Self { inner: Arc::new(Inner { data, subtypes, unions }) })
     }
     /// A schema without any types.
     pub fn empty() -> Self {
         Self::new(SchemaData::default()).expect("has no references")
     }
-    /// The data this schema was made from.
-    pub fn data(&self) -> &SchemaData {
-        &self.0.data
-    }
 
     /// All types, in the order of the data.
     pub fn types(&self) -> impl Iterator<Item = TypeDef<'_>> {
-        self.0.data.types.values().map(|data| TypeDef { schema: self, data })
+        self.inner.data.types.values().map(|data| TypeDef { schema: self, data })
     }
     /// The type called `name`.
     pub fn get_type(&self, name: &str) -> Option<TypeDef<'_>> {
-        self.0.data.types.get(name).map(|data| TypeDef { schema: self, data })
+        self.inner.data.types.get(name).map(|data| TypeDef { schema: self, data })
     }
     /// For a name in this schema, which refers to a type.
     fn known_type(&self, name: &str) -> TypeDef<'_> {
@@ -272,27 +270,27 @@ impl CortenQLSchema {
     }
     /// All directive definitions, in the order of the data.
     pub fn directives(&self) -> impl Iterator<Item = Directive<'_>> {
-        self.0.data.directives.values().map(|data| Directive { schema: self, data })
+        self.inner.data.directives.values().map(|data| Directive { schema: self, data })
     }
     /// The definition of the directive called `name`, without the `@`.
     pub fn get_directive(&self, name: &str) -> Option<Directive<'_>> {
-        self.0.data.directives.get(name).map(|data| Directive { schema: self, data })
+        self.inner.data.directives.get(name).map(|data| Directive { schema: self, data })
     }
     /// The query root type, if the schema has one.
     pub fn query_type(&self) -> Option<TypeDef<'_>> {
-        self.0.data.query_type.as_ref().map(|name| self.known_type(name))
+        self.inner.data.query_type.as_ref().map(|name| self.known_type(name))
     }
     /// The mutation root type, if the schema has one.
     pub fn mutation_type(&self) -> Option<TypeDef<'_>> {
-        self.0.data.mutation_type.as_ref().map(|name| self.known_type(name))
+        self.inner.data.mutation_type.as_ref().map(|name| self.known_type(name))
     }
     /// The subscription root type, if the schema has one.
     pub fn subscription_type(&self) -> Option<TypeDef<'_>> {
-        self.0.data.subscription_type.as_ref().map(|name| self.known_type(name))
+        self.inner.data.subscription_type.as_ref().map(|name| self.known_type(name))
     }
     /// Whether this is the same schema, and not just one with the same content.
     pub fn is_same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 }
 
@@ -381,16 +379,10 @@ pub trait Definition<'s>: Copy {
     }
 }
 
-/// Gives a handle its `data` accessor, identity-based equality and hashing, and `Debug` through `describe`.
+/// Gives a handle identity-based equality and hashing, and `Debug` through `describe`.
 /// Handles are equal if they borrow the same data.
 macro_rules! handle {
-    ($name:ident, $data:ident) => {
-        impl<'s> $name<'s> {
-            /// The plain data behind this handle.
-            pub fn data(self) -> &'s $data {
-                self.data
-            }
-        }
+    ($name:ident) => {
         impl PartialEq for $name<'_> {
             fn eq(&self, other: &Self) -> bool {
                 std::ptr::eq(self.data, other.data)
@@ -413,19 +405,13 @@ macro_rules! handle {
 /// A named type of a schema.
 #[derive(Clone, Copy)]
 pub struct TypeDef<'s> {
-    schema: &'s CortenQLSchema,
-    data: &'s TypeData,
-}
-handle!(TypeDef, TypeData);
-impl<'s> TypeDef<'s> {
     /// The schema this type belongs to.
-    pub fn schema(self) -> &'s CortenQLSchema {
-        self.schema
-    }
-    /// What kind of type this is.
-    pub fn kind(self) -> TypeDefKind {
-        self.data.kind
-    }
+    pub schema: &'s CortenQLSchema,
+    /// The name of the type, its kind and what else the schema says about it.
+    pub data: &'s TypeData,
+}
+handle!(TypeDef);
+impl<'s> TypeDef<'s> {
     /// Whether this is an object type.
     pub fn is_object(self) -> bool {
         self.data.kind == TypeDefKind::Object
@@ -451,7 +437,7 @@ impl<'s> TypeDef<'s> {
     }
     /// The objects and interfaces that name this interface, or the members of this union.
     fn subtypes(self) -> impl Iterator<Item = TypeDef<'s>> {
-        let names = self.schema.0.subtypes.get(self.name());
+        let names = self.schema.inner.subtypes.get(self.name());
         names.into_iter().flatten().map(move |name| self.schema.known_type(name))
     }
     /// The fields of an object, an interface or an input.
@@ -476,7 +462,7 @@ impl<'s> TypeDef<'s> {
     }
     /// The unions that this object is in.
     pub fn unions(self) -> impl Iterator<Item = TypeDef<'s>> {
-        let names = self.schema.0.unions.get(self.name());
+        let names = self.schema.inner.unions.get(self.name());
         names.into_iter().flatten().map(move |name| self.schema.known_type(name))
     }
     /// Whether this is the interface `Node`, or implements it, directly or not.
@@ -508,15 +494,17 @@ impl<'s> Definition<'s> for TypeDef<'s> {
         self.base().source_name()
     }
     fn describe(self) -> String {
-        format!("{:?}<{}>", self.kind(), self.name())
+        format!("{:?}<{}>", self.data.kind, self.name())
     }
 }
 
 /// The definition of a type, or an extension of it.
 #[derive(Clone, Copy)]
 pub struct Extension<'s> {
-    def: TypeDef<'s>,
-    data: &'s ExtensionData,
+    /// The type that this defines or extends.
+    pub def: TypeDef<'s>,
+    /// What this definition or extension adds to the type.
+    pub data: &'s ExtensionData,
 }
 impl PartialEq for Extension<'_> {
     fn eq(&self, other: &Self) -> bool {
@@ -530,14 +518,6 @@ impl fmt::Debug for Extension<'_> {
     }
 }
 impl<'s> Extension<'s> {
-    /// The type that this defines or extends.
-    pub fn def(self) -> TypeDef<'s> {
-        self.def
-    }
-    /// The directives applied to this definition or extension only.
-    pub fn applied_directives(self) -> &'s [AppliedDirective] {
-        &self.data.applied_directives
-    }
     /// Whether a directive called `name` is applied to this definition or extension.
     pub fn has_applied_directive(self, name: &str) -> bool {
         self.data.applied_directives.iter().any(|applied| applied.name == name)
@@ -572,23 +552,13 @@ impl<'s> Extension<'s> {
 /// A field of an object, an interface or an input.
 #[derive(Clone, Copy)]
 pub struct Field<'s> {
-    extension: Extension<'s>,
-    data: &'s FieldData,
-}
-handle!(Field, FieldData);
-impl<'s> Field<'s> {
-    /// The type that has this field.
-    pub fn containing_def(self) -> TypeDef<'s> {
-        self.extension.def
-    }
     /// The definition or extension that declares this field.
-    pub fn containing_extension(self) -> Extension<'s> {
-        self.extension
-    }
-    /// The type of the field, with its lists and nullability.
-    pub fn ty(self) -> &'s TypeExpr {
-        &self.data.ty
-    }
+    pub extension: Extension<'s>,
+    /// The type of the field, its default value and what else the schema says about it.
+    pub data: &'s FieldData,
+}
+handle!(Field);
+impl<'s> Field<'s> {
     /// The named type inside the field's type.
     pub fn base_type(self) -> TypeDef<'s> {
         self.extension.def.schema.known_type(&self.data.ty.base_type)
@@ -603,15 +573,11 @@ impl<'s> Field<'s> {
     }
     /// Whether an interface of the type has this field too.
     pub fn is_override(self) -> bool {
-        self.containing_def().supers().any(|parent| parent.field(self.name()).is_some())
-    }
-    /// The default value that the schema declares.
-    pub fn default_value(self) -> Option<&'s Literal> {
-        self.data.default_value.as_ref()
+        self.extension.def.supers().any(|parent| parent.field(self.name()).is_some())
     }
     /// Like `Type.field`.
     pub fn coordinate(self) -> String {
-        format!("{}.{}", self.containing_def().name(), self.name())
+        format!("{}.{}", self.extension.def.name(), self.name())
     }
 }
 impl<'s> Definition<'s> for Field<'s> {
@@ -628,7 +594,7 @@ impl<'s> Definition<'s> for Field<'s> {
         self.extension.source_name()
     }
     fn describe(self) -> String {
-        format!("Field<{}:{}>", self.name(), self.ty())
+        format!("Field<{}:{}>", self.name(), self.data.ty)
     }
 }
 
@@ -643,30 +609,20 @@ pub enum ArgOwner<'s> {
 /// An argument of a field or a directive.
 #[derive(Clone, Copy)]
 pub struct Arg<'s> {
-    owner: ArgOwner<'s>,
-    data: &'s ArgData,
-}
-handle!(Arg, ArgData);
-impl<'s> Arg<'s> {
     /// The field or directive that declares this argument.
-    pub fn owner(self) -> ArgOwner<'s> {
-        self.owner
-    }
-    /// The type of the argument, with its lists and nullability.
-    pub fn ty(self) -> &'s TypeExpr {
-        &self.data.ty
-    }
+    pub owner: ArgOwner<'s>,
+    /// The type of the argument, its default value and what else the schema says about it.
+    pub data: &'s ArgData,
+}
+handle!(Arg);
+impl<'s> Arg<'s> {
     /// The named type inside the argument's type.
     pub fn base_type(self) -> TypeDef<'s> {
         let schema = match self.owner {
-            ArgOwner::Field(field) => field.containing_def().schema,
+            ArgOwner::Field(field) => field.extension.def.schema,
             ArgOwner::Directive(directive) => directive.schema,
         };
         schema.known_type(&self.data.ty.base_type)
-    }
-    /// The default value that the schema declares.
-    pub fn default_value(self) -> Option<&'s Literal> {
-        self.data.default_value.as_ref()
     }
 }
 impl<'s> Definition<'s> for Arg<'s> {
@@ -690,27 +646,19 @@ impl<'s> Definition<'s> for Arg<'s> {
             ArgOwner::Field(field) => ("FieldArg", field.coordinate()),
             ArgOwner::Directive(directive) => ("DirectiveArg", directive.name().to_owned()),
         };
-        format!("{kind}<{owner}.{}:{}>", self.name(), self.ty())
+        format!("{kind}<{owner}.{}:{}>", self.name(), self.data.ty)
     }
 }
 
 /// A value of an enum type.
 #[derive(Clone, Copy)]
 pub struct EnumValue<'s> {
-    extension: Extension<'s>,
-    data: &'s EnumValueData,
-}
-handle!(EnumValue, EnumValueData);
-impl<'s> EnumValue<'s> {
-    /// The enum that has this value.
-    pub fn containing_def(self) -> TypeDef<'s> {
-        self.extension.def
-    }
     /// The definition or extension that declares this value.
-    pub fn containing_extension(self) -> Extension<'s> {
-        self.extension
-    }
+    pub extension: Extension<'s>,
+    /// What the schema says about the value.
+    pub data: &'s EnumValueData,
 }
+handle!(EnumValue);
 impl<'s> Definition<'s> for EnumValue<'s> {
     fn name(self) -> &'s str {
         &self.data.name
@@ -732,26 +680,16 @@ impl<'s> Definition<'s> for EnumValue<'s> {
 /// A directive definition.
 #[derive(Clone, Copy)]
 pub struct Directive<'s> {
-    schema: &'s CortenQLSchema,
-    data: &'s DirectiveData,
-}
-handle!(Directive, DirectiveData);
-impl<'s> Directive<'s> {
     /// The schema this directive belongs to.
-    pub fn schema(self) -> &'s CortenQLSchema {
-        self.schema
-    }
+    pub schema: &'s CortenQLSchema,
+    /// Where the directive may be applied and what else the schema says about it.
+    pub data: &'s DirectiveData,
+}
+handle!(Directive);
+impl<'s> Directive<'s> {
     /// The arguments the directive declares, in the order of the schema.
     pub fn args(self) -> impl Iterator<Item = Arg<'s>> {
         self.data.args.iter().map(move |data| Arg { owner: ArgOwner::Directive(self), data })
-    }
-    /// The places where the directive may be applied.
-    pub fn allowed_locations(self) -> &'s [DirectiveLocation] {
-        &self.data.allowed_locations
-    }
-    /// Whether the directive may be applied more than once in one place.
-    pub fn is_repeatable(self) -> bool {
-        self.data.is_repeatable
     }
 }
 impl<'s> Definition<'s> for Directive<'s> {
@@ -769,8 +707,8 @@ impl<'s> Definition<'s> for Directive<'s> {
         self.data.source_name.as_deref()
     }
     fn describe(self) -> String {
-        let repeatable = if self.is_repeatable() { "repeatable on" } else { "" };
-        let locations: Vec<_> = self.allowed_locations().iter().map(ToString::to_string).collect();
+        let repeatable = if self.data.is_repeatable { "repeatable on" } else { "" };
+        let locations: Vec<_> = self.data.allowed_locations.iter().map(ToString::to_string).collect();
         format!("Directive<{}>[{repeatable} {}]", self.name(), locations.join("| "))
     }
 }
