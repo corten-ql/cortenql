@@ -346,12 +346,6 @@ impl StandardExecutionContext {
             .ok_or_else(|| Error::message("The EngineExecutionContext does not belong to this engine"))
     }
 
-    /// Sets the resolver that uses this context.
-    #[must_use]
-    pub fn with_resolver(mut self, resolver: Arc<Caller>) -> Self {
-        self.current_resolver = Some(resolver);
-        self
-    }
     /// Replaces the scope that the parameters would give.
     #[must_use]
     pub fn with_field_scope(mut self, field_scope: FieldExecutionScope) -> Self {

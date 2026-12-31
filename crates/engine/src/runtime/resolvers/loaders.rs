@@ -236,14 +236,6 @@ impl NodeDataLoader {
     }
 }
 
-/// The context for a resolver. What it executes is attributed to it.
-fn resolver_context(
-    context: &Context,
-    attribution: &ExecutionAttribution,
-) -> Result<Arc<StandardExecutionContext>, Error> {
-    Ok(Arc::new(StandardExecutionContext::of(context)?.clone().with_attribution(attribution.clone())))
-}
-
 /// Runs the resolver of a field, alone or through the loader of the request, and the instrumentation around it.
 pub struct FieldResolverDispatcher {
     /// The executor of the module.
@@ -308,12 +300,9 @@ impl FieldResolverDispatcher {
         arguments: &Arc<JsonMap>,
         objects: Vec<Arc<dyn SyncEngineObjectData>>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
-        context: &Context,
+        context: StandardExecutionContext,
     ) -> Vec<Result<EngineValue, Error>> {
-        let context = match resolver_context(context, &self.attribution) {
-            Ok(context) => context,
-            Err(failure) => return objects.iter().map(|_| Err(failure.clone())).collect(),
-        };
+        let context = Arc::new(context.with_attribution(self.attribution.clone()));
         let query_type = context.full_schema().schema().get_object("Query").cloned();
         let no_query: SyncValueGetter = Arc::new(move || {
             let message = "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue";
@@ -344,10 +333,10 @@ impl FieldResolverDispatcher {
         object_value: RequiredData,
         query_value: RequiredData,
         selections: Option<Arc<dyn EngineSelectionSet>>,
-        context: &'a Context,
+        context: StandardExecutionContext,
     ) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
-            let context = resolver_context(context, &self.attribution)?;
+            let context = Arc::new(context.with_attribution(self.attribution.clone()));
             let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
             let is_waiting = !matches!(object_value, RequiredData::Known(_));
             if self.resolver.is_batching() && is_nested {
@@ -427,14 +416,11 @@ impl NodeResolverDispatcher {
         &self,
         ids: impl Iterator<Item = &str>,
         selections: &Arc<dyn EngineSelectionSet>,
-        context: &Context,
+        context: StandardExecutionContext,
     ) -> Vec<Result<ObjectData, Error>> {
         let selectors: Vec<_> =
             ids.map(|id| NodeSelector { id: id.to_owned(), selections: selections.clone() }).collect();
-        let context = match resolver_context(context, &self.attribution) {
-            Ok(context) => context,
-            Err(failure) => return selectors.iter().map(|_| Err(failure.clone())).collect(),
-        };
+        let context = Arc::new(context.with_attribution(self.attribution.clone()));
         let loader = context.request.node_data_loader(&self.resolver);
         loader.load_all(selectors, &(context.clone() as Context)).await
     }
@@ -443,10 +429,10 @@ impl NodeResolverDispatcher {
         &'a self,
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,
-        context: &'a Context,
+        context: StandardExecutionContext,
     ) -> BoxFuture<'a, Result<ObjectData, Error>> {
         async move {
-            let context = resolver_context(context, &self.attribution)?;
+            let context = Arc::new(context.with_attribution(self.attribution.clone()));
             let resolver = ResolverCall {
                 metadata: self.resolver.metadata(),
                 coordinate: None,

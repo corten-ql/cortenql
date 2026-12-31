@@ -275,8 +275,7 @@ impl NodeReference {
         let resolutions: Vec<_> = nodes.iter().map(|node| Resolution::start(node, &context.request)).collect();
         let context = first.resolver_context(context);
         let ids = nodes.iter().map(|node| node.id.as_str());
-        let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
-        let loaded = resolver.resolve_all(ids, selections, &shared).await;
+        let loaded = resolver.resolve_all(ids, selections, context.clone()).await;
         let context = &context;
         let results = nodes.iter().zip(loaded).zip(resolutions).map(|((node, loaded), resolution)| async move {
             let result = match loaded {
@@ -300,8 +299,7 @@ impl NodeReference {
     ) -> Result<ObjectData, Error> {
         let resolver = self.resolver()?;
         let context = self.resolver_context(context);
-        let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
-        let data = resolver.resolve(&self.id, selections.clone(), &shared).await?;
+        let data = resolver.resolve(&self.id, selections.clone(), context.clone()).await?;
         self.follow(data, selections, &context).await
     }
     fn resolver(&self) -> Result<&Arc<NodeResolverDispatcher>, Error> {
