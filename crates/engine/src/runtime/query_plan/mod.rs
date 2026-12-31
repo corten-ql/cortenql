@@ -24,7 +24,7 @@ pub mod cache;
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use self::builder::TypeCheckerPlans;
 use crate::api::coordinate::Coordinate;
@@ -71,10 +71,12 @@ pub struct QueryPlan {
     pub required_selection_set_id: Option<RequiredSelectionSetId>,
     /// Whether this is for what an access checker requires. No access checks run on that.
     pub is_for_checker: bool,
-    /// The cached answer of [`QueryPlan::contains_defer_directive`].
-    contains_defer: OnceLock<bool>,
-    /// The cached answer of [`QueryPlan::has_fixed_fields`].
-    has_fixed_fields: OnceLock<bool>,
+    /// Whether there is a `@defer` in this plan or a fragment it uses, even with `if: false`. Child plans do not count.
+    pub contains_defer: bool,
+    /// Whether each request that runs this plan executes the same fields on an object of a type: no `@skip` or
+    /// `@include` has a variable, and there is no `@defer`. Variables in arguments do not matter. Child plans do not
+    /// count.
+    pub(crate) has_fixed_fields: bool,
     /// The collected fields of `selection_set`. The copies of a plan share them.
     pub(crate) root_fields: Arc<KnownFields>,
 }
@@ -89,31 +91,6 @@ impl QueryPlan {
             // Not stored in the plan, because it would keep itself alive.
             Some(id) => self.base_index.merge(&Index::single(id, self.clone())),
         }
-    }
-
-    /// Whether there is a `@defer` in this plan or a fragment it uses, even with `if: false`.
-    ///
-    /// Child plans are not looked at. The answer is computed once and kept.
-    pub fn contains_defer_directive(&self) -> bool {
-        *self.contains_defer.get_or_init(|| {
-            let mut fragments = self.fragments.map.values().map(|fragment| &fragment.selection_set);
-            self.selection_set.contains_defer_directive() || fragments.any(|set| set.contains_defer_directive())
-        })
-    }
-
-    /// Whether each request that runs this plan executes the same fields on an object of a type: no `@skip` or
-    /// `@include` has a variable, and there is no `@defer`. Variables in arguments do not matter.
-    ///
-    /// Child plans are not looked at. The answer is computed once and kept.
-    pub(crate) fn has_fixed_fields(&self) -> bool {
-        *self.has_fixed_fields.get_or_init(|| {
-            let mut fragments = self.fragments.map.values();
-            !self.contains_defer_directive()
-                && self.selection_set.has_fixed_fields()
-                && fragments.all(|fragment| {
-                    are_fixed(&fragment.variable_references) && fragment.selection_set.has_fixed_fields()
-                })
-        })
     }
 }
 

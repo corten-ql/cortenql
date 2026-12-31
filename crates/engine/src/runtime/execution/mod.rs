@@ -387,7 +387,7 @@ fn root_parameters(scope: RequestScope, operation: OperationRequest) -> Outcome<
         collect_fields: Arc::default(),
         collect_subfields: Arc::default(),
         group_ids: Arc::default(),
-        can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
+        can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer,
         resolver_selections: Arc::default(),
         error_handler: operation.error_handler,
     };

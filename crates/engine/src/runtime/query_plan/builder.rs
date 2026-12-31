@@ -11,7 +11,7 @@
 //! selection sets that depend on themselves from being built forever.
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use apollo_compiler::ast::{self, Definition, Document, OperationType};
 use apollo_compiler::collections::{IndexMap, IndexSet};
@@ -25,8 +25,8 @@ use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::variable_usages::collect_variable_definitions;
 
 use super::{
-    Field, FieldChildPlan, FragmentDefinition, FragmentSpread, Fragments, InlineFragment, QueryPlan, QueryPlanIndex,
-    Selection, SelectionSet, SelectionVariableReference, VariableUse,
+    are_fixed, Field, FieldChildPlan, FragmentDefinition, FragmentSpread, Fragments, InlineFragment, QueryPlan,
+    QueryPlanIndex, Selection, SelectionSet, SelectionVariableReference, VariableUse,
 };
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
@@ -403,6 +403,14 @@ impl<'a> QueryPlanBuilder<'a> {
         let scope = self.root_scope(parent_type)?;
         let selection_set = self.selection_set(selections, &scope, &mut dependencies)?;
         let fragments = Fragments { map: Arc::new(self.planned_fragments), source: self.fragments.clone() };
+        let contains_defer = selection_set.contains_defer_directive()
+            || fragments.map.values().any(|fragment| fragment.selection_set.contains_defer_directive());
+        let has_fixed_fields = !contains_defer
+            && selection_set.has_fixed_fields()
+            && fragments
+                .map
+                .values()
+                .all(|fragment| are_fixed(&fragment.variable_references) && fragment.selection_set.has_fixed_fields());
         let active_variables = active_variable_names(&selection_set, &fragments);
         let mut variable_definitions = collect_variable_definitions(
             AstNode::SelectionSet(selections),
@@ -425,8 +433,8 @@ impl<'a> QueryPlanBuilder<'a> {
             variable_definitions,
             required_selection_set_id: required.map(|required| required.id),
             is_for_checker: required.is_some_and(|required| required.for_checker),
-            contains_defer: OnceLock::new(),
-            has_fixed_fields: OnceLock::new(),
+            contains_defer,
+            has_fixed_fields,
             root_fields: Arc::default(),
         }))
     }

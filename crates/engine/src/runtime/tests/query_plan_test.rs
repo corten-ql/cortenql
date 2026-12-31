@@ -218,7 +218,7 @@ fn contains_defer_directive() {
             false,
         ),
     ] {
-        assert_eq!(expected, fixture.plan(query).contains_defer_directive(), "{query}");
+        assert_eq!(expected, fixture.plan(query).contains_defer, "{query}");
     }
 }
 

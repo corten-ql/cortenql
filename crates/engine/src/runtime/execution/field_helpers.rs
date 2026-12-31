@@ -52,7 +52,7 @@ pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionPar
 /// requests.
 fn known_fields(parameters: &ExecutionParameters) -> Option<&KnownFields> {
     let plan = &parameters.plan.query_plan;
-    if parameters.constants.can_deliver_in_parts || !plan.has_fixed_fields() {
+    if parameters.constants.can_deliver_in_parts || !plan.has_fixed_fields {
         return None;
     }
     let (selections, known) = match (&parameters.origin, &parameters.field) {
