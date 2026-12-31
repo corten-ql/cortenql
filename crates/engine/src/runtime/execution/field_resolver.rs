@@ -175,17 +175,17 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode, w
     if mode == ExecutionMode::Serial {
         // Validation does not allow a `@defer` here, so all fields belong to one result.
         let fields = collected.fields.values().cloned().collect();
-        dispatch_serially(parameters.clone(), object_type.clone(), fields, fetched, waiters.clone());
+        dispatch_serially(parameters.clone(), fields, fetched, waiters.clone());
         return Ok(());
     }
     if !collected.requires_execution_plan(&parameters.defer_usages) {
-        return dispatch_together(parameters, object_type, collected.fields.values(), &fetched, waiters);
+        return dispatch_together(parameters, collected.fields.values(), &fetched, waiters);
     }
     let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
     let deferred = Waiters { non_deferred: waiters.all.clone(), ..waiters.clone() };
     for (name, field) in &collected.fields {
         let waiters = if plan.fields.contains_key(name) { waiters } else { &deferred };
-        start_fields(parameters, object_type, [field], &fetched, waiters)?;
+        start_fields(parameters, [field], &fetched, waiters)?;
     }
     Ok(())
 }
@@ -194,7 +194,6 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode, w
 /// that are only read from it wait for it together, and not each on its own.
 fn dispatch_together<'a>(
     parameters: &Arc<ExecutionParameters>,
-    object_type: &GraphQLObjectType,
     fields: impl Iterator<Item = &'a Arc<CollectedField>>,
     fetched: &Arc<FieldsFetched>,
     waiters: &Waiters,
@@ -202,20 +201,20 @@ fn dispatch_together<'a>(
     let resolution = parameters.current_object_engine_result.resolution();
     if !matches!(resolution, Value::Pending(_)) {
         let fields = without_plain_fields(parameters, fields);
-        return start_fields(parameters, object_type, fields, fetched, waiters);
+        return start_fields(parameters, fields, fetched, waiters);
     }
-    let (waiting, others): (Vec<_>, Vec<_>) = fields.partition(|field| is_only_read(parameters, object_type, field));
+    let (waiting, others): (Vec<_>, Vec<_>) = fields.partition(|field| is_only_read(parameters, field));
     if !waiting.is_empty() {
-        let (parameters, object_type) = (parameters.clone(), object_type.clone());
+        let parameters = parameters.clone();
         let (fetched, waiters) = (fetched.clone(), waiters.clone());
         let waiting: Vec<_> = waiting.into_iter().cloned().collect();
         // If the object fails, the fields find that out themselves.
         parameters.current_object_engine_result.clone().when_resolved(move || {
             let waiting = without_plain_fields(&parameters, waiting.iter());
-            waiters.check(start_fields(&parameters, &object_type, waiting, &fetched, &waiters));
+            waiters.check(start_fields(&parameters, waiting, &fetched, &waiters));
         });
     }
-    start_fields(parameters, object_type, others, fetched, waiters)
+    start_fields(parameters, others, fetched, waiters)
 }
 
 /// The fields that have to be started. The others are in memory, and `field_completer` reads them from there.
@@ -229,8 +228,9 @@ fn without_plain_fields<'a>(
 
 /// Whether a field is just read from the object, so that nothing of it can start before the object is there. The
 /// `id` of a node is known before that, and resolvers that only need the `id` should not wait.
-fn is_only_read(parameters: &ExecutionParameters, object_type: &GraphQLObjectType, field: &CollectedField) -> bool {
-    let (type_name, field_name) = (&object_type.name, field.field_name());
+fn is_only_read(parameters: &ExecutionParameters, field: &CollectedField) -> bool {
+    let type_name = &parameters.current_object_engine_result.object_type().name;
+    let field_name = field.field_name();
     let registry = &parameters.request.dispatcher_registry;
     let definition = parameters.request.active_schema.schema().type_field(type_name, field_name);
     field_name != "id"
@@ -244,13 +244,12 @@ fn is_only_read(parameters: &ExecutionParameters, object_type: &GraphQLObjectTyp
 /// Starts these fields of the current object, in their order.
 fn start_fields<'a>(
     parameters: &Arc<ExecutionParameters>,
-    object_type: &GraphQLObjectType,
     fields: impl IntoIterator<Item = &'a Arc<CollectedField>>,
     fetched: &Arc<FieldsFetched>,
     waiters: &Waiters,
 ) -> Outcome<()> {
     for field in fields {
-        let field_parameters = parameters.for_field(object_type, field)?;
+        let field_parameters = parameters.for_field(field)?;
         resolve_field(&field_parameters, field, true, Some(fetched), waiters)?;
     }
     Ok(())
@@ -263,7 +262,6 @@ fn start_fields<'a>(
 /// This is a loop in one task. A client decides how many fields there are, so they must not be nested in each other.
 fn dispatch_serially(
     parameters: Arc<ExecutionParameters>,
-    object_type: GraphQLObjectType,
     mut fields: VecDeque<Arc<CollectedField>>,
     fetched: Arc<FieldsFetched>,
     waiters: Waiters,
@@ -272,7 +270,7 @@ fn dispatch_serially(
     let of_fields = waiters.clone();
     let all = async move {
         while let Some(field) = fields.pop_front() {
-            let field_parameters = parameters.with_new_query_result().for_field(&object_type, &field)?;
+            let field_parameters = parameters.with_new_query_result().for_field(&field)?;
             // What is deferred goes on while the next field runs.
             let group = Group::new(Some(of_fields.non_deferred.clone()));
             let of_field = Waiters { non_deferred: group.clone(), ..of_fields.clone() };
@@ -280,7 +278,7 @@ fn dispatch_serially(
             drop(of_field);
             group.finish().wait().await?;
             if !fields.is_empty() && makes_object_null(&parameters, &field).await? {
-                skip_fields(&parameters, &object_type, &mut fields)?;
+                skip_fields(&parameters, &mut fields)?;
             }
         }
         Ok(())
@@ -289,13 +287,9 @@ fn dispatch_serially(
 }
 /// Leaves out the fields of the current object that are left, because the object is null without them. Completion may
 /// wait for them already, so each gets a value.
-fn skip_fields(
-    parameters: &Arc<ExecutionParameters>,
-    object_type: &GraphQLObjectType,
-    fields: &mut VecDeque<Arc<CollectedField>>,
-) -> Outcome<()> {
+fn skip_fields(parameters: &Arc<ExecutionParameters>, fields: &mut VecDeque<Arc<CollectedField>>) -> Outcome<()> {
     for field in fields.drain(..) {
-        let key = result_or_failure_key(&*parameters.for_field(object_type, &field)?, &field);
+        let key = result_or_failure_key(&*parameters.for_field(&field)?, &field);
         let skipped = || Ok([Value::Ready(SlotValue::Skipped), Value::Ready(SlotValue::Null)]);
         parameters.current_object_engine_result.compute_if_absent(&key, skipped)?;
     }
@@ -329,7 +323,7 @@ fn resolve_field(
     }
 
     // What is below a mutation must not see anything that was read before the mutation ran.
-    let is_mutation_or_subscription = is_mutation_or_subscription_field(parameters)?;
+    let is_mutation_or_subscription = is_mutation_or_subscription_field(parameters);
     let after = match is_mutation_or_subscription {
         true => parameters.with_new_query_result(),
         false => parameters.clone(),
@@ -474,8 +468,7 @@ fn slot(
 /// Fetches a field that was left out because it is in memory, if its value is not what the schema promises. Then
 /// it has a result like any other field, and `field_completer` can report what is wrong.
 pub(crate) fn fetch_plain_field(parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<()> {
-    let object_type = parameters.current_object_engine_result.object_type();
-    in_background(|waiters| resolve_field(&parameters.for_field(object_type, field)?, field, true, None, waiters))
+    in_background(|waiters| resolve_field(&parameters.for_field(field)?, field, true, None, waiters))
 }
 
 /// Starts something that nobody waits for.
@@ -637,19 +630,19 @@ fn fetch_field(environment: &Arc<DataFetchingEnvironment>, below: &Below, cell: 
 ///
 /// If the field is read for another check, that one does not look at the result. So this check, and what it requires,
 /// only start if somebody else asks for the field. Otherwise a check that reads its own type would never end.
-fn start_field_check(environment: &Arc<DataFetchingEnvironment>) -> Outcome<CheckValue> {
+fn start_field_check(environment: &Arc<DataFetchingEnvironment>) -> CheckValue {
     let DataFetchingEnvironment { parameters, field, .. } = &**environment;
-    let object_type = &parameters.step_info.object_type()?.name;
+    let object_type = &parameters.current_object_engine_result.object_type().name;
     let checker = parameters.request.dispatcher_registry.field_checkers.get(object_type, field.field_name());
-    let Some(checker) = checker else { return Ok(Value::Ready(SlotValue::Null)) };
+    let Some(checker) = checker else { return Value::Ready(SlotValue::Null) };
     if !parameters.plan.query_plan.is_for_checker {
-        return Ok(field_check(environment, checker));
+        return field_check(environment, checker);
     }
     let (environment, checker) = (environment.clone(), checker.clone());
-    Ok(Value::pending(async move {
+    Value::pending(async move {
         launch_field_child_plans(&environment, |plan| plan.is_for_checker)?;
         field_check(&environment, &checker).wait().await
-    }))
+    })
 }
 
 /// A data fetcher that has to wait.
@@ -665,7 +658,7 @@ fn try_fetch_field(
     cell: &FieldCell,
 ) -> Outcome<Option<Fetch>> {
     let parameters = &environment.parameters;
-    let field_check = start_field_check(environment)?;
+    let field_check = start_field_check(environment);
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let gate = below.is_mutation_or_subscription.then(|| field_check.clone());
     let fetched = fetch_value(environment, gate)?;
@@ -692,13 +685,13 @@ fn try_fetch_field(
 
 /// Whether the current field belongs to the mutation or subscription type, or to an object that only
 /// groups mutations. The parameters must be those of a field.
-pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters) -> Outcome<bool> {
-    let object_type = parameters.step_info.object_type()?;
+pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters) -> bool {
+    let object_type = parameters.current_object_engine_result.object_type();
     let roots = &parameters.request.active_schema.schema().schema_definition;
     let is_root = [&roots.mutation, &roots.subscription]
         .into_iter()
         .any(|root| root.as_ref().is_some_and(|root| root.name == object_type.name));
-    Ok(is_root || mode_for(parameters, object_type) == ExecutionMode::Serial)
+    is_root || mode_for(parameters, object_type) == ExecutionMode::Serial
 }
 
 /// Fetches the value of the field. With a gate, only if that check succeeds, and otherwise gives null.
@@ -756,7 +749,7 @@ pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Error> {
 /// The access check of the field still runs.
 fn fetch_parent_field(environment: &Arc<DataFetchingEnvironment>, cell: &FieldCell) -> Outcome<()> {
     let DataFetchingEnvironment { parameters, field, .. } = &**environment;
-    let check = start_field_check(environment)?;
+    let check = start_field_check(environment);
     let field_type = parameters.step_info.ty.clone().nullable();
     let schema = parameters.request.active_schema.schema();
     let is_parent = |ancestor: &Arc<ExecutionParameters>| {

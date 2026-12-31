@@ -225,7 +225,7 @@ async fn complete_all(
 /// since the one that failed before it has the error.
 async fn complete_field(object_parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Completed {
     let object = &object_parameters.current_object_engine_result;
-    let parameters = object_parameters.for_field(object.object_type(), field)?;
+    let parameters = object_parameters.for_field(field)?;
     let key = result_or_failure_key(&parameters, field);
     let (raw, check) = (object.get_value(&key, RAW_VALUE_SLOT), object.get_value(&key, ACCESS_CHECK_SLOT));
     let raw = raw.wait().await;

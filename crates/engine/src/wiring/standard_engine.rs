@@ -434,7 +434,7 @@ impl StandardEngine {
             let message = format!("Expected a single field for the root field reference `{field_name}`");
             return Err(InvalidArgumentError(message).into());
         };
-        let field_parameters = object_parameters.for_field(owner_type, field)?;
+        let field_parameters = object_parameters.for_field(field)?;
         // The value can be another reference, so this needs a new stack as well.
         let (scope, field) = (field_parameters.constants.scope.clone(), field.clone());
         let resolved = async move { resolve_shallow_field_result(&field_parameters, &field).await };
@@ -630,7 +630,7 @@ fn graphql_name(text: &str) -> Outcome<Name> {
 
 /// Whether the resolver that is at this place is that of a mutation.
 fn is_in_mutation(parameters: &ExecutionParameters) -> bool {
-    parameters.field.is_some() && is_mutation_or_subscription_field(parameters).unwrap_or(false)
+    parameters.field.is_some() && is_mutation_or_subscription_field(parameters)
 }
 
 /// A `SubqueryExecutionError` without a cause.

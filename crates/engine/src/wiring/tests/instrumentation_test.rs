@@ -145,8 +145,8 @@ impl Attributions {
         Probe { every_field_has_a_result: true, on_step: Some(Arc::new(on_step)), ..Probe::default() }
     }
     fn see(&self, step: Step, parameters: &Arc<ExecutionParameters>) {
-        let info = &parameters.step_info;
-        let field = || format!("{}.{}", info.object_type().unwrap().name, info.field_definition().unwrap().name);
+        let object_type = parameters.current_object_engine_result.object_type();
+        let field = || format!("{}.{}", object_type.name, parameters.step_info.field_definition().unwrap().name);
         if step == Step::ExecuteField {
             let attribution = parameters.plan.attribution.as_ref().and_then(|attribution| attribution.to_tag_string());
             let attribution = attribution.unwrap_or("none").to_owned();

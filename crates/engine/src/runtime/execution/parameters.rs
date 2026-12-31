@@ -14,7 +14,7 @@ use cortenql_errors::error::Error;
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::FieldExecutionScope;
-use crate::api::engine_object_data::{EngineObject, GraphQLObjectType};
+use crate::api::engine_object_data::EngineObject;
 use crate::api::engine_value::EngineValue;
 use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
@@ -287,7 +287,7 @@ impl ExecutionParameters {
     /// The resolver of the current field as a caller, if the field has one.
     pub fn field_resolver_caller(&self) -> Option<Arc<Caller>> {
         let field = self.field.as_ref()?;
-        let type_name = &self.step_info.object_type().ok()?.name;
+        let type_name = &self.current_object_engine_result.object_type().name;
         let caller = || {
             let dispatcher = self.request.dispatcher_registry.field_resolvers.get(type_name, field.field_name())?;
             Some(Arc::new(dispatcher.resolver.metadata().caller(type_name, Some(field.field_name()))))
@@ -319,14 +319,10 @@ impl ExecutionParameters {
         }
     }
 
-    /// Goes to a field of the current object.
-    pub fn for_field(
-        self: &Arc<Self>,
-        object_type: &GraphQLObjectType,
-        field: &Arc<CollectedField>,
-    ) -> Result<Arc<Self>, Error> {
+    /// Goes to a field of the current object. Fails if its type has no such field.
+    pub fn for_field(self: &Arc<Self>, field: &Arc<CollectedField>) -> Result<Arc<Self>, Error> {
         Ok(Arc::new(Self {
-            step_info: ExecutionStepInfo::for_field(self, object_type, field)?,
+            step_info: ExecutionStepInfo::for_field(self, field)?,
             field: Some(field.clone()),
             origin: ExecutionOrigin::Field(self.clone()),
             ..Self::clone(self)
@@ -366,7 +362,10 @@ impl ExecutionParameters {
         let registry = &self.request.dispatcher_registry;
         Ok(match as_node(source) {
             Some(node) => registry.node_resolvers.contains_key(node.object_type().name.as_str()),
-            None => registry.field_resolvers.get(&self.step_info.object_type()?.name, field.field_name()).is_some(),
+            None => registry
+                .field_resolvers
+                .get(&self.current_object_engine_result.object_type().name, field.field_name())
+                .is_some(),
         })
     }
 

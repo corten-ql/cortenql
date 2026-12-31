@@ -10,4 +10,4 @@ The fields of a mutation start together.
 +    if false && mode == ExecutionMode::Serial {
          // Validation does not allow a `@defer` here, so all fields belong to one result.
          let fields = collected.fields.values().cloned().collect();
-         dispatch_serially(parameters.clone(), object_type.clone(), fields, fetched, waiters.clone());
+         dispatch_serially(parameters.clone(), fields, fetched, waiters.clone());
