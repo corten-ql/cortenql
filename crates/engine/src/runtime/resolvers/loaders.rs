@@ -337,16 +337,9 @@ impl FieldResolverDispatcher {
     ) -> BoxFuture<'a, Result<EngineValue, Error>> {
         async move {
             let context = Arc::new(context.with_attribution(self.attribution.clone()));
-            let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
-            let is_waiting = !matches!(object_value, RequiredData::Known(_));
-            if self.resolver.is_batching() && is_nested {
-                // A resolver or the root field behind a reference waits for this field. The data of another item can need
-                // what that gives, and must not hold up this item then. So each joins the batch once its own data is
-                // there. The resolver gets the failure when it reads the data.
-                let _ = join(object_value.read(), query_value.read()).await;
-            }
-            if self.resolver.is_batching() && self.object_selection_set.is_some() && is_waiting {
-                wait_for_object(&context, &object_value).await?;
+            let is_batching = self.resolver.is_batching();
+            if is_batching {
+                self.wait_before_batch(&context, &object_value, &query_value).await?;
             }
             let resolver = ResolverCall {
                 metadata: self.resolver.metadata(),
@@ -361,7 +354,7 @@ impl FieldResolverDispatcher {
                 sync_query_value_getter: getter(query_value),
             };
             let load = async {
-                if !self.resolver.is_batching() {
+                if !is_batching {
                     return resolve_alone(&*self.resolver, selector, &context).await;
                 }
                 let loader = context.request.field_data_loader(&self.resolver);
@@ -370,6 +363,27 @@ impl FieldResolverDispatcher {
             context.request.instrumentation.around_resolver(resolver, load.boxed()).await
         }
         .boxed()
+    }
+    /// Waits for what must be there before this field joins a batch, because the batch waits for the required data of
+    /// all its items.
+    async fn wait_before_batch(
+        &self,
+        context: &StandardExecutionContext,
+        object_value: &RequiredData,
+        query_value: &RequiredData,
+    ) -> Result<(), Error> {
+        let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
+        if is_nested {
+            // A resolver or the root field behind a reference waits for this field. The data of another item can need
+            // what that gives, and must not hold up this item then. So each joins the batch once its own data is
+            // there. The resolver gets the failure when it reads the data.
+            let _ = join(object_value.read(), query_value.read()).await;
+        }
+        let is_known = matches!(object_value, RequiredData::Known(_));
+        if self.object_selection_set.is_none() || is_known {
+            return Ok(());
+        }
+        wait_for_object(context, object_value).await
     }
 }
 /// Waits until the object of the field is there, if it comes from a reference, or until all that the resolver requires
