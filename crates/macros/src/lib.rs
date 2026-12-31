@@ -157,8 +157,8 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// do not apply. Read them with `ctx.object_value()`. If one of them failed, both of its getters fail in a check, so with
 /// `?` access is denied. The check of a mutation or a subscription cannot require fields, because it would run them.
 ///
-/// A module can only check what is in its own schema files. For anything else, and for rules of the whole app, the app
-/// has `AccessChecks`. If a field or a type has several checks, all of them must allow access.
+/// A module can only check what is in its own schema files. If a field or a type has several checks, all of them must
+/// allow access.
 ///
 /// ```no_run
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));

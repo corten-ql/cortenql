@@ -22,7 +22,6 @@ The reference is made from the same commit as these pages. The reference of each
 | Give the result of a resolver | [`FieldResult`](api:cortenql/prelude/type.FieldResult.html), [`NodeResult`](api:cortenql/prelude/type.NodeResult.html), [`BatchFieldResult`](api:cortenql/prelude/type.BatchFieldResult.html), [`BatchNodeResult`](api:cortenql/prelude/type.BatchNodeResult.html), [`Batch`](api:cortenql/prelude/trait.Batch.html), [`SubscriptionResult`](api:cortenql/prelude/type.SubscriptionResult.html) |
 | Fail | [`Error`](api:cortenql/struct.Error.html), [`FieldError`](api:cortenql/struct.FieldError.html) |
 | Guard a field or a type of the module | [`#[access_check]`](api:cortenql/attr.access_check.html) |
-| Guard fields of all modules | [`AccessChecks`](api:cortenql/struct.AccessChecks.html) |
 
 ## The other crates
 
