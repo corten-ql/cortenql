@@ -35,7 +35,6 @@
 //! - [`FieldError`] in an [`ErroneousFieldError`]: an error whose message and extensions reach the client as
 //!   they are.
 //! - [`access_check`]: the attribute that makes an async function decide who may use a field or a type of the module.
-//! - [`AccessChecks`]: who may use which field, for rules of the whole app.
 //!
 //! [`prelude`] has what most services need. The modules below give access to everything else.
 
@@ -63,7 +62,6 @@ pub use cortenql_macros::schema;
 pub use cortenql_module::api::{batching, Error, Result};
 /// Makes a function an access check that [`module!`] and [`resolvers!`] find.
 pub use cortenql_module::runtime::access_check;
-pub use cortenql_module::runtime::access_checks::AccessChecks;
 /// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
 pub use cortenql_module::runtime::fragment;
 /// Makes a service that the resolvers of its module can have as a parameter. Goes on a struct or a function.
@@ -103,7 +101,7 @@ pub mod prelude {
     pub use cortenql_module::resolvers;
 
     pub use crate::{
-        access_check, compose, fragment, load_modules, provide, resolver, AccessChecks, CortenQL, CortenQLBuilder,
-        Error, ExecutionInput, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
+        access_check, compose, fragment, load_modules, provide, resolver, CortenQL, CortenQLBuilder, Error,
+        ExecutionInput, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
     };
 }

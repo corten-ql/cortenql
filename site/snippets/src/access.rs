@@ -38,6 +38,21 @@ async fn order_books(_: FieldContext<mutation::OrderBooks>) -> FieldResult<mutat
 
 // ANCHOR: access_check
 #[access_check]
+async fn price_for_staff(ctx: FieldCheckContext<book::PurchasePrice>) -> Result<()> {
+    staff_only(&ctx)
+}
+
+/// Fails if the request is not from staff.
+fn staff_only(ctx: &Context) -> Result<()> {
+    match ctx.request_context::<Caller>() {
+        Some(Caller { is_staff: true, .. }) => Ok(()),
+        _ => Err(Error::message("Only for staff")),
+    }
+}
+// ANCHOR_END: access_check
+
+// ANCHOR: arguments
+#[access_check]
 async fn small_orders_of_staff(ctx: FieldCheckContext<mutation::OrderBooks>) -> Result<()> {
     staff_only(&ctx)?;
     if ctx.arguments().count()? > 100 {
@@ -45,7 +60,7 @@ async fn small_orders_of_staff(ctx: FieldCheckContext<mutation::OrderBooks>) -> 
     }
     Ok(())
 }
-// ANCHOR_END: access_check
+// ANCHOR_END: arguments
 
 #[resolver]
 async fn receipt(ctx: FieldContext<query::Receipt>) -> FieldResult<query::Receipt> {
@@ -70,19 +85,7 @@ pub fn request(query: &str, caller: Caller) -> Result<ExecutionInput> {
 }
 // ANCHOR_END: request
 
-// ANCHOR: checks
-/// Fails if the request is not from staff.
-fn staff_only(ctx: &Context) -> Result<()> {
-    match ctx.request_context::<Caller>() {
-        Some(Caller { is_staff: true, .. }) => Ok(()),
-        _ => Err(Error::message("Only for staff")),
-    }
-}
-
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
-    let module = Module::new(generated::SDL, resolvers!("books")?);
-    let checks = AccessChecks::new().field(book::PurchasePrice, staff_only);
-    compose([module])?.with_checker_executor_factory(Arc::new(checks)).build().await
+    compose([Module::new(generated::SDL, resolvers!("books")?)])?.build().await
 }
-// ANCHOR_END: checks

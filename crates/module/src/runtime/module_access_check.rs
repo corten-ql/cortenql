@@ -5,7 +5,7 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_engine::api::checker_executor::{
     CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType,
 };
-use cortenql_engine::api::checker_result::CheckerResult;
+use cortenql_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
 use cortenql_engine::api::engine_schema::EngineSchema;
@@ -17,7 +17,6 @@ use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::access_check::CheckedObject;
 use crate::api::context::Context;
-use crate::runtime::access_checks::Denied;
 use crate::runtime::field_executor::parse_requirement;
 
 /// Calls the function with the object and the arguments of the field. An error denies access.
@@ -101,5 +100,21 @@ impl CheckerExecutor for ModuleAccessCheck {
             Ok(result.map_or_else(denied, |()| CheckerResult::Success))
         }
         .boxed()
+    }
+}
+
+/// The error of a check.
+struct Denied {
+    error: Error,
+}
+impl CheckerError for Denied {
+    fn error(&self) -> Error {
+        self.error.clone()
+    }
+    fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
+        true
+    }
+    fn combine(self: Arc<Self>, field_result: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
+        field_result
     }
 }

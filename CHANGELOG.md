@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- `#[access_check]` on an async function guards a field, and the app finds it by itself, as it finds a `#[resolver]`. Its first parameter, such as `FieldCheckContext<mutation::CreatePost>`, says for which field it is and has the arguments, and the others are services. `Ok(())` allows access, and an error denies it. A module can only guard the fields in its own schema files. `AccessChecks` is still there for the rules of the whole app.
+- `#[access_check]` on an async function guards a field, and the app finds it by itself, as it finds a `#[resolver]`. Its first parameter, such as `FieldCheckContext<mutation::CreatePost>`, says for which field it is and has the arguments, and the others are services. `Ok(())` allows access, and an error denies it. A module can only guard the fields in its own schema files.
 - `#[access_check]` with a `TypeCheckContext<Diary>` guards every object of a type. With `object = "owner"`, a check requires fields of the object and reads them with `ctx.object_value()`. If one of them failed, reading it fails, and access is denied. Before, both took an own implementation of `CheckerExecutorFactory`.
 - An `#[access_check]` that is outside the Rust module of `module!()` is an error. Otherwise its field would be open without a word.
 - `into_specification` of a result gives the response like `to_specification`, but moves the data into it and does not copy it. A server that `cortenql new` creates uses it.
@@ -50,6 +50,16 @@
 - The values of an `ExecutionInput` are read as properties, without functions in between: `input.operation_name` in place of `input.operation_name()`, and the same for `schema_id`, `operation_text`, `variables`, `request_context` and `partial_response`. **Breaking** if an `Instrumentation` of the service reads them: remove the `()`, and add `.as_deref()` to `operation_name` where an `Option<&str>` is expected. The compiler finds each place.
 - The field that a resolver is for is a `CoordinateRef` with the properties `type_name` and `field_name`, no longer a pair. **Breaking** for an own `Instrumentation` that reads `coordinate` of a `ResolverCall`: `coordinate.field_name` in place of `coordinate.1`, and `coordinate.to_string()` gives `Film.title`.
 - A service has one engine, and the engine finds the schema that the client sees by the `SchemaId` of the request. Before, there was one engine object for each schema. What clients can use stays as it is. `with_query_cache_bytes` now limits the parsed documents of all schemas together, and not of each one. **Breaking** only for a program that uses the engine itself: `EngineRegistry` and `EngineFactory` are gone, `StandardEngine::new` creates the engine from the schemas, `cortenql.engine_registry()` is `cortenql.engine()` and `cortenql.schemas()`, `CortenQL::new` takes the engine, and `Engine::schema` is now `Engine::schemas`.
+- `AccessChecks` is gone, because `#[access_check]` does the same next to the field. **Breaking**: write a function for each field in the module that has it. `AccessChecks::new().field(author::Email, signed_in)` becomes
+
+  ```rust
+  #[access_check]
+  async fn email(ctx: FieldCheckContext<author::Email>) -> Result<()> {
+      signed_in(&ctx)
+  }
+  ```
+
+  A check for a field of an interface becomes one for each type that implements it. A rule for fields of all modules needs an own `CheckerExecutorFactory`.
 - A service does not start if an access check of a mutation or a subscription requires fields of its object, because reading them would run other mutations and subscriptions. **Breaking** for an own `CheckerExecutor` that did this for a subscription.
 - `with_lenient_resolver_validation` of the builder is `with_missing_resolvers_allowed`, because that is what it does: with `true`, a service starts although a field or type with `@resolver` has no resolver. **Breaking** if a service calls it, and the compiler finds each place.
 - Texts, whole numbers and Booleans that already have the type of their field are not converted and copied again on their way into the response.

@@ -9,25 +9,26 @@ use tokio::sync::broadcast;
 use super::schema::subscription;
 use super::{module, BookNews, Loads};
 
+/// Whether the client may use the countdown.
+struct MayCount(AtomicBool);
+
+#[access_check]
+async fn may_count(_: FieldCheckContext<subscription::Countdown>, may_count: &MayCount) -> Result<()> {
+    may_count.0.load(SeqCst).then_some(()).ok_or_else(|| Error::message("not for you"))
+}
+
 struct App {
     cortenql: CortenQL,
     news: Arc<BookNews>,
     loads: Arc<Loads>,
-    may_count: Arc<AtomicBool>,
+    may_count: Arc<MayCount>,
 }
 impl App {
     async fn new() -> Self {
         let (news, loads) = (Arc::new(BookNews(broadcast::channel(16).0)), Arc::<Loads>::default());
-        let may_count = Arc::new(AtomicBool::new(true));
-        let may = may_count.clone();
-        let checks = AccessChecks::new().field(subscription::Countdown, move |_: &Context| {
-            may.load(SeqCst).then_some(()).ok_or_else(|| Error::message("not for you"))
-        });
-        let builder = compose([module()])
-            .unwrap()
-            .provide(news.clone())
-            .provide(loads.clone())
-            .with_checker_executor_factory(Arc::new(checks));
+        let may_count = Arc::new(MayCount(AtomicBool::new(true)));
+        let builder =
+            compose([module()]).unwrap().provide(news.clone()).provide(loads.clone()).provide(may_count.clone());
         Self { cortenql: builder.build().await.unwrap(), news, loads, may_count }
     }
     /// The responses that a client gets.
@@ -104,7 +105,7 @@ async fn a_refused_subscription_gives_one_error() {
 
     let mut responses = app.subscribe("subscription { countdown(from: 5) }");
     assert_eq!(Some(json!({"data": {"countdown": 5}})), responses.next().await);
-    app.may_count.store(false, SeqCst);
+    app.may_count.0.store(false, SeqCst);
     assert_error(&responses.next().await.unwrap(), "not for you");
     assert_eq!(None, responses.next().await);
     let [refused] = &app.all("subscription { countdown(from: 5) }").await[..] else { panic!() };
