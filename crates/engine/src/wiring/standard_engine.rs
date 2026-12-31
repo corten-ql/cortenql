@@ -25,7 +25,7 @@ use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetO
 use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
-use crate::runtime::execution::field_helpers::collect_fields;
+use crate::runtime::execution::field_helpers::{collect_fields, is_selective};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::{
     fetch_object, is_mutation_or_subscription_field, resolve_shallow_field_result, ExecutionMode,
@@ -414,7 +414,7 @@ impl StandardEngine {
         };
         let (owner_type, field) = self.root_field(namespaces, field_name)?;
         let arguments = self.coerce_arguments(field, arguments)?;
-        let selected_field = self.select_field(owner_type, field_name, &arguments, selection_set)?;
+        let selected_field = self.select_field(&parent.request, owner_type, field_name, &arguments, selection_set)?;
 
         let parent = parent.for_operation()?;
         let parent = parent.with_plan(PlanParameters {
@@ -463,6 +463,7 @@ impl StandardEngine {
     /// Selects a field of `owner_type`, with its arguments as variables and `selection_set` below it.
     fn select_field(
         &self,
+        request: &RequestState,
         owner_type: &GraphQLObjectType,
         field_name: &str,
         arguments: &JsonMap,
@@ -473,10 +474,18 @@ impl StandardEngine {
         // The resolver may look at the selections, but they are not resolved here. They have values of the client, so
         // they must not be printed and parsed again.
         let selections = selection_set.to_executable_selection_set()?;
-        let printed: Vec<_> =
-            selections.iter().map(|selection| selection.serialize().no_indent().to_string()).collect();
+        // A selective resolver is told what the place selects, so other selections must not get the same result.
+        let field_type = owner_type.fields[field_name].ty.inner_named_type();
+        let alias = match is_selective(request, &owner_type.name, field_name, field_type)? {
+            true => {
+                let print = |selection: &ast::Selection| selection.serialize().no_indent().to_string();
+                let printed: Vec<_> = selections.iter().map(print).collect();
+                Some(graphql_name(&format!("_rfr_{}", sha256_hash(printed.join(" "))))?)
+            }
+            false => None,
+        };
         let field = ast::Field {
-            alias: Some(graphql_name(&format!("_rfr_{}", sha256_hash(printed.join(" "))))?),
+            alias,
             name: graphql_name(field_name)?,
             arguments,
             directives: Default::default(),
