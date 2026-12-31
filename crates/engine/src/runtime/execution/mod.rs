@@ -365,10 +365,10 @@ fn root_parameters(scope: RequestScope, operation: OperationRequest) -> Outcome<
     let root_result = new_root_result(&operation.request, definition.operation_type)?;
     let query_result = match definition.operation_type {
         OperationType::Query => root_result.clone(),
-        _ => new_root_result(&operation.request, OperationType::Query)?,
+        OperationType::Mutation | OperationType::Subscription => {
+            new_root_result(&operation.request, OperationType::Query)?
+        }
     };
-    operation.request.add_result(&root_result);
-    operation.request.add_result(&query_result);
     let query_plan = plan_of_operation(&operation)?;
 
     let request = operation.request;
@@ -421,13 +421,16 @@ fn root_parameters(scope: RequestScope, operation: OperationRequest) -> Outcome<
     }))
 }
 
-/// An empty result for the root type of an operation. Fails if the schema does not have that type.
+/// An empty result for the root type of an operation, which `request` releases at the end. Fails if the schema does
+/// not have that type.
 fn new_root_result(request: &RequestState, operation_type: OperationType) -> Outcome<ObjectEngineResult> {
     let schema = request.active_schema.schema();
     let object_type = schema.root_operation(operation_type).and_then(|root| schema.get_object(root)).cloned();
     let object_type =
         object_type.ok_or_else(|| internal_error(format!("Schema does not have a {operation_type} type")))?;
-    Ok(ObjectEngineResult::new(object_type))
+    let result = ObjectEngineResult::new(object_type);
+    request.add_result(&result);
+    Ok(result)
 }
 
 /// The plan of the operation, from the cache of the request.
