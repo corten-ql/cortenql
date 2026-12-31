@@ -35,6 +35,16 @@ mod diaries {
     }
 
     #[resolver]
+    async fn by_id(ctx: NodeContext<Diary>) -> NodeResult<Diary> {
+        Diary::builder(&ctx).id(ctx.id().clone()).owner("Ana").text("Dear diary".to_owned()).build()
+    }
+
+    #[resolver]
+    async fn last_read(ctx: FieldContext<query::LastRead>) -> FieldResult<query::LastRead> {
+        Ok(Some(ctx.node_ref(&ctx.global_id_for::<Diary>("1"))?.into()))
+    }
+
+    #[resolver]
     async fn lock(_: FieldContext<diary::Lock>) -> FieldResult<diary::Lock> {
         Err(Error::message("The lock is broken"))
     }
@@ -72,6 +82,24 @@ mod diaries {
 
 async fn service(module: Resolvers) -> Result<CortenQL> {
     compose([Module::new(schema::SDL, module)])?.build().await
+}
+
+/// Another way to the same object must not be a way around the check.
+#[tokio::test]
+async fn a_type_is_checked_behind_ids_and_abstract_types() {
+    let service = service(diaries::module()).await.unwrap();
+    let id = cortenql::GlobalIdCodec::serialize(&cortenql::DefaultGlobalIdCodec, "Diary", "1");
+    for (field, query) in [
+        ("node", format!(r#"{{ node(id: "{id}") {{ id ... on Diary {{ text }} }} }}"#)),
+        ("lastRead", "{ lastRead { ... on Diary { text } } }".to_owned()),
+        ("lastRead", "{ lastRead { __typename } }".to_owned()),
+    ] {
+        let (data, errors) = run(&service, "Ana", &query).await;
+        assert!(data[field].is_object() && errors.is_empty(), "{query}: {data} {errors:?}");
+        let (data, errors) = run(&service, "Ben", &query).await;
+        assert_eq!(json!({ field: null }), data, "{query}");
+        assert!(errors.len() == 1 && errors[0].contains("Ben is no friend of Ana"), "{query}: {errors:?}");
+    }
 }
 
 /// The data of the response, and the messages of its errors.
