@@ -38,31 +38,30 @@ pub(crate) struct AddedAccessCheck {
 }
 impl AddedAccessCheck {
     /// Parses what the check requires, which can use the named fragments of the module.
-    pub fn load(&self, fragments: &FragmentDefinitions) -> Result<ModuleAccessCheck, Error> {
+    pub fn parse(self, fragments: &FragmentDefinitions) -> Result<ModuleAccessCheck, Error> {
         let mut required = CheckerSelectionSets::default();
         if !self.object.trim().is_empty() {
-            let selections = self.parse_object(fragments).map_err(|error| {
+            let selections = parse_requirement(self.type_name, false, self.object, fragments).map_err(|error| {
                 let message = format!("What the access check {} requires is not valid: {error}", self.name);
                 InvalidArgumentError(message)
             })?;
+            let selections = RequiredSelectionSet::new(selections, vec![], true)?;
             required.insert(OBJECT.to_owned(), Some(Arc::new(selections)));
         }
-        let executor = Arc::new(Executor { required, function: self.function.clone() });
-        Ok(ModuleAccessCheck { type_name: self.type_name, field_name: self.field_name, executor })
-    }
-
-    fn parse_object(&self, fragments: &FragmentDefinitions) -> Result<RequiredSelectionSet, Error> {
-        let selections = parse_requirement(self.type_name, false, self.object, fragments)?;
-        RequiredSelectionSet::new(selections, vec![], true)
+        Ok(ModuleAccessCheck { check: self, required })
     }
 }
 
-/// Gives the engine the check when it asks for the one of this field or type.
+/// The key of the only selections that such a check can have.
+const OBJECT: &str = "object";
+
+/// An access check with what it requires, for the engine.
+#[derive(Clone)]
 pub(crate) struct ModuleAccessCheck {
-    type_name: &'static str,
-    field_name: Option<&'static str>,
-    executor: Arc<dyn CheckerExecutor>,
+    check: AddedAccessCheck,
+    required: CheckerSelectionSets,
 }
+/// Gives the engine the check when it asks for the one of this field or type.
 impl CheckerExecutorFactory for ModuleAccessCheck {
     fn checker_executor_for_field(
         &self,
@@ -70,28 +69,20 @@ impl CheckerExecutorFactory for ModuleAccessCheck {
         type_name: &str,
         field_name: &str,
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
-        let is_guarded = self.type_name == type_name && self.field_name == Some(field_name);
-        Ok(is_guarded.then(|| self.executor.clone()))
+        let is_guarded = self.check.type_name == type_name && self.check.field_name == Some(field_name);
+        Ok(is_guarded.then(|| Arc::new(self.clone()) as _))
     }
     fn checker_executor_for_type(
         &self,
         _: &EngineSchema,
         type_name: &str,
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Error> {
-        let is_guarded = self.type_name == type_name && self.field_name.is_none();
-        Ok(is_guarded.then(|| self.executor.clone()))
+        let is_guarded = self.check.type_name == type_name && self.check.field_name.is_none();
+        Ok(is_guarded.then(|| Arc::new(self.clone()) as _))
     }
 }
-
-/// The key of the only selections that such a check can have.
-const OBJECT: &str = "object";
-
-/// Runs the function.
-struct Executor {
-    required: CheckerSelectionSets,
-    function: CheckFunction,
-}
-impl CheckerExecutor for Executor {
+/// Calls the function.
+impl CheckerExecutor for ModuleAccessCheck {
     fn required_selection_sets(&self) -> &CheckerSelectionSets {
         &self.required
     }
@@ -105,7 +96,7 @@ impl CheckerExecutor for Executor {
         async move {
             let context = Context::for_access_check(&**context);
             let object = CheckedObject { context, required: object_data.get(OBJECT).cloned() };
-            let result = (self.function)(object, Arc::new(arguments.clone())).await;
+            let result = (self.check.function)(object, Arc::new(arguments.clone())).await;
             let denied = |error| CheckerResult::Error(Arc::new(Denied { error }));
             Ok(result.map_or_else(denied, |()| CheckerResult::Success))
         }
