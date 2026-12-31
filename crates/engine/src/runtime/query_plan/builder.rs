@@ -5,13 +5,11 @@
 //!
 //! `QueryPlanBuilder` walks the selections of one document, subquery or required selection set
 //! and produces the `QueryPlan`. For each field it asks the `RequiredSelectionSetRegistry` what
-//! the resolver and the checkers of the field require, and builds a plan for each of those
-//! required selection sets in the same way. Those plans go into the index of the plan that needs
-//! them. `RequiredPlans` keeps them, so that each is built once for an engine, and it stops required
-//! selection sets that depend on themselves from being built forever.
+//! the resolver and the checkers of the field require, and notes that in the plan. `RequiredPlans`
+//! builds the plans for that in the same way, once for an engine, when they are executed.
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::ast::{self, Document, OperationDefinition, OperationType};
 use apollo_compiler::collections::{IndexMap, IndexSet};
@@ -26,7 +24,7 @@ use cortenql_graphql::variable_usages::collect_variable_definitions;
 
 use super::{
     are_fixed, Field, FieldChildPlan, FragmentDefinition, FragmentSpread, Fragments, InlineFragment, QueryPlan,
-    QueryPlanIndex, Selection, SelectionSet, SelectionVariableReference, VariableUse,
+    Selection, SelectionSet, SelectionVariableReference, VariableUse,
 };
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
@@ -69,12 +67,10 @@ pub(crate) fn build_operation_plan(
     document: &Document,
     operation: &OperationDefinition,
     attribution: Option<ExecutionAttribution>,
-    required_plans: &Arc<RequiredPlans>,
 ) -> Result<Arc<QueryPlan>, Error> {
     let fragments = Arc::new(FragmentDefinitions::of_document(document));
     let parent_type = root_type_name(&parameters.schema, operation.operation_type)?;
-    let mut building = Vec::new();
-    let mut builder = QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut building);
+    let mut builder = QueryPlanBuilder::new(parameters, &fragments, &[]);
     builder.fragment_schema = &parameters.client_schema;
     builder.build(&operation.selection_set, parent_type, attribution, None)
 }
@@ -96,16 +92,10 @@ pub(super) fn build_selections_plan(
     parameters: &Parameters,
     selections: &ParsedSelections,
     attribution: Option<ExecutionAttribution>,
-    required_plans: &Arc<RequiredPlans>,
 ) -> Result<Arc<QueryPlan>, Error> {
     let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
     let fragments = Arc::new(selections.fragments.clone());
-    QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut Vec::new()).build(
-        &selections.selections,
-        parent_type,
-        attribution,
-        None,
-    )
+    QueryPlanBuilder::new(parameters, &fragments, &[]).build(&selections.selections, parent_type, attribution, None)
 }
 
 /// The name of this object, interface or union type.
@@ -120,14 +110,10 @@ fn find_composite_type(schema: &EngineSchema, name: &str) -> Option<Name> {
     }
 }
 
-/// The plans that were built for required selection sets.
-///
-/// The plans for one document or engine are in an outer set. While a plan of that set is built, the
-/// plans below it go into an inner set of its own. They may be incomplete, because a required
-/// selection set that depends on itself is not built again, so no other plan may use them.
+/// The plans for what resolvers, access checks and variables require. Each is built once for an engine.
 #[derive(Default)]
-pub(crate) struct RequiredPlans {
-    plans: Mutex<HashMap<RequiredPlanKey, RequiredPlan>>,
+pub struct RequiredPlans {
+    plans: Mutex<HashMap<RequiredPlanKey, Arc<QueryPlan>>>,
 }
 
 /// A required selection set on one schema. An engine can plan the same set on several schemas.
@@ -142,113 +128,24 @@ impl Hash for RequiredPlanKey {
     }
 }
 
-/// An entry of `RequiredPlans`.
-struct RequiredPlan {
-    plan: Arc<QueryPlan>,
-    /// Keeps the inner set alive. The plan itself only has a weak reference to it, because the inner
-    /// set also contains the plan.
-    _inner: Option<Arc<RequiredPlans>>,
-}
-
 impl RequiredPlans {
-    /// The plan that was built for this required selection set, if any.
-    fn get(&self, key: &RequiredPlanKey) -> Option<Arc<QueryPlan>> {
-        let plans = self.plans.lock().unwrap_or_else(PoisonError::into_inner);
-        plans.get(key).map(|found| found.plan.clone())
-    }
-    /// Adds `new` unless there is a plan for the key already. Gives the plan that is in the set
-    /// afterwards.
-    fn get_or_insert(&self, key: RequiredPlanKey, new: RequiredPlan) -> Arc<QueryPlan> {
-        let mut plans = self.plans.lock().unwrap_or_else(PoisonError::into_inner);
-        plans.entry(key).or_insert(new).plan.clone()
-    }
-}
-
-/// Like [`build_required_plan`] when nothing else is being built, so it always gives a plan. It has the variable
-/// resolvers and the attribution of the required selections.
-pub(crate) fn build_top_level_required_plan(
-    parameters: &Parameters,
-    plans: &Arc<RequiredPlans>,
-    required: &RequiredSelectionSet,
-) -> Result<Arc<QueryPlan>, Error> {
-    let plan = build_required_plan(parameters, plans, &mut Vec::new(), required)?;
-    plan.ok_or_else(|| internal_error("RequiredSelectionSet plan build was skipped due to a cycle"))
-}
-
-/// The plan from `plans`, or a new one. Gives `None` if this one is being built right now.
-///
-/// `building` has the required selection sets that are being built, outermost first. If it is
-/// empty this is an outer plan: what it needs is built into a new inner set, and the finished plan
-/// goes into `plans` together with that set. Otherwise `plans` is the inner set of the outer plan
-/// and the new plan only goes there.
-///
-/// Two threads may build the same plan at the same time. They do not wait for each other, because
-/// they could end up waiting forever if the required selection sets depend on each other.
-fn build_required_plan(
-    parameters: &Parameters,
-    plans: &Arc<RequiredPlans>,
-    building: &mut Vec<RequiredSelectionSetId>,
-    required: &RequiredSelectionSet,
-) -> Result<Option<Arc<QueryPlan>>, Error> {
-    let id = required.id;
-    let key = || RequiredPlanKey { id, schema: parameters.schema.clone() };
-    if let Some(plan) = plans.get(&key()) {
-        return Ok(Some(plan));
-    }
-    if building.contains(&id) {
-        return Ok(None);
-    }
-    let is_outer = building.is_empty();
-    let inner = if is_outer { Arc::default() } else { plans.clone() };
-    let selections = &required.selections;
-    let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
-    let fragments = Arc::new(selections.fragments.clone());
-    building.push(id);
-    let plan = QueryPlanBuilder::new(parameters, &fragments, &required.variables_resolvers, &inner, building).build(
-        &selections.selections,
-        parent_type,
-        required.attribution.clone(),
-        Some(required),
-    );
-    building.pop();
-    // A type checker can select a field of the type it checks. Then its plan is looked up in here.
-    let plan = inner.get_or_insert(key(), RequiredPlan { plan: plan?, _inner: None });
-    Ok(Some(match is_outer {
-        true => plans.get_or_insert(key(), RequiredPlan { plan, _inner: Some(inner) }),
-        false => plan,
-    }))
-}
-
-/// Builds the plans for the type checkers of a field's value when they are needed.
-///
-/// They are not built with the plan of the field, because an interface can have many
-/// implementations, while execution only needs the one that a field resolved to.
-pub struct TypeCheckerPlans {
-    parameters: Parameters,
-    /// The set to look the plans up in and to add them to.
-    plans: PlansHandle,
-}
-/// How `TypeCheckerPlans` refers to the set of plans it uses.
-enum PlansHandle {
-    /// For the plan of a document, which is not in the set itself.
-    Owned(Arc<RequiredPlans>),
-    /// For a plan that is in the set. If nothing keeps the set anymore, the plans are built again.
-    InSet(Weak<RequiredPlans>),
-}
-impl TypeCheckerPlans {
-    /// The plans of what the type checkers of `object_type` require. Empty if it has none.
-    ///
-    /// Fails if a plan cannot be built.
-    pub(super) fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
-        let required = self.parameters.registry.for_type_checker(object_type);
-        if required.is_empty() {
-            return Ok(Vec::new());
+    /// The plan for these selections. Two requests may build the same one at the same time, and then the first is kept.
+    pub fn get_or_build(
+        &self,
+        parameters: &Parameters,
+        required: &RequiredSelectionSet,
+    ) -> Result<Arc<QueryPlan>, Error> {
+        let key = RequiredPlanKey { id: required.id, schema: parameters.schema.clone() };
+        if let Some(plan) = self.plans.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
+            return Ok(plan.clone());
         }
-        let plans = match &self.plans {
-            PlansHandle::Owned(plans) => plans.clone(),
-            PlansHandle::InSet(plans) => plans.upgrade().unwrap_or_default(),
-        };
-        required.iter().map(|required| build_top_level_required_plan(&self.parameters, &plans, required)).collect()
+        let selections = &required.selections;
+        let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
+        let fragments = Arc::new(selections.fragments.clone());
+        let builder = QueryPlanBuilder::new(parameters, &fragments, &required.variables_resolvers);
+        let attribution = required.attribution.clone();
+        let plan = builder.build(&selections.selections, parent_type, attribution, Some(required))?;
+        Ok(self.plans.lock().unwrap_or_else(PoisonError::into_inner).entry(key).or_insert(plan).clone())
     }
 }
 
@@ -264,25 +161,10 @@ struct Scope {
     resolved_by_coordinate: Option<Coordinate>,
 }
 
-/// The plans that a whole plan or fragment definition needs.
-#[derive(Default)]
-struct Dependencies {
-    /// Those for variables. They run first.
-    child_plan_ids: IndexSet<RequiredSelectionSetId>,
-    /// All of them, for variables, resolvers and checkers, with the plans that those need.
-    index: QueryPlanIndex,
-}
+/// What the variables of a plan or fragment definition require.
+type RequiredByVariables = IndexMap<RequiredSelectionSetId, Arc<RequiredSelectionSet>>;
 
-/// The plans for what the resolvers and checkers of a field require.
-#[derive(Clone)]
-struct PlannedChildren {
-    /// One for each required selection set.
-    plans: Arc<[FieldChildPlan]>,
-    /// Finds these plans and those that they need.
-    needed: QueryPlanIndex,
-}
-
-/// Builds one plan. The plans that it needs are built by other builders, see `build_required_plan`.
+/// Builds one plan. The plans that it needs are built when they are executed, see `RequiredPlans`.
 struct QueryPlanBuilder<'a> {
     parameters: &'a Parameters,
     /// The schema that decides which objects a fragment applies to: that of the client for a document, and the full one
@@ -295,15 +177,9 @@ struct QueryPlanBuilder<'a> {
     variables_resolvers: &'a [Arc<dyn VariablesResolver>],
     /// The same resolvers by the names of the variables that they produce.
     resolver_by_variable: HashMap<String, &'a Arc<dyn VariablesResolver>>,
-    /// Where the plans of required selection sets are looked up and kept.
-    required_plans: &'a Arc<RequiredPlans>,
-    /// The required selection sets that this plan is a part of.
-    building: &'a mut Vec<RequiredSelectionSetId>,
-    /// Shared by all fields of the plan whose value can be an object.
-    type_checker_plans: Arc<TypeCheckerPlans>,
     /// The child plans of the fields so far, by the parent type and name of the field. A
     /// query can select a field many times, and there is a child plan for each type that implements an interface.
-    child_plans: HashMap<(Name, Name), PlannedChildren>,
+    child_plans: HashMap<(Name, Name), Arc<[FieldChildPlan]>>,
     /// The fragments that were planned so far, by name.
     planned_fragments: IndexMap<Name, Arc<FragmentDefinition>>,
     /// The fragments that the current selection is in.
@@ -311,21 +187,14 @@ struct QueryPlanBuilder<'a> {
 }
 
 impl<'a> QueryPlanBuilder<'a> {
-    /// A builder for a plan whose selections spread `fragments`. `building` is empty unless the plan
-    /// is needed by a required selection set that is being built.
+    /// A builder for a plan whose selections spread `fragments`.
     fn new(
         parameters: &'a Parameters,
         fragments: &'a Arc<FragmentDefinitions>,
         variables_resolvers: &'a [Arc<dyn VariablesResolver>],
-        required_plans: &'a Arc<RequiredPlans>,
-        building: &'a mut Vec<RequiredSelectionSetId>,
     ) -> Self {
         let by_variable = |resolver: &'a Arc<dyn VariablesResolver>| {
             resolver.variable_names().into_iter().map(move |name| (name, resolver))
-        };
-        let plans = match building.is_empty() {
-            true => PlansHandle::Owned(required_plans.clone()),
-            false => PlansHandle::InSet(Arc::downgrade(required_plans)),
         };
         Self {
             parameters,
@@ -333,9 +202,6 @@ impl<'a> QueryPlanBuilder<'a> {
             fragments,
             variables_resolvers,
             resolver_by_variable: variables_resolvers.iter().flat_map(by_variable).collect(),
-            required_plans,
-            building,
-            type_checker_plans: Arc::new(TypeCheckerPlans { parameters: parameters.clone(), plans }),
             child_plans: HashMap::new(),
             planned_fragments: IndexMap::default(),
             active_fragments: Vec::new(),
@@ -353,7 +219,7 @@ impl<'a> QueryPlanBuilder<'a> {
         attribution: Option<ExecutionAttribution>,
         required: Option<&RequiredSelectionSet>,
     ) -> Result<Arc<QueryPlan>, Error> {
-        let mut dependencies = Dependencies::default();
+        let mut dependencies = RequiredByVariables::default();
         let scope = self.root_scope(parent_type)?;
         let selection_set = self.selection_set(selections, &scope, &mut dependencies)?;
         let fragments = Fragments { map: Arc::new(self.planned_fragments), source: self.fragments.clone() };
@@ -381,8 +247,7 @@ impl<'a> QueryPlanBuilder<'a> {
             selection_set: Arc::new(selection_set),
             fragments,
             variables_resolvers,
-            child_plan_ids: dependencies.child_plan_ids.into_iter().collect(),
-            base_index: dependencies.index,
+            required_by_variables: dependencies.into_values().collect(),
             attribution,
             variable_definitions,
             required_selection_set_id: required.map(|required| required.id),
@@ -408,7 +273,7 @@ impl<'a> QueryPlanBuilder<'a> {
         &mut self,
         selections: &[ast::Selection],
         scope: &Scope,
-        dependencies: &mut Dependencies,
+        dependencies: &mut RequiredByVariables,
     ) -> Result<SelectionSet, Error> {
         let mut result = SelectionSet::new(scope.parent_type.clone(), Vec::with_capacity(selections.len()));
         result.enclosing_variable_references.clone_from(&scope.enclosing_variable_references);
@@ -426,46 +291,43 @@ impl<'a> QueryPlanBuilder<'a> {
         Ok(result)
     }
 
-    /// The plans for what the resolvers and checkers of a field require, with all plans that they need. There can be
-    /// some for each of the object types that `parent_type` stands for. They are planned once for each field.
+    /// What the resolvers and checkers of a field require. There can be some for each of the object types that
+    /// `parent_type` stands for. All selections of the field share it.
     fn child_plans_of(
         &mut self,
         parent_type: &Name,
         parent_types: &MaskedSet<Name>,
         field_name: &Name,
-    ) -> Result<PlannedChildren, Error> {
+    ) -> Arc<[FieldChildPlan]> {
         let key = (parent_type.clone(), field_name.clone());
         if let Some(known) = self.child_plans.get(&key) {
-            return Ok(known.clone());
+            return known.clone();
         }
         let mut child_plans = Vec::new();
-        let mut needed = Dependencies::default();
         for object_type in parent_types.iter() {
             for required in self.parameters.registry.for_field(object_type, field_name) {
                 child_plans.push(FieldChildPlan {
-                    required_selection_set_id: required.id,
-                    parent_type: self.plan_required(&required, &mut needed)?,
+                    required,
                     origin_coordinate: Coordinate::new(object_type.as_str(), field_name.as_str()),
                 });
             }
         }
-        let planned = PlannedChildren { plans: child_plans.into(), needed: needed.index };
-        self.child_plans.insert(key, planned.clone());
-        Ok(planned)
+        let child_plans: Arc<[_]> = child_plans.into();
+        self.child_plans.insert(key, child_plans.clone());
+        child_plans
     }
 
     /// Plans a field with what is below it and adds it to `result`.
     ///
     /// A field that can never be collected is left out. If that is because of `@skip` or `@include`,
-    /// its result key is recorded as conditionally excluded. Otherwise the plans for what its
-    /// resolver and checkers require are built, for every object type that the parent type can have.
+    /// its result key is recorded as conditionally excluded.
     /// Fails if the field is not in the schema.
     fn field(
         &mut self,
         field: &Node<ast::Field>,
         scope: &Scope,
         result: &mut SelectionSet,
-        dependencies: &mut Dependencies,
+        dependencies: &mut RequiredByVariables,
     ) -> Result<(), Error> {
         let parameters = self.parameters;
         let schema = &parameters.schema;
@@ -489,9 +351,8 @@ impl<'a> QueryPlanBuilder<'a> {
         }
 
         let variable_references = variable_references(&field.arguments, &field.directives)?;
-        self.plan_variables(&variable_references, dependencies)?;
-        let children = self.child_plans_of(parent_type, possible_parent_types, &field.name)?;
-        dependencies.index.add(&children.needed);
+        self.plan_variables(&variable_references, dependencies);
+        let children = self.child_plans_of(parent_type, possible_parent_types, &field.name);
         let has_resolver = parameters.dispatcher_registry.field_resolvers.get(parent_type, &field.name).is_some();
         let resolved_by_coordinate = match has_resolver {
             true => Some(Coordinate::new(parent_type.as_str(), field.name.as_str())),
@@ -508,14 +369,12 @@ impl<'a> QueryPlanBuilder<'a> {
             };
             selection_set = Some(Arc::new(self.selection_set(&field.selection_set, &below, dependencies)?));
         }
-        let can_be_object = find_composite_type(schema, field_type).is_some();
         result.selections.push(Selection::Field(Arc::new(Field {
             result_key: field.response_name().clone(),
             constraints,
             field: field.clone(),
             selection_set,
-            child_plans: children.plans,
-            type_checker_plans: can_be_object.then(|| self.type_checker_plans.clone()),
+            child_plans: children,
             resolved_by_coordinate,
             variable_references,
         })));
@@ -530,7 +389,7 @@ impl<'a> QueryPlanBuilder<'a> {
         fragment: &Node<ast::InlineFragment>,
         scope: &Scope,
         result: &mut SelectionSet,
-        dependencies: &mut Dependencies,
+        dependencies: &mut RequiredByVariables,
     ) -> Result<(), Error> {
         let schema = &self.parameters.schema;
         let type_condition = composite_type(schema, fragment.type_condition.as_ref().unwrap_or(&scope.parent_type))?;
@@ -543,7 +402,7 @@ impl<'a> QueryPlanBuilder<'a> {
             return Ok(());
         }
         let variable_references = variable_references(&[], &fragment.directives)?;
-        self.plan_variables(&variable_references, dependencies)?;
+        self.plan_variables(&variable_references, dependencies);
         let mut below = scope.clone();
         below.parent_type = type_condition;
         below.constraints = constraints.clone();
@@ -567,7 +426,7 @@ impl<'a> QueryPlanBuilder<'a> {
         spread: &Node<ast::FragmentSpread>,
         scope: &Scope,
         result: &mut SelectionSet,
-        dependencies: &mut Dependencies,
+        dependencies: &mut RequiredByVariables,
     ) -> Result<(), Error> {
         let name = &spread.fragment_name;
         let definition = find_fragment(self.fragments, name)?;
@@ -585,10 +444,9 @@ impl<'a> QueryPlanBuilder<'a> {
             return Ok(());
         }
         let variable_references = variable_references(&[], &spread.directives)?;
-        self.plan_variables(&variable_references, dependencies)?;
+        self.plan_variables(&variable_references, dependencies);
         let planned = self.fragment_definition(definition, type_condition)?;
-        dependencies.child_plan_ids.extend(&planned.child_plan_ids);
-        dependencies.index.add(&planned.index);
+        dependencies.extend(planned.required_by_variables.iter().map(|required| (required.id, required.clone())));
         result.selections.push(Selection::FragmentSpread(FragmentSpread {
             name: name.clone(),
             constraints,
@@ -607,9 +465,9 @@ impl<'a> QueryPlanBuilder<'a> {
         if let Some(planned) = self.planned_fragments.get(&definition.name) {
             return Ok(planned.clone());
         }
-        let mut dependencies = Dependencies::default();
+        let mut dependencies = RequiredByVariables::default();
         let variable_references = variable_references(&[], &definition.directives)?;
-        self.plan_variables(&variable_references, &mut dependencies)?;
+        self.plan_variables(&variable_references, &mut dependencies);
         let scope = self.root_scope(type_condition)?;
         self.active_fragments.push(definition.name.clone());
         let selection_set = self.selection_set(&definition.selection_set, &scope, &mut dependencies);
@@ -617,43 +475,23 @@ impl<'a> QueryPlanBuilder<'a> {
         let planned = Arc::new(FragmentDefinition {
             selection_set: Arc::new(selection_set?),
             definition: definition.clone(),
-            child_plan_ids: dependencies.child_plan_ids.into_iter().collect(),
+            required_by_variables: dependencies.into_values().collect(),
             variable_references,
-            index: dependencies.index,
         });
         self.planned_fragments.insert(definition.name.clone(), planned.clone());
         Ok(planned)
     }
 
-    /// Plans what the resolvers of these variables require. The variables below a selection are not
-    /// included, because they are planned with the selections that use them.
-    fn plan_variables(
-        &mut self,
-        references: &[SelectionVariableReference],
-        dependencies: &mut Dependencies,
-    ) -> Result<(), Error> {
+    /// Adds what the resolvers of these variables require. The variables below a selection are not
+    /// included, because they are added with the selections that use them.
+    fn plan_variables(&self, references: &[SelectionVariableReference], dependencies: &mut RequiredByVariables) {
         let names: IndexSet<&str> = references.iter().map(|reference| reference.name.as_str()).collect();
         for name in names {
             let resolver = self.resolver_by_variable.get(name).copied();
             if let Some(required) = resolver.and_then(|resolver| resolver.required_selection_set()) {
-                self.plan_required(required, dependencies)?;
-                dependencies.child_plan_ids.insert(required.id);
+                dependencies.insert(required.id, required.clone());
             }
         }
-        Ok(())
-    }
-
-    /// Adds the plan to the index, unless it is being built right now. Returns the type it is on.
-    fn plan_required(
-        &mut self,
-        required: &RequiredSelectionSet,
-        dependencies: &mut Dependencies,
-    ) -> Result<Name, Error> {
-        let parent_type = composite_type(&self.parameters.schema, &required.selections.type_name)?;
-        if let Some(plan) = build_required_plan(self.parameters, self.required_plans, self.building, required)? {
-            dependencies.index.add(&plan.index());
-        }
-        Ok(parent_type)
     }
 
     /// Records all result keys in these selections as missing.

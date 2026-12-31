@@ -391,7 +391,6 @@ fn root_parameters(scope: RequestScope, operation: OperationRequest) -> Outcome<
     };
     let selection_set = query_plan.selection_set.clone();
     let plan = PlanParameters {
-        query_plan_index: query_plan.index(),
         is_from_client: true,
         coerced_variables,
         query_engine_result: query_result,

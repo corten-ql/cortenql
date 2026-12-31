@@ -34,7 +34,7 @@ use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, engine_selection_set, failure_key, find_required_plan, internal_error, needs_new_stack, result_key,
+    collect_fields, engine_selection_set, failure_key, internal_error, needs_new_stack, result_key,
     result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
@@ -538,11 +538,11 @@ fn launch_field_child_plans(
     let query_selections = resolver.and_then(|resolver| resolver.query_selection_set.as_ref()).map(|set| set.id);
     let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
     for child in field.field().child_plans.iter() {
-        let id = child.required_selection_set_id;
+        let id = child.required.id;
         if seen.contains(&id) {
             continue;
         }
-        let plan = find_required_plan(id, parameters)?;
+        let plan = parameters.request.required_plan(&child.required)?;
         if !is_wanted(&plan) {
             continue;
         }
@@ -580,18 +580,18 @@ pub fn launch_query_plan(
     seen: &[RequiredSelectionSetId],
 ) -> Outcome<()> {
     let mut seen_here: Vec<_> = seen.iter().copied().chain(plan.required_selection_set_id).collect();
-    for &child_id in &plan.child_plan_ids {
-        if seen_here.contains(&child_id) {
+    for required in &plan.required_by_variables {
+        if seen_here.contains(&required.id) {
             continue;
         }
-        let child = find_required_plan(child_id, parameters)?;
+        let child = parameters.request.required_plan(required)?;
         let child_target = match &target {
             ChildQueryPlanTarget::ResolvedFieldObjectResult { .. }
             | ChildQueryPlanTarget::IsolatedRootResults { .. } => target.clone(),
             _ => parameters.target_for_child_plan(&child),
         };
         launch_query_plan(parameters, &child, child_target, resolved, seen)?;
-        seen_here.push(child_id);
+        seen_here.push(required.id);
     }
 
     let scope = &parameters.constants.scope;

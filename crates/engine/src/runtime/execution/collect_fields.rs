@@ -360,7 +360,8 @@ fn collected(field: &Arc<Field>, object_type: &Name, ctx: &CollectContext) -> Ar
     let schema = &ctx.schema.schema().schema_definition;
     let applies = |plan: &FieldChildPlan| {
         let mut roots = [&schema.query, &schema.mutation, &schema.subscription].into_iter().flatten();
-        let is_on_type = plan.parent_type == *object_type || roots.any(|root| root.name == plan.parent_type);
+        let plan_type = plan.required.selections.type_name.as_str();
+        let is_on_type = *object_type == plan_type || roots.any(|root| root.name == plan_type);
         let origin = &plan.origin_coordinate;
         let is_for_field = field.field.name == origin.field_name.as_str() && *object_type == origin.type_name.as_str();
         is_on_type && is_for_field

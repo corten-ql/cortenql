@@ -13,7 +13,6 @@ mod execution_test_helpers;
 mod field_completer_test;
 mod incremental_delivery_test;
 mod incremental_directive_validation_test;
-mod index_test;
 pub(crate) mod mock_registry;
 mod node_reference_test;
 mod object_engine_result_test;
