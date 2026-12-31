@@ -631,23 +631,22 @@ fn fetch_field(
     })
 }
 
-/// Starts the access check of a field.
+/// Starts the access check of a field. Gives a ready null if the field has no checker.
 ///
 /// If the field is read for another check, that one does not look at the result. So this check, and what it requires,
 /// only start if somebody else asks for the field. Otherwise a check that reads its own type would never end.
 fn start_field_check(environment: &Arc<DataFetchingEnvironment>) -> Outcome<CheckValue> {
     let DataFetchingEnvironment { parameters, field, .. } = &**environment;
-    let is_checked = {
-        let object_type = &parameters.step_info.object_type()?.name;
-        parameters.request.dispatcher_registry.field_checkers.get(object_type, field.field_name()).is_some()
-    };
-    if !is_checked || !parameters.plan.query_plan.is_for_checker {
-        return field_check(environment);
+    let object_type = &parameters.step_info.object_type()?.name;
+    let checker = parameters.request.dispatcher_registry.field_checkers.get(object_type, field.field_name());
+    let Some(checker) = checker else { return Ok(Value::Ready(SlotValue::Null)) };
+    if !parameters.plan.query_plan.is_for_checker {
+        return Ok(field_check(environment, checker));
     }
-    let environment = environment.clone();
+    let (environment, checker) = (environment.clone(), checker.clone());
     Ok(Value::pending(async move {
         launch_field_child_plans(&environment, |plan| plan.is_for_checker)?;
-        field_check(&environment)?.wait().await
+        field_check(&environment, &checker).wait().await
     }))
 }
 

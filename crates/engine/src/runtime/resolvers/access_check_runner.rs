@@ -33,15 +33,9 @@ use crate::runtime::value::Value;
 /// The result of a check, or null if there is nothing to check.
 pub type CheckValue = Value<SlotValue>;
 
-/// Starts the check of the field, with its arguments.
-///
-/// Returns a ready null if the field has no checker.
-pub fn field_check(environment: &Arc<DataFetchingEnvironment>) -> Outcome<CheckValue> {
+/// Starts this check of the field, with the arguments of the field.
+pub fn field_check(environment: &Arc<DataFetchingEnvironment>, checker: &Arc<CheckerDispatcher>) -> CheckValue {
     let parameters = &environment.parameters;
-    let (type_name, field_name) = (&parameters.step_info.object_type()?.name, environment.field.field_name());
-    let Some(checker) = parameters.request.dispatcher_registry.field_checkers.get(type_name, field_name) else {
-        return Ok(Value::Ready(SlotValue::Null));
-    };
     let result = &parameters.current_object_engine_result;
     let arguments = environment.arguments.clone();
     let resolved = environment.resolved_variables();
@@ -93,7 +87,7 @@ pub async fn type_check(
         };
         launch_query_plan(&parameters, plan, target, &resolved, &[])?;
     }
-    let check = execute(&parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type)?;
+    let check = execute(&parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type);
     match object.resolution().wait().await {
         Ok(LazyResolutionResult::Null) => Ok(SlotValue::Checker(CheckerResult::Success)),
         _ => check.wait().await,
@@ -170,7 +164,7 @@ fn execute(
     arguments: Arc<JsonMap>,
     resolved: &Arc<ResolvedVariables>,
     checker_type: CheckerType,
-) -> Outcome<CheckValue> {
+) -> CheckValue {
     let mut context = StandardExecutionContext::for_execution(parameters.clone());
     context.field_path = Some(environment.parameters.step_info.path.clone());
     let source = VariableSource {
@@ -189,13 +183,13 @@ fn execute(
     let dispatcher = checker.clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
     let request = parameters.request.clone();
-    Ok(parameters.constants.scope.start(async move {
+    parameters.constants.scope.start(async move {
         let result = dispatcher.execute(&arguments, &object_data, &context, checker_type).await;
         if !matches!(result, Ok(CheckerResult::Success)) {
             request.note_failure();
         }
         result.map(SlotValue::Checker)
-    }))
+    })
 }
 
 /// The selections that a check requires. Their own checks are skipped.
