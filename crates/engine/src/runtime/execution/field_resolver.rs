@@ -329,9 +329,19 @@ fn resolve_field(
     }
 
     // What is below a mutation must not see anything that was read before the mutation ran.
-    let after = match is_mutation_or_subscription_field(parameters)? {
+    let is_mutation_or_subscription = is_mutation_or_subscription_field(parameters)?;
+    let after = match is_mutation_or_subscription {
         true => parameters.with_new_query_result(),
         false => parameters.clone(),
+    };
+
+    let mut below = Below {
+        parameters: after,
+        field: field.clone(),
+        is_mutation_or_subscription,
+        resolve_nested,
+        start_checks: false,
+        waiters: waiters.clone(),
     };
 
     let is_for_check = parameters.plan.query_plan.is_for_checker;
@@ -343,18 +353,16 @@ fn resolve_field(
         if is_parent {
             fetch_parent_field(&environment, &cell)?;
         } else {
-            fetch = fetch_field(&environment, &after, &cell);
+            fetch = fetch_field(&environment, &below, &cell);
         }
         Ok(())
     })?;
     // Otherwise the checks run already, if there are any.
-    let start_checks = !is_new && !is_for_check;
-    if start_checks {
+    below.start_checks = !is_new && !is_for_check;
+    if below.start_checks {
         parameters.constants.scope.drive(cell.get_value(ACCESS_CHECK_SLOT));
     }
 
-    let below =
-        Below { parameters: after, field: field.clone(), resolve_nested, start_checks, waiters: waiters.clone() };
     let fetched = fetched.cloned();
     match fetch {
         Some(fetch) => {
@@ -392,6 +400,8 @@ struct Below {
     /// The parameters for what is below the field.
     parameters: Arc<ExecutionParameters>,
     field: Arc<CollectedField>,
+    /// See `is_mutation_or_subscription_field`.
+    is_mutation_or_subscription: bool,
     resolve_nested: bool,
     start_checks: bool,
     waiters: Waiters,
@@ -402,7 +412,7 @@ impl Below {
         let scope = self.parameters.constants.scope.clone();
         let cancelled = FailIfCancelled { cell, scope: scope.clone() };
         scope.spawn_task(async move {
-            let result = fetched_result(&self.parameters, &self.field, fetch.await);
+            let result = self.result(fetch.await);
             cancelled.cell.set(RAW_VALUE_SLOT, result.clone());
             drop(fetched);
             self.waiters.check(self.fetch(result));
@@ -421,6 +431,17 @@ impl Below {
         });
         Ok(())
     }
+    /// The result of the field for what its data fetcher gave.
+    fn result(&self, fetched: Outcome<EngineValue>) -> Value<SlotValue> {
+        let Self { parameters, field, .. } = self;
+        if field.field_name() != "__typename" && self.is_mutation_or_subscription {
+            parameters.request.forget_loaded();
+        }
+        let field_type = parameters.step_info.ty.clone().nullable();
+        let result = to_fetched(parameters, field, fetched)
+            .and_then(|fetched| ResultBuilder::new(parameters).build(&field_type, fetched, false));
+        slot(parameters, field, result)
+    }
     /// Fetches the objects below the field.
     fn fetch(&self, raw: Value<SlotValue>) -> Outcome<()> {
         if !self.resolve_nested {
@@ -431,23 +452,6 @@ impl Below {
         let ty = &self.parameters.step_info.ty;
         fetch_nested_object(&result, ty, &self.field, &self.parameters, self.start_checks, &self.waiters)
     }
-}
-
-/// The result of a field for what its data fetcher gave.
-fn fetched_result(
-    parameters: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
-    fetched: Outcome<EngineValue>,
-) -> Value<SlotValue> {
-    if field.field_name() != "__typename" && is_mutation_or_subscription_field(parameters).unwrap_or(false) {
-        parameters.request.forget_loaded();
-    }
-    let field_type = parameters.step_info.ty.clone().nullable();
-    let result = to_fetched(parameters, field, fetched).and_then(|fetched| {
-        let builder = ResultBuilder::new(parameters);
-        builder.build(&field_type, fetched, false)
-    });
-    slot(parameters, field, result)
 }
 
 /// The slot for a result. A failure that has no path and location yet gets those of the field.
@@ -619,12 +623,8 @@ async fn run_query_plan(
 
 /// Gives the cell the access check, and the result if it is there at once. Otherwise returns the future for the value.
 /// A failure of the engine is in both.
-fn fetch_field(
-    environment: &Arc<DataFetchingEnvironment>,
-    after: &Arc<ExecutionParameters>,
-    cell: &FieldCell,
-) -> Option<Fetch> {
-    try_fetch_field(environment, after, cell).unwrap_or_else(|failure| {
+fn fetch_field(environment: &Arc<DataFetchingEnvironment>, below: &Below, cell: &FieldCell) -> Option<Fetch> {
+    try_fetch_field(environment, below, cell).unwrap_or_else(|failure| {
         let path = environment.parameters.step_info.path.clone();
         let failure = InternalEngineError::wrap(failure, path, environment.location());
         cell.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
@@ -658,18 +658,16 @@ type Fetch = BoxFuture<'static, Outcome<EngineValue>>;
 /// Starts the access check and the data fetcher of a field.
 ///
 /// The check in the cell combines the check of the field with that of the type it resolved to. Fields of
-/// mutations and subscriptions only run their data fetcher after the field check passed. `after` are the parameters
-/// for what happens once the data fetcher is done.
+/// mutations and subscriptions only run their data fetcher after the field check passed.
 fn try_fetch_field(
     environment: &Arc<DataFetchingEnvironment>,
-    after: &Arc<ExecutionParameters>,
+    below: &Below,
     cell: &FieldCell,
 ) -> Outcome<Option<Fetch>> {
-    let DataFetchingEnvironment { parameters, field, .. } = &**environment;
+    let parameters = &environment.parameters;
     let field_check = start_field_check(environment)?;
     // A mutation must not run without access. Other fields are fetched while the check runs.
-    let is_gated = is_mutation_or_subscription_field(parameters)?;
-    let gate = is_gated.then(|| field_check.clone());
+    let gate = below.is_mutation_or_subscription.then(|| field_check.clone());
     let fetched = fetch_value(environment, gate)?;
     let field_type = parameters.step_info.ty.clone().nullable();
     // An asynchronous data fetcher may be done already, so this polls it once.
@@ -679,13 +677,16 @@ fn try_fetch_field(
     };
     let still_fetching = match started {
         Ok(outcome) => {
-            cell.set(RAW_VALUE_SLOT, fetched_result(after, field, outcome));
+            cell.set(RAW_VALUE_SLOT, below.result(outcome));
             None
         }
         Err(fetch) => Some(fetch),
     };
     let result = || cell.get_value(RAW_VALUE_SLOT);
-    cell.set(ACCESS_CHECK_SLOT, combine_with_type_check(after, environment, field_check, &field_type, result));
+    cell.set(
+        ACCESS_CHECK_SLOT,
+        combine_with_type_check(&below.parameters, environment, field_check, &field_type, result),
+    );
     Ok(still_fetching)
 }
 
