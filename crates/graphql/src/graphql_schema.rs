@@ -25,8 +25,8 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 /// All arguments and input fields of the schema, each with where it is: `Type.field`, `Input.field` or `@directive`.
 pub fn input_values(schema: &Schema) -> Vec<(String, &Node<InputValueDefinition>)> {
     let mut inputs: Vec<(String, &Node<InputValueDefinition>)> = Vec::new();
-    for (type_name, ty) in &schema.types {
-        let fields = match ty {
+    for (type_name, type_definition) in &schema.types {
+        let fields = match type_definition {
             ExtendedType::Object(object) => object.fields.values().collect(),
             ExtendedType::Interface(interface) => interface.fields.values().collect(),
             ExtendedType::InputObject(input) => {
@@ -52,9 +52,9 @@ fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
     for (owner, input) in input_values(schema) {
         let Some(default) = &input.default_value else { continue };
         if !fits(schema, &input.ty, default) {
-            let (default, ty, name) = (default.serialize().no_indent(), &input.ty, &input.name);
+            let (default, input_type, name) = (default.serialize().no_indent(), &input.ty, &input.name);
             return Err(SchemaProblem::new(format!(
-                "Invalid default value {default} for type {ty} of '{name}' in '{owner}'{}",
+                "Invalid default value {default} for type {input_type} of '{name}' in '{owner}'{}",
                 at(input.location(), &schema.sources)
             )));
         }
@@ -90,8 +90,8 @@ fn check_one_of_fields(schema: &Schema) -> Result<(), SchemaProblem> {
 /// types. Specification: `InputObjectDefaultValueHasCycle`.
 fn check_default_cycles(schema: &Schema) -> Result<(), SchemaProblem> {
     let mut search = DefaultCycleSearch { schema, path: Vec::new(), finished: HashSet::new() };
-    for (type_name, ty) in &schema.types {
-        let ExtendedType::InputObject(input) = ty else { continue };
+    for (type_name, type_definition) in &schema.types {
+        let ExtendedType::InputObject(input) = type_definition else { continue };
         for field in input.fields.values() {
             search.visit(type_name, field)?;
         }
@@ -158,10 +158,10 @@ impl<'a> DefaultCycleSearch<'a> {
 }
 
 /// Whether a literal without variables is a valid value of the type. graphql-java: `ValidationUtil.isValidLiteralValue`.
-fn fits(schema: &Schema, ty: &Type, literal: &Value) -> bool {
-    match (literal, ty) {
+fn fits(schema: &Schema, expected_type: &Type, literal: &Value) -> bool {
+    match (literal, expected_type) {
         (Value::Variable(_), _) => false,
-        (Value::Null, _) => !ty.is_non_null(),
+        (Value::Null, _) => !expected_type.is_non_null(),
         (Value::List(items), Type::List(item) | Type::NonNullList(item)) => {
             items.iter().all(|value| fits(schema, item, value))
         }
@@ -240,7 +240,7 @@ static GRAPHQL_JAVA_DIRECTIVES: LazyLock<TypeDefinitionRegistry> = LazyLock::new
 /// Adds `isOneOf` to the introspection type `__Type`. `apollo-compiler` does not have it yet, and the
 /// query of a tool that asks for it is refused without it.
 fn add_is_one_of(schema: &mut Schema) {
-    let Some(ExtendedType::Object(ty)) = schema.types.get_mut("__Type") else { return };
+    let Some(ExtendedType::Object(type_of_types)) = schema.types.get_mut("__Type") else { return };
     let field = FieldDefinition {
         description: None,
         name: name!("isOneOf"),
@@ -248,7 +248,7 @@ fn add_is_one_of(schema: &mut Schema) {
         ty: Type::Named(name!("Boolean")),
         directives: Default::default(),
     };
-    ty.make_mut().fields.insert(name!("isOneOf"), Component::new(field));
+    type_of_types.make_mut().fields.insert(name!("isOneOf"), Component::new(field));
 }
 
 /// The assembled schema plus the definitions it was made from. Cheap to clone.
@@ -387,8 +387,8 @@ impl SchemaChild {
 }
 
 /// Fields before interfaces. `None` for scalars, which have no members.
-pub fn children_of_type(ty: &ExtendedType) -> Option<Vec<SchemaChild>> {
-    Some(match ty {
+pub fn children_of_type(type_definition: &ExtendedType) -> Option<Vec<SchemaChild>> {
+    Some(match type_definition {
         ExtendedType::Scalar(_) => return None,
         ExtendedType::Object(t) => fields_and_interfaces(&t.fields, &t.implements_interfaces),
         ExtendedType::Interface(t) => fields_and_interfaces(&t.fields, &t.implements_interfaces),

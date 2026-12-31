@@ -20,14 +20,15 @@ use crate::parsed_selections::FragmentDefinitions;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VariableUsageInfo {
     /// The type of the argument or input field where the variable appears.
-    pub ty: Type,
+    pub expected_type: Type,
     /// Whether that argument or input field has a default value.
     pub has_default_value: bool,
     /// Where the variable appears, for error messages: `field 'foo', argument 'arg'`,
     /// `input field 'Foo.bar'` or `directive 'dir', argument 'arg'`.
     pub context_string: String,
     /// Whether the variable is part of a literal for a scalar, as in `{ foo(json: { b: $var }) }`. The schema says
-    /// nothing about the type there, so any variable fits, and `ty` is that of the whole argument or input field.
+    /// nothing about the type there, so any variable fits, and `expected_type` is that of the whole argument or input
+    /// field.
     pub in_scalar: bool,
 }
 
@@ -46,9 +47,10 @@ pub fn collect_all_variable_usages<'a>(
     type_name: &str,
     fragments: &'a FragmentDefinitions,
 ) -> Result<VariableUsages, Error> {
-    let is_composite =
-        |ty: &apollo_compiler::schema::ExtendedType| ty.is_object() || ty.is_interface() || ty.is_union();
-    let known = schema.types.get_key_value(type_name).filter(|(_, ty)| is_composite(ty));
+    let is_composite = |type_definition: &apollo_compiler::schema::ExtendedType| {
+        type_definition.is_object() || type_definition.is_interface() || type_definition.is_union()
+    };
+    let known = schema.types.get_key_value(type_name).filter(|(_, type_definition)| is_composite(type_definition));
     let Some((type_name, _)) = known else {
         return Err(Error::message(format!("Expected an object, interface or union type, but it was {type_name}")));
     };
@@ -89,19 +91,26 @@ pub fn collect_variable_definitions<'a>(
         let (free, typed): (Vec<_>, Vec<_>) = usages.into_iter().partition(|usage| usage.in_scalar);
         let mut types = if typed.is_empty() { free } else { typed }.into_iter().map(|usage| {
             if usage.in_scalar {
-                // `usage.ty` can be a list, which would put the value into one.
-                Type::Named(usage.ty.inner_named_type().clone())
+                // `usage.expected_type` can be a list, which would put the value into one.
+                Type::Named(usage.expected_type.inner_named_type().clone())
             } else if usage.has_default_value {
                 // Without a value, the default one applies.
-                usage.ty.nullable()
+                usage.expected_type.nullable()
             } else {
-                usage.ty
+                usage.expected_type
             }
         });
         let first = types.next().expect("a variable is only recorded with a usage");
-        let ty = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty));
-        let ty = ty.map_err(|failure| Error::message(format!("The uses of ${name} do not fit: {failure}")))?;
-        Ok(VariableDefinition { name, ty: Node::new(ty), default_value: None, directives: Default::default() })
+        let variable_type =
+            types.try_fold(first, |combined, variable_type| combine_input_types(&combined, &variable_type));
+        let variable_type =
+            variable_type.map_err(|failure| Error::message(format!("The uses of ${name} do not fit: {failure}")))?;
+        Ok(VariableDefinition {
+            name,
+            ty: Node::new(variable_type),
+            default_value: None,
+            directives: Default::default(),
+        })
     };
     usages.into_iter().map(define).collect()
 }
@@ -225,12 +234,12 @@ impl<'a> Search<'a> {
         })
     }
 
-    /// `ty` is the type expected for `value`, which is that of the target or of an element in it.
-    fn value(&mut self, value: &Value, target: &Target, ty: &Type, in_list: bool) -> Result<(), Error> {
+    /// `expected_type` is the type expected for `value`, which is that of the target or of an element in it.
+    fn value(&mut self, value: &Value, target: &Target, expected_type: &Type, in_list: bool) -> Result<(), Error> {
         match value {
             Value::Variable(name) => {
                 self.usages.entry(name.clone()).or_default().insert(VariableUsageInfo {
-                    ty: ty.clone(),
+                    expected_type: expected_type.clone(),
                     has_default_value: !in_list && target.definition.default_value.is_some(),
                     context_string: target.context.clone(),
                     in_scalar: target.in_scalar,
@@ -238,25 +247,27 @@ impl<'a> Search<'a> {
                 Ok(())
             }
             Value::List(values) => {
-                if target.strict && !ty.is_list() {
+                if target.strict && !expected_type.is_list() {
                     return Err(InvalidArgumentError(format!(
-                        "Expected ArrayValue to have corresponding GraphQLList type, but was {ty}"
+                        "Expected ArrayValue to have corresponding GraphQLList type, but was {expected_type}"
                     ))
                     .into());
                 }
-                if ty.is_list() {
-                    return values.iter().try_for_each(|value| self.value(value, target, ty.item_type(), true));
+                if expected_type.is_list() {
+                    return values
+                        .iter()
+                        .try_for_each(|value| self.value(value, target, expected_type.item_type(), true));
                 }
                 let target = target.in_scalar();
-                values.iter().try_for_each(|value| self.value(value, &target, ty, true))
+                values.iter().try_for_each(|value| self.value(value, &target, expected_type, true))
             }
             Value::Object(fields) => {
-                let type_name = ty.inner_named_type();
+                let type_name = expected_type.inner_named_type();
                 let schema = self.schema;
                 let Some(input_object) = schema.get_input_object(type_name) else {
                     if target.strict {
                         return Err(Error::message(format!(
-                            "Expected ObjectValue to have corresponding input object type, was {ty}"
+                            "Expected ObjectValue to have corresponding input object type, was {expected_type}"
                         )));
                     }
                     // An object for a scalar. Upstream reports the type of the whole target for what is in it.

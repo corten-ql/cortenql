@@ -43,7 +43,7 @@ impl ValidationRule for ParentFieldConstraintsRule {
         if field.has_args() {
             report("PARENT_FIELD_HAS_ARGS", " but has arguments. @parent fields cannot take arguments.");
         }
-        if field.data.ty.is_list() {
+        if field.data.field_type.is_list() {
             report("PARENT_FIELD_IS_LIST", " but returns a list. @parent fields cannot return lists.");
         }
         if field.has_applied_directive("resolver") {

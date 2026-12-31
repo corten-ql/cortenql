@@ -207,10 +207,10 @@ impl IdOfTypeValidationRule {
 }
 impl ValidationRule for IdOfTypeValidationRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        Self::check(context, field, &field.data.ty.base_type, SchemaLocation::of_field(field));
+        Self::check(context, field, &field.data.field_type.base_type, SchemaLocation::of_field(field));
     }
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
-        Self::check(context, arg, &arg.data.ty.base_type, SchemaLocation::of_field_arg(field, arg));
+        Self::check(context, arg, &arg.data.argument_type.base_type, SchemaLocation::of_field_arg(field, arg));
     }
 }
 

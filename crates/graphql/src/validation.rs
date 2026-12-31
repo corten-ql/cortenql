@@ -207,7 +207,7 @@ type Checked<T = ()> = Result<T, Stopped>;
 #[derive(Clone)]
 struct FieldAndType<'a> {
     field: &'a Node<Field>,
-    ty: Option<Type>,
+    field_type: Option<Type>,
     parent_type: Option<Name>,
 }
 /// Every field at most once.
@@ -462,11 +462,15 @@ impl<'a> Validator<'a> {
     fn check_fragment_definition(&mut self, fragment: &'a Node<FragmentDefinition>) -> Checked {
         self.names.push(&fragment.name);
         let condition = &fragment.type_condition;
-        let ty = self.schema.types.get(condition);
-        self.output_types.push(ty.filter(|ty| !ty.is_input_object()).map(|_| Type::Named(condition.clone())));
+        let type_definition = self.schema.types.get(condition);
+        self.output_types.push(
+            type_definition
+                .filter(|type_definition| !type_definition.is_input_object())
+                .map(|_| Type::Named(condition.clone())),
+        );
 
         if self.is_first_visit() {
-            if ty.is_some_and(|ty| !is_composite(ty)) {
+            if type_definition.is_some_and(|type_definition| !is_composite(type_definition)) {
                 let message = "Fragment type condition is invalid, must be on Object/Interface/Union";
                 self.error(E::FragmentTypeConditionInvalid, [fragment.location()], message)?;
             }
@@ -547,15 +551,17 @@ impl<'a> Validator<'a> {
 
     fn check_inline_fragment(&mut self, fragment: &'a Node<InlineFragment>) -> Checked {
         let condition = fragment.type_condition.as_ref();
-        let ty = condition.and_then(|condition| self.schema.types.get(condition));
+        let type_definition = condition.and_then(|condition| self.schema.types.get(condition));
         let output_type = match condition {
-            Some(condition) => ty.filter(|ty| !ty.is_input_object()).map(|_| condition.clone()),
+            Some(condition) => {
+                type_definition.filter(|type_definition| !type_definition.is_input_object()).map(|_| condition.clone())
+            }
             None => self.parent_type().cloned(),
         };
         self.output_types.push(output_type.clone().map(Type::Named));
 
         if self.is_first_visit() {
-            if ty.is_some_and(|ty| !is_composite(ty)) {
+            if type_definition.is_some_and(|type_definition| !is_composite(type_definition)) {
                 let message = "Inline fragment type condition is invalid, must be on Object/Interface/Union";
                 self.error(E::InlineFragmentTypeConditionInvalid, [fragment.location()], message)?;
             }
@@ -691,7 +697,10 @@ impl<'a> Validator<'a> {
         match &**value {
             Value::Variable(name) if self.in_operation => self.check_variable(name, value.location()),
             Value::List(items) => {
-                let item_type = self.input_type().filter(|ty| ty.is_list()).map(|ty| ty.item_type().clone());
+                let item_type = self
+                    .input_type()
+                    .filter(|input_type| input_type.is_list())
+                    .map(|input_type| input_type.item_type().clone());
                 self.input_types.push(item_type);
                 self.has_default.push(false);
                 items.iter().try_for_each(|item| self.check_value(item))?;
@@ -710,7 +719,8 @@ impl<'a> Validator<'a> {
                     }
                 }
                 let schema = self.schema;
-                let object = self.input_type().and_then(|ty| schema.get_input_object(ty.inner_named_type()));
+                let object =
+                    self.input_type().and_then(|input_type| schema.get_input_object(input_type.inner_named_type()));
                 for (name, value) in fields {
                     let definition = object.and_then(|object| object.fields.get(name));
                     self.input_types.push(definition.map(|definition| (*definition.ty).clone()));
@@ -729,10 +739,10 @@ impl<'a> Validator<'a> {
 
     fn check_variable_definition(&mut self, variable: &'a Node<VariableDefinition>) -> Checked {
         let type_name = variable.ty.inner_named_type();
-        let ty = self.schema.types.get(type_name);
-        let is_input = ty.is_some_and(ExtendedType::is_input_type);
+        let input_type = self.schema.types.get(type_name);
+        let is_input = input_type.is_some_and(ExtendedType::is_input_type);
         // Upstream counts every list and non-null type as an input type here.
-        let has_input_type = is_input || ty.is_some() && !matches!(*variable.ty, Type::Named(_));
+        let has_input_type = is_input || input_type.is_some() && !matches!(*variable.ty, Type::Named(_));
         self.input_types.push(has_input_type.then(|| (*variable.ty).clone()));
         if let Some(default) = variable.default_value.as_ref().filter(|_| has_input_type) {
             if !is_valid_literal(self.schema, default, &variable.ty, &mut LiteralFailure::default()) {
@@ -740,7 +750,7 @@ impl<'a> Validator<'a> {
                 self.error(E::BadValueForDefaultArg, [variable.location()], &message)?;
             }
         }
-        if ty.is_some() && !is_input {
+        if input_type.is_some() && !is_input {
             let message = format!("Input variable '{}' type '{type_name}' is not an input type", variable.name);
             self.error(E::NonInputTypeOnVariable, [variable.location()], &message)?;
         }
@@ -811,19 +821,19 @@ impl<'a> Validator<'a> {
         }
     }
 
-    fn check_leaf(&mut self, field: &Node<Field>, ty: &Type) -> Checked {
+    fn check_leaf(&mut self, field: &Node<Field>, field_type: &Type) -> Checked {
         let is_leaf = matches!(
-            self.schema.types.get(ty.inner_named_type()),
+            self.schema.types.get(field_type.inner_named_type()),
             Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))
         );
         let name = &field.name;
         match (is_leaf, field.selection_set.is_empty()) {
             (true, false) => {
-                let message = format!("Subselection not allowed on leaf type '{ty}' of field '{name}'");
+                let message = format!("Subselection not allowed on leaf type '{field_type}' of field '{name}'");
                 self.error(E::SubselectionNotAllowed, [field.location()], &message)
             }
             (false, true) => {
-                let message = format!("Subselection required for type '{ty}' of field '{name}'");
+                let message = format!("Subselection required for type '{field_type}' of field '{name}'");
                 self.error(E::SubselectionRequired, [field.location()], &message)
             }
             _ => Ok(()),
@@ -1045,9 +1055,9 @@ impl<'a> Validator<'a> {
 
     /// Reports each set of fields that share a response key but differ in type shape, or that have the same
     /// parent type but differ in name or arguments. A set is reported once per document.
-    fn check_overlapping_fields(&mut self, selections: &'a [Selection], ty: Option<&Type>) -> Checked {
+    fn check_overlapping_fields(&mut self, selections: &'a [Selection], parent_type: Option<&Type>) -> Checked {
         let mut fields = FieldMap::default();
-        self.collect_fields(&mut fields, selections, ty, &mut HashSet::new())?;
+        self.collect_fields(&mut fields, selections, parent_type, &mut HashSet::new())?;
         let mut conflicts = Vec::new();
         self.find_shape_conflicts(fields.clone(), &[], &mut conflicts)?;
         self.find_parent_conflicts(fields, &[], &mut conflicts)?;
@@ -1089,20 +1099,20 @@ impl<'a> Validator<'a> {
                         ExtendedType::Interface(interface) => interface.fields.get(&field.name),
                         _ => None,
                     });
-                    let entry = FieldAndType { field, ty: explicit.map(|field| field.ty.clone()), parent_type };
+                    let entry = FieldAndType { field, field_type: explicit.map(|field| field.ty.clone()), parent_type };
                     let of_key = fields.entry(field.response_name()).or_default();
                     of_key.entry(address(field)).or_insert(entry);
                 }
                 Selection::InlineFragment(fragment) => {
                     let own = fragment.type_condition.as_ref().map(type_of);
-                    let ty = own.as_ref().map_or(parent, Option::as_ref);
-                    self.collect_fields(fields, &fragment.selection_set, ty, visited)?;
+                    let fragment_type = own.as_ref().map_or(parent, Option::as_ref);
+                    self.collect_fields(fields, &fragment.selection_set, fragment_type, visited)?;
                 }
                 Selection::FragmentSpread(spread) => {
                     let fragment = self.fragments.get(&spread.fragment_name).copied();
                     if let Some(fragment) = fragment.filter(|_| visited.insert(&spread.fragment_name)) {
-                        let ty = type_of(&fragment.type_condition);
-                        self.collect_fields(fields, &fragment.selection_set, ty.as_ref(), visited)?;
+                        let fragment_type = type_of(&fragment.type_condition);
+                        self.collect_fields(fields, &fragment.selection_set, fragment_type.as_ref(), visited)?;
                     }
                 }
             }
@@ -1112,8 +1122,8 @@ impl<'a> Validator<'a> {
     /// The merged selections below all fields that share one response key.
     fn merge_subselections(&mut self, same_key: &FieldsOfKey<'a>) -> Checked<FieldMap<'a>> {
         let mut fields = FieldMap::default();
-        for FieldAndType { field, ty, .. } in same_key.values() {
-            self.collect_fields(&mut fields, &field.selection_set, ty.as_ref(), &mut HashSet::new())?;
+        for FieldAndType { field, field_type, .. } in same_key.values() {
+            self.collect_fields(&mut fields, &field.selection_set, field_type.as_ref(), &mut HashSet::new())?;
         }
         Ok(fields)
     }
@@ -1154,10 +1164,10 @@ impl<'a> Validator<'a> {
             seen.push(field.field);
             // Upstream takes the next type if the first one is unknown.
             let Some(first) = first_type else {
-                first_type = field.ty.as_ref();
+                first_type = field.field_type.as_ref();
                 continue;
             };
-            let Some(other) = &field.ty else { continue };
+            let Some(other) = &field.field_type else { continue };
             let (mut a, mut b) = (first, other);
             let (a, b) = loop {
                 if a.is_non_null() != b.is_non_null() {
@@ -1300,8 +1310,8 @@ fn is_required(argument: &InputValueDefinition) -> bool {
     argument.ty.is_non_null() && argument.default_value.is_none()
 }
 
-fn is_composite(ty: &ExtendedType) -> bool {
-    matches!(ty, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_))
+fn is_composite(type_definition: &ExtendedType) -> bool {
+    matches!(type_definition, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_))
 }
 
 fn directives_of(selection: &Selection) -> &DirectiveList {
@@ -1354,18 +1364,18 @@ impl LiteralFailure {
     }
 }
 
-fn is_valid_literal(schema: &GraphQLSchema, value: &Value, ty: &Type, failure: &mut LiteralFailure) -> bool {
+fn is_valid_literal(schema: &GraphQLSchema, value: &Value, field_type: &Type, failure: &mut LiteralFailure) -> bool {
     if value.is_null() {
-        if ty.is_non_null() {
+        if field_type.is_non_null() {
             failure.value = Some(literal_text(value));
             failure.reason = "must not be null".into();
         }
-        return !ty.is_non_null();
+        return !field_type.is_non_null();
     }
     if matches!(value, Value::Variable(_)) {
         return true;
     }
-    if let Type::List(item_type) | Type::NonNullList(item_type) = ty {
+    if let Type::List(item_type) | Type::NonNullList(item_type) = field_type {
         let Value::List(items) = value else { return is_valid_literal(schema, value, item_type, failure) };
         for (index, item) in items.iter().enumerate() {
             if !is_valid_literal(schema, item, item_type, failure) {
@@ -1375,7 +1385,7 @@ fn is_valid_literal(schema: &GraphQLSchema, value: &Value, ty: &Type, failure: &
         }
         return true;
     }
-    let name = ty.inner_named_type();
+    let name = field_type.inner_named_type();
     let coerced: Result<_, Error> = match schema.types.get(name) {
         Some(ExtendedType::Scalar(_)) => scalar_type(name).parse_literal(value, &Map::new()),
         Some(ExtendedType::Enum(definition)) => parse_enum_literal(definition, value),

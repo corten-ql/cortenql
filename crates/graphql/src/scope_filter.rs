@@ -48,13 +48,13 @@ impl VisibleSchema {
 
 /// Whether a member of the type `owner` leads to something: not to a removed type, and not only back to `owner`.
 fn is_useful(member: &SchemaChild, owner: &Name, removed_types: &HashSet<Name>) -> bool {
-    member.referenced_type().is_none_or(|ty| ty != owner && !removed_types.contains(ty))
+    member.referenced_type().is_none_or(|type_name| type_name != owner && !removed_types.contains(type_name))
 }
 
 /// All members of the types of a schema, without the types that GraphQL itself defines.
 pub(crate) fn all_members(schema: &GraphQLSchema) -> Members {
-    let types = schema.types.iter().filter(|(_, ty)| !ty.is_built_in());
-    types.filter_map(|(name, ty)| Some((name.clone(), children_of_type(ty)?))).collect()
+    let types = schema.types.iter().filter(|(_, type_definition)| !type_definition.is_built_in());
+    types.filter_map(|(name, type_definition)| Some((name.clone(), children_of_type(type_definition)?))).collect()
 }
 
 /// All members except the inaccessible fields.
@@ -75,13 +75,13 @@ pub(crate) fn members_in_scopes(
     scopes_of: &ScopeDirectiveParser,
 ) -> Result<Members, Error> {
     let mut visible = Members::new();
-    for (name, ty) in schema.types.iter().filter(|(_, ty)| !ty.is_built_in()) {
+    for (name, type_definition) in schema.types.iter().filter(|(_, type_definition)| !type_definition.is_built_in()) {
         let Some(metadata) = scopes_of.metadata_for_type(name)? else { continue };
         let mut in_scope: HashSet<&ChildKey> = HashSet::new();
         for scope in scopes {
             in_scope.extend(metadata.elements_for_scopes.get(scope).into_iter().flatten());
         }
-        let mut members = children_of_type(ty).unwrap_or_default();
+        let mut members = children_of_type(type_definition).unwrap_or_default();
         members.retain(|member| in_scope.contains(&member.key()));
         visible.insert(name.clone(), members);
     }
@@ -114,7 +114,7 @@ pub(crate) fn check_types_of_directives(
 }
 
 /// The types that the members of a type refer to.
-fn types_below(ty: &ExtendedType) -> Vec<Name> {
-    let members = children_of_type(ty).unwrap_or_default();
+fn types_below(type_definition: &ExtendedType) -> Vec<Name> {
+    let members = children_of_type(type_definition).unwrap_or_default();
     members.iter().filter_map(SchemaChild::referenced_type).cloned().collect()
 }

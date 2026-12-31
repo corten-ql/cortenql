@@ -127,7 +127,7 @@ impl Decoder<'_> {
     fn output_field(&self, field: &FieldDefinition) -> Result<FieldData, Error> {
         Ok(FieldData {
             name: field.name.to_string(),
-            ty: type_expr(&field.ty),
+            field_type: type_expr(&field.ty),
             description: field.description.as_ref().map(ToString::to_string),
             applied_directives: self.applied(&field.directives)?,
             default_value: None,
@@ -135,13 +135,13 @@ impl Decoder<'_> {
         })
     }
     fn input_field(&self, field: &InputValueDefinition) -> Result<FieldData, Error> {
-        let ArgData { name, ty, description, applied_directives, default_value } = self.arg(field)?;
-        Ok(FieldData { name, ty, description, applied_directives, default_value, args: vec![] })
+        let ArgData { name, argument_type, description, applied_directives, default_value } = self.arg(field)?;
+        Ok(FieldData { name, field_type: argument_type, description, applied_directives, default_value, args: vec![] })
     }
     fn arg(&self, arg: &InputValueDefinition) -> Result<ArgData, Error> {
         Ok(ArgData {
             name: arg.name.to_string(),
-            ty: type_expr(&arg.ty),
+            argument_type: type_expr(&arg.ty),
             description: arg.description.as_ref().map(ToString::to_string),
             applied_directives: self.applied(&arg.directives)?,
             default_value: arg.default_value.as_ref().map(|value| Literal::try_from(&**value)).transpose()?,
@@ -211,17 +211,17 @@ fn header_of(definition: &Definition) -> Option<Header<'_>> {
     })
 }
 
-fn type_expr(mut ty: &Type) -> TypeExpr {
+fn type_expr(mut graphql_type: &Type) -> TypeExpr {
     let mut list_nullable = vec![];
     loop {
-        match ty {
+        match graphql_type {
             Type::Named(name) | Type::NonNullNamed(name) => {
-                let base_type_nullable = matches!(ty, Type::Named(_));
+                let base_type_nullable = matches!(graphql_type, Type::Named(_));
                 return TypeExpr { base_type: name.to_string(), base_type_nullable, list_nullable };
             }
             Type::List(item) | Type::NonNullList(item) => {
-                list_nullable.push(matches!(ty, Type::List(_)));
-                ty = item;
+                list_nullable.push(matches!(graphql_type, Type::List(_)));
+                graphql_type = item;
             }
         }
     }

@@ -34,16 +34,16 @@ fn a_selective_resolver_needs_something_to_select_from() {
             enum E {{ A }}  type Film {{ a: Int }}  union U = Film  interface I {{ a: Int }}"
         )
     };
-    for (ty, name) in [("Int!", "type Int."), ("[E]", "type E.")] {
-        let field = format!("{ty} @resolver(isSelective: true)");
+    for (type_name, name) in [("Int!", "type Int."), ("[E]", "type E.")] {
+        let field = format!("{type_name} @resolver(isSelective: true)");
         let expected: Expected = ("SELECTIVE_RESOLVER_WITHOUT_SUBFIELDS", &["Query.a", name]);
         check(SelectiveResolverNeedsSubfieldsRule, &sdl(&field), &[expected]);
     }
     for field in ["Int @resolver(isSelective: false)", "Int @resolver"] {
         check(SelectiveResolverNeedsSubfieldsRule, &sdl(field), &[]);
     }
-    for ty in ["Film!", "[U]", "I"] {
-        check(SelectiveResolverNeedsSubfieldsRule, &sdl(&format!("{ty} @resolver(isSelective: true)")), &[]);
+    for type_name in ["Film!", "[U]", "I"] {
+        check(SelectiveResolverNeedsSubfieldsRule, &sdl(&format!("{type_name} @resolver(isSelective: true)")), &[]);
     }
 }
 
@@ -178,7 +178,7 @@ fn the_class_of_backing_data_is_a_rust_type() {
 fn id_of_names_a_node() {
     let not_found = "ID_OF_TYPE_NOT_FOUND";
     let not_node = "ID_OF_TYPE_NOT_NODE";
-    for (ty, expected) in [
+    for (type_name, expected) in [
         ("Node", None),
         ("MyNode", None),
         ("MyInterface", None),
@@ -186,7 +186,7 @@ fn id_of_names_a_node() {
         ("NotANode", Some((not_node, &["NotANode", "references non-Node type"]))),
         ("Status", Some((not_node, &["Status"]))),
     ] {
-        let id_of = format!("@idOf(type: \"{ty}\")");
+        let id_of = format!("@idOf(type: \"{type_name}\")");
         let sdl = format!(
             "directive @idOf(type: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
              interface Node {{ id: ID! }}  interface MyInterface implements Node {{ id: ID! }}

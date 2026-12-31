@@ -13,8 +13,10 @@ fn page_info_of(connection: TypeDef<'_>) -> Option<TypeDef<'_>> {
     Some(field.base_type()).filter(|def| def.is_object())
 }
 /// Whether a part with this type is a text in Rust, as cursors are. With `@idOf` it is the ID of a node.
-fn is_text<'s>(part: impl Definition<'s>, ty: &TypeExpr) -> bool {
-    !ty.is_list() && ["String", "ID"].contains(&ty.base_type.as_str()) && !part.has_applied_directive("idOf")
+fn is_text<'s>(part: impl Definition<'s>, graphql_type: &TypeExpr) -> bool {
+    !graphql_type.is_list()
+        && ["String", "ID"].contains(&graphql_type.base_type.as_str())
+        && !part.has_applied_directive("idOf")
 }
 /// The names in single quotes, separated by commas.
 fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
@@ -45,7 +47,7 @@ impl ValidationRule for ConnectionTypeStructureRule {
                     );
                     context.report_error("CONNECTION_EDGES_TYPE_NOT_EDGE", message, SchemaLocation::of_field(edges));
                 }
-                if edges.data.ty.list_nullable.len() != 1 {
+                if edges.data.field_type.list_nullable.len() != 1 {
                     let message = format!(
                         "@connection type '{name}' must have a list of edges, such as edges: [{}].",
                         edge.name()
@@ -60,7 +62,7 @@ impl ValidationRule for ConnectionTypeStructureRule {
                 format!("@connection type '{name}' must have a 'pageInfo' field."),
                 SchemaLocation::of_type(object),
             ),
-            Some(page_info) if page_info.data.ty.is_nullable() => {
+            Some(page_info) if page_info.data.field_type.is_nullable() => {
                 let message = format!(
                     "@connection type '{name}' must have a non-null 'pageInfo' field (e.g., pageInfo: PageInfo!), \
                      but it is declared as nullable."
@@ -68,7 +70,7 @@ impl ValidationRule for ConnectionTypeStructureRule {
                 let location = SchemaLocation::of_field(page_info);
                 context.report_error("CONNECTION_PAGE_INFO_MUST_BE_NON_NULL", message, location);
             }
-            Some(page_info) if page_info.data.ty.is_list() || !page_info.base_type().is_object() => {
+            Some(page_info) if page_info.data.field_type.is_list() || !page_info.base_type().is_object() => {
                 let message = format!(
                     "@connection type '{name}' must have a 'pageInfo' field that is one object, such as \
                      pageInfo: PageInfo!."
@@ -117,7 +119,7 @@ impl ValidationRule for ConnectionEdgeStructureRule {
                 let message = format!("@edge type '{name}' must have a 'cursor' field, such as cursor: String!.");
                 context.report_error("EDGE_MISSING_CURSOR_FIELD", message, SchemaLocation::of_type(object));
             }
-            Some(cursor) if !is_text(cursor, &cursor.data.ty) => {
+            Some(cursor) if !is_text(cursor, &cursor.data.field_type) => {
                 let message =
                     format!("@edge type '{name}' must have a 'cursor' field of type String or ID, without @idOf.");
                 context.report_error("EDGE_CURSOR_NOT_A_STRING", message, SchemaLocation::of_field(cursor));
@@ -147,18 +149,20 @@ impl ValidationRule for ConnectionPageInfoRule {
             };
             let location = SchemaLocation::of_field(field);
             let is_cursor = field_name.ends_with("Cursor");
-            if is_cursor && !field.data.ty.is_nullable() {
+            if is_cursor && !field.data.field_type.is_nullable() {
                 let message = format!(
                     "PageInfo type '{name}'.{field_name} must be nullable (e.g., String instead of String!). An \
                      empty connection has no edges, so startCursor and endCursor must be null per the Relay \
                      Connection spec."
                 );
                 context.report_error("PAGE_INFO_CURSOR_MUST_BE_NULLABLE", message, location);
-            } else if is_cursor && !is_text(field, &field.data.ty) {
+            } else if is_cursor && !is_text(field, &field.data.field_type) {
                 let message = format!("PageInfo type '{name}'.{field_name} must be a String or an ID without @idOf.");
                 context.report_error("PAGE_INFO_CURSOR_NOT_A_STRING", message, location);
             } else if !is_cursor
-                && (field.data.ty.is_nullable() || field.data.ty.is_list() || field.base_type().name() != "Boolean")
+                && (field.data.field_type.is_nullable()
+                    || field.data.field_type.is_list()
+                    || field.base_type().name() != "Boolean")
             {
                 let message = format!(
                     "PageInfo type '{name}'.{field_name} must be 'Boolean!' (non-null Boolean), as required by the \
@@ -219,10 +223,10 @@ impl ValidationRule for StrictConnectionPageInfoRule {
 pub struct ConnectionArgumentsRule;
 impl ValidationRule for ConnectionArgumentsRule {
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
-        let ty = &arg.data.ty;
+        let argument_type = &arg.data.argument_type;
         let (expected, fits) = match arg.name() {
-            "first" | "last" => ("Int", !ty.is_list() && ty.base_type == "Int"),
-            "after" | "before" => ("String, or ID without @idOf", is_text(arg, ty)),
+            "first" | "last" => ("Int", !argument_type.is_list() && argument_type.base_type == "Int"),
+            "after" | "before" => ("String, or ID without @idOf", is_text(arg, argument_type)),
             _ => return,
         };
         if !is_connection(field.base_type()) {
@@ -230,7 +234,7 @@ impl ValidationRule for ConnectionArgumentsRule {
         }
         let start = format!("Connection argument '{}' on field '{}' must be", arg.name(), field.coordinate());
         let location = || SchemaLocation::of_field_arg(field, arg);
-        if !ty.is_nullable() {
+        if !argument_type.is_nullable() {
             let message = format!(
                 "{start} nullable to satisfy the ConnectionArguments interface, but it is declared as non-null."
             );

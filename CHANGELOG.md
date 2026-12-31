@@ -64,6 +64,7 @@
 - `with_lenient_resolver_validation` of the builder is `with_missing_resolvers_allowed`, because that is what it does: with `true`, a service starts although a field or type with `@resolver` has no resolver. **Breaking** if a service calls it, and the compiler finds each place.
 - Texts, whole numbers and Booleans that already have the type of their field are not converted and copied again on their way into the response.
 - A list is answered in one step, with everything below it, if all selected fields are read from the objects or have a batching resolver: the engine loads all nodes with one call, calls each resolver once for the whole list, and writes the response from what they give. In a measurement with a feed of 30 posts and their authors, the engine took 0.37 ms in place of 0.95 ms. Lists with access checks, resolvers without batching, `@defer`, an interface or a union as their type, or with an `Instrumentation`, take the usual way.
+- Fields that were called `ty` say which type they hold. **Breaking** if a program reads them, and the compiler finds each place: `FieldData::ty` is `field_type`, `ArgData::ty` is `argument_type`, and `VariableUsageInfo::ty` is `expected_type`.
 
 ### Fixed
 - A response with `@defer` has all fields if a fragment is used for an object and again for an object inside it, and has a `@defer` in a `@defer`. Before, a field of the upper object could be missing, without an error, although the response said that it was complete.

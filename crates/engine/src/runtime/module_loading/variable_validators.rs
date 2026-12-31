@@ -92,7 +92,7 @@ pub fn validate_variables_from_arguments(
                 if !are_types_compatible(usage.into(), source.clone()) {
                     return Err(subject.invalid(format!(
                         "Type mismatch: variable '{}' resolves to type '{}' but is used in {} expecting type '{}'",
-                        subject.variable, source.ty, usage.context_string, usage.ty
+                        subject.variable, source.ty, usage.context_string, usage.expected_type
                     )));
                 }
             }
@@ -402,7 +402,7 @@ pub fn validate_declared_types(
                 let subject = Subject { coordinate, variable: &name };
                 return Err(subject.invalid(format!(
                     "Type mismatch: the variable is declared as '{ty}' but is used in {} expecting type '{}'",
-                    usage.context_string, usage.ty
+                    usage.context_string, usage.expected_type
                 )));
             }
         }
@@ -420,7 +420,7 @@ pub fn validate_variables_have_one_type(
 ) -> Result<(), Error> {
     for required in all {
         for (name, usages) in variable_usages(schema, required)? {
-            let mut types = usages.iter().map(|usage| usage.ty.clone());
+            let mut types = usages.iter().map(|usage| usage.expected_type.clone());
             let Some(first) = types.next() else { continue };
             let combined = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty));
             combined.map_err(|cause| Subject { coordinate, variable: &name }.invalid(cause.to_string()))?;

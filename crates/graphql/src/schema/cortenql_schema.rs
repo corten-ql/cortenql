@@ -154,7 +154,7 @@ pub struct FieldData {
     /// The name of the field.
     pub name: String,
     /// The type of the field.
-    pub ty: TypeExpr,
+    pub field_type: TypeExpr,
     /// The description of the field in the schema.
     pub description: Option<String>,
     /// The directives applied to the field, in source order.
@@ -170,7 +170,7 @@ pub struct ArgData {
     /// The name of the argument.
     pub name: String,
     /// The type of the argument.
-    pub ty: TypeExpr,
+    pub argument_type: TypeExpr,
     /// The description of the argument in the schema.
     pub description: Option<String>,
     /// The directives applied to the argument, in source order.
@@ -317,7 +317,7 @@ fn check_references(data: &SchemaData) -> Result<(), Error> {
     };
     let check_args = |args: &[ArgData], owner: &str, file: &Option<String>| {
         args.iter().try_for_each(|arg| {
-            kind_of(&arg.ty.base_type, owner, file)?;
+            kind_of(&arg.argument_type.base_type, owner, file)?;
             check_directives(&arg.applied_directives)
         })
     };
@@ -332,7 +332,7 @@ fn check_references(data: &SchemaData) -> Result<(), Error> {
             check_kind(&extension.union_members, TypeDefKind::Object, &def.name, file)?;
             for field in &extension.fields {
                 let coordinate = format!("{}.{}", def.name, field.name);
-                kind_of(&field.ty.base_type, &coordinate, file)?;
+                kind_of(&field.field_type.base_type, &coordinate, file)?;
                 check_directives(&field.applied_directives)?;
                 check_args(&field.args, &coordinate, file)?;
             }
@@ -561,7 +561,7 @@ handle!(Field);
 impl<'s> Field<'s> {
     /// The named type inside the field's type.
     pub fn base_type(self) -> TypeDef<'s> {
-        self.extension.def.schema.known_type(&self.data.ty.base_type)
+        self.extension.def.schema.known_type(&self.data.field_type.base_type)
     }
     /// In the order of the schema.
     pub fn args(self) -> impl Iterator<Item = Arg<'s>> {
@@ -594,7 +594,7 @@ impl<'s> Definition<'s> for Field<'s> {
         self.extension.source_name()
     }
     fn describe(self) -> String {
-        format!("Field<{}:{}>", self.name(), self.data.ty)
+        format!("Field<{}:{}>", self.name(), self.data.field_type)
     }
 }
 
@@ -622,7 +622,7 @@ impl<'s> Arg<'s> {
             ArgOwner::Field(field) => field.extension.def.schema,
             ArgOwner::Directive(directive) => directive.schema,
         };
-        schema.known_type(&self.data.ty.base_type)
+        schema.known_type(&self.data.argument_type.base_type)
     }
 }
 impl<'s> Definition<'s> for Arg<'s> {
@@ -646,7 +646,7 @@ impl<'s> Definition<'s> for Arg<'s> {
             ArgOwner::Field(field) => ("FieldArg", field.coordinate()),
             ArgOwner::Directive(directive) => ("DirectiveArg", directive.name().to_owned()),
         };
-        format!("{kind}<{owner}.{}:{}>", self.name(), self.data.ty)
+        format!("{kind}<{owner}.{}:{}>", self.name(), self.data.argument_type)
     }
 }
 

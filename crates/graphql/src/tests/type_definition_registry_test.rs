@@ -101,10 +101,11 @@ fn a_file_can_have_only_comments() {
 
 #[test]
 fn a_wrong_default_value_is_shown_as_it_is_in_the_schema() {
-    for (ty, default) in [("Int", r#""a""#), ("[Int]", r#"[1, "a"]"#), ("I", "{b: 1}")] {
-        let sdl = format!("type Query {{ a(x: {ty} = {default}): Int }}  input I {{ a: Int }}");
+    for (argument_type, default) in [("Int", r#""a""#), ("[Int]", r#"[1, "a"]"#), ("I", "{b: 1}")] {
+        let sdl = format!("type Query {{ a(x: {argument_type} = {default}): Int }}  input I {{ a: Int }}");
         let error = GraphQLSchema::parse(&sdl, "test").err().unwrap().to_string();
-        let expected = format!("Invalid default value {default} for type {ty} of 'x' in 'Query.a' at test:1:16");
+        let expected =
+            format!("Invalid default value {default} for type {argument_type} of 'x' in 'Query.a' at test:1:16");
         assert!(error.contains(&expected), "{error}");
     }
 }

@@ -38,7 +38,7 @@ impl TypeInfo {
 }
 impl From<&VariableUsageInfo> for TypeInfo {
     fn from(usage: &VariableUsageInfo) -> Self {
-        Self { has_default: usage.has_default_value, ..Self::new(usage.ty.clone()) }
+        Self { has_default: usage.has_default_value, ..Self::new(usage.expected_type.clone()) }
     }
 }
 impl fmt::Display for TypeInfo {

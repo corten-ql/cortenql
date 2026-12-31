@@ -249,7 +249,7 @@ fn adds_a_page_info_type_that_follows_relay() {
         ("startCursor", "String"),
         ("endCursor", "String"),
     ];
-    assert_eq!(fields, expected.map(|(name, ty)| (name, ty.to_owned())));
+    assert_eq!(fields, expected.map(|(name, field_type)| (name, field_type.to_owned())));
     assert!(matches!(page_info.fields[2].ty, Type::Named(_)));
     assert_scope_to_all(&page_info.directives);
 }

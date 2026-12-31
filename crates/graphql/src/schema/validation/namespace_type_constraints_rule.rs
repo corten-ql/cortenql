@@ -25,10 +25,10 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
             let rest = " but has arguments. Fields with @namespaceType types cannot take arguments.";
             report("NAMESPACE_TYPE_FIELD_HAS_ARGS", rest);
         }
-        if field.data.ty.is_list() {
+        if field.data.field_type.is_list() {
             report("NAMESPACE_TYPE_FIELD_IS_LIST", " as a list. @namespaceType types cannot appear in lists.");
         }
-        if !field.data.ty.is_nullable() {
+        if !field.data.field_type.is_nullable() {
             report("NAMESPACE_TYPE_FIELD_IS_NON_NULL", " but is non-null. Namespace fields must be nullable.");
         }
         let schema = parent.schema;
