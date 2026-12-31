@@ -1,9 +1,14 @@
 extend type Query {
   diary(owner: String!): Diary @resolver
   diaries: [Diary!]! @resolver
+  "What Ana reads last: a diary."
+  lastRead: Readable @resolver
 }
 
-type Diary {
+union Readable = Diary
+
+type Diary implements Node @resolver {
+  id: ID!
   owner: String!
   text: String
   "Cannot be read from the object."

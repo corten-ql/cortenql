@@ -59,7 +59,7 @@ macro_rules! module {
             $crate::Module::__of_package(
                 ::core::env!("CARGO_PKG_NAME"),
                 ::core::env!("CARGO_MANIFEST_DIR"),
-                $crate::module::runtime::__cortenql_code_location!(),
+                $crate::module::runtime::__cortenql_collected_place!(),
                 schema::SDL,
                 schema::SCHEMA_FILES,
             )

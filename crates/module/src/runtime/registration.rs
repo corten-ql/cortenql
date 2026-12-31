@@ -53,16 +53,22 @@ type Register = fn(Resolvers, &Injector<'_>) -> Result<Resolvers, Error>;
 pub struct Registration {
     /// Where the function is.
     location: CodeLocation,
+    is_access_check: bool,
     /// Makes the resolver or the access check, and adds it to a module.
     register: Register,
 }
 impl Registration {
     /// Called by the code that the attribute generates.
-    pub const fn new(location: CodeLocation, register: Register) -> Self {
-        Self { location, register }
+    pub const fn new(location: CodeLocation, is_access_check: bool, register: Register) -> Self {
+        Self { location, is_access_check, register }
     }
 }
 inventory::collect!(Registration);
+
+/// Made by `module!()` and `resolvers!`: the place whose functions they collect, and everything inside it.
+#[doc(hidden)]
+pub struct CollectedPlace(pub CodeLocation);
+inventory::collect!(CollectedPlace);
 
 /// Made by `#[fragment]`: a document of named fragments.
 #[doc(hidden)]
@@ -133,17 +139,9 @@ struct ServiceType {
     name: &'static str,
 }
 impl Injector<'_> {
-    /// The service of type `T` for a resolver. Used by `#[resolver]`.
-    pub fn require<T: ?Sized + Send + Sync + 'static>(&self, resolver: &str) -> Result<Arc<T>, Error> {
-        self.find_or_make(&format!("Resolver {resolver}"))
-    }
-    /// The service of type `T` for an access check. Used by `#[access_check]`.
-    pub fn require_for_check<T: ?Sized + Send + Sync + 'static>(&self, check: &str) -> Result<Arc<T>, Error> {
-        self.find_or_make(&format!("The access check {check}"))
-    }
     /// The service of type `T` for the function `provider`. Used by `#[provide]`.
     pub fn require_for<T: ?Sized + Send + Sync + 'static>(&self, provider: &str) -> Result<Arc<T>, Error> {
-        self.find_or_make(&format!("The provider {provider}"))
+        self.require(&format!("The provider {provider}"))
     }
 
     /// The error for a function with `#[provide]` that returned `cause`. Used by `#[provide]`.
@@ -152,8 +150,8 @@ impl Injector<'_> {
     }
 
     /// The service of type `T`: the one that was given, or the one that was made before, or a new one of its provider.
-    /// `wanted_by` is who needs it, for the message.
-    fn find_or_make<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Error> {
+    /// `wanted_by` is who needs it, for the message, such as `Resolver books`.
+    pub fn require<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Error> {
         let (id, name) = (TypeId::of::<T>(), type_name::<T>());
         self.requested_services.borrow_mut().insert(id, name);
         if let Some(given) = self.given.get() {
@@ -301,7 +299,7 @@ macro_rules! resolvers {
     ($name:expr, $services:expr $(,)?) => {
         $crate::runtime::registration::register(
             $crate::runtime::resolvers::Resolvers::new($name),
-            $crate::__cortenql_code_location!(),
+            $crate::__cortenql_collected_place!(),
             &$services,
         )
     };
@@ -326,6 +324,20 @@ macro_rules! __cortenql_code_location {
     };
 }
 
+/// The code location, which is also noted as one whose functions are collected. The note is there without running the
+/// code, so what it says does not depend on which modules an app uses.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __cortenql_collected_place {
+    () => {{
+        const LOCATION: $crate::runtime::registration::CodeLocation = $crate::__cortenql_code_location!();
+        $crate::runtime::registration::inventory::submit! {
+            $crate::runtime::registration::CollectedPlace(LOCATION)
+        }
+        LOCATION
+    }};
+}
+
 /// Adds the fragments and the registrations that are at `location` or inside it to `module`. Used by
 /// [`resolvers!`].
 #[doc(hidden)]
@@ -345,6 +357,7 @@ pub fn register_in(
     services: &Services,
     requested_services: &RequestedServices,
 ) -> Result<Resolvers, Error> {
+    check_access_checks_are_collected()?;
     check_provided_once(module.name(), &location)?;
 
     let mut module = module;
@@ -366,6 +379,22 @@ pub fn register_in(
         }
     }
     Ok(module)
+}
+
+/// Fails if an access check of the program is outside every module. It would never run, and nobody would notice that the
+/// field is not guarded. A missing resolver is found when the service is built.
+fn check_access_checks_are_collected() -> Result<(), Error> {
+    for Registration { location, .. } in inventory::iter::<Registration>().filter(|entry| entry.is_access_check) {
+        if !inventory::iter::<CollectedPlace>().any(|place| location.is_inside(&place.0)) {
+            let message = format!(
+                "There is a function with #[access_check] in {}, which is outside every module, so it \
+                 would never run. Move it to where `module!()` or `resolvers!` is, or into a Rust module below",
+                location.path
+            );
+            return Err(InvalidArgumentError(message).into());
+        }
+    }
+    Ok(())
 }
 
 /// Fails if the module has two providers of one type. Also if nothing needs the service or the app gives one. Otherwise

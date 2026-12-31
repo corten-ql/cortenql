@@ -215,6 +215,30 @@ fn checkers_that_would_never_run_are_refused() {
     }
 }
 
+/// Otherwise the check of one mutation would run another one.
+#[test]
+fn checkers_that_would_run_mutations_or_subscriptions_are_refused() {
+    let schema = schema(
+        "extend type Mutation { rename: Int, shop: Shop } type Shop @namespaceType { close: Int, open: Int }
+        extend type Query { role: Int, secret: Int } extend type Subscription { opened: Int, closed: Int }",
+    );
+    let create = |coordinate, type_name, required| {
+        let checker_factories = Checkers::one(coordinate, TestChecker::requiring(&[("rss", type_name, required)]));
+        DispatcherRegistryFactory { checker_factories, ..Default::default() }.create(&schema, &[], &[])
+    };
+    for (coordinate, type_name, required) in [
+        ("Mutation.shop", "Mutation", "rename"),
+        ("Shop.open", "Shop", "close"),
+        ("Subscription.closed", "Subscription", "opened"),
+    ] {
+        let error = failure::<GraphQLBuildError>(create(coordinate, type_name, required));
+        assert_contains(&error, &[&format!("{coordinate} requires fields of {type_name}, which would run them")]);
+    }
+    for coordinate in ["Mutation.shop", "Subscription.closed", "Query.secret"] {
+        create(coordinate, "Query", "role").unwrap();
+    }
+}
+
 /// The mutations in it have started before the object is checked.
 #[test]
 fn checkers_of_types_that_group_mutations_are_refused() {

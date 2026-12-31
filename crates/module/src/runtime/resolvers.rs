@@ -249,9 +249,9 @@ impl Resolvers {
         self.check_resolved_once()?;
 
         let mut access_checks: Vec<Arc<dyn CheckerExecutorFactory>> = vec![];
-        for check in &self.access_checks {
+        for check in self.access_checks {
             info!("- Adding access check {}", check.name);
-            access_checks.push(Arc::new(check.load(&fragments)?));
+            access_checks.push(Arc::new(check.parse(&fragments)?));
         }
 
         let metadata = ModuleMetadata { name: Some(self.name.clone()) };
