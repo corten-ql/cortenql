@@ -2,10 +2,12 @@ The results of a field are shared by all its aliases and arguments.
 
 --- a/crates/engine/src/runtime/execution/field_helpers.rs
 +++ b/crates/engine/src/runtime/execution/field_helpers.rs
-@@ -105,5 +105,5 @@
- pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<Key> {
-     let arguments = parameters.step_info.arguments()?;
+@@ -94,7 +94,7 @@
+ /// are those of the field.
+ pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField, arguments: Arc<JsonMap>) -> Key {
      let is_hidden = asks_for_hidden_node(parameters, field, &arguments);
 -    let key = Key::new(field.field_name().clone(), field.alias().cloned(), arguments);
 +    let key = Key::new(field.field_name().clone(), None, Arc::new(Default::default()));
-     Ok(if is_hidden { key.hidden() } else { key })
+     if is_hidden {
+         key.hidden()
+     } else {

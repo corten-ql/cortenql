@@ -299,7 +299,9 @@ async fn loaded(result: Outcome<Arc<FieldResolutionResult>>) -> Outcome<()> {
 
 /// The errors that the handler of the operation makes of a failure.
 fn handle_failure(failure: &Error, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
-    let environment = DataFetchingEnvironment::of_failure(parameters)?;
+    // There are none if they are what is invalid.
+    let arguments = parameters.step_info.arguments().unwrap_or_default();
+    let environment = DataFetchingEnvironment::new(parameters, arguments)?;
     Ok(parameters.constants.error_handler.handle(failure, &environment))
 }
 

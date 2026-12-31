@@ -34,7 +34,7 @@ use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, engine_selection_set, find_required_plan, internal_error, needs_new_stack, result_key,
+    collect_fields, engine_selection_set, failure_key, find_required_plan, internal_error, needs_new_stack, result_key,
     result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
@@ -316,12 +316,13 @@ fn resolve_field(
     fetched: Option<&Arc<FieldsFetched>>,
     waiters: &Waiters,
 ) -> Outcome<()> {
-    if let Err(failure) = parameters.step_info.arguments() {
-        return store_failure(parameters, field, failure);
-    }
-    let environment = DataFetchingEnvironment::new(parameters)?;
-    let key = result_key(parameters, field)?;
-    let is_parent = is_parent_field(parameters.step_info.field_definition()?);
+    let arguments = match parameters.step_info.arguments() {
+        Ok(arguments) => arguments,
+        Err(failure) => return store_failure(parameters, field, failure),
+    };
+    let environment = DataFetchingEnvironment::new(parameters, arguments.clone())?;
+    let key = result_key(parameters, field, arguments);
+    let is_parent = is_parent_field(&environment.definition);
     #[cfg(test)]
     if !is_parent {
         parameters.request.probe.step(Step::ExecuteField, parameters)?;
@@ -367,7 +368,7 @@ fn resolve_field(
 /// Gives the field a failure as its result, unless it has one already.
 fn store_failure(parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>, failure: Error) -> Outcome<()> {
     parameters.request.note_failure();
-    let key = result_or_failure_key(parameters, field);
+    let key = failure_key(field, &failure);
     let failed = || Ok([Value::Failed(failure), Value::Ready(SlotValue::Null)]);
     parameters.current_object_engine_result.compute_if_absent(&key, failed)?;
     Ok(())
@@ -509,7 +510,8 @@ pub async fn resolve_shallow_field_result(
     let variables = (*parameters.plan.coerced_variables).clone();
     let selections = create_selections(&parameters.request.full_schema, selections, variables)?;
     let directives = selections.field_directives_of_selection(type_name, &field.field().result_key)?;
-    object.fetch_for_resolver(&result_key(parameters, field)?, directives).await
+    let key = result_key(parameters, field, parameters.step_info.arguments()?);
+    object.fetch_for_resolver(&key, directives).await
 }
 
 /// Starts to fetch what the resolver and the checker of a field require.
@@ -997,7 +999,7 @@ fn check_list_item(
         return Ok(Value::Ready(SlotValue::Null));
     }
     let parameters = parameters.for_list_item(index)?;
-    let environment = DataFetchingEnvironment::new(&parameters)?;
+    let environment = DataFetchingEnvironment::new(&parameters, parameters.step_info.arguments()?)?;
     let (object, result) = (object.clone(), result.clone());
     Ok(start_check(&parameters.clone(), async move { type_check(&parameters, &environment, &object, &result).await }))
 }

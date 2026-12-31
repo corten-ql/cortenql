@@ -91,12 +91,15 @@ pub fn is_node_type(schema: &EngineSchema, type_name: &str) -> bool {
 }
 
 /// The key of the result of a field in its object: name, alias and coerced arguments. The parameters
-/// are those of the field. Fails if the arguments cannot be coerced.
-pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<Key> {
-    let arguments = parameters.step_info.arguments()?;
+/// are those of the field.
+pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField, arguments: Arc<JsonMap>) -> Key {
     let is_hidden = asks_for_hidden_node(parameters, field, &arguments);
     let key = Key::new(field.field_name().clone(), field.alias().cloned(), arguments);
-    Ok(if is_hidden { key.hidden() } else { key })
+    if is_hidden {
+        key.hidden()
+    } else {
+        key
+    }
 }
 /// Whether this is `node` or `nodes` of the query type, and the client asks for an object of a type that it does not see
 /// as a node.
@@ -123,13 +126,18 @@ fn asks_for_hidden_node(parameters: &ExecutionParameters, field: &CollectedField
         })
 }
 
-/// Like [`result_key`], but also gives a field with invalid arguments a key, for the cell that has the failure. The
-/// failure is part of the key, under a name that no argument can have.
+/// The key of a field whose arguments are invalid, for the cell that has this failure. The failure is part of the key,
+/// under a name that no argument can have.
+pub fn failure_key(field: &CollectedField, failure: &Error) -> Key {
+    let arguments = JsonMap::from_iter([("".into(), failure.to_string().into())]);
+    Key::new(field.field_name().clone(), field.alias().cloned(), arguments)
+}
+/// The [`result_key`] of a field, or its [`failure_key`] if its arguments are invalid.
 pub fn result_or_failure_key(parameters: &ExecutionParameters, field: &CollectedField) -> Key {
-    result_key(parameters, field).unwrap_or_else(|failure| {
-        let arguments = JsonMap::from_iter([("".into(), failure.to_string().into())]);
-        Key::new(field.field_name().clone(), field.alias().cloned(), arguments)
-    })
+    match parameters.step_info.arguments() {
+        Ok(arguments) => result_key(parameters, field, arguments),
+        Err(failure) => failure_key(field, &failure),
+    }
 }
 
 /// Unpacks what a data fetcher returned. A `DataFetcherResult` gives its data and errors. Any other value is the
