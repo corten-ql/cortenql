@@ -233,11 +233,7 @@ impl ExecutionParameters {
         let has_too_many = is_nested && nested.fetch_add(1, Ordering::Relaxed) >= MAX_NESTED_OPERATIONS;
         if operation_depth > MAX_OPERATION_DEPTH || has_too_many {
             let maximum = if has_too_many { MAX_NESTED_OPERATIONS } else { MAX_OPERATION_DEPTH };
-            let message = format!(
-                "Resolvers started more than {maximum} operations within each other. Probably a resolver leads to \
-                 itself, through `ctx.query`, `ctx.mutation` or a reference to a field"
-            );
-            return Err(SubqueryExecutionError::new(message, None).into());
+            return Err(too_many_operations(maximum));
         }
         Ok(self.with_plan(PlanParameters { operation_depth, ..PlanParameters::clone(&self.plan) }))
     }
@@ -508,4 +504,13 @@ impl ExecutionParameters {
 fn selection_set(field: &CollectedField) -> Result<Arc<SelectionSet>, Error> {
     let selection_set = field.selection_set()?;
     selection_set.cloned().ok_or_else(|| internal_error("Expected selection set to be non-null."))
+}
+
+/// The error for resolvers that start operations without an end.
+fn too_many_operations(maximum: usize) -> Error {
+    let message = format!(
+        "Resolvers started more than {maximum} operations within each other. Probably a resolver leads to itself, \
+         through `ctx.query`, `ctx.mutation` or a reference to a field"
+    );
+    SubqueryExecutionError::new(message, None).into()
 }
