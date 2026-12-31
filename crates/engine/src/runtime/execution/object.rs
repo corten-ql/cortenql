@@ -5,12 +5,13 @@
 //! plan of the demand, and starts those that are new. If a field is there already, only what is wanted below it is
 //! passed on. So it does not matter how often or when a field is asked for. It is resolved once, and everybody waits
 //! for the same cell.
-use std::collections::HashMap;
 use std::fmt;
+use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use apollo_compiler::ast::Type;
+use apollo_compiler::collections::HashMap;
 use apollo_compiler::schema::ExtendedType;
 use cortenql_errors::error::Error;
 use tokio::sync::SetOnce;
@@ -22,7 +23,7 @@ use crate::api::engine_object_data::{EngineObject, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::result_path::ResultPath;
 use crate::runtime::execution::check::CheckToStart;
-use crate::runtime::execution::demand::{Demand, Key, PlannedField};
+use crate::runtime::execution::demand::{Demand, Key, ObjectPlan, PlannedField};
 use crate::runtime::execution::operation::Operation;
 use crate::runtime::execution::reference::{as_node, as_object_data, is_reference};
 use crate::runtime::execution::{internal_error, reference, resolve};
@@ -35,8 +36,8 @@ pub enum Resolved {
     Null,
     /// A field of a mutation that did not run, because one before it failed.
     Skipped,
-    /// A scalar or an enum value, not coerced yet.
-    Leaf(EngineValue),
+    /// A scalar or an enum value, which is not coerced yet. It is the `raw` of the field.
+    Leaf,
     /// An object. It may still have to be loaded.
     Object(Object),
     /// The items of a list, each with its own value or failure.
@@ -65,7 +66,7 @@ impl FieldValue {
         match &self.resolved {
             Resolved::Object(object) => object.add(demand),
             Resolved::List(items) => items.iter().flatten().try_for_each(|item| item.add(demand)),
-            Resolved::Null | Resolved::Skipped | Resolved::Leaf(_) => Ok(()),
+            Resolved::Null | Resolved::Skipped | Resolved::Leaf => Ok(()),
         }
     }
 }
@@ -117,6 +118,10 @@ impl Cell {
     pub async fn value(&self) -> &Outcome<FieldValue> {
         self.value.wait().await
     }
+    /// The value if it is there, did not fail and has no access check.
+    pub fn unguarded_value(&self) -> Option<&FieldValue> {
+        self.value.get().filter(|_| !self.guard.exists)?.as_ref().ok()
+    }
     /// Waits for the result of the access check of the field. `None` if it has none. The type of the value can have
     /// another one.
     pub async fn check(&self) -> Outcome<Option<CheckerResult>> {
@@ -148,6 +153,19 @@ impl Cell {
             let started = value.as_ref().map_or(Ok(()), |value| demands.iter().try_for_each(|it| value.add(it)));
             value = started.and(value);
         }
+    }
+}
+
+/// One of the cells of an object. Cheap to clone. The cells for a demand are made together, so they are in one block.
+#[derive(Clone)]
+pub struct CellRef {
+    block: Arc<[Cell]>,
+    index: usize,
+}
+impl Deref for CellRef {
+    type Target = Cell;
+    fn deref(&self) -> &Cell {
+        &self.block[self.index]
     }
 }
 
@@ -208,9 +226,27 @@ struct Inner {
 }
 #[derive(Default)]
 struct State {
-    cells: HashMap<Key, Arc<Cell>>,
+    /// The cells for the first demand. Most objects have no others.
+    first: Option<PlannedCells>,
+    /// The cells that later demands added.
+    others: HashMap<Key, CellRef>,
     /// What was asked for, so that it is only added once.
     demands: Vec<Arc<Demand>>,
+}
+
+/// A cell for each field of a plan, in the same order.
+struct PlannedCells {
+    plan: Arc<ObjectPlan>,
+    block: Arc<[Cell]>,
+}
+impl State {
+    fn cell(&self, key: &Key) -> Option<CellRef> {
+        let first = self.first.as_ref();
+        let of_first = first.and_then(|PlannedCells { plan, block }| {
+            plan.index.get(key).map(|index| CellRef { block: block.clone(), index: *index })
+        });
+        of_first.or_else(|| self.others.get(key).cloned())
+    }
 }
 
 impl Object {
@@ -285,9 +321,9 @@ impl Object {
     }
 
     /// The cell of a field. Fails if nobody asked for the field, which is a mistake in the engine.
-    pub fn cell(&self, key: &Key) -> Outcome<Arc<Cell>> {
+    pub fn cell(&self, key: &Key) -> Outcome<CellRef> {
         let missing = || internal_error(format!("{}.{} was not asked for", self.object_type().name, key.name));
-        lock(&self.inner.state).cells.get(key).cloned().ok_or_else(missing)
+        lock(&self.inner.state).cell(key).ok_or_else(missing)
     }
 
     /// Asks for fields of the object. Starts those that nobody has asked for before.
@@ -301,16 +337,27 @@ impl Object {
             false => demand.plan(request, self.object_type())?,
         };
         let is_serial = request.is_serial(&self.object_type().name);
-        let mut new = AddedFields { demand: demand.clone(), fields: Vec::new(), checks: Vec::new() };
+        let fields = Vec::with_capacity(plan.fields.len());
+        let mut new = AddedFields { demand: demand.clone(), fields, checks: Vec::new() };
         let mut known = Vec::new();
         let mut state = lock(&self.inner.state);
         if state.demands.iter().any(|known| Arc::ptr_eq(known, demand)) {
             return Ok(());
         }
         state.demands.push(demand.clone());
+        let is_first = state.first.is_none();
+        if is_first {
+            let block = plan.fields.iter().map(|field| Cell::new(field)).collect();
+            state.first = Some(PlannedCells { plan: plan.clone(), block });
+        }
         for field in plan.fields.iter().filter(|field| !field.is_for_later) {
-            let is_new = !state.cells.contains_key(&field.key);
-            let cell = state.cells.entry(field.key.clone()).or_insert_with(|| Arc::new(Cell::new(field))).clone();
+            let found = state.cell(&field.key);
+            let is_new = is_first || found.is_none();
+            let cell = found.unwrap_or_else(|| {
+                let cell = CellRef { block: [Cell::new(field)].into(), index: 0 };
+                state.others.insert(field.key.clone(), cell.clone());
+                cell
+            });
             // Those of a mutation start when it is their turn.
             if let Some(check) = field.check.as_ref().filter(|_| !is_serial) {
                 let slot = cell.guard.claim();
@@ -350,13 +397,10 @@ impl Object {
         if is_serial {
             return resolve::start_serially(self, &demand, fields);
         }
-        let mut passive = Vec::new();
-        for FieldToStart { field, cell } in fields {
-            if resolve::is_active(self, &field) {
-                resolve::start(self, field, cell);
-            } else {
-                passive.push(resolve::PassiveField { field, cell });
-            }
+        let is_active = |it: &mut FieldToStart| resolve::is_active(self, &it.field);
+        let mut passive = fields;
+        for FieldToStart { field, cell } in passive.extract_if(.., is_active).collect::<Vec<_>>() {
+            resolve::start(self, field, cell);
         }
         if !passive.is_empty() {
             self.operation().scope.begin(resolve::read_all(self.clone(), passive));
@@ -424,7 +468,7 @@ pub struct FieldToStart {
     /// The field.
     pub field: Arc<PlannedField>,
     /// Its cell.
-    pub cell: Arc<Cell>,
+    pub cell: CellRef,
 }
 
 /// An object below a field.
@@ -446,13 +490,16 @@ pub struct ValueBuilder<'a> {
 impl ValueBuilder<'_> {
     /// Fails if a list type has a value that is not a list, if the value of an abstract type is not an object, or if
     /// that object's type is not a possible type of the abstract type. A wrong item only fails itself.
-    pub fn build(&self, ty: &Type, raw: EngineValue, path: ResultPath) -> Outcome<FieldValue> {
+    ///
+    /// `path` gives the place in the response, which most values do not need.
+    pub fn build(&self, ty: &Type, raw: EngineValue, path: &dyn Fn() -> ResultPath) -> Outcome<FieldValue> {
         let resolved = match (&raw, ty) {
             (EngineValue::Null, _) => Resolved::Null,
             (EngineValue::List(items), Type::List(item_type) | Type::NonNullList(item_type)) => {
+                let path = path();
                 let build = |(index, item): (usize, &EngineValue)| match FailedItem::of(item) {
                     Some(failure) => Err(failure),
-                    None => self.build(item_type, item.clone(), path.segment(index)),
+                    None => self.build(item_type, item.clone(), &|| path.segment(index)),
                 };
                 Resolved::List(items.iter().enumerate().map(build).collect())
             }
@@ -466,9 +513,9 @@ impl ValueBuilder<'_> {
                     Some(abstract_type @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
                         self.object_type_of(name, abstract_type.is_union(), &raw)?
                     }
-                    _ => return Ok(FieldValue { resolved: Resolved::Leaf(raw.clone()), raw, missing: None }),
+                    _ => return Ok(FieldValue { resolved: Resolved::Leaf, raw, missing: None }),
                 };
-                let below = BelowField { object_type, source: raw.clone(), path };
+                let below = BelowField { object_type, source: raw.clone(), path: path() };
                 Resolved::Object(self.object.below(self.field, self.operation, below))
             }
         };

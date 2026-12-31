@@ -41,7 +41,7 @@ impl FieldErrorHandler {
     pub fn handle(&self, exception: &Error, field: &FailedField) -> Vec<GraphQLError> {
         let handled = guard_error_handling("The exception handler", || self.report_and_convert(exception, field));
         handled.unwrap_or_else(|panic| {
-            let path = field.path;
+            let path = &field.path;
             vec![field.error(format!("Exception while fetching data ({path}) : {panic}"))]
         })
     }
@@ -82,7 +82,7 @@ impl FieldErrorHandler {
                 return erroneous.field_errors.iter().map(|error| error_of_field(error, field)).collect();
             }
         }
-        let path = field.path;
+        let path = &field.path;
         vec![GraphQLError {
             extensions: Some(metadata.to_extensions()),
             ..field.error(message_for_client(exception, path, field))
@@ -182,6 +182,6 @@ fn error_message(field: &FailedField, metadata: &Metadata) -> String {
         _ => "null",
     };
     let parent_type = field.parent_type;
-    let path = field.path;
+    let path = &field.path;
     format!("Error fetching {operation}:{path} of type {parent_type}.{field_type}: {metadata}")
 }

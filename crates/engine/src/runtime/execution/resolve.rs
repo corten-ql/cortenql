@@ -18,7 +18,9 @@ use crate::api::result_path::ResultPath;
 use crate::runtime::errors::{FieldFetchingError, InternalEngineError, ResolverOutputMissingFieldError};
 use crate::runtime::execution::context::{Place, StandardExecutionContext};
 use crate::runtime::execution::demand::{Demand, PlannedField, PlannedResolver};
-use crate::runtime::execution::object::{Cell, FieldToStart, FieldValue, FromField, Object, Resolved, ValueBuilder};
+use crate::runtime::execution::object::{
+    Cell, CellRef, FieldToStart, FieldValue, FromField, Object, Resolved, ValueBuilder,
+};
 use crate::runtime::execution::operation::Operation;
 use crate::runtime::execution::read::UnreadableError;
 use crate::runtime::execution::reference::{as_node, as_object_data};
@@ -28,14 +30,6 @@ use crate::runtime::execution::{complete, introspection, told};
 use crate::runtime::resolvers::error_handler::report;
 use crate::runtime::value::Outcome;
 
-/// A field that is read from its object.
-pub struct PassiveField {
-    /// The field.
-    pub field: Arc<PlannedField>,
-    /// Where the value goes.
-    pub cell: Arc<Cell>,
-}
-
 /// Whether something has to run for the field. If its arguments are wrong, nothing does.
 pub fn is_active(object: &Object, field: &PlannedField) -> bool {
     field.failure.is_none()
@@ -44,9 +38,34 @@ pub fn is_active(object: &Object, field: &PlannedField) -> bool {
 }
 
 /// Reads passive fields.
-pub async fn read_all(object: Object, fields: Vec<PassiveField>) {
+///
+/// It waits for the object once, and not for each field, unless the object has fields that are not there yet.
+pub async fn read_all(object: Object, fields: Vec<FieldToStart>) {
     let object = &object;
-    join_all(fields.iter().map(|it| async { it.cell.set(read(object, &it.field).await) })).await;
+    let mut others = fields;
+    let is_known = |it: &mut FieldToStart| is_known_before_loading(object, &it.field);
+    for FieldToStart { field, cell } in others.extract_if(.., is_known).collect::<Vec<_>>() {
+        cell.set(read(object, &field).await);
+    }
+    if others.is_empty() {
+        return;
+    }
+    let is_waiting = matches!(object.source().await, Ok(source) if as_object_data(source).is_some_and(|data| data.as_sync().is_none()));
+    if is_waiting {
+        join_all(others.iter().map(|it| async { it.cell.set(read(object, &it.field).await) })).await;
+        return;
+    }
+    for FieldToStart { field, cell } in others {
+        cell.set(read(object, &field).await);
+    }
+}
+/// Whether the value of a passive field does not come from what the object is loaded from.
+fn is_known_before_loading(object: &Object, field: &PlannedField) -> bool {
+    let name = &field.key.name;
+    field.failure.is_some()
+        || is_parent_field(&field.definition)
+        || name.starts_with("__")
+        || (name == "id" && as_node(object.given_source()).is_some())
 }
 
 async fn read(object: &Object, field: &Arc<PlannedField>) -> Outcome<FieldValue> {
@@ -90,7 +109,11 @@ async fn read_value(object: &Object, field: &PlannedField) -> Outcome<Option<Eng
         return Ok(properties.get(name.as_str()).cloned().map(EngineValue::from));
     }
     let Some(data) = as_object_data(&source) else { return Ok(None) };
-    let value = data.fetch_field(name, &field.key.arguments, field.selected.field.response_name()).await?;
+    let (arguments, key) = (&*field.key.arguments, field.selected.field.response_name());
+    let value = match data.as_sync() {
+        Some(data) => data.get_field(name, arguments, key)?,
+        None => data.fetch_field(name, arguments, key).await?,
+    };
     let id = object.node_id().filter(|_| value.is_none() && name == "id");
     Ok(value.or(id.map(|id| EngineValue::Scalar(id.into()))))
 }
@@ -130,7 +153,7 @@ fn missing_field(object: &Object, field: &PlannedField) -> Error {
 }
 
 /// Starts an active field.
-pub fn start(object: &Object, field: Arc<PlannedField>, cell: Arc<Cell>) {
+pub fn start(object: &Object, field: Arc<PlannedField>, cell: CellRef) {
     let object = object.clone();
     object.operation().scope.clone().begin(async move {
         let operation = object.operation();
@@ -190,11 +213,10 @@ fn build(
     operation: &Arc<Operation>,
     value: EngineValue,
 ) -> Outcome<FieldValue> {
-    let path = path_of(object, field);
     let builder = ValueBuilder { object, field, operation };
-    builder
-        .build(&field.definition.ty, value, path.clone())
-        .map_err(|failure| InternalEngineError::wrap_unless_located(failure, &path, location_of(field)))
+    builder.build(&field.definition.ty, value, &|| path_of(object, field)).map_err(|failure| {
+        InternalEngineError::wrap_unless_located(failure, &path_of(object, field), location_of(field))
+    })
 }
 
 fn fetching_failure(object: &Object, field: &PlannedField, failure: Error) -> Error {

@@ -7,16 +7,15 @@
 //!
 //! It never starts to resolve anything. With `@defer`, the fields of other delivery groups are not completed here; they
 //! are left as tasks (see `group`) in the `work` of the `CompletedValue`.
-use std::future::{poll_fn, Future};
-use std::sync::{Arc, OnceLock};
-use std::task::Poll;
+use std::future::Future;
+use std::sync::Arc;
 
 use apollo_compiler::ast::{OperationType, Type};
 use apollo_compiler::schema::{EnumType, ExtendedType};
 use apollo_compiler::Name;
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_graphql::scalars::{scalar_type, value_text, CoercionError, CoercionStage};
-use futures_util::future::{join_all, BoxFuture, FutureExt};
+use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 
 use crate::api::checker_result::CheckerResult;
@@ -101,9 +100,23 @@ struct Spot<'a> {
     around: &'a ObjectInResponse,
     field: &'a ResponseField,
     ty: &'a Type,
-    path: ResultPath,
+    /// The place of the object or the list around it.
+    path_around: &'a ResultPath,
     /// The list that this is an item of.
-    list: Option<&'a Type>,
+    list: Option<ListAround<'a>>,
+}
+struct ListAround<'a> {
+    ty: &'a Type,
+    index: usize,
+}
+impl Spot<'_> {
+    /// Where the value is in the response. Only made if somebody needs it.
+    fn path(&self) -> ResultPath {
+        match &self.list {
+            Some(list) => self.path_around.segment(list.index),
+            None => self.path_around.segment(self.field.name.as_str()),
+        }
+    }
 }
 
 /// Whether an object of a mutation becomes null because of this field, which has run. Waits for everything below the
@@ -158,7 +171,7 @@ fn add_objects(value: &FieldValue, objects: &mut Vec<Object>) {
     match &value.resolved {
         Resolved::Object(object) => objects.push(object.clone()),
         Resolved::List(items) => items.iter().flatten().for_each(|item| add_objects(item, objects)),
-        Resolved::Null | Resolved::Skipped | Resolved::Leaf(_) => {}
+        Resolved::Null | Resolved::Skipped | Resolved::Leaf => {}
     }
 }
 
@@ -232,21 +245,43 @@ impl Completion {
     /// Completes these fields of an object and makes a JSON object of them, in their order. Fails with the first failure
     /// among the fields.
     pub(crate) async fn complete_fields(&self, here: &ObjectInResponse, fields: &ResponseFields) -> Completed {
-        let all = complete_all(fields.values().map(|field| self.complete_field(here, field))).await?;
         let mut object = JsonMap::with_capacity(fields.len());
+        let mut others = Vec::new();
+        for (name, field) in fields {
+            let json = self.known_value(here, field)?;
+            if json.is_none() {
+                others.push(field);
+            }
+            // The others are put into their places below.
+            object.insert(name.to_string(), json.unwrap_or_default());
+        }
         let mut work = Work::new();
-        for (name, value) in fields.keys().zip(all) {
-            object.insert(name.to_string(), value.json);
+        let completed = complete_all(others.iter().map(|field| self.complete_field(here, field))).await?;
+        for (field, value) in others.iter().zip(completed) {
+            object.insert(field.name.to_string(), value.json);
             work.extend(value.work);
         }
         Ok(CompletedValue { json: JsonValue::Object(object), work })
     }
 
+    /// The JSON of a field if there is nothing to wait for, to check or to report: it is a leaf or an allowed null
+    /// without an access check, and its value is there. Most fields are like that.
+    fn known_value(&self, around: &ObjectInResponse, field: &ResponseField) -> Outcome<Option<JsonValue>> {
+        let cell = around.object.cell(&field.key)?;
+        let Some(value) = cell.unguarded_value().filter(|value| value.missing.is_none()) else { return Ok(None) };
+        let ty = &field.definition.ty;
+        let json = match value.resolved {
+            Resolved::Null => Some(JsonValue::Null),
+            Resolved::Leaf => self.complete_leaf(ty, &value.raw).ok(),
+            Resolved::Skipped | Resolved::Object(_) | Resolved::List(_) => None,
+        };
+        Ok(json.filter(|json| !(json.is_null() && ty.is_non_null())))
+    }
+
     /// Completes a field, with its access check. A field that was skipped is null without an error, since the one that
     /// failed before it has the error.
     async fn complete_field(&self, around: &ObjectInResponse, field: &ResponseField) -> Completed {
-        let path = around.path.segment(field.name.as_str());
-        let spot = Spot { around, field, ty: &field.definition.ty, path, list: None };
+        let spot = Spot { around, field, ty: &field.definition.ty, path_around: &around.path, list: None };
         let cell = around.object.cell(&field.key)?;
         let value = cell.value().await;
         if matches!(value, Ok(FieldValue { resolved: Resolved::Skipped, .. })) {
@@ -320,7 +355,7 @@ impl Completion {
             operation_name: self.operation.client_name.as_deref(),
             parent_type: &spot.around.object.object_type().name,
             definition: &spot.field.definition,
-            path: &spot.path,
+            path: spot.path(),
             location: first.origin.fragments.source_location(first.field.location()),
         }
     }
@@ -349,7 +384,7 @@ impl Completion {
                 }
                 Ok(CompletedValue::default())
             }
-            Resolved::Leaf(value) => match self.complete_leaf(spot, value) {
+            Resolved::Leaf => match self.complete_leaf(spot.ty, &value.raw) {
                 Ok(value) => Ok(value.into()),
                 Err(failure) => Err(self.record_failure(failure, spot)),
             },
@@ -378,11 +413,11 @@ impl Completion {
         if !is_non_null || !value.json.is_null() {
             return Ok(value);
         }
-        let around = match spot.list {
-            Some(list) => list.clone().nullable(),
+        let around = match &spot.list {
+            Some(list) => list.ty.clone().nullable(),
             None => Type::Named(spot.around.object.object_type().name.clone()),
         };
-        let failure = NonNullableFieldWasNullError { path: spot.path.clone(), ty: spot.ty.clone().nullable(), around };
+        let failure = NonNullableFieldWasNullError { path: spot.path(), ty: spot.ty.clone().nullable(), around };
         self.errors.add(failure.to_graphql_error());
         match self.operation.propagates_nulls {
             true => Err(failure.into()),
@@ -395,10 +430,11 @@ impl Completion {
     /// The future is in a box, because lists can be in lists.
     fn complete_list<'a>(&'a self, spot: &'a Spot<'_>, items: &'a [Outcome<FieldValue>]) -> BoxFuture<'a, Completed> {
         Box::pin(async move {
+            let path_around = &spot.path();
             let complete_item = |(index, item): (usize, &'a Outcome<FieldValue>)| async move {
-                let path = spot.path.segment(index);
                 let Spot { around, field, ty, .. } = spot;
-                let spot = Spot { around, field, ty: ty.item_type(), path, list: Some(ty) };
+                let list = Some(ListAround { ty, index });
+                let spot = Spot { around, field, ty: ty.item_type(), path_around, list };
                 self.complete_checked(&spot, Ok(None), item).await
             };
             let mut list = Vec::with_capacity(items.len());
@@ -426,10 +462,10 @@ impl Completion {
         let here = ObjectInResponse {
             object: object.clone(),
             demand: spot.field.below.clone(),
-            path: spot.path.clone(),
+            path: spot.path(),
             ..spot.around.clone()
         };
-        if !spot.path.level().is_multiple_of(LEVELS_PER_STACK) {
+        if !here.path.level().is_multiple_of(LEVELS_PER_STACK) {
             return self.complete_object(&here).await;
         }
         let completion = self.clone();
@@ -448,8 +484,8 @@ impl Completion {
 
     /// Serializes a scalar or enum value for the response. Fails if the value has no JSON form, or if the
     /// type does not accept it.
-    fn complete_leaf(&self, spot: &Spot, value: &EngineValue) -> Outcome<JsonValue> {
-        let (Type::Named(name) | Type::NonNullNamed(name)) = spot.ty else {
+    fn complete_leaf(&self, ty: &Type, value: &EngineValue) -> Outcome<JsonValue> {
+        let (Type::Named(name) | Type::NonNullNamed(name)) = ty else {
             return Err(internal_error("Expected a leaf type"));
         };
         let Some(json) = value.to_json() else {
@@ -474,29 +510,25 @@ impl Completion {
     }
 }
 
-/// Completes the fields of an object or the items of a list, all at the same time. Fails with the first failure.
-///
-/// It then does not wait for the others. Otherwise it waits for all, so that the response has the errors of each.
+/// Completes the fields of an object or the items of a list, one after the other. Their values are made at the same time
+/// anyway, so this only waits for them. Fails with the first failure.
 async fn complete_all(
-    parts: impl IntoIterator<Item = impl Future<Output = Completed>>,
+    parts: impl ExactSizeIterator<Item = impl Future<Output = Completed>>,
 ) -> Outcome<Vec<CompletedValue>> {
-    let first_failure = OnceLock::new();
-    let mut all = join_all(parts.into_iter().map(|part| async {
-        let completed = part.await;
-        if let Err(failure) = &completed {
-            let _ = first_failure.set(failure.clone());
+    let mut all = Vec::with_capacity(parts.len());
+    let mut first_failure = None;
+    for part in parts {
+        if first_failure.is_some() {
+            // The response still has the errors of those that do not have to wait.
+            let _ = part.now_or_never();
+            continue;
         }
-        completed.unwrap_or_default()
-    }));
-    poll_fn(|context| {
-        let completed = all.poll_unpin(context);
-        match (first_failure.get(), completed) {
-            (Some(failure), _) => Poll::Ready(Err(failure.clone())),
-            (None, Poll::Ready(completed)) => Poll::Ready(Ok(completed)),
-            (None, Poll::Pending) => Poll::Pending,
+        match part.await {
+            Ok(completed) => all.push(completed),
+            Err(failure) => first_failure = Some(failure),
         }
-    })
-    .await
+    }
+    first_failure.map_or(Ok(all), Err)
 }
 
 /// Waits until it is known whether the value failed. An object can fail later than the field that it is in.

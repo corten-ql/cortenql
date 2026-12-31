@@ -10,8 +10,8 @@
 //!
 //! The response is made from the same demand, but by the names that the client chose, see [`Demand::response`].
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::hash::{BuildHasher, Hash, Hasher, RandomState};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::{self, Directive, Field, FieldDefinition, Selection, Value};
 use apollo_compiler::collections::IndexMap;
@@ -127,18 +127,29 @@ pub struct Key {
     pub own: Option<Name>,
     /// Whether the client asks for something that it must not see. A resolver that wants the same gets it.
     pub is_hidden: bool,
+    /// The hash of all that. Each object of a list is asked for the same keys, so it is only made once.
+    hash: u64,
+}
+impl Key {
+    fn new(name: Name, arguments: Arc<JsonMap>, own: Option<Name>, is_hidden: bool) -> Self {
+        /// Clients choose the arguments, so they must not be able to guess which keys have the same hash.
+        static RANDOM: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        let mut state = RANDOM.build_hasher();
+        (&name, &own, is_hidden).hash(&mut state);
+        hash_fields(&arguments, &mut MAX_HASHED.clone(), &mut state);
+        Self { name, arguments, own, is_hidden, hash: state.finish() }
+    }
 }
 
 /// How many bytes and values of the arguments are hashed. Thousands of objects can have a field with megabytes of them.
 const MAX_HASHED: usize = 1024;
 
-/// Hashes the start of large arguments, and how long they are. Keys with the same start are then compared.
 impl Hash for Key {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        (&self.name, &self.own, self.is_hidden).hash(state);
-        hash_fields(&self.arguments, &mut MAX_HASHED.clone(), state);
+        self.hash.hash(state);
     }
 }
+/// Hashes the start of large arguments, and how long they are. Keys with the same start are then compared.
 fn hash_fields<H: Hasher>(fields: &JsonMap, left: &mut usize, state: &mut H) {
     fields.len().hash(state);
     // Equal objects can have their fields in another order. Too many are not sorted.
@@ -226,6 +237,8 @@ pub struct PlannedField {
 pub struct ObjectPlan {
     /// The fields, each once.
     pub fields: Vec<Arc<PlannedField>>,
+    /// Where the fields are in `fields`, without those for later.
+    pub index: HashMap<Key, usize>,
     /// The access check of the type. `None` if there is none, or if only access checks read the object.
     pub check: Option<Arc<PlannedCheck>>,
 }
@@ -271,10 +284,11 @@ pub struct Demand {
     responses: ByType<Response>,
 }
 
-/// What a demand means for an object type. Most demands only meet one type.
-type ByType<T> = Mutex<Vec<(Name, Arc<T>)>>;
+/// What selections mean for an object type. Most only meet one type.
+pub type ByType<T> = Mutex<Vec<(Name, Arc<T>)>>;
 
-fn get_or_make<T>(
+/// What the selections mean for this type. Only made for the first object of the type.
+pub fn get_or_make<T>(
     all: &ByType<T>,
     object_type: &GraphQLObjectType,
     make: impl FnOnce() -> Outcome<T>,
@@ -371,13 +385,9 @@ fn key(
     let arguments = Arc::new(arguments.unwrap_or_else(failed));
     let is_from_client = selected.origin.asker == Asker::Client;
     let is_own = request.is_serial(&object_type.name) || selected.origin.asker == Asker::Reference;
-    let key = Key {
-        name: field.name.clone(),
-        is_hidden: is_from_client && request.asks_for_hidden_node(object_type, &field.name, &arguments),
-        own: is_own.then(|| field.response_name().clone()),
-        arguments,
-    };
-    ArgumentsOfField { key, failure }
+    let is_hidden = is_from_client && request.asks_for_hidden_node(object_type, &field.name, &arguments);
+    let own = is_own.then(|| field.response_name().clone());
+    ArgumentsOfField { key: Key::new(field.name.clone(), arguments, own, is_hidden), failure }
 }
 
 /// The key of a field that a resolver or a check reads.
@@ -389,7 +399,7 @@ pub fn key_to_read(
     arguments: Arc<JsonMap>,
 ) -> Key {
     let own = request.is_serial(&object_type.name).then_some(selection);
-    Key { name, arguments, own, is_hidden: false }
+    Key::new(name, arguments, own, false)
 }
 
 /// Finds the fields that selections have on an object type, with the fragments and the conditions in them.
@@ -585,8 +595,10 @@ impl<'a> Planner<'a> {
             }
         }
         let drafts = std::mem::take(&mut self.drafts);
-        let fields = drafts.into_iter().map(|(key, draft)| Arc::new(draft.finish(key))).collect();
-        Ok(ObjectPlan { fields, check })
+        let fields: Vec<_> = drafts.into_iter().map(|(key, draft)| Arc::new(draft.finish(key))).collect();
+        let wanted_now = fields.iter().enumerate().filter(|(_, field)| !field.is_for_later);
+        let index = wanted_now.map(|(index, field)| (field.key.clone(), index)).collect();
+        Ok(ObjectPlan { fields, index, check })
     }
 
     /// Adds a field that is selected on the object, with what it requires.

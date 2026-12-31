@@ -20,9 +20,10 @@ use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::{find_selection, RenamedSelection, RenamedSelections, TypeInfo};
 use crate::api::JsonMap;
 use crate::runtime::execution::check::combined;
-use crate::runtime::execution::demand::key_to_read;
+use crate::runtime::execution::demand::{get_or_make, key_to_read, ByType, Key};
 use crate::runtime::execution::internal_error;
-use crate::runtime::execution::object::{Cell, FieldValue, Object, Resolved};
+use crate::runtime::execution::object::{FieldValue, Object, Resolved};
+use crate::runtime::execution::request::RequestState;
 use crate::runtime::select::is_composite;
 use crate::runtime::value::Outcome;
 
@@ -149,18 +150,46 @@ impl From<UnreadableError> for Error {
     }
 }
 
-/// A selection of an object that is being read.
+/// Selections to read from objects. All objects of a list are read with the same one.
+pub struct ToRead {
+    selections: Arc<dyn EngineSelectionSet>,
+    of_types: ByType<ReadOfType>,
+}
+/// The selections for one object type.
+struct ReadOfType {
+    selected: Vec<Selected>,
+    /// The response keys that `@skip` and `@include` leave out.
+    excluded: IndexSet<String>,
+}
+impl ToRead {
+    /// What these selections read.
+    pub fn new(selections: Arc<dyn EngineSelectionSet>) -> Self {
+        Self { selections, of_types: ByType::default() }
+    }
+    fn of_type(&self, request: &RequestState, object_type: &GraphQLObjectType) -> Outcome<Arc<ReadOfType>> {
+        get_or_make(&self.of_types, object_type, || {
+            let of_type = self.selections.selection_set_for_type(&object_type.name)?;
+            // A key can be selected several times. The first one stands for all of them, with everything below them.
+            let names: IndexSet<String> = of_type.selections().into_iter().map(|it| it.selection_name).collect();
+            let selected = names.into_iter().map(|name| selected(request, object_type, &self.selections, name));
+            let excluded = of_type.conditionally_excluded_result_keys();
+            Ok(ReadOfType { selected: selected.collect::<Outcome<_>>()?, excluded })
+        })
+    }
+}
+
+/// A selection of an object type.
 struct Selected {
     /// The response key of the selection.
     name: String,
     /// The field and its arguments, if the selection has an alias or arguments.
     renamed: Option<RenamedSelection>,
-    /// Where the value of the field is.
-    cell: Arc<Cell>,
+    /// Where the value of the field is in an object.
+    key: Key,
     /// The definition of the field in the schema.
     definition: Node<FieldDefinition>,
     /// The selections below this one, if its type has fields.
-    below: Option<Arc<dyn EngineSelectionSet>>,
+    below: Option<ToRead>,
     /// The directives on the selection, which an access check can look at.
     directives: Option<Arc<dyn FieldDirectives>>,
 }
@@ -175,39 +204,31 @@ impl Reader<'_> {
     /// only waits for them.
     ///
     /// Fails only if a selection does not fit the schema. Failures of fields are kept for the one who reads them.
-    pub async fn read(
-        &self,
-        object: &Object,
-        selections: &Arc<dyn EngineSelectionSet>,
-    ) -> Outcome<Arc<dyn SyncEngineObjectData>> {
+    pub async fn read(&self, object: &Object, to_read: &ToRead) -> Outcome<Arc<dyn SyncEngineObjectData>> {
         let object_type = object.object_type();
-        let of_type = selections.selection_set_for_type(&object_type.name)?;
-        // A key can be selected several times. The first one stands for all of them, with everything below them.
-        let names: IndexSet<String> = of_type.selections().into_iter().map(|it| it.selection_name).collect();
+        let of_type = to_read.of_type(&object.operation().request, object_type)?;
         let (mut data, mut renamed) = (IndexMap::default(), RenamedSelections::default());
-        for name in names {
-            let selected = selected(object, selections, name)?;
-            let value = self.read_field(&selected).await?;
-            if let Some(renamed_selection) = selected.renamed {
-                renamed.insert(selected.name.clone(), renamed_selection);
+        for selected in &of_type.selected {
+            data.insert(selected.name.clone(), self.read_field(object, selected).await?);
+            if let Some(renamed_selection) = &selected.renamed {
+                renamed.insert(selected.name.clone(), renamed_selection.clone());
             }
-            data.insert(selected.name, value);
         }
-        let excluded = of_type.conditionally_excluded_result_keys();
         let error_message = Some(self.error_message.to_owned());
-        let object = SyncProxyEngineObjectData::new(object_type.clone(), data, error_message, excluded);
+        let object = SyncProxyEngineObjectData::new(object_type.clone(), data, error_message, of_type.excluded.clone());
         Ok(Arc::new(SyncProxyEngineObjectData { renamed, ..object }))
     }
 
     /// The value of a field. The outer error is a mistake in the selections. The inner one belongs to the field.
-    async fn read_field(&self, selected: &Selected) -> Outcome<Outcome<EngineValue>> {
-        let value = selected.cell.value().await;
+    async fn read_field(&self, object: &Object, selected: &Selected) -> Outcome<Outcome<EngineValue>> {
+        let cell = object.cell(&selected.key)?;
+        let value = cell.value().await;
         if matches!(value, Ok(FieldValue { resolved: Resolved::Skipped, .. })) {
             return Ok(Err(Error::message(SKIPPED)));
         }
         let check = match self.skip_access_check {
             true => None,
-            false => match selected.cell.check().await {
+            false => match cell.check().await {
                 Ok(check) => check,
                 Err(failure) => return Ok(Err(failure)),
             },
@@ -247,7 +268,7 @@ impl Reader<'_> {
             }
             match &value.resolved {
                 Resolved::Null | Resolved::Skipped => Ok(null_of(selected, ty)),
-                Resolved::Leaf(value) => Ok(Ok(value.clone())),
+                Resolved::Leaf => Ok(Ok(value.raw.clone())),
                 Resolved::Object(object) => self.read_object(object, selected, ty).await,
                 Resolved::List(items) => {
                     let mut read = Vec::with_capacity(items.len());
@@ -280,11 +301,16 @@ impl Reader<'_> {
 /// Why a field of a mutation has no value.
 const SKIPPED: &str = "The field was not executed, because a field before it failed";
 
-/// Looks up everything that is needed to read one selection of an object.
+/// Looks up everything that is needed to read one selection of an object type.
 ///
 /// Fails if the selection does not fit the schema.
-fn selected(object: &Object, selections: &Arc<dyn EngineSelectionSet>, name: String) -> Outcome<Selected> {
-    let type_name = object.object_type().name.as_str();
+fn selected(
+    request: &RequestState,
+    object_type: &GraphQLObjectType,
+    selections: &Arc<dyn EngineSelectionSet>,
+    name: String,
+) -> Outcome<Selected> {
+    let type_name = object_type.name.as_str();
     let field_name = selections.resolve_selection(type_name, &name)?.field_name;
     let arguments = selections.arguments_of_selection(type_name, &name)?.unwrap_or_default();
     let is_renamed = name != field_name || !arguments.is_empty();
@@ -296,14 +322,13 @@ fn selected(object: &Object, selections: &Arc<dyn EngineSelectionSet>, name: Str
     })?;
     let has_fields = schema.types.get(definition.ty.inner_named_type()).is_some_and(is_composite);
     let below = has_fields.then(|| selections.selection_set_for_selection(type_name, &name)).transpose()?;
-    let request = &object.operation().request;
-    let key = key_to_read(request, object.object_type(), graphql_name(&field_name)?, graphql_name(&name)?, arguments);
+    let key = key_to_read(request, object_type, graphql_name(&field_name)?, graphql_name(&name)?, arguments);
     Ok(Selected {
-        cell: object.cell(&key)?,
+        key,
         directives: selections.field_directives_of_selection(type_name, &name)?,
         definition: definition.node.clone(),
         renamed,
-        below,
+        below: below.map(ToRead::new),
         name,
     })
 }

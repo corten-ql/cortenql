@@ -24,7 +24,6 @@ use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::field_resolver_executor::SyncValueGetter;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::variables_resolver::{ResolveContext, VariablesResolver};
@@ -33,7 +32,7 @@ use crate::runtime::argument_size::json_bytes;
 use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::demand::{is_included, Asker, Demand, Origin, Part};
 use crate::runtime::execution::object::Object;
-use crate::runtime::execution::read::Reader;
+use crate::runtime::execution::read::{Reader, ToRead};
 use crate::runtime::execution::request::RequestState;
 use crate::runtime::select::{create_selections, directives_of};
 use crate::runtime::value::Outcome;
@@ -43,7 +42,7 @@ pub struct Ready {
     /// The selections, as something to resolve.
     pub demand: Arc<Demand>,
     /// The same selections, as something to read.
-    pub selections: Arc<dyn EngineSelectionSet>,
+    pub to_read: ToRead,
 }
 
 /// What a resolver or an access check requires, of the object of its field or of the query type.
@@ -108,7 +107,8 @@ impl Requirement {
 
     fn with_variables(&self, request: &RequestState, variables: JsonMap) -> Outcome<Arc<Ready>> {
         let selections = create_selections(&request.full_schema, self.required.selections.clone(), variables.clone())?;
-        Ok(Arc::new(Ready { demand: Demand::new(vec![self.part(Some(Arc::new(variables)))]), selections }))
+        let demand = Demand::new(vec![self.part(Some(Arc::new(variables)))]);
+        Ok(Arc::new(Ready { demand, to_read: ToRead::new(selections) }))
     }
     /// The selections for a resolver that has to be told what can be needed later.
     pub fn with_unknown_variables(&self) -> Part {
@@ -201,7 +201,7 @@ impl Requirement {
     pub async fn read(&self, place: &RequiringPlace, error_message: &str) -> Outcome<Arc<dyn SyncEngineObjectData>> {
         let ready = self.ready(place).await?;
         let reader = Reader { error_message, skip_access_check: self.required.for_checker };
-        reader.read(&self.target(place)?, &ready.selections).await
+        reader.read(&self.target(place)?, &ready.to_read).await
     }
 }
 

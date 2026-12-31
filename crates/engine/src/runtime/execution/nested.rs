@@ -20,7 +20,7 @@ use crate::runtime::execution::context::StandardExecutionContext;
 use crate::runtime::execution::demand::{Asker, Demand, Origin, Part};
 use crate::runtime::execution::object::{FieldValue, Object, Resolved};
 use crate::runtime::execution::operation::Operation;
-use crate::runtime::execution::read::Reader;
+use crate::runtime::execution::read::{Reader, ToRead};
 use crate::runtime::execution::reference::RootFieldReference;
 use crate::runtime::execution::{internal_error, reference, told};
 use crate::runtime::select::typename_syntax;
@@ -85,7 +85,7 @@ pub async fn resolve_selections(
         operation.expect(&demand, root.object_type())?;
         add_on_new_stack(&root, demand).await?;
         let reader = Reader { error_message: &error_message, skip_access_check: false };
-        reader.read(&root, selection_set).await
+        reader.read(&root, &ToRead::new(selection_set.clone())).await
     };
     place.operation.scope.run_part(resolve).await
 }

@@ -28,7 +28,7 @@ pub struct FailedField<'a> {
     /// The field in the schema.
     pub definition: &'a Node<FieldDefinition>,
     /// Where the field is in the response.
-    pub path: &'a ResultPath,
+    pub path: ResultPath,
     /// Where the field is in the document, if known.
     pub location: Option<SourceLocation>,
 }
@@ -168,7 +168,7 @@ impl FieldCompletionError {
     /// a "Can't serialize value" error without locations. Everything else is reported as an internal engine
     /// failure there.
     pub fn at(cause: Error, field: &FailedField) -> Self {
-        let path = field.path;
+        let path = &field.path;
         let error = if let Some(internal) = cause.downcast_ref::<InternalEngineError>() {
             internal.to_graphql_error(field)
         } else if let Some(coercing) = serialize_failure(&cause) {
