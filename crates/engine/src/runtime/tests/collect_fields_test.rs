@@ -16,6 +16,7 @@ use crate::runtime::execution::collect_fields::{
     collect_selections, collect_subfields, CachedCollectFields, CachedCollectSubfields, CollectContext, Collected,
     CollectedField, FieldDetails, KnownFields,
 };
+use crate::runtime::execution::find_operation;
 use crate::runtime::incremental::defer::{DeferUsage, DeferUsageSet, DeferredFields, ExecutionPlan};
 use crate::runtime::query_plan::builder::Parameters;
 use crate::runtime::query_plan::cache::QueryPlanCache;
@@ -34,7 +35,8 @@ impl Fixture {
         let schema = plain_schema(sdl);
         let parameters = Parameters::new(query, schema.clone(), Arc::new(registry));
         let document = parse_document(query).unwrap();
-        let plan = QueryPlanCache::default().build(&parameters, &document, None, None).unwrap();
+        let operation = find_operation(&document, None).unwrap();
+        let plan = QueryPlanCache::default().build(&parameters, &document, operation, None).unwrap();
         let ctx = CollectContext {
             schema,
             variables: Arc::default(),
@@ -633,7 +635,8 @@ fn cached_subfields() {
 pub fn field_in(schema: &EngineSchema, key: &str, usages: &[Option<&Arc<DeferUsage>>]) -> Arc<CollectedField> {
     let parameters = Parameters::new(key, schema.clone(), Arc::new(MockRegistry::default()));
     let document = parse_document(&format!("{{ {key} }}")).unwrap();
-    let plan = QueryPlanCache::default().build(&parameters, &document, None, None).unwrap();
+    let operation = find_operation(&document, None).unwrap();
+    let plan = QueryPlanCache::default().build(&parameters, &document, operation, None).unwrap();
     let field = &fields(&plan.selection_set)[0];
     Arc::new(CollectedField::new(usages.iter().map(|usage| details(field, *usage)).collect(), schema.clone()))
 }
@@ -647,7 +650,7 @@ pub fn describe_groups(fields: Vec<Arc<CollectedField>>, parent_usages: &[&Arc<D
 #[test]
 fn the_fields_are_fixed_if_no_variable_or_defer_decides_about_them() {
     let sdl = "type Query { user(id: Int): User } type User { name: String friend: User }";
-    let is_fixed = |query: &str| Fixture::new(sdl, query).plan.has_fixed_fields();
+    let is_fixed = |query: &str| Fixture::new(sdl, query).plan.has_fixed_fields;
     assert!(is_fixed("query($id: Int) { user(id: $id) { name @skip(if: true) ...F } } fragment F on User { name }"));
     for query in [
         "query($no: Boolean!) { user { name @include(if: $no) } }",

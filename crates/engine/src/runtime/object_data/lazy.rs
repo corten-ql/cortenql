@@ -203,9 +203,8 @@ impl NodeReference {
         let Some(resolver) = resolver else {
             return join_all(nodes.iter().map(|node| load(node.clone(), Vec::new()))).await;
         };
-        let shared: Arc<dyn EngineExecutionContext> = Arc::new(first.resolver_context(context));
         let ids = nodes.iter().map(|node| node.id.as_str());
-        let loaded = resolver.resolve_all(ids, selections, &shared).await;
+        let loaded = resolver.resolve_all(ids, selections, first.resolver_context(context)).await;
         let results = nodes.iter().zip(loaded).map(|(node, data)| async move {
             // It can be another reference.
             load(data?, vec![LazyEngineObjectData::Node(node.clone())]).await
@@ -219,8 +218,7 @@ impl NodeReference {
         selections: &Arc<dyn EngineSelectionSet>,
         context: &StandardExecutionContext,
     ) -> Result<ObjectData, Error> {
-        let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
-        self.resolver()?.resolve(&self.id, selections.clone(), &shared).await
+        self.resolver()?.resolve(&self.id, selections.clone(), context.clone()).await
     }
     fn resolver(&self) -> Result<&Arc<NodeResolverDispatcher>, Error> {
         let type_name = &self.object_type.name;

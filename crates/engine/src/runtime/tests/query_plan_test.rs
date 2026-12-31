@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
-use apollo_compiler::ast::{self, Document};
+use apollo_compiler::ast::{self, Definition, Document};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use cortenql_errors::error::{Error, InvalidArgumentError};
 use cortenql_errors::types::InternalError;
@@ -26,9 +26,8 @@ use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
-use crate::runtime::query_plan::builder::{
-    build_document_plan, build_top_level_required_plan, DocumentKey, Parameters,
-};
+use crate::runtime::execution::find_operation;
+use crate::runtime::query_plan::builder::{build_operation_plan, build_top_level_required_plan, Parameters};
 use crate::runtime::query_plan::cache::{
     QueryPlanCache, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
     CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
@@ -132,13 +131,14 @@ impl Fixture {
     /// Uses the query as the key of the cache.
     fn build(&self, cache: &QueryPlanCache, query: &str) -> Arc<QueryPlan> {
         let attribution = Some(ExecutionAttribution::default());
-        cache.build(&self.with(query), &document(query), None, attribution).unwrap()
+        build(cache, &self.with(query), query, attribution).unwrap()
     }
-    /// A plan that is not in a cache.
+    /// The plan of the first operation, not from a cache.
     fn plan(&self, query: &str) -> Arc<QueryPlan> {
         let (parameters, document) = (self.with(query), document(query));
-        let (key, attribution) = (DocumentKey::first_of(&document).unwrap(), Some(ExecutionAttribution::default()));
-        build_document_plan(&parameters, &document, &key, attribution, &Arc::default()).unwrap()
+        let operation = document.definitions.iter().find_map(Definition::as_operation_definition).unwrap();
+        let attribution = Some(ExecutionAttribution::default());
+        build_operation_plan(&parameters, &document, operation, attribution, &Arc::default()).unwrap()
     }
     /// The same with and without a cache.
     fn describe(&self, query: &str) -> String {
@@ -151,6 +151,16 @@ impl Fixture {
 }
 fn document(text: &str) -> Document {
     parse_document(text).unwrap()
+}
+/// The plan of the only operation in `text`.
+fn build(
+    cache: &QueryPlanCache,
+    parameters: &Parameters,
+    text: &str,
+    attribution: Option<ExecutionAttribution>,
+) -> Result<Arc<QueryPlan>, Error> {
+    let document = document(text);
+    cache.build(parameters, &document, find_operation(&document, None).unwrap(), attribution)
 }
 fn describe_plan(sdl: &str, registry: MockRegistry, query: &str) -> String {
     Fixture::new(sdl, registry).describe(query)
@@ -218,7 +228,7 @@ fn contains_defer_directive() {
             false,
         ),
     ] {
-        assert_eq!(expected, fixture.plan(query).contains_defer_directive(), "{query}");
+        assert_eq!(expected, fixture.plan(query).contains_defer, "{query}");
     }
 }
 
@@ -329,7 +339,6 @@ fn selections() {
             "Query{...F ...F} G:Query{x} F:Query{q{...G}}",
         ),
         ("{ __schema { queryType { name } } }", "Query{__schema{queryType{name}}}"),
-        ("fragment F on Query { x }", "Query{x}"),
         // Dropped for good.
         ("{ x @skip(if: true) q @include(if: false) { x } }", "Query{}"),
         ("{ ... @skip(if: $v) { x @include(if: $v) } }", "Query{on Query?{}}"),
@@ -344,25 +353,27 @@ fn selections() {
 #[test]
 fn invalid_documents() {
     let fixture = Fixture::new("type Query { x: Int }", MockRegistry::default());
-    let build = |query: &str, key| {
-        let parameters = fixture.with(query);
-        failure::<InternalError>(QueryPlanCache::default().build(&parameters, &document(query), key, None))
-    };
-    let operation = |name: &str| Some(DocumentKey::Operation(Some(name.into())));
-    for (query, key, message) in [
-        ("{ x }", operation("A"), "Operation `A` not found in document"),
-        ("{ x }", Some(DocumentKey::Fragment("F".into())), "Fragment `F` not found in document"),
-        ("mutation { x }", None, "The schema has no mutation type"),
-        ("{ y }", None, "Field Query.y not found in schema."),
-        ("{ ...F }", None, "Missing fragment definition: F"),
-        ("{ ... on Missing { x } }", None, "Type Missing not found in schema."),
-        ("type A { x: Int }", None, "document contains no fragment or operation definitions"),
+    for (query, message) in [
+        ("mutation { x }", "The schema has no mutation type"),
+        ("{ y }", "Field Query.y not found in schema."),
+        ("{ ...F }", "Missing fragment definition: F"),
+        ("{ ... on Missing { x } }", "Type Missing not found in schema."),
     ] {
-        assert_eq!(message, build(query, key).downcast_ref::<InternalError>().unwrap().detail());
+        let plan = build(&QueryPlanCache::default(), &fixture.with(query), query, None);
+        assert_eq!(message, failure::<InternalError>(plan).downcast_ref::<InternalError>().unwrap().detail());
     }
-    let query = "query A { x } query B { b: x }";
-    let plan = QueryPlanCache::default().build(&fixture.with(query), &document(query), operation("B"), None);
-    assert_eq!("Query{b}", describe(&plan.unwrap(), &fixture.parameters.schema));
+}
+
+#[test]
+fn operations_of_one_document() {
+    let fixture = Fixture::new("type Query { x: Int }", MockRegistry::default());
+    let query = "query A { a: x } query B { b: x }";
+    let (parameters, document, cache) = (fixture.with(query), document(query), QueryPlanCache::default());
+    for (name, expected) in [("A", "Query{a}"), ("B", "Query{b}")] {
+        let operation = find_operation(&document, Some(name)).unwrap();
+        let plan = cache.build(&parameters, &document, operation, None).unwrap();
+        assert_eq!(expected, describe(&plan, &fixture.parameters.schema));
+    }
 }
 
 #[test]
@@ -666,8 +677,8 @@ fn cache() {
 
     // Failures are not kept.
     let parameters = fixture.with("{ x }");
-    failure::<InternalError>(cache.build(&parameters, &document("{ z }"), None, None));
-    cache.build(&parameters, &document("{ x }"), None, None).unwrap();
+    failure::<InternalError>(build(&cache, &parameters, "{ z }", None));
+    build(&cache, &parameters, "{ x }", None).unwrap();
 }
 
 #[test]
@@ -751,9 +762,7 @@ fn plans_are_freed() {
     // Without a cache, because it frees its entries with a delay.
     let observe = || -> Vec<Weak<QueryPlan>> {
         let fixture = Fixture::new(sdl, registry());
-        let key = DocumentKey::Operation(None);
-        let plan = build_document_plan(&fixture.parameters, &document("{ x { z } }"), &key, None, &Arc::default());
-        let plan = plan.unwrap();
+        let plan = fixture.plan("{ x { z } }");
         let checker = field(&plan.selection_set, "x").plans_for_type_checkers("X").unwrap().remove(0);
         let nested = field(&checker.selection_set, "y").plans_for_type_checkers("X").unwrap().remove(0);
         vec![Arc::downgrade(&plan), Arc::downgrade(&checker), Arc::downgrade(&nested)]

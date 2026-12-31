@@ -8,7 +8,7 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_errors::error::Error;
 
 use super::checker_validators::{
-    validate_checker_is_not_on_parent_field, validate_checker_selection_types,
+    validate_checker_is_not_on_parent_field, validate_checker_runs_nothing, validate_checker_selection_types,
     validate_checker_selects_no_parent_fields,
 };
 use super::required_selections_validators::{validate_acyclic, validate_against_schema, validate_no_defer};
@@ -89,6 +89,7 @@ fn validate_checker(
     executor: &dyn CheckerExecutor,
 ) -> Result<(), Error> {
     validate_checker_selection_types(schema, coordinate, executor)?;
+    validate_checker_runs_nothing(schema, coordinate, executor)?;
     validate_checker_selects_no_parent_fields(schema, coordinate, executor)?;
     validate_checker_is_not_on_parent_field(schema, coordinate)
 }

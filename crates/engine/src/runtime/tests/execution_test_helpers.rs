@@ -212,7 +212,6 @@ impl Setup {
             query: query.into(),
             document,
             definition,
-            operation_name: self.operation_name.clone(),
             variables,
             root: self.root.clone().into(),
             plan_cache: Arc::default(),

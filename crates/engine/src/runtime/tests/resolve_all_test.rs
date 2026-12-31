@@ -35,10 +35,10 @@ async fn a_field_of_several_objects_is_one_call() {
         (0..selectors.len()).map(result).collect()
     });
     let setup = Setup::new(SDL).resolver("User.size", size.on_object("User", "id"));
-    let context: Arc<dyn EngineExecutionContext> = Arc::new(StandardExecutionContext::new(setup.request_state()));
+    let context = StandardExecutionContext::new(setup.request_state());
     let resolver = setup.registry.field_resolvers.get("User", "size").unwrap();
     let objects = ["a", "b", "c"].map(|id| object("User", id)).to_vec();
-    let results = RequestTasks::default().run(resolver.resolve_all(&Arc::default(), objects, None, &context)).await;
+    let results = RequestTasks::default().run(resolver.resolve_all(&Arc::default(), objects, None, context)).await;
     let [first, second, third] = <[_; 3]>::try_from(results).unwrap();
     assert_eq!(Some(json!(0)), first.unwrap().to_json());
     failure::<MessageError>(second);

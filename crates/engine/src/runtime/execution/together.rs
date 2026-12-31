@@ -19,7 +19,6 @@ use cortenql_graphql::graphql_schema::GraphQLSchema;
 use futures_util::future::{join, join_all, BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 
-use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
@@ -406,8 +405,7 @@ impl<'a> Call<'a> {
         let mut context = StandardExecutionContext::for_execution(self.parameters.clone());
         context.current_resolver = self.parameters.field_resolver_caller();
         let selections = engine_selection_set(&self.parameters, &context, false).ok()?;
-        let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
-        let values = self.resolver.dispatcher.resolve_all(&self.arguments, required, selections, &context).await;
+        let values = self.resolver.dispatcher.resolve_all(&self.arguments, required, selections, context).await;
         let SelectedField { field, ty, content, .. } = self.selected;
         let answers = match content {
             Content::Plain(shape) => {

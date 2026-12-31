@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use apollo_compiler::ast::{self, Definition, Document};
+use apollo_compiler::ast::{self, Definition, Document, OperationDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::Name;
 use cortenql_errors::error::Error;
@@ -19,7 +19,7 @@ use metrics::{Key, Label, Level, Metadata, Recorder};
 use moka::notification::RemovalCause;
 use moka::sync::Cache;
 
-use super::builder::{build_document_plan, build_selections_plan, DocumentKey, Parameters, RequiredPlans};
+use super::builder::{build_operation_plan, build_selections_plan, Parameters, RequiredPlans};
 use super::QueryPlan;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
@@ -49,20 +49,16 @@ pub struct QueryPlanCache {
 /// What identifies a cached plan.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct CacheKey {
-    /// Stands for the text of the document, or the printed selections and fragments of a subquery, and for the
-    /// definition of the document that the plan is for. For a subquery, that is the type it is on.
+    /// Stands for the text of the document and the name of its operation, or for the printed selections and fragments
+    /// of a subquery and the type it is on.
     text: [u8; 32],
     schema: EngineSchema,
     /// Clients with different schemas get different plans for the same text.
     client_schema: EngineSchema,
 }
 impl CacheKey {
-    fn new(text: &str, document_key: &DocumentKey, parameters: &Parameters) -> Self {
-        let (kind, name) = match document_key {
-            DocumentKey::Operation(None) => ("operation", ""),
-            DocumentKey::Operation(Some(name)) => ("named operation", name.as_str()),
-            DocumentKey::Fragment(name) => ("fragment", name.as_str()),
-        };
+    /// `kind` keeps an operation apart from a subquery on a type of the same name.
+    fn new(kind: &str, name: &str, text: &str, parameters: &Parameters) -> Self {
         let Parameters { schema, client_schema, .. } = parameters;
         Self { text: text_key(&[kind, name, text]), schema: schema.clone(), client_schema: client_schema.clone() }
     }
@@ -123,27 +119,26 @@ impl QueryPlanCache {
         plan.map(|weighed| weighed.value).map_err(|error: Arc<Error>| (*error).clone())
     }
 
-    /// The plan for one definition of the document, by default the first operation, or the first
-    /// fragment if there is none.
+    /// The plan for one operation of the document.
     /// The text in the parameters must be that of the document, since it identifies a cached plan.
     ///
-    /// Fails if the definition is not in the document, if the schema has no root type for the
-    /// operation, or if a type, field or fragment in the selections does not exist.
+    /// Fails if the schema has no root type for the operation, or if a type, field or fragment in the selections does
+    /// not exist.
     pub fn build(
         &self,
         parameters: &Parameters,
         document: &Document,
-        document_key: Option<DocumentKey>,
+        operation: &OperationDefinition,
         attribution: Option<ExecutionAttribution>,
     ) -> Result<Arc<QueryPlan>, Error> {
-        let document_key = document_key.map_or_else(|| DocumentKey::first_of(document), Ok)?;
-        let build = || build_document_plan(parameters, document, &document_key, attribution, &self.required_plans);
+        let key = CacheKey::new("operation", operation.name.as_deref().unwrap_or(""), &parameters.query, parameters);
+        let build = || build_operation_plan(parameters, document, operation, attribution, &self.required_plans);
         let weigh = || {
             let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
             let selections = operations.map(|operation| &*operation.selection_set);
             plan_weight(&parameters.query, selections, &FragmentDefinitions::of_document(document))
         };
-        self.get_or_build(CacheKey::new(&parameters.query, &document_key, parameters), weigh, build)
+        self.get_or_build(key, weigh, build)
     }
 
     /// The plan for the selections that a resolver was given or made, with `fragments` for the
@@ -174,8 +169,7 @@ impl QueryPlanCache {
         attribution: Option<ExecutionAttribution>,
     ) -> Result<Arc<QueryPlan>, Error> {
         let text = print_with_fragments(selections);
-        let document_key = DocumentKey::Fragment(format!("subquery:{}", selections.type_name));
-        let key = CacheKey::new(&text, &document_key, parameters);
+        let key = CacheKey::new("subquery", &selections.type_name, &text, parameters);
         // The attribution is not used to build the plan and not part of the key, so that callers can
         // share plans. Each caller gets its own.
         let weigh = || plan_weight(&text, [&*selections.selections], &selections.fragments);

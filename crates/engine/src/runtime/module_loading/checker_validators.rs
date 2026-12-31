@@ -3,7 +3,7 @@
 //! These rules look at one checker at a time, with the field or type that it guards.
 use std::collections::{BTreeSet, HashSet};
 
-use apollo_compiler::ast::{FieldDefinition, Selection};
+use apollo_compiler::ast::{FieldDefinition, OperationType, Selection};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
@@ -11,7 +11,7 @@ use cortenql_errors::error::Error;
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 
-use super::{query_type_name, TypeOrFieldCoordinate};
+use super::{has_mutation_fields, query_type_name, TypeOrFieldCoordinate};
 use crate::api::checker_executor::CheckerExecutor;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::errors::GraphQLBuildError;
@@ -44,6 +44,29 @@ pub fn validate_checker_selection_types(
         mismatches.into_iter().collect::<Vec<_>>().join(", ")
     ))
     .into())
+}
+
+/// The checker of a mutation or a subscription must not require fields of the object that has the field.
+///
+/// That object has no data. Its other fields are mutations and subscriptions, and they would run for the check.
+pub fn validate_checker_runs_nothing(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    executor: &dyn CheckerExecutor,
+) -> Result<(), Error> {
+    let subscription = schema.schema().root_operation(OperationType::Subscription);
+    for required in executor.required_selection_sets().values().flatten() {
+        let type_name = &required.selections.type_name;
+        if has_mutation_fields(schema, type_name) || subscription.is_some_and(|name| name == type_name.as_str()) {
+            return Err(GraphQLBuildError::because(format!(
+                "{} requires fields of {type_name}, which would run them. It can use its arguments, services and the \
+                 request.",
+                describe(coordinate)
+            ))
+            .into());
+        }
+    }
+    Ok(())
 }
 
 /// A checker must not require a field with `@parent`, at any depth.

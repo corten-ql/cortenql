@@ -122,8 +122,8 @@ struct ReferenceResults {
 }
 
 impl RequestState {
-    /// The loader that batches the calls of a field resolver in this request, created on first use. There is
-    /// one per resolver.
+    /// The loader that batches the calls of a batching field resolver in this request, created on first use. There
+    /// is one per resolver.
     pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
         let mut loaders = lock(&self.caches.field_loaders);
         let loader = loaders.entry(resolver.resolver_id().to_owned());
@@ -300,12 +300,6 @@ impl StandardExecutionContext {
             .ok_or_else(|| Error::message("The EngineExecutionContext does not belong to this engine"))
     }
 
-    /// Sets the resolver that uses this context.
-    #[must_use]
-    pub fn with_resolver(mut self, resolver: Arc<Caller>) -> Self {
-        self.current_resolver = Some(resolver);
-        self
-    }
     /// Replaces the scope that the parameters would give.
     #[must_use]
     pub fn with_field_scope(mut self, field_scope: FieldExecutionScope) -> Self {

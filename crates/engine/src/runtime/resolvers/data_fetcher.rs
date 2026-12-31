@@ -68,16 +68,8 @@ pub struct DataFetchingEnvironment {
     pub known_object: OnceLock<Arc<dyn SyncEngineObjectData>>,
 }
 impl DataFetchingEnvironment {
-    /// Fails if the parameters are not for a field, or if its arguments are invalid.
-    pub fn new(parameters: &Arc<ExecutionParameters>) -> Outcome<Arc<Self>> {
-        Self::with_arguments(parameters, parameters.step_info.arguments()?)
-    }
-    /// For the handler of a failure. The arguments are empty if they are what is invalid. Fails if the parameters
-    /// are not for a field.
-    pub fn of_failure(parameters: &Arc<ExecutionParameters>) -> Outcome<Arc<Self>> {
-        Self::with_arguments(parameters, parameters.step_info.arguments().unwrap_or_default())
-    }
-    fn with_arguments(parameters: &Arc<ExecutionParameters>, arguments: Arc<JsonMap>) -> Outcome<Arc<Self>> {
+    /// Describes the field of the parameters, called with these arguments. Fails if the parameters are not for a field.
+    pub fn new(parameters: &Arc<ExecutionParameters>, arguments: Arc<JsonMap>) -> Outcome<Arc<Self>> {
         Ok(Arc::new(Self {
             field: parameters.field()?.clone(),
             definition: parameters.step_info.field_definition()?.clone(),
