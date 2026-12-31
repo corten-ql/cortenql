@@ -334,7 +334,7 @@ impl Selected {
             let (None, Content::Objects(content)) = (&selected.resolver, &selected.content) else { continue };
             let (name, key) = (selected.field.field_name(), &selected.field.field().result_key);
             let values = data.iter().map(|data| read_field(data.as_sync()?, name, key).ok()?).collect::<Option<_>>()?;
-            let parameters = parameters.for_field(&self.object_type, &selected.field).ok()?;
+            let parameters = parameters.for_field(&selected.field).ok()?;
             nested
                 .push((index, FieldValues::new(content, &parameters, &selected.field, &selected.ty, values, loaded)?));
         }
@@ -386,8 +386,7 @@ impl<'a> Call<'a> {
         objects: &Arc<[Data]>,
         loaded: &LoadedTogether,
     ) -> Option<Self> {
-        let object_type = of_objects.current_object_engine_result.object_type();
-        let parameters = of_objects.for_field(object_type, &selected.field).ok()?;
+        let parameters = of_objects.for_field(&selected.field).ok()?;
         let arguments = parameters.step_info.arguments().ok()?;
         let what = What::Field(selected.field.field_name().clone(), arguments.clone());
         let announced = loaded.announce(what, objects);

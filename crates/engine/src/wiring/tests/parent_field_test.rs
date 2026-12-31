@@ -107,8 +107,8 @@ async fn parent_fields_are_not_fetched() {
             Ok(())
         });
         let probe = steps.probe(step, |parameters| {
-            let step = &parameters.step_info;
-            Ok(format!("{}.{}", step.object_type()?.name, step.field_definition()?.name))
+            let object_type = parameters.current_object_engine_result.object_type();
+            Ok(format!("{}.{}", object_type.name, parameters.step_info.field_definition()?.name))
         });
         let runner = company("Company", read("parent { name }", "parent.name"))
             .checker("Company.name", checker)

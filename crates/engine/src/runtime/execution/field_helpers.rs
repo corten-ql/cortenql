@@ -193,7 +193,8 @@ pub fn engine_selection_set(
 
 /// Whether the field has a selective resolver, or can lead to a node that has one.
 fn is_resolved_selectively(parameters: &ExecutionParameters) -> Outcome<bool> {
-    let (object_type, field) = (&parameters.step_info.object_type()?.name, parameters.field()?.field_name());
+    let object_type = &parameters.current_object_engine_result.object_type().name;
+    let field = parameters.field()?.field_name();
     is_selective(&parameters.request, object_type, field, parameters.step_info.ty.inner_named_type())
 }
 /// The same for a field of an object type, whose value has the type `value_type`.

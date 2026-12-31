@@ -11,7 +11,6 @@ use apollo_compiler::{Name, Node};
 use cortenql_errors::error::Error;
 use cortenql_graphql::values_resolver::argument_values;
 
-use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::result_path::ResultPath;
@@ -43,8 +42,6 @@ pub struct ExecutionStepInfo {
 struct FieldInfo {
     /// The definition of the field in the schema.
     definition: Node<FieldDefinition>,
-    /// The object type that the field is executed on.
-    container: GraphQLObjectType,
     /// `None` if the schema declares no arguments for the field.
     arguments: Option<Arc<LazyArguments>>,
 }
@@ -140,14 +137,10 @@ impl ExecutionStepInfo {
         Arc::new(Self { ty: Type::Named(object_type.clone()), path: ResultPath::root(), parent: None, field: None })
     }
 
-    /// A field of the object that the parameters are for. `container` is the type of that object.
-    /// Fails if the type has no such field.
-    pub fn for_field(
-        parameters: &ExecutionParameters,
-        container: &GraphQLObjectType,
-        field: &CollectedField,
-    ) -> Result<Arc<Self>, Error> {
-        let (type_name, field_name) = (&container.name, field.field_name());
+    /// A field of the object that the parameters are for. Fails if the type of the object has no such field.
+    pub fn for_field(parameters: &ExecutionParameters, field: &CollectedField) -> Result<Arc<Self>, Error> {
+        let type_name = &parameters.current_object_engine_result.object_type().name;
+        let field_name = field.field_name();
         let definition = parameters.request.active_schema.schema().type_field(type_name, field_name);
         let definition =
             definition.map_err(|_| Error::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
@@ -166,11 +159,7 @@ impl ExecutionStepInfo {
             ty: definition.ty.clone(),
             path: parameters.step_info.path.segment(field.field().result_key.as_str()),
             parent: Some(parameters.step_info.clone()),
-            field: Some(Arc::new(FieldInfo {
-                definition: definition.node.clone(),
-                container: container.clone(),
-                arguments,
-            })),
+            field: Some(Arc::new(FieldInfo { definition: definition.node.clone(), arguments })),
         }))
     }
 
@@ -205,11 +194,8 @@ impl ExecutionStepInfo {
 
     /// The field that this is at or below. Fails for the root of an operation.
     pub fn field_definition(&self) -> Result<&Node<FieldDefinition>, Error> {
-        self.field().map(|field| &field.definition)
-    }
-    /// The type that the field belongs to. Fails for the root of an operation.
-    pub fn object_type(&self) -> Result<&GraphQLObjectType, Error> {
-        self.field().map(|field| &field.container)
+        let field = self.field.as_ref().ok_or_else(|| internal_error("The root of an operation is not a field"))?;
+        Ok(&field.definition)
     }
     /// The coerced arguments of the field. Empty for a field without arguments and for the root of an operation.
     /// Computed at the first call and kept; fails each time if they cannot be coerced.
@@ -222,9 +208,6 @@ impl ExecutionStepInfo {
             argument_values(schema.schema(), &field.definition.arguments, &selected.arguments, variables).map(Arc::new)
         };
         values.get_or_init(compute).clone()
-    }
-    fn field(&self) -> Result<&FieldInfo, Error> {
-        self.field.as_deref().ok_or_else(|| internal_error("The root of an operation is not a field"))
     }
 }
 
