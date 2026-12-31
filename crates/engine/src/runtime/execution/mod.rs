@@ -92,7 +92,7 @@ use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery};
 use crate::runtime::instrumentation::OperationCall;
-use crate::runtime::query_plan::builder::{DocumentKey, Parameters};
+use crate::runtime::query_plan::builder::Parameters;
 use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::error_handler::FieldErrorHandler;
@@ -127,8 +127,6 @@ pub struct OperationRequest {
     pub document: Arc<Document>,
     /// The operation of the document to execute.
     pub definition: Node<OperationDefinition>,
-    /// The name of the operation that the client asked for. `None` or empty if the document has only one.
-    pub operation_name: Option<String>,
     /// The variables that `checked_variables` gave.
     pub variables: Arc<JsonMap>,
     /// What the fields of the root type are read from if they have no resolver.
@@ -435,16 +433,16 @@ fn new_root_result(request: &RequestState, operation_type: OperationType) -> Out
 /// The plan of the operation, from the cache of the request.
 fn plan_of_operation(operation: &OperationRequest) -> Outcome<Arc<QueryPlan>> {
     let request = &operation.request;
-    let registry = request.dispatcher_registry.clone();
     let parameters = Parameters {
+        query: operation.query.clone(),
+        schema: request.active_schema.clone(),
         client_schema: request.scoped_schema.clone(),
-        dispatcher_registry: registry.clone(),
-        ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
+        registry: request.dispatcher_registry.clone(),
+        dispatcher_registry: request.dispatcher_registry.clone(),
     };
-    let requested_name = operation.operation_name.clone().filter(|name| !name.is_empty());
-    let key = requested_name.map(|name| DocumentKey::Operation(Some(name)));
-    let attribution = ExecutionAttribution::from_operation(operation.definition.name.as_deref());
-    let query_plan = operation.plan_cache.build(&parameters, &operation.document, key, Some(attribution))?;
+    let OperationRequest { document, definition, plan_cache, .. } = operation;
+    let attribution = ExecutionAttribution::from_operation(definition.name.as_deref());
+    let query_plan = plan_cache.build(&parameters, document, definition, Some(attribution))?;
     // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
     // not slow each other down by counting those pointers.
     Ok(Arc::new(QueryPlan::clone(&query_plan)))

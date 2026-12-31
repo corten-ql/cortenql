@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use apollo_compiler::ast::{self, Definition, Document, OperationType};
+use apollo_compiler::ast::{self, Document, OperationDefinition, OperationType};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
@@ -61,68 +61,22 @@ impl Parameters {
     }
 }
 
-/// The definition in a document to build a plan for. Without a name it is the first operation.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum DocumentKey {
-    /// The operation of this name, or the first operation for `None`.
-    Operation(Option<String>),
-    /// The fragment of this name. The plan is on its type condition.
-    Fragment(String),
-}
-impl DocumentKey {
-    /// The first operation, or the first fragment if there is none. Fails if the document has
-    /// neither.
-    pub(crate) fn first_of(document: &Document) -> Result<Self, Error> {
-        let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
-        if let Some(operation) = operations.next() {
-            return Ok(Self::Operation(operation.name.as_ref().map(Name::to_string)));
-        }
-        match document.definitions.iter().find_map(Definition::as_fragment_definition) {
-            Some(fragment) => Ok(Self::Fragment(fragment.name.to_string())),
-            None => Err(internal_error("document contains no fragment or operation definitions")),
-        }
-    }
-}
-
-/// Builds the plan for the definition of `document` that `key` names.
+/// Builds the plan for an operation of `document`, on the root type of its kind.
 ///
-/// For an operation the plan is on the root type of its kind, for a fragment on its type
-/// condition. Required plans are looked up in and added to `required_plans`.
-pub(crate) fn build_document_plan(
+/// Required plans are looked up in and added to `required_plans`.
+pub(crate) fn build_operation_plan(
     parameters: &Parameters,
     document: &Document,
-    key: &DocumentKey,
+    operation: &OperationDefinition,
     attribution: Option<ExecutionAttribution>,
     required_plans: &Arc<RequiredPlans>,
 ) -> Result<Arc<QueryPlan>, Error> {
-    let fragments = FragmentDefinitions::of_document(document);
-    let schema = &parameters.schema;
-    let (selections, parent_type) = match key {
-        DocumentKey::Operation(name) => {
-            let operation = operation_named(document, name.as_deref())?;
-            (operation.selection_set.clone(), root_type_name(schema, operation.operation_type)?)
-        }
-        DocumentKey::Fragment(name) => {
-            let Some(fragment) = fragments.get(name) else {
-                return Err(internal_error(format!("Fragment `{name}` not found in document")));
-            };
-            (fragment.selection_set.clone(), composite_type(schema, &fragment.type_condition)?)
-        }
-    };
-    let (fragments, mut building) = (Arc::new(fragments), Vec::new());
+    let fragments = Arc::new(FragmentDefinitions::of_document(document));
+    let parent_type = root_type_name(&parameters.schema, operation.operation_type)?;
+    let mut building = Vec::new();
     let mut builder = QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut building);
     builder.fragment_schema = &parameters.client_schema;
-    builder.build(&selections, parent_type, attribution, None)
-}
-
-/// The operation with this name, or the first one of the document without a name.
-fn operation_named<'a>(
-    document: &'a Document,
-    name: Option<&str>,
-) -> Result<&'a Node<ast::OperationDefinition>, Error> {
-    let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
-    let found = operations.find(|operation| name.is_none() || operation.name.as_deref() == name);
-    found.ok_or_else(|| internal_error(format!("Operation `{}` not found in document", name.unwrap_or("null"))))
+    builder.build(&operation.selection_set, parent_type, attribution, None)
 }
 
 /// The name of the type that operations of this kind start on. Fails if the schema has none.
