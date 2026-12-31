@@ -1,6 +1,7 @@
-//! Calls resolvers in batches, and the dispatchers that use them.
+//! Calls resolvers, alone or in batches, and the dispatchers that use them.
 //!
-//! There is one [`FieldDataLoader`] per field resolver and one [`NodeDataLoader`] per node resolver in a request.
+//! A field resolver that takes one object at a time is called directly. There is one [`FieldDataLoader`] for each
+//! batching field resolver and one [`NodeDataLoader`] for each node resolver in a request.
 //! [`FieldResolverDispatcher`] and [`NodeResolverDispatcher`] find the loader in the execution context and
 //! load one key from it. The loader collects the keys until all tasks of the request wait, calls the executor once
 //! for all of them, and caches results by key. Each load carries its execution context along, so that a batch knows
@@ -12,6 +13,7 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::error::Error;
+use cortenql_errors::types::result_of_module_call_async;
 use futures_util::future::{join, ready, select, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
@@ -84,7 +86,26 @@ fn caller(context: &Context) -> Option<CallId> {
     StandardExecutionContext::of(context).ok()?.execution.as_ref()?.plan.for_call
 }
 
-/// Calls `batch_resolve` of a field resolver for the selectors of one batch.
+/// The error for a selector that a field resolver gave no result for.
+fn missing_value(resolver_id: &str) -> Error {
+    Error::message(format!("Received null FieldDataLoader value for field: {resolver_id}"))
+}
+
+/// Calls a field resolver that is not batching. A panic of it is an `Err`.
+async fn resolve_alone(
+    resolver: &dyn FieldResolverExecutor,
+    selector: FieldSelector,
+    context: &Arc<StandardExecutionContext>,
+) -> Result<EngineValue, Error> {
+    let _ = context.call.set(CallId::new());
+    let context: Context = context.clone();
+    let selectors = [Arc::new(selector)];
+    let call = async { resolver.batch_resolve(&selectors, &context).await };
+    let mut results = result_of_module_call_async(call).await?;
+    results.swap_remove(&selectors[0]).unwrap_or_else(|| Err(missing_value(resolver.resolver_id())))
+}
+
+/// Calls `batch_resolve` of a batching field resolver for the selectors of one batch.
 struct FieldBatchLoader {
     resolver: Arc<dyn FieldResolverExecutor>,
 }
@@ -102,16 +123,13 @@ impl BatchLoader for FieldBatchLoader {
     ) -> BoxFuture<'_, Loaded<Arc<FieldSelector>, Self::Value>> {
         async move {
             let contexts = |fields| BatchContexts { fields, ..BatchContexts::default() };
-            let (selectors, context) = batch_context(batch, call, self.resolver.is_batching(), contexts)?;
+            let (selectors, context) = batch_context(batch, call, true, contexts)?;
             self.resolver.batch_resolve(&selectors, &context).await
         }
         .boxed()
     }
     fn is_batching(&self) -> bool {
-        self.resolver.is_batching()
-    }
-    fn caller(&self, context: &Context) -> Option<CallId> {
-        caller(context)
+        true
     }
     /// How many operations the field is within. The batch waits for the required data of all its items. If a resolver
     /// needs an operation for that, and the operation needs this field too, both would wait for each other in one batch.
@@ -127,13 +145,13 @@ impl BatchLoader for FieldBatchLoader {
 
 /// Loads the values of one field, for all objects of the request that have it.
 pub struct FieldDataLoader {
-    /// Batches and caches the calls.
+    /// Batches the calls.
     loader: DataLoader<FieldBatchLoader>,
     /// The id of the resolver, for error messages.
     resolver_id: String,
 }
 impl FieldDataLoader {
-    /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
+    /// Creates the loader of `resolver`, which must be batching. Use one per request.
     pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Self {
         let resolver_id = resolver.resolver_id().to_owned();
         Self { resolver_id, loader: DataLoader::new(FieldBatchLoader { resolver }) }
@@ -144,9 +162,7 @@ impl FieldDataLoader {
     /// if the resolver returned no result for the selector.
     pub async fn load(&self, selector: Arc<FieldSelector>, context: &Context) -> Result<EngineValue, Error> {
         let result = self.loader.load(selector, context.clone()).await?;
-        result.unwrap_or_else(|| {
-            Err(Error::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
-        })
+        result.unwrap_or_else(|| Err(missing_value(&self.resolver_id)))
     }
     /// The same for several selectors from one place, with the results in their order.
     pub async fn load_all(
@@ -154,9 +170,8 @@ impl FieldDataLoader {
         selectors: Vec<Arc<FieldSelector>>,
         context: &Context,
     ) -> Vec<Result<EngineValue, Error>> {
-        let missing = || Error::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id));
         let results = self.loader.load_all(selectors, context).await;
-        results.into_iter().map(|result| result?.unwrap_or_else(|| Err(missing()))).collect()
+        results.into_iter().map(|result| result?.unwrap_or_else(|| Err(missing_value(&self.resolver_id)))).collect()
     }
 }
 
@@ -229,7 +244,7 @@ fn resolver_context(
     Ok(Arc::new(StandardExecutionContext::of(context)?.clone().with_attribution(attribution.clone())))
 }
 
-/// Runs the resolver of a field through the loader of the request, and the instrumentation around it.
+/// Runs the resolver of a field, alone or through the loader of the request, and the instrumentation around it.
 pub struct FieldResolverDispatcher {
     /// The executor of the module.
     pub resolver: Arc<dyn FieldResolverExecutor>,
@@ -357,6 +372,9 @@ impl FieldResolverDispatcher {
                 sync_query_value_getter: getter(query_value),
             };
             let load = async {
+                if !self.resolver.is_batching() {
+                    return resolve_alone(&*self.resolver, selector, &context).await;
+                }
                 let loader = context.request.field_data_loader(&self.resolver);
                 loader.load(Arc::new(selector), &(context.clone() as Context)).await
             };

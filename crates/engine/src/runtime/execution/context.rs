@@ -136,8 +136,8 @@ struct ReferenceResults {
 }
 
 impl RequestState {
-    /// The loader that batches the calls of a field resolver in this request, created on first use. There is
-    /// one per resolver.
+    /// The loader that batches the calls of a batching field resolver in this request, created on first use. There
+    /// is one per resolver.
     pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
         let mut loaders = lock(&self.caches.field_loaders);
         let loader = loaders.entry(resolver.resolver_id().to_owned());
