@@ -502,7 +502,7 @@ fn arguments_of_selection() {
     let input = "input Input { z: Int, input: Input }";
     let defaults = "input Input { z: Int=1, input: Input }";
     let lists = "extend type Query { x(y: [[Int]] = [[1], [2,3]]): Int }";
-    let with = |ty: &str, rest: &str| format!("extend type Query {{ x(y: {ty}): Int }} {rest}");
+    let with = |type_name: &str, rest: &str| format!("extend type Query {{ x(y: {type_name}): Int }} {rest}");
     let cases = [
         ("extend type Query { x: Int }".to_owned(), "x", json!({}), json!({})),
         (with("Int", ""), "x(y:2)", json!({}), json!({ "y": 2 })),

@@ -368,7 +368,7 @@ async fn parent_fields_lead_to_the_object_around() {
 #[tokio::test]
 async fn the_check_of_a_type_comes_before_that_of_the_field() {
     let sdl = "type Query { user: User } type User { name: String }";
-    let run = |field: Option<&'static str>, ty: Option<&'static str>, user: JsonValue| async move {
+    let run = |field: Option<&'static str>, type_name: Option<&'static str>, user: JsonValue| async move {
         let checker = |message: Option<&str>| match message {
             Some(message) => TestChecker::denying(message),
             None => TestChecker::new(|_, _| Ok(CheckerResult::Success)),
@@ -376,18 +376,18 @@ async fn the_check_of_a_type_comes_before_that_of_the_field() {
         let setup = Setup::new(sdl)
             .fetch_value("Query.user", user)
             .field_checker("Query.user", checker(field))
-            .type_checker("User", checker(ty));
+            .type_checker("User", checker(type_name));
         let result = setup.run("{ user { name } }").await;
         (data(&result)["user"].clone(), errors(&result).join(","))
     };
     let user = || json!({"name": "Ada"});
     assert_eq!((user(), String::new()), run(None, None, user()).await);
-    for (field, ty, expected) in [
+    for (field, type_name, expected) in [
         (Some("by field"), None, "by field"),
         (None, Some("by type"), "by type"),
         (Some("by field"), Some("by type"), "by type"),
     ] {
-        let (data, error) = run(field, ty, user()).await;
+        let (data, error) = run(field, type_name, user()).await;
         assert!(data.is_null() && error.contains(expected), "{error}");
     }
     // There is no object to check, but the field still is.

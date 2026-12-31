@@ -66,10 +66,10 @@ pub fn validate_executors(schema: &EngineSchema, executors: &LoadedExecutors) ->
         }
     }
     for (type_name, executor) in executors.type_checkers {
-        let ty = TypeOrFieldCoordinate::of_type(type_name);
-        validate_checker(schema, &ty, &**executor)?;
+        let coordinate = TypeOrFieldCoordinate::of_type(type_name);
+        validate_checker(schema, &coordinate, &**executor)?;
         if requires_selections(executor) {
-            required(&ty)?;
+            required(&coordinate)?;
         }
     }
     for (coordinate, executor) in executors.field_resolvers {

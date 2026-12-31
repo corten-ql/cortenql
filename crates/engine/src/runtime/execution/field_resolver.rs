@@ -431,7 +431,7 @@ impl Below {
         if field.field_name() != "__typename" && self.is_mutation_or_subscription {
             parameters.request.forget_loaded();
         }
-        let field_type = parameters.step_info.ty.clone().nullable();
+        let field_type = parameters.step_info.current_type.clone().nullable();
         let result = to_fetched(parameters, field, fetched)
             .and_then(|fetched| ResultBuilder::new(parameters).build(&field_type, fetched, false));
         slot(parameters, field, result)
@@ -443,8 +443,8 @@ impl Below {
         }
         // The failure of the field is in its cell, and there is nothing below it.
         let Ok(result) = raw.into_completed().and_then(raw_result) else { return Ok(()) };
-        let ty = &self.parameters.step_info.ty;
-        fetch_nested_object(&result, ty, &self.field, &self.parameters, self.start_checks, &self.waiters)
+        let value_type = &self.parameters.step_info.current_type;
+        fetch_nested_object(&result, value_type, &self.field, &self.parameters, self.start_checks, &self.waiters)
     }
 }
 
@@ -662,7 +662,7 @@ fn try_fetch_field(
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let gate = below.is_mutation_or_subscription.then(|| field_check.clone());
     let fetched = fetch_value(environment, gate)?;
-    let field_type = parameters.step_info.ty.clone().nullable();
+    let field_type = parameters.step_info.current_type.clone().nullable();
     // An asynchronous data fetcher may be done already, so this polls it once.
     let started = match fetched {
         Value::Pending(future) => parameters.constants.scope.poll_now(future.boxed()),
@@ -750,7 +750,7 @@ pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Error> {
 fn fetch_parent_field(environment: &Arc<DataFetchingEnvironment>, cell: &FieldCell) -> Outcome<()> {
     let DataFetchingEnvironment { parameters, field, .. } = &**environment;
     let check = start_field_check(environment);
-    let field_type = parameters.step_info.ty.clone().nullable();
+    let field_type = parameters.step_info.current_type.clone().nullable();
     let schema = parameters.request.active_schema.schema();
     let is_parent = |ancestor: &Arc<ExecutionParameters>| {
         let (expected, found) =
@@ -830,9 +830,9 @@ impl ResultBuilder {
         self.loaded.as_ref().or_else(|| self.parameters.current_object_engine_result.loaded()).cloned()
     }
 
-    /// Builds the result for a value of type `ty`. `is_item` tells whether the value is in a list.
-    fn build(&self, ty: &Type, fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
-        let engine_result = self.engine_result(ty, &fetched, is_item)?;
+    /// Builds the result for a value of type `value_type`. `is_item` tells whether the value is in a list.
+    fn build(&self, value_type: &Type, fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
+        let engine_result = self.engine_result(value_type, &fetched, is_item)?;
         Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched)))
     }
 
@@ -840,11 +840,11 @@ impl ResultBuilder {
     ///
     /// Fails if a list type has a value that is not a list, if the value of an abstract type is not an
     /// object, or if that object's type is not a possible type of the abstract type.
-    fn engine_result(&self, ty: &Type, fetched: &FetchedValue, is_item: bool) -> Outcome<EngineResult> {
+    fn engine_result(&self, value_type: &Type, fetched: &FetchedValue, is_item: bool) -> Outcome<EngineResult> {
         let value = &fetched.value;
         if value.is_null() {
             // The type of a field comes without its non-null.
-            if ty.is_non_null() || (!is_item && self.parameters.step_info.ty.is_non_null()) {
+            if value_type.is_non_null() || (!is_item && self.parameters.step_info.current_type.is_non_null()) {
                 self.parameters.request.note_failure();
             }
             return Ok(EngineResult::Null);
@@ -853,7 +853,7 @@ impl ResultBuilder {
             let object = parent.parameters.current_object_engine_result.clone();
             return Ok(EngineResult::Object(object));
         }
-        let name = match ty {
+        let name = match value_type {
             Type::Named(name) | Type::NonNullNamed(name) => name,
             Type::List(item_type) | Type::NonNullList(item_type) => return self.list_result(item_type, value),
         };
@@ -1175,7 +1175,8 @@ async fn answer_of_list(
     value: EngineValue,
 ) -> Option<JsonValue> {
     let selected = Selected::new(parameters, field)?;
-    let values = FieldValues::new(selected, parameters, field, &parameters.step_info.ty, vec![value], &list.loaded)?;
+    let values =
+        FieldValues::new(selected, parameters, field, &parameters.step_info.current_type, vec![value], &list.loaded)?;
     // Whoever has the cells by now can have started to load the items. Whoever gets them later finds what is announced.
     if list.cells.get().is_some() {
         return None;
@@ -1205,13 +1206,13 @@ fn parameters_of_object(
 /// Leaves, nulls and lists that are in memory have nothing below them that has to be fetched.
 fn fetch_nested_object(
     result: &FieldResolutionResult,
-    ty: &Type,
+    value_type: &Type,
     field: &Arc<CollectedField>,
     parameters: &Arc<ExecutionParameters>,
     start_checks: bool,
     waiters: &Waiters,
 ) -> Outcome<()> {
-    match (&result.engine_result, ty) {
+    match (&result.engine_result, value_type) {
         (EngineResult::List(cells), Type::List(item_type) | Type::NonNullList(item_type)) => {
             fetch_list_items(cells, item_type, field, parameters, start_checks, waiters)
         }

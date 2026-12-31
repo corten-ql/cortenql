@@ -124,14 +124,14 @@ struct ParentFieldFinder<'a, 'f> {
 impl<'a> ParentFieldFinder<'a, '_> {
     /// Walks the selections on `type_name`, through fields, inline fragments and fragment spreads.
     fn selections_on(&mut self, type_name: &str, selections: &'a [Selection]) {
-        let Some((type_name, ty)) = self.schema.schema().types.get_key_value(type_name) else { return };
-        if !(ty.is_object() || ty.is_interface() || ty.is_union()) {
+        let Some((type_name, type_definition)) = self.schema.schema().types.get_key_value(type_name) else { return };
+        if !(type_definition.is_object() || type_definition.is_interface() || type_definition.is_union()) {
             return;
         }
         for selection in selections {
             match selection {
                 Selection::Field(field) => {
-                    let Some(definition) = field_definition(ty, &field.name) else { continue };
+                    let Some(definition) = field_definition(type_definition, &field.name) else { continue };
                     if is_parent_field(definition) {
                         self.found.insert(format!("{type_name}.{}", field.name));
                     }
@@ -153,8 +153,8 @@ impl<'a> ParentFieldFinder<'a, '_> {
 }
 
 /// The definition of a field of an object or interface type.
-fn field_definition<'a>(ty: &'a ExtendedType, field: &str) -> Option<&'a FieldDefinition> {
-    let fields = match ty {
+fn field_definition<'a>(type_definition: &'a ExtendedType, field: &str) -> Option<&'a FieldDefinition> {
+    let fields = match type_definition {
         ExtendedType::Object(object) => &object.fields,
         ExtendedType::Interface(interface) => &interface.fields,
         _ => return None,

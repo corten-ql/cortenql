@@ -11,7 +11,7 @@ use cortenql_graphql::variable_usages::VariableUsageInfo;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TypeInfo {
     /// The declared type.
-    pub ty: Type,
+    pub graphql_type: Type,
     /// Whether the value is reached through a path that may contain null.
     pub nullable_traversal_path: bool,
     /// Whether a default argument or input field value can take the place of the value. That only happens if there is no
@@ -20,20 +20,20 @@ pub(super) struct TypeInfo {
 }
 impl TypeInfo {
     /// The type alone: not reached through a nullable path, and without a default.
-    pub fn new(ty: Type) -> Self {
-        Self { ty, nullable_traversal_path: false, has_default: false }
+    pub fn new(graphql_type: Type) -> Self {
+        Self { graphql_type, nullable_traversal_path: false, has_default: false }
     }
     /// Whether the value can be null, by its type or by the path to it.
     pub fn effectively_nullable(&self) -> bool {
-        !self.ty.is_non_null() || self.nullable_traversal_path
+        !self.graphql_type.is_non_null() || self.nullable_traversal_path
     }
     /// The same without the outer non-null.
     fn unwrap_non_null(self) -> Self {
-        Self { ty: self.ty.nullable(), ..self }
+        Self { graphql_type: self.graphql_type.nullable(), ..self }
     }
     /// The same for an item of the list. A default value is one for the whole list.
     fn into_item(self) -> Self {
-        Self { ty: self.ty.item_type().clone(), has_default: false, ..self }
+        Self { graphql_type: self.graphql_type.item_type().clone(), has_default: false, ..self }
     }
 }
 impl From<&VariableUsageInfo> for TypeInfo {
@@ -43,7 +43,7 @@ impl From<&VariableUsageInfo> for TypeInfo {
 }
 impl fmt::Display for TypeInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.ty.fmt(f)?;
+        self.graphql_type.fmt(f)?;
         f.write_str(if self.nullable_traversal_path { " (through a nullable path)" } else { "" })?;
         f.write_str(if self.has_default { " (with a default value)" } else { "" })
     }
@@ -60,23 +60,23 @@ pub(super) fn are_types_compatible(mut location: TypeInfo, mut variable: TypeInf
         if location.has_default && variable.effectively_nullable() {
             // Without a value, the default is used.
             location = TypeInfo { has_default: false, ..location.unwrap_non_null() };
-        } else if location.ty.is_non_null() {
+        } else if location.graphql_type.is_non_null() {
             if variable.effectively_nullable() {
                 return false;
             }
             variable = variable.unwrap_non_null();
             location = location.unwrap_non_null();
-        } else if location.ty.is_list() {
-            if variable.ty.is_list() {
+        } else if location.graphql_type.is_list() {
+            if variable.graphql_type.is_list() {
                 // A nullable path can make the list null, but not its elements.
                 variable = TypeInfo { nullable_traversal_path: false, ..variable.into_item() };
             } else {
                 // A null becomes the whole list, and only another value becomes an item of it.
-                variable = TypeInfo::new(variable.ty.non_null());
+                variable = TypeInfo::new(variable.graphql_type.non_null());
             }
             location = location.into_item();
         } else {
-            return location.ty == variable.ty.nullable();
+            return location.graphql_type == variable.graphql_type.nullable();
         }
     }
 }

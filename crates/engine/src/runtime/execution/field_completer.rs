@@ -347,7 +347,7 @@ async fn complete_value(
 ///
 /// The error of a failure was added where it failed.
 fn validate_non_null(parameters: &ExecutionParameters, completed: Completed) -> Completed {
-    let is_non_null = parameters.step_info.ty.is_non_null();
+    let is_non_null = parameters.step_info.current_type.is_non_null();
     let propagates_nulls = parameters.constants.operation.propagates_nulls || parameters.is_child_plan;
     let value = match completed {
         Err(failure) if is_reported(&failure) && !(is_non_null && propagates_nulls) => CompletedValue::default(),
@@ -418,7 +418,7 @@ fn complete_list<'a>(
 /// interface or union. Resolvers work with the full schema, so they can return it, and read it from `ctx.mutation`.
 fn is_hidden(parameters: &ExecutionParameters, object: &ObjectEngineResult) -> bool {
     let RequestState { scoped_schema, active_schema, .. } = &*parameters.request;
-    let (declared, actual) = (parameters.step_info.ty.inner_named_type(), &object.object_type().name);
+    let (declared, actual) = (parameters.step_info.current_type.inner_named_type(), &object.object_type().name);
     let schema = scoped_schema.schema();
     let is_scoped = scoped_schema != active_schema && !parameters.is_child_plan;
     is_scoped && declared != actual && !schema.is_subtype(declared, actual)
@@ -446,7 +446,7 @@ async fn complete_nested_object(
 /// Serializes a scalar or enum value for the response. Fails if the value has no JSON form, or if the
 /// type does not accept it.
 fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outcome<JsonValue> {
-    let (Type::Named(name) | Type::NonNullNamed(name)) = &parameters.step_info.ty else {
+    let (Type::Named(name) | Type::NonNullNamed(name)) = &parameters.step_info.current_type else {
         return Err(internal_error("Expected a leaf type"));
     };
     let Some(json) = value.to_json() else {

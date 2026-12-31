@@ -231,12 +231,12 @@ impl Reader<'_> {
     ///
     /// The outer error is a mistake in the selections. The inner one belongs to the field: the failure of
     /// its access check, its own failure, its GraphQL errors, or those of an item of its list.
-    /// An object that resolved to null reads as null. `ty` is the type of the field or the item.
+    /// An object that resolved to null reads as null. `value_type` is the type of the field or the item.
     fn read_cell<'a>(
         &'a self,
         cell: &'a FieldCell,
         state: &'a SelectionState,
-        ty: &'a Type,
+        value_type: &'a Type,
     ) -> BoxFuture<'a, Result<Result<EngineValue, Error>, Error>> {
         async move {
             let result = match self.checked_result(cell, state).await {
@@ -244,11 +244,11 @@ impl Reader<'_> {
                 Err(failure) => return Ok(Err(failure)),
             };
             match &result.engine_result {
-                EngineResult::Null => Ok(null_of(state, ty)),
+                EngineResult::Null => Ok(null_of(state, value_type)),
                 EngineResult::Leaf(value) => Ok(Ok(value.clone())),
-                EngineResult::List(cells) => self.read_items(cells, state, ty).await,
-                EngineResult::PlainList(list) => self.read_items(&list.cells()?, state, ty).await,
-                EngineResult::Object(object) => self.read_object_below(object, state, ty).await,
+                EngineResult::List(cells) => self.read_items(cells, state, value_type).await,
+                EngineResult::PlainList(list) => self.read_items(&list.cells()?, state, value_type).await,
+                EngineResult::Object(object) => self.read_object_below(object, state, value_type).await,
             }
         }
         .boxed()
@@ -283,13 +283,13 @@ impl Reader<'_> {
         &self,
         object: &ObjectEngineResult,
         state: &SelectionState,
-        ty: &Type,
+        value_type: &Type,
     ) -> Result<Result<EngineValue, Error>, Error> {
         if let Some(failure) = object.resolved_error().await {
             return Ok(Err(failure));
         }
         if object.is_resolved_to_null()? {
-            return Ok(null_of(state, ty));
+            return Ok(null_of(state, value_type));
         }
         let Some(selections) = &state.subselections else {
             let message = "Expected subselections for nested ObjectEngineResultImpl";
@@ -304,11 +304,11 @@ impl Reader<'_> {
         &self,
         cells: &[FieldCell],
         state: &SelectionState,
-        ty: &Type,
+        value_type: &Type,
     ) -> Result<Result<EngineValue, Error>, Error> {
         let mut items = Vec::with_capacity(cells.len());
         for cell in cells {
-            match self.read_cell(cell, state, ty.item_type()).await? {
+            match self.read_cell(cell, state, value_type.item_type()).await? {
                 Ok(item) => items.push(item),
                 // One bad item spoils the list.
                 Err(failure) => return Ok(Err(failure)),
@@ -344,13 +344,13 @@ fn state_of_selection(
     Ok(SelectionState { name, renamed, cell, definition, subselections, directives })
 }
 
-/// The null of a field or a list item of the type `ty`. Fails if the type does not allow a null.
-fn null_of(state: &SelectionState, ty: &Type) -> Result<EngineValue, Error> {
-    if !ty.is_non_null() {
+/// The null of a field or a list item of the type `value_type`. Fails if the type does not allow a null.
+fn null_of(state: &SelectionState, value_type: &Type) -> Result<EngineValue, Error> {
+    if !value_type.is_non_null() {
         return Ok(EngineValue::Null);
     }
     let name = &state.definition.name;
-    let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
+    let reason = format!("The field `{name}` has a null, which its type `{value_type}` does not allow");
     Err(UnreadableError { reason: Error::message(reason) }.into())
 }
 

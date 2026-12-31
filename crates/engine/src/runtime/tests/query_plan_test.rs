@@ -582,13 +582,13 @@ fn cycles() {
 #[test]
 fn many_cycles_between_implementations() {
     let mut registry = MockRegistry::default();
-    for ty in ["A", "B"] {
-        let frag = format!("fragment Main on {ty} {{ ...F }} fragment F on I {{ x y z }}");
+    for type_name in ["A", "B"] {
+        let frag = format!("fragment Main on {type_name} {{ ...F }} fragment F on I {{ x y z }}");
         registry = registry
-            .type_checker(ty, &frag, vec![])
-            .field_checker(&format!("{ty}.x"), &frag, vec![])
-            .field_checker(&format!("{ty}.y"), &frag, vec![])
-            .field_checker_on("Query", &format!("{ty}.z"), "v { v }", vec![]);
+            .type_checker(type_name, &frag, vec![])
+            .field_checker(&format!("{type_name}.x"), &frag, vec![])
+            .field_checker(&format!("{type_name}.y"), &frag, vec![])
+            .field_checker_on("Query", &format!("{type_name}.z"), "v { v }", vec![]);
     }
     let sdl = "interface I { x: Int, y: Int, z: Int } type A implements I { x: Int, y: Int, z: Int }
                type B implements I { x: Int, y: Int, z: Int } type V { v: String } type Query { i: I, v: V }";

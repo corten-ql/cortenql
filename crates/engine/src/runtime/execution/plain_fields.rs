@@ -89,14 +89,14 @@ impl Shape {
     /// The shape of the value of a field, however the field gets it. `None` if something below it is not plain.
     pub(crate) fn of_value(
         parameters: &ExecutionParameters,
-        ty: &Type,
+        value_type: &Type,
         field: &CollectedField,
         levels: usize,
     ) -> Result<Option<Self>, Error> {
         let registry = &parameters.request.dispatcher_registry;
         let schema = parameters.request.active_schema.schema();
-        let nested = match schema.types.get(ty.inner_named_type()) {
-            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(Some(Self::Leaf(ty.clone()))),
+        let nested = match schema.types.get(value_type.inner_named_type()) {
+            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(Some(Self::Leaf(value_type.clone()))),
             Some(ExtendedType::Object(nested)) => nested,
             // The type of the object is only known with the value.
             _ => return Ok(None),
@@ -119,7 +119,7 @@ impl Shape {
             let Some(shape) = Self::of(parameters, nested, field, levels - 1)? else { return Ok(None) };
             fields.push(PlainField { key: key.clone(), name: field.field_name().clone(), shape });
         }
-        Ok(Some(Self::Object(ty.clone(), fields)))
+        Ok(Some(Self::Object(value_type.clone(), fields)))
     }
 
     /// The JSON for a field of `data` that has this shape. Reads the value as `read_from_parent` does.
@@ -129,35 +129,35 @@ impl Shape {
         data: &dyn SyncEngineObjectData,
         [name, key]: [&str; 2],
     ) -> Option<JsonValue> {
-        let ty = match self {
+        let value_type = match self {
             Self::TypeName(name) => return Some(name.as_str().into()),
-            Self::Leaf(ty) | Self::Object(ty, _) => ty,
+            Self::Leaf(value_type) | Self::Object(value_type, _) => value_type,
         };
         let value = read_field(data, name, key).ok()??;
-        self.write_owned(schema, ty, value)
+        self.write_owned(schema, value_type, value)
     }
 
     /// Like `write`, but does not copy a scalar that is written as it is.
-    fn write_owned(&self, schema: &GraphQLSchema, ty: &Type, value: EngineValue) -> Option<JsonValue> {
+    fn write_owned(&self, schema: &GraphQLSchema, value_type: &Type, value: EngineValue) -> Option<JsonValue> {
         match value {
-            EngineValue::Scalar(json) if is_written_as_it_is(schema, ty, &json) => Some(json),
-            value => self.write(schema, ty, &value),
+            EngineValue::Scalar(json) if is_written_as_it_is(schema, value_type, &json) => Some(json),
+            value => self.write(schema, value_type, &value),
         }
     }
 
-    /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
-    pub(crate) fn write(&self, schema: &GraphQLSchema, ty: &Type, value: &EngineValue) -> Option<JsonValue> {
+    /// The JSON for a value of type `value_type`, which is the type of the shape or of items in it.
+    pub(crate) fn write(&self, schema: &GraphQLSchema, value_type: &Type, value: &EngineValue) -> Option<JsonValue> {
         if value.is_null() {
-            return (!ty.is_non_null()).then_some(JsonValue::Null);
+            return (!value_type.is_non_null()).then_some(JsonValue::Null);
         }
-        let name = match ty {
+        let name = match value_type {
             Type::List(item) | Type::NonNullList(item) => {
                 let EngineValue::List(items) = value else { return None };
                 return items.iter().map(|value| self.write(schema, item, value)).collect();
             }
             Type::Named(name) | Type::NonNullNamed(name) => name,
         };
-        let Self::Object(_, fields) = self else { return write_leaf(schema, name, value, ty.is_non_null()) };
+        let Self::Object(_, fields) = self else { return write_leaf(schema, name, value, value_type.is_non_null()) };
         let data = resolved_object(value)?;
         let data = data.as_sync()?;
         let mut object = JsonMap::with_capacity(fields.len());
@@ -197,7 +197,8 @@ impl<'a> PlainValue<'a> {
         if needs_results(parameters) {
             return None;
         }
-        let compute = || Shape::of_value(parameters, &parameters.step_info.ty, field, MAX_LEVELS).ok().flatten();
+        let compute =
+            || Shape::of_value(parameters, &parameters.step_info.current_type, field, MAX_LEVELS).ok().flatten();
         Some(Self { parameters, shape: field.value_shape(compute)? })
     }
     /// Whether nothing has to be started for this value. It can still turn out to be wrong.
@@ -209,7 +210,7 @@ impl<'a> PlainValue<'a> {
     }
     /// The value as it appears in the response, or `None` if there is something wrong with it.
     pub fn write(&self, value: &EngineValue) -> Option<JsonValue> {
-        self.shape.write(self.parameters.request.scoped_schema.schema(), &self.parameters.step_info.ty, value)
+        self.shape.write(self.parameters.request.scoped_schema.schema(), &self.parameters.step_info.current_type, value)
     }
 }
 
@@ -359,8 +360,8 @@ fn write_leaf(schema: &GraphQLSchema, type_name: &Name, value: &EngineValue, is_
 }
 
 /// Whether the value has a scalar type, and `serialize` of that would give the same value.
-fn is_written_as_it_is(schema: &GraphQLSchema, ty: &Type, value: &JsonValue) -> bool {
-    let (Type::Named(name) | Type::NonNullNamed(name)) = ty else { return false };
+fn is_written_as_it_is(schema: &GraphQLSchema, value_type: &Type, value: &JsonValue) -> bool {
+    let (Type::Named(name) | Type::NonNullNamed(name)) = value_type else { return false };
     matches!(schema.types.get(name), Some(ExtendedType::Scalar(_))) && scalar_type(name).keeps(value)
 }
 

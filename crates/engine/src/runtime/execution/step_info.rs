@@ -27,7 +27,7 @@ use crate::runtime::value::Outcome;
 #[derive(Clone)]
 pub struct ExecutionStepInfo {
     /// The declared type at first. An abstract type becomes the object type once that is known.
-    pub ty: Type,
+    pub current_type: Type,
     /// The path of this place in the response.
     pub path: ResultPath,
     /// The step that this one was made from. A list item has the list as parent, and a field has the
@@ -134,7 +134,12 @@ impl SharedArguments {
 impl ExecutionStepInfo {
     /// The root of an operation or of a plan on the query type: the empty path, with no field.
     pub fn root(object_type: &Name) -> Arc<Self> {
-        Arc::new(Self { ty: Type::Named(object_type.clone()), path: ResultPath::root(), parent: None, field: None })
+        Arc::new(Self {
+            current_type: Type::Named(object_type.clone()),
+            path: ResultPath::root(),
+            parent: None,
+            field: None,
+        })
     }
 
     /// A field of the object that the parameters are for. Fails if the type of the object has no such field.
@@ -156,7 +161,7 @@ impl ExecutionStepInfo {
             parameters.plan.arguments.get_or_insert(selected, type_name, new)
         });
         Ok(Arc::new(Self {
-            ty: definition.ty.clone(),
+            current_type: definition.ty.clone(),
             path: parameters.step_info.path.segment(field.field().result_key.as_str()),
             parent: Some(parameters.step_info.clone()),
             field: Some(Arc::new(FieldInfo { definition: definition.node.clone(), arguments })),
@@ -166,12 +171,12 @@ impl ExecutionStepInfo {
     /// An item of the list that this is at. Fails if the type here is not a list.
     /// graphql-java: `newExecutionStepInfoForListElement`.
     pub fn for_list_item(self: &Arc<Self>, index: usize) -> Result<Arc<Self>, Error> {
-        let item_type = match &self.ty {
+        let item_type = match &self.current_type {
             Type::List(item) | Type::NonNullList(item) => (**item).clone(),
-            ty => return Err(internal_error(format!("Expected a list type, got '{ty}'"))),
+            current_type => return Err(internal_error(format!("Expected a list type, got '{current_type}'"))),
         };
         Ok(Arc::new(Self {
-            ty: item_type,
+            current_type: item_type,
             path: self.path.segment(index),
             parent: Some(self.clone()),
             field: self.field.clone(),
@@ -181,15 +186,15 @@ impl ExecutionStepInfo {
     /// The object of a field, now that its type is known. If null was not allowed, it still is not.
     /// graphql-java: `changeTypeWithPreservedNonNull`.
     pub fn with_object_type(&self, object_type: &Name) -> Arc<Self> {
-        let ty = match self.ty.is_non_null() {
+        let current_type = match self.current_type.is_non_null() {
             true => Type::NonNullNamed(object_type.clone()),
             false => Type::Named(object_type.clone()),
         };
-        Arc::new(Self { ty, ..self.clone() })
+        Arc::new(Self { current_type, ..self.clone() })
     }
     /// The same place, but with a type that can be null.
     pub fn with_nullable_object_type(&self, object_type: &Name) -> Arc<Self> {
-        Arc::new(Self { ty: Type::Named(object_type.clone()), ..self.clone() })
+        Arc::new(Self { current_type: Type::Named(object_type.clone()), ..self.clone() })
     }
 
     /// The field that this is at or below. Fails for the root of an operation.
@@ -213,6 +218,6 @@ impl ExecutionStepInfo {
 
 impl fmt::Debug for ExecutionStepInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ExecutionStepInfo({}: {})", self.path, self.ty)
+        write!(f, "ExecutionStepInfo({}: {})", self.path, self.current_type)
     }
 }

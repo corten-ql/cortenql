@@ -102,11 +102,11 @@ impl VariableInliner {
     }
 
     /// A coerced value as a literal of this input type. Fails for a value that does not fit the type.
-    fn literal(&self, value: &JsonValue, ty: &Type) -> Outcome<Node<Value>> {
+    fn literal(&self, value: &JsonValue, expected_type: &Type) -> Outcome<Node<Value>> {
         if value.is_null() {
             return Ok(Node::new(Value::Null));
         }
-        let name = match ty {
+        let name = match expected_type {
             Type::List(item) | Type::NonNullList(item) => {
                 let values = match value {
                     JsonValue::Array(values) => &values[..],
@@ -136,7 +136,7 @@ impl VariableInliner {
                 Ok(Node::new(Value::Enum(value)))
             }
             Some(ExtendedType::Scalar(_)) => scalar_type(name).value_to_literal(value),
-            _ => Err(internal_error(format!("Unsupported input type {ty}"))),
+            _ => Err(internal_error(format!("Unsupported input type {expected_type}"))),
         }
     }
 }
