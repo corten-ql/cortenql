@@ -143,20 +143,36 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// Makes a function an access check, which `cortenql::module!` and `resolvers!` find. Goes on an `async fn` that returns
 /// `Result<()>`: `Ok(())` allows access, and an error denies it. The client gets the error in place of the value.
 ///
-/// The first parameter is a `FieldCheckContext<mutation::CreateUser>`, which names the field. It has the arguments of the
-/// field and what the service attached to the request. The attribute reads this name, so do not rename it in an import.
-/// Each further parameter is a service, as in a [resolver](macro@resolver).
+/// The first parameter says what the check is for:
+///
+/// | First parameter                    | Checks                                                                |
+/// |------------------------------------|-----------------------------------------------------------------------|
+/// | `FieldCheckContext<user::Lastname>` | one field, also a mutation. `ctx.arguments()` has its arguments       |
+/// | `TypeCheckContext<User>`           | every object of the type, wherever it is                              |
+///
+/// The attribute reads these names, so do not rename them in an import. Each further parameter is a service, as in a
+/// [resolver](macro@resolver).
+///
+/// With `object = "..."`, the check requires fields of the object. The engine resolves them first, and their own checks
+/// do not apply. Read them with `ctx.object_value()`. If one of them failed, both of its getters fail in a check, so with
+/// `?` access is denied. The check of a mutation cannot require fields.
 ///
 /// A module can only check what is in its own schema files. For anything else, and for rules of the whole app, the app
-/// has `AccessChecks`. If a field has several checks, all of them must allow access.
+/// has `AccessChecks`. If a field or a type has several checks, all of them must allow access.
 ///
 /// ```no_run
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../module/testdata/examples.rs"));
-/// struct Admin;
+/// struct Viewer {
+///     id: String,
+/// }
 ///
-/// #[access_check]
-/// async fn only_admins(ctx: FieldCheckContext<mutation::CreateUser>) -> Result<()> {
-///     ctx.request_context::<Admin>().map(|_| ()).ok_or_else(|| Error::message("Only for admins"))
+/// #[access_check(object = "id")]
+/// async fn only_oneself(ctx: TypeCheckContext<User>) -> Result<()> {
+///     let id = ctx.object_value()?.try_id()?;
+///     match ctx.request_context::<Viewer>() {
+///         Some(viewer) if viewer.id == id.internal_id() => Ok(()),
+///         _ => Err(Error::message("Only for the user")),
+///     }
 /// }
 /// # fn main() {}
 /// ```

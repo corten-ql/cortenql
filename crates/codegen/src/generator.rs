@@ -496,7 +496,7 @@ impl<'a> Generator<'a> {
     }
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
-    fn write_object(&mut self, ty: &ExtendedType, object: &ObjectType) {
+    fn write_object(&mut self, ty: &ExtendedType, object: &Node<ObjectType>) {
         let fields: Vec<_> = object.fields.values().filter(|field| is_usable(field, &self.foreign)).collect();
         let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field));
 
@@ -512,6 +512,7 @@ impl<'a> Generator<'a> {
             self.write_node_traits(object, &name);
         }
         self.write_root_traits(object, &name);
+        self.write_own_type(object, &name);
         if is_edge(object) {
             self.write_edge_trait(&name, accessor_of(&accessors, "node"));
         }
@@ -527,7 +528,9 @@ impl<'a> Generator<'a> {
                 self.write_root_object_trait(path, field, &marker, &arguments_type);
             }
             if !is_foreign(field, &self.foreign) {
-                let body = format!("    type Arguments = {arguments_type};");
+                let is_mutation = self.mutation_types.contains(&object.name);
+                let body =
+                    format!("    type Arguments = {arguments_type};\n    const IS_MUTATION: bool = {is_mutation};");
                 self.write_impl("access_check::OwnField", &marker, &body);
             }
             if let Some(resolver) = ResolverConfig::of(&field.directives) {
@@ -557,6 +560,17 @@ impl<'a> Generator<'a> {
         }
         if is_root(&self.schema.schema_definition.mutation, object) {
             self.write_impl("reflect::Mutation", name, "");
+        }
+    }
+
+    /// The trait of a type that this module can have access checks for. The objects of the other types without it are never
+    /// checked: the root types, and those that group mutations.
+    fn write_own_type(&mut self, object: &Node<ObjectType>, name: &str) {
+        let is_query = is_root(&self.schema.schema_definition.query, object);
+        let is_subscription = is_root(&self.schema.schema_definition.subscription, object);
+        let is_mutation = self.mutation_types.contains(&object.name);
+        if !is_foreign(object, &self.foreign) && !is_query && !is_subscription && !is_mutation {
+            self.write_impl("access_check::OwnType", name, "");
         }
     }
 
@@ -787,9 +801,9 @@ fn is_usable(field: &Node<FieldDefinition>, foreign: &HashSet<FileId>) -> bool {
     field.ty.inner_named_type() != "BackingData" || !is_foreign(field, foreign)
 }
 
-/// Whether the field is in one of the `foreign` files.
-fn is_foreign(field: &Node<FieldDefinition>, foreign: &HashSet<FileId>) -> bool {
-    field.location().is_some_and(|location| foreign.contains(&location.file_id()))
+/// Whether the type or the field is in one of the `foreign` files.
+fn is_foreign<T>(definition: &Node<T>, foreign: &HashSet<FileId>) -> bool {
+    definition.location().is_some_and(|location| foreign.contains(&location.file_id()))
 }
 
 /// The path of a name in the standard library, such as `::std::vec::Vec` for `Vec`.

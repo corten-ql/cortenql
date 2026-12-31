@@ -6,7 +6,7 @@ use cortenql::prelude::*;
 mod generated {
     cortenql::schema!("schemas/access.graphqls");
 }
-use generated::{book, mutation, query, Book};
+use generated::{book, mutation, query, Book, Receipt};
 
 #[resolver]
 async fn book_of_the_week(ctx: FieldContext<query::BookOfTheWeek>) -> FieldResult<query::BookOfTheWeek> {
@@ -18,12 +18,14 @@ async fn book_of_the_week(ctx: FieldContext<query::BookOfTheWeek>) -> FieldResul
 pub struct Caller {
     /// Whether the caller works in the shop.
     pub is_staff: bool,
+    /// The name of the caller, if it is a customer.
+    pub customer: Option<String>,
 }
 
 #[resolver]
 async fn close_shop(ctx: FieldContext<mutation::CloseShop>) -> FieldResult<mutation::CloseShop> {
     match ctx.request_context::<Caller>() {
-        Some(Caller { is_staff: true }) => Ok(Some(true)),
+        Some(Caller { is_staff: true, .. }) => Ok(Some(true)),
         _ => Err(Error::message("Only staff can close the shop")),
     }
 }
@@ -45,6 +47,22 @@ async fn small_orders_of_staff(ctx: FieldCheckContext<mutation::OrderBooks>) -> 
 }
 // ANCHOR_END: access_check
 
+#[resolver]
+async fn receipt(ctx: FieldContext<query::Receipt>) -> FieldResult<query::Receipt> {
+    Receipt::builder(&ctx).customer("Ana").total(640).build().map(Some)
+}
+
+// ANCHOR: type_check
+#[access_check(object = "customer")]
+async fn only_the_customer(ctx: TypeCheckContext<Receipt>) -> Result<()> {
+    let customer = ctx.object_value()?.try_customer()?;
+    match ctx.request_context::<Caller>() {
+        Some(caller) if caller.customer == Some(customer) => Ok(()),
+        _ => Err(Error::message("Only for the customer")),
+    }
+}
+// ANCHOR_END: type_check
+
 // ANCHOR: request
 /// A request of this caller.
 pub fn request(query: &str, caller: Caller) -> Result<ExecutionInput> {
@@ -56,7 +74,7 @@ pub fn request(query: &str, caller: Caller) -> Result<ExecutionInput> {
 /// Fails if the request is not from staff.
 fn staff_only(ctx: &Context) -> Result<()> {
     match ctx.request_context::<Caller>() {
-        Some(Caller { is_staff: true }) => Ok(()),
+        Some(Caller { is_staff: true, .. }) => Ok(()),
         _ => Err(Error::message("Only for staff")),
     }
 }

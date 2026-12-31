@@ -84,16 +84,28 @@ async fn a_batch_is_one_call() {
 async fn access_depends_on_the_caller() {
     let service = access::service().await.unwrap();
     for (name, is_staff) in [("access", false), ("access-staff", true)] {
-        let input = access::request(&request("access"), access::Caller { is_staff }).unwrap();
+        let input = access::request(&request("access"), access::Caller { is_staff, customer: None }).unwrap();
         check(name, execute(&service, input).await);
-        let input = access::request("mutation { closeShop }", access::Caller { is_staff }).unwrap();
+        let input = access::request("mutation { closeShop }", access::Caller { is_staff, customer: None }).unwrap();
         assert_eq!(is_staff, execute(&service, input).await["data"]["closeShop"] == json!(true));
         for count in [100, 101] {
-            let input =
-                access::request(&format!("mutation {{ orderBooks(count: {count}) }}"), access::Caller { is_staff });
+            let input = access::request(
+                &format!("mutation {{ orderBooks(count: {count}) }}"),
+                access::Caller { is_staff, customer: None },
+            );
             let is_ordered = execute(&service, input.unwrap()).await["data"]["orderBooks"] == json!(true);
             assert_eq!(is_staff && count == 100, is_ordered);
         }
+    }
+}
+
+#[tokio::test]
+async fn a_receipt_is_for_its_customer() {
+    let service = access::service().await.unwrap();
+    for (customer, total) in [("Ana", json!({ "total": 640 })), ("Ben", json!(null))] {
+        let caller = access::Caller { is_staff: false, customer: Some(customer.into()) };
+        let input = access::request("{ receipt { total } }", caller).unwrap();
+        assert_eq!(total, execute(&service, input).await["data"]["receipt"]);
     }
 }
 

@@ -4,6 +4,7 @@
 
 ### Added
 - `#[access_check]` on an async function guards a field, and the app finds it by itself, as it finds a `#[resolver]`. Its first parameter, such as `FieldCheckContext<mutation::CreatePost>`, says for which field it is and has the arguments, and the others are services. `Ok(())` allows access, and an error denies it. A module can only guard the fields in its own schema files. `AccessChecks` is still there for the rules of the whole app.
+- `#[access_check]` with a `TypeCheckContext<Diary>` guards every object of a type. With `object = "owner"`, a check requires fields of the object and reads them with `ctx.object_value()`. If one of them failed, reading it fails, and access is denied. Before, both took an own implementation of `CheckerExecutorFactory`.
 - `into_specification` of a result gives the response like `to_specification`, but moves the data into it and does not copy it. A server that `cortenql new` creates uses it.
 - A server that `cortenql new` creates runs at most 32 operations at the same time, and the others wait for their turn. `OPERATIONS_AT_ONCE` in `src/server.rs` changes the number. In a measurement with 500 connections and fast database queries, it answered about 10% more requests per second with the limit.
 

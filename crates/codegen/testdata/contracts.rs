@@ -216,6 +216,7 @@ pub mod custom_query_greeting_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_query::Greeting {
     type Arguments = CustomQueryGreetingArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Greeting {
     type Query = CustomQuery;
@@ -226,6 +227,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Greeting
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Greeting {}
 impl ::cortenql_module::api::access_check::OwnField for custom_query::SelectedGreeting {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::SelectedGreeting {
     type Query = CustomQuery;
@@ -236,6 +238,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Selected
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::SelectedGreeting {}
 impl ::cortenql_module::api::access_check::OwnField for custom_query::QueriedGreeting {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::QueriedGreeting {
     type Query = CustomQuery;
@@ -271,6 +274,7 @@ pub mod custom_query_inner_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_query::Inner {
     type Arguments = CustomQueryInnerArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Inner {
     type Query = CustomQuery;
@@ -306,6 +310,7 @@ pub mod custom_query_outer_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_query::Outer {
     type Arguments = CustomQueryOuterArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Outer {
     type Query = CustomQuery;
@@ -341,6 +346,7 @@ pub mod custom_query_choose_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_query::Choose {
     type Arguments = CustomQueryChooseArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Choose {
     type Query = CustomQuery;
@@ -351,6 +357,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Choose {
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Choose {}
 impl ::cortenql_module::api::access_check::OwnField for custom_query::Chosen {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Chosen {
     type Query = CustomQuery;
@@ -386,6 +393,7 @@ pub mod custom_query_parents_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_query::Parents {
     type Arguments = CustomQueryParentsArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Parents {
     type Query = CustomQuery;
@@ -421,6 +429,7 @@ pub mod custom_query_items_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_query::Items {
     type Arguments = CustomQueryItemsArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_query::Items {
     type Query = CustomQuery;
@@ -509,6 +518,7 @@ pub mod custom_mutation_save_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_mutation::Save {
     type Arguments = CustomMutationSaveArguments;
+    const IS_MUTATION: bool = true;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_mutation::Save {
     type Query = CustomQuery;
@@ -544,6 +554,7 @@ pub mod custom_mutation_relay_arguments {
 }
 impl ::cortenql_module::api::access_check::OwnField for custom_mutation::Relay {
     type Arguments = CustomMutationRelayArguments;
+    const IS_MUTATION: bool = true;
 }
 impl ::cortenql_module::api::resolver::ResolverField for custom_mutation::Relay {
     type Query = CustomQuery;
@@ -670,6 +681,7 @@ impl ParentBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for Parent {}
 /// Markers for the fields of [`Parent`], which name a field in resolvers and selections.
 pub mod parent {
     ::cortenql_module::api::graphql_fields! {
@@ -685,9 +697,11 @@ pub mod parent {
 }
 impl ::cortenql_module::api::access_check::OwnField for parent::Name {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for parent::FirstChild {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for parent::FirstChild {
     type Query = CustomQuery;
@@ -698,6 +712,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for parent::FirstChild {}
 impl ::cortenql_module::api::resolver::HasObjectValue for parent::FirstChild {}
 impl ::cortenql_module::api::access_check::OwnField for parent::SecondChild {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for parent::SecondChild {
     type Query = CustomQuery;
@@ -747,6 +762,7 @@ impl ChildBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for Child {}
 /// Markers for the fields of [`Child`], which name a field in resolvers and selections.
 pub mod child {
     ::cortenql_module::api::graphql_fields! {
@@ -760,9 +776,11 @@ pub mod child {
 }
 impl ::cortenql_module::api::access_check::OwnField for child::Parent {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for child::ParentName {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for child::ParentName {
     type Query = CustomQuery;
@@ -812,6 +830,7 @@ impl ItemBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for Item {}
 /// Markers for the fields of [`Item`], which name a field in resolvers and selections.
 pub mod item {
     ::cortenql_module::api::graphql_fields! {
@@ -825,9 +844,11 @@ pub mod item {
 }
 impl ::cortenql_module::api::access_check::OwnField for item::Mode {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for item::Value {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::resolver::ResolverField for item::Value {
     type Query = CustomQuery;
@@ -910,6 +931,7 @@ impl PageInfoBuilder {
         self
     }
 }
+impl ::cortenql_module::api::access_check::OwnType for PageInfo {}
 /// Markers for the fields of [`PageInfo`], which name a field in resolvers and selections.
 pub mod page_info {
     ::cortenql_module::api::graphql_fields! {
@@ -927,13 +949,17 @@ pub mod page_info {
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::HasNextPage {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::HasPreviousPage {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::StartCursor {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }
 impl ::cortenql_module::api::access_check::OwnField for page_info::EndCursor {
     type Arguments = ::cortenql_module::api::input::NoArguments;
+    const IS_MUTATION: bool = false;
 }

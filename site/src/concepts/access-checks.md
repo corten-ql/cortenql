@@ -62,9 +62,17 @@ The [blog app](../examples/blog-app.md) guards mutations and emails like this.
 
 ## Checks for objects
 
-`AccessChecks` only sees the request, and `#[access_check]` also the arguments of the field. If a check needs fields of the object, such as its owner, or guards all objects of a type, implement the engine's own trait [`CheckerExecutorFactory`](api:cortenql_engine/api/checker_executor/trait.CheckerExecutorFactory.html). It takes much more code, and it is not part of the prelude.
+A check with a `TypeCheckContext` guards every object of a type, wherever it appears. With `object`, the check names the fields that it needs, as a resolver [does](required-selections.md):
 
-If such a check cannot read a value that it requires, access is denied with an error. That is so if a resolver left the field out of its object, if the field failed, or if it is null and its type does not allow that. A null that a resolver has set is a value, and the check decides what it means.
+```rust,ignore
+{{#include ../../snippets/src/access.rs:type_check}}
+```
+
+The engine resolves these fields first, whether or not the client selects them, and their own checks do not apply. A `FieldCheckContext` can require fields of its object in the same way, except for a mutation.
+
+If a check cannot read a value that it requires, access is denied with an error. That is so if a resolver left the field out of its object, if the field failed, or if it is null and its type does not allow that. A null that a resolver has set is a value, and the check decides what it means.
+
+For checks that the framework has no function for, there is the engine's own trait [`CheckerExecutorFactory`](api:cortenql_engine/api/checker_executor/trait.CheckerExecutorFactory.html). It takes much more code, and it is not part of the prelude.
 
 ## Or leave it out of the schema
 

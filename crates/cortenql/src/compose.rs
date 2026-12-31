@@ -264,12 +264,18 @@ mod tests {
             let location = cortenql_module::runtime::__cortenql_code_location!();
             Module::__of_package("films", directory, location, "", files)
         };
-        let without =
-            &["schema/access.graphqls", "schema/books.graphqls", "schema/characters.graphqls", "schema/clash.graphqls"];
+        let without = &[
+            "schema/access.graphqls",
+            "schema/access_of_objects.graphqls",
+            "schema/books.graphqls",
+            "schema/characters.graphqls",
+            "schema/clash.graphqls",
+        ];
         let error = compose([films(directory, without)]).err().unwrap();
         assert!(error.to_string().contains("built without its schema file schema/functions.graphqls"), "{error}");
         let all = &[
             "schema/access.graphqls",
+            "schema/access_of_objects.graphqls",
             "schema/books.graphqls",
             "schema/characters.graphqls",
             "schema/clash.graphqls",

@@ -9,7 +9,7 @@
 #      and after the fix the new field must be served
 #   3. checks the compiler's message for an empty schema folder, an unreadable file, SDL that is not valid, a marker
 #      of a field that does not exist, a resolver with the wrong result type, an unknown property of #[resolver], and
-#      an access check of a field of the app
+#      access checks that are not possible
 #   4. links two versions of one module, which must keep their own resolvers. One generates its types in a
 #      build script
 #
@@ -176,6 +176,16 @@ async fn locked(_: FieldCheckContext<query::Secret>) -> Result<()> {
 }
 RUST
 must_fail "an access check of a field of the app" "this module cannot have an access check for the field \`Secret\`"
+
+restore
+printf 'extend type Mutation {\n  greet: String @resolver\n}\n' >$module/schema/mutation.graphqls
+cat >>$module/src/lib.rs <<'RUST'
+#[access_check(object = "greet")]
+async fn locked(_: FieldCheckContext<schema::mutation::Greet>) -> Result<()> {
+    Ok(())
+}
+RUST
+must_fail "an access check of a mutation that requires fields" "the access check of a mutation cannot require fields"
 
 echo "== two versions of one module"
 restore

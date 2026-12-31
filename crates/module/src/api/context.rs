@@ -27,6 +27,8 @@ struct Inner {
     schema: EngineSchema,
     codec: Arc<dyn GlobalIdCodec>,
     request_context: Option<Arc<dyn Any + Send + Sync>>,
+    /// Whether an access check has this context. It must not take a failed field for null.
+    is_for_access_check: bool,
 }
 
 impl Context {
@@ -36,12 +38,25 @@ impl Context {
         codec: Arc<dyn GlobalIdCodec>,
         request_context: Option<Arc<dyn Any + Send + Sync>>,
     ) -> Self {
-        Self { inner: Arc::new(Inner { schema, codec, request_context }) }
+        Self { inner: Arc::new(Inner { schema, codec, request_context, is_for_access_check: false }) }
     }
     /// The context of an execution of the engine: its full schema, ID codec and request context.
     pub fn from_engine(engine: &dyn EngineExecutionContext) -> Self {
         let schema: &EngineSchema = engine.full_schema();
         Self::new(schema.clone(), engine.global_id_codec().clone(), engine.request_context().cloned())
+    }
+    /// Like [`from_engine`](Self::from_engine), for an access check.
+    pub(crate) fn for_access_check(engine: &dyn EngineExecutionContext) -> Self {
+        let inner = Inner {
+            schema: (**engine.full_schema()).clone(),
+            codec: engine.global_id_codec().clone(),
+            request_context: engine.request_context().cloned(),
+            is_for_access_check: true,
+        };
+        Self { inner: Arc::new(inner) }
+    }
+    pub(crate) fn is_for_access_check(&self) -> bool {
+        self.inner.is_for_access_check
     }
     /// The full schema, which resolvers work on whatever schema the client uses.
     pub fn schema(&self) -> &EngineSchema {

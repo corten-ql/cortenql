@@ -39,9 +39,8 @@ type Check = Arc<dyn Fn(&Context) -> Result<(), Error> + Send + Sync>;
 /// A check on a field of an interface guards the field in every type that implements the interface. The type can have
 /// checks of its own as well.
 ///
-/// For a check that needs the arguments of the field or a service, use
-/// [`#[access_check]`](macro@crate::runtime::access_check) in the module that has the field. For one that needs fields of
-/// the object or guards a whole type, implement the [`CheckerExecutorFactory`] of the engine.
+/// For a check that needs fields of the object, arguments or a service, or that guards a whole type, use
+/// [`#[access_check]`](macro@crate::runtime::access_check) in the module that has the field or the type.
 #[derive(Clone, Default)]
 pub struct AccessChecks {
     /// In the order in which they were added.
