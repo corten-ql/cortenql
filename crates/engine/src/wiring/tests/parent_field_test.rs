@@ -99,27 +99,15 @@ async fn checks_below_a_parent_can_fail() {
 
 #[tokio::test]
 async fn parent_fields_are_not_fetched() {
-    for step in [Step::ExecuteField, Step::FetchField] {
-        let (steps, checks) = (Steps::default(), Arc::new(Mutex::new(0)));
-        let checked = checks.clone();
-        let checker = Checker::new(move |_, _| {
-            *checked.lock().unwrap() += 1;
-            Ok(())
-        });
-        let probe = steps.probe(step, |parameters| {
-            let step = &parameters.step_info;
-            Ok(format!("{}.{}", step.object_type()?.name, step.field_definition()?.name))
-        });
-        let runner = company("Company", read("parent { name }", "parent.name"))
-            .checker("Company.name", checker)
-            .config(|config| config.probe = probe)
-            .engine();
-        runner.assert_data("{ company { user { read } } }", json!({"company": {"user": {"read": "Acme"}}})).await;
-        assert_eq!(1, *checks.lock().unwrap());
-        let names = steps.get();
-        assert!(names.contains(&"Company.name".to_owned()), "{names:?}");
-        assert!(!names.contains(&"User.parent".to_owned()), "{names:?}");
-    }
+    let checks = Arc::new(Mutex::new(0));
+    let checked = checks.clone();
+    let checker = Checker::new(move |_, _| {
+        *checked.lock().unwrap() += 1;
+        Ok(())
+    });
+    let runner = company("Company", read("parent { name }", "parent.name")).checker("Company.name", checker).engine();
+    runner.assert_data("{ company { user { read } } }", json!({"company": {"user": {"read": "Acme"}}})).await;
+    assert_eq!(1, *checks.lock().unwrap());
 }
 
 /// An object that was not reached through its parent does not have it. What is above it is another object.

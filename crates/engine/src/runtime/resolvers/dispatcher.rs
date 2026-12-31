@@ -2,26 +2,16 @@
 //!
 //! A dispatcher wraps one executor of a module and hides how it is called (directly, or through a data
 //! loader). The [`DispatcherRegistry`] of a schema maps coordinates and type names to dispatchers. It is built at
-//! startup by `module_loading` and read by execution and, as a [`RequiredSelectionSetRegistry`], by the planner.
+//! startup by `module_loading` and read by execution.
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use apollo_compiler::collections::IndexMap;
-use cortenql_errors::error::Error;
-use cortenql_errors::types::result_of_module_call_async;
-use futures_util::future::try_join_all;
-
-use crate::api::checker_executor::{CheckerExecutor, CheckerType};
-use crate::api::checker_result::CheckerResult;
+use crate::api::checker_executor::CheckerExecutor;
 use crate::api::coordinate::Coordinate;
-use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::JsonMap;
-use crate::runtime::resolvers::access_check_runner::CheckerData;
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 
-/// Runs the access check of a field or a type: it reads all required data at once, and then calls the executor. A panic
-/// of the executor is a failed check, so it denies access to what it guards and not the whole request.
+/// The access check of a field or a type. `execution::check` runs it.
 pub struct CheckerDispatcher {
     /// The executor of the module.
     pub executor: Arc<dyn CheckerExecutor>,
@@ -30,25 +20,6 @@ impl CheckerDispatcher {
     /// Wraps `executor`.
     pub fn new(executor: Arc<dyn CheckerExecutor>) -> Self {
         Self { executor }
-    }
-    /// Runs the check. `Err` is a failure to run it, not a denial: a denial is in the `CheckerResult`.
-    ///
-    /// `object_data` has the same keys as the required selection sets.
-    pub async fn execute(
-        &self,
-        arguments: &JsonMap,
-        object_data: &IndexMap<String, CheckerData>,
-        context: &Arc<dyn EngineExecutionContext>,
-        checker_type: CheckerType,
-    ) -> Result<CheckerResult, Error> {
-        let read =
-            object_data.iter().map(|(key, data)| async move { Ok::<_, Error>((key.clone(), data.read().await?)) });
-        let object_data = try_join_all(read).await?.into_iter().collect();
-        // The inner block also covers a checker that panics before it returns its future.
-        result_of_module_call_async(async {
-            self.executor.execute(arguments, &object_data, context, checker_type).await
-        })
-        .await
     }
 }
 
@@ -114,8 +85,18 @@ pub struct DispatcherRegistry {
     pub field_checkers: ByCoordinate<Arc<CheckerDispatcher>>,
     /// Checkers by the name of the type that they guard.
     pub type_checkers: HashMap<String, Arc<CheckerDispatcher>>,
+    /// See `has_selective_resolver`.
+    has_selective: OnceLock<bool>,
 }
 impl DispatcherRegistry {
+    /// Whether a resolver of a field or a node wants to know what is selected.
+    pub fn has_selective_resolver(&self) -> bool {
+        *self.has_selective.get_or_init(|| {
+            let mut of_fields = self.field_resolvers.by_type.values().flat_map(HashMap::values);
+            of_fields.any(|it| it.resolver.is_selective())
+                || self.node_resolvers.values().any(|it| it.resolver.is_selective())
+        })
+    }
     /// Whether there is no resolver and no checker at all.
     pub fn is_empty(&self) -> bool {
         self.field_resolvers.is_empty()

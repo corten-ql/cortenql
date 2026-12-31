@@ -34,9 +34,6 @@ impl MockRegistry {
     pub fn field_checker(self, coordinate: &str, selections: &str, variables: Variables) -> Self {
         self.add(Kind::FieldChecker, coordinate, coordinate.split('.').next().unwrap(), selections, variables)
     }
-    pub fn field_checker_on(self, on: &str, coordinate: &str, selections: &str, variables: Variables) -> Self {
-        self.add(Kind::FieldChecker, coordinate, on, selections, variables)
-    }
     pub fn type_checker(self, type_name: &str, selections: &str, variables: Variables) -> Self {
         self.add(Kind::TypeChecker, type_name, type_name, selections, variables)
     }

@@ -6,8 +6,8 @@ use crate::api::default_global_id_codec::DefaultGlobalIdCodec;
 use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
 use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
+use crate::runtime::instrumentation::tagged_metric::MetricsRecorder;
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
-use crate::runtime::query_plan::cache::{self, MetricsRecorder};
 use crate::wiring::document_cache;
 use crate::wiring::query_limits::QueryLimits;
 
@@ -23,12 +23,10 @@ pub struct EngineConfiguration {
     pub resolver_error_reporter: Arc<dyn ErrorReporter>,
     /// May turn the failure of a field into errors of its own. The default never does.
     pub resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
-    /// For the cache of query plans, and for the time that requests, operations and fields with a resolver take.
+    /// For the time that requests, operations and fields with a resolver take.
     pub metrics_recorder: Option<MetricsRecorder>,
     /// About how much memory the cache of documents of each engine may take, in bytes.
     pub document_cache_bytes: u64,
-    /// About how much memory the cache of query plans may take, in bytes.
-    pub query_plan_cache_bytes: u64,
     /// What the queries of clients may ask for.
     pub query_limits: QueryLimits,
     /// How long a request can take. A subscription can take this long to start, and for each of its events. `None` is
@@ -38,9 +36,6 @@ pub struct EngineConfiguration {
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Shared by all module APIs, so they can read each other's IDs. The default is the standard format.
     pub global_id_codec: Arc<dyn GlobalIdCodec>,
-    /// What a test wants to see or change.
-    #[cfg(test)]
-    pub probe: crate::runtime::execution::probe::Probe,
 }
 impl Default for EngineConfiguration {
     fn default() -> Self {
@@ -51,13 +46,10 @@ impl Default for EngineConfiguration {
             resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
             metrics_recorder: None,
             document_cache_bytes: document_cache::DEFAULT_MAXIMUM_BYTES,
-            query_plan_cache_bytes: cache::DEFAULT_MAXIMUM_BYTES,
             query_limits: QueryLimits::default(),
             request_timeout: Some(Duration::from_secs(30)),
             instrumentation: Arc::new(NoInstrumentation),
             global_id_codec: Arc::new(DefaultGlobalIdCodec),
-            #[cfg(test)]
-            probe: Default::default(),
         }
     }
 }

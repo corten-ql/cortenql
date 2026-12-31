@@ -1,6 +1,6 @@
 // Ported from OptimizedChainedInstrumentationTest.kt, TaggedMetricInstrumentationTest.kt,
 // FieldExecutionObservabilityFeatureTest.kt and ResolverInstrumentationFeatureContract.kt
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::FutureExt;
@@ -15,10 +15,8 @@ use crate::api::execution_result::{EngineExecutionResult, ExecutionResult, Incre
 use crate::api::graphql_error::GraphQLError;
 use crate::api::schema_id::SchemaId;
 use crate::api::ExecutionInput;
-use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
 use crate::runtime::instrumentation::{Call, ExecuteRequest, Instrumentation, OperationCall, ResolverCall};
-use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -59,7 +57,7 @@ async fn durations_are_recorded() {
     let expected = [
         "cortenql.execution operation_name=Named success=true x1",
         "cortenql.operation operation_name=Named success=true x1",
-        "cortenql.field operation_name=Named field=Query.user success=true x2",
+        "cortenql.field operation_name=Named field=Query.user success=true x1",
         "cortenql.field operation_name=Named field=Query.required success=true x1",
     ];
     assert_eq!(BTreeSet::from(expected.map(String::from)), recorded(&snapshotter));
@@ -127,108 +125,6 @@ async fn only_fields_with_a_resolver_are_timed() {
         "cortenql.field field=User.friends success=true x1",
     ];
     assert_eq!(BTreeSet::from(expected.map(String::from)), recorded(&snapshotter));
-}
-
-/// What each field was needed for, and whose resolver gave it.
-#[derive(Default)]
-struct Attributions {
-    required_by: Mutex<BTreeMap<String, Vec<String>>>,
-    resolved_by: Mutex<BTreeMap<String, String>>,
-}
-impl Attributions {
-    fn probe(self: &Arc<Self>) -> Probe {
-        let attributions = self.clone();
-        let on_step = move |step, parameters: &Arc<ExecutionParameters>| {
-            attributions.see(step, parameters);
-            Ok(())
-        };
-        Probe { every_field_has_a_result: true, on_step: Some(Arc::new(on_step)), ..Probe::default() }
-    }
-    fn see(&self, step: Step, parameters: &Arc<ExecutionParameters>) {
-        let info = &parameters.step_info;
-        let field = || format!("{}.{}", info.object_type().unwrap().name, info.field_definition().unwrap().name);
-        if step == Step::ExecuteField {
-            let attribution = parameters.plan.attribution.as_ref().and_then(|attribution| attribution.to_tag_string());
-            let attribution = attribution.unwrap_or("none").to_owned();
-            self.required_by.lock().unwrap().entry(field()).or_default().push(attribution);
-        }
-        if step == Step::FetchField {
-            let environment = DataFetchingEnvironment::new(parameters).unwrap();
-            if let Some(metadata) = environment.resolver_metadata() {
-                self.resolved_by.lock().unwrap().insert(field(), metadata.name.clone());
-            }
-        }
-    }
-}
-
-#[tokio::test]
-async fn fields_know_what_they_are_needed_for() {
-    let needs_id = |name| {
-        let resolver = Resolver::new(|call| async move { call.object.json("id") });
-        resolver.named(name).object(required("Query", "id"))
-    };
-    for (query, id, first) in [
-        ("query Q { first }", &["RESOLVER:first-resolver"][..], &["OPERATION:Q"][..]),
-        ("{ first }", &["RESOLVER:first-resolver"], &["none"]),
-        (
-            "query Q { a: first b: first }",
-            &["RESOLVER:first-resolver", "RESOLVER:first-resolver"],
-            &["OPERATION:Q", "OPERATION:Q"],
-        ),
-        ("query Q { id first }", &["OPERATION:Q", "RESOLVER:first-resolver"], &["OPERATION:Q"]),
-        ("query Q { first second }", &["RESOLVER:first-resolver", "RESOLVER:second-resolver"], &["OPERATION:Q"]),
-    ] {
-        let attributions = Arc::new(Attributions::default());
-        let runner = module("extend type Query { id: String first: String second: String }")
-            .field("Query.id", Resolver::value(json!("1")).named("id-resolver"))
-            .field("Query.first", needs_id("first-resolver"))
-            .field("Query.second", needs_id("second-resolver"))
-            .config(|config| config.probe = attributions.probe())
-            .engine();
-        assert!(runner.run(query).await.errors.is_empty());
-        let required_by = |field| {
-            let mut required_by = attributions.required_by.lock().unwrap()[field].clone();
-            required_by.sort();
-            required_by
-        };
-        // Aliases share their result, so the resolver and its requirements may run only once.
-        let ids: BTreeSet<_> = required_by("Query.id").into_iter().collect();
-        assert_eq!(id.iter().map(|id| id.to_string()).collect::<BTreeSet<_>>(), ids, "{query}");
-        assert_eq!(first, required_by("Query.first"), "{query}");
-        let resolved_by = attributions.resolved_by.lock().unwrap();
-        assert_eq!(("id-resolver", "first-resolver"), (&*resolved_by["Query.id"], &*resolved_by["Query.first"]));
-    }
-}
-
-#[tokio::test]
-async fn fields_know_whose_resolver_gave_them() {
-    let attributions = Arc::new(Attributions::default());
-    let sdl = "extend type Query { text: String foo: Foo }
-        type Foo { value: String bar: Bar plain: String } type Bar { value: String }";
-    let value = Resolver::new(|call| async move { child(&call.object, "bar")?.json("value") });
-    let text = Resolver::new(|call| async move { child(&call.object, "foo")?.json("value") });
-    let foo = Resolver::new(|call| async move { Ok(call.new_object("Foo", json!({"plain": "plain"}))) });
-    let bar = Resolver::new(|call| async move { Ok(call.new_object("Bar", json!({}))) });
-    let runner = module(sdl)
-        .field("Query.text", text.named("text").object(required("Query", "foo { value plain }")))
-        .field("Query.foo", foo.named("foo"))
-        .field("Foo.value", value.named("value").object(required("Foo", "bar { value }")))
-        .field("Foo.bar", bar.named("bar"))
-        .field("Bar.value", Resolver::value(json!("from the bar")).named("bar-value"))
-        .config(|config| config.probe = attributions.probe())
-        .engine();
-    let expected = json!({"text": "from the bar", "foo": {"plain": "plain"}});
-    runner.assert_data("{ text foo { plain } }", expected).await;
-    let expected = [
-        ("Query.text", "text"),
-        ("Query.foo", "foo"),
-        ("Foo.value", "value"),
-        ("Foo.plain", "foo"),
-        ("Foo.bar", "bar"),
-        ("Bar.value", "bar-value"),
-    ];
-    let expected = BTreeMap::from(expected.map(|(field, resolver)| (field.to_owned(), resolver.to_owned())));
-    assert_eq!(expected, *attributions.resolved_by.lock().unwrap());
 }
 
 /// Writes down when something starts and how it ends.

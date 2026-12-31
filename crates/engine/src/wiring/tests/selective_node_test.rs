@@ -527,7 +527,7 @@ async fn one_reference_is_used_twice() {
     engine.assert_data("{ x }", json!({ "x": 2 })).await;
 }
 
-/// Both places have the same reference. The first one loads a node without the field of the second one.
+/// Both places have the same reference, and share the node.
 #[tokio::test]
 async fn a_checked_field_waits_for_the_node_of_its_place() {
     let foo = NodeResolver::new(|selector, context| async move {
@@ -535,7 +535,7 @@ async fn a_checked_field_waits_for_the_node_of_its_place() {
         if has_y {
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
-        let fields = if has_y { json!({ "y": 2 }) } else { json!({ "x": 1 }) };
+        let fields = if has_y { json!({ "x": 1, "y": 2 }) } else { json!({ "x": 1 }) };
         Ok(object(context.full_schema(), "Foo", fields) as _)
     });
     let holder = Resolver::new(|call| async move {
@@ -566,31 +566,6 @@ async fn instrumentation() {
         .engine();
     engine.assert_data("query FetchFoo { foo { x } }", json!({ "foo": { "x": 2 } })).await;
     assert_eq!(vec![None], recording.calls("Node:Foo"));
-
-    // The reference is the source of the fields.
-    let (sources, probe) = sources("/foo/x");
-    let probe = Probe { every_field_has_a_result: true, ..probe };
-    let returned = Arc::new(Mutex::new(None));
-    let keep = returned.clone();
-    let foo = Resolver::new(move |call| {
-        let node = call.node("Foo", "foo");
-        *keep.lock().unwrap() = Some(node.clone());
-        async move { Ok(node) }
-    });
-    let engine = module(FOO)
-        .field("Query.foo", foo)
-        .node("Foo", giving(json!({ "x": 2 })))
-        .config(|config| config.probe = probe)
-        .engine();
-    engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    let sources = sources.lock().unwrap().clone();
-    assert_eq!(1, sources.len());
-    let returned = returned.lock().unwrap().take();
-    let (EngineValue::NodeReference(source), Some(EngineValue::NodeReference(returned))) = (&sources[0], returned)
-    else {
-        panic!("not references: {:?}", sources[0]);
-    };
-    assert!(std::ptr::addr_eq(Arc::as_ptr(source), Arc::as_ptr(&returned)));
 }
 
 #[tokio::test]

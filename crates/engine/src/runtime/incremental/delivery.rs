@@ -8,7 +8,6 @@
 //! `Delivered::from_request` waits for whichever comes first, a complete result or an initial one, and in the
 //! second case keeps the request running in the background while the client reads the updates.
 use std::collections::HashMap;
-use std::future::Future;
 use std::sync::Arc;
 
 use futures_util::future::{abortable, select, BoxFuture, Either, FutureExt};
@@ -21,8 +20,8 @@ use crate::api::execution_result::{
     IncrementalUpdate, PendingEntry,
 };
 use crate::api::result_path::ResultPath;
-use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::group::Work;
+use crate::runtime::execution::internal_error;
 use crate::runtime::incremental::defer::{DeliveryGroup, GroupIds};
 use crate::runtime::value::cancellation;
 use crate::runtime::value::Outcome;
@@ -220,20 +219,5 @@ struct AbortOnDrop<T> {
 impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.task.abort();
-    }
-}
-
-/// Does the work while `fetching` goes on, and returns the result of the work.
-///
-/// If `fetching` fails first, that failure is returned: some fields then never get a value, and waiting for
-/// them would not end. Once `fetching` has succeeded, only the work is waited for.
-pub(crate) async fn while_fetching<T>(
-    fetching: impl Future<Output = Outcome<()>>,
-    work: impl Future<Output = T>,
-) -> Outcome<T> {
-    match select(Box::pin(fetching), Box::pin(work)).await {
-        Either::Left((Err(failure), _)) => Err(failure),
-        Either::Left((Ok(()), work)) => Ok(work.await),
-        Either::Right((result, _)) => Ok(result),
     }
 }

@@ -152,46 +152,15 @@ impl<L: BatchLoader> DataLoader<L> {
         }
     }
 
-    /// Like `load` for several keys from the same place, with the results in their order. The loader must be batching.
-    pub async fn load_all(&self, keys: Vec<L::Key>, context: &L::Context) -> Vec<Result<Option<L::Value>, Error>> {
-        let mut entries = Vec::with_capacity(keys.len());
-        let mut results = Vec::with_capacity(keys.len());
-        for key in &keys {
-            let Found { result, is_new } = self.inner.result_for(key, context);
-            if is_new {
-                entries.push(Entry { key: key.clone(), context: context.clone(), result: result.clone() });
-            }
-            results.push(result);
-        }
-        self.start_all(entries).await;
-        let mut values = Vec::with_capacity(keys.len());
-        for (key, result) in keys.into_iter().zip(results) {
-            let known = result.value.wait().await.clone();
-            values.push(match known {
-                Some(value) => value,
-                // Another caller made the load and was dropped.
-                None => self.load(key, context.clone()).await,
-            });
-        }
-        values
-    }
-
     /// Loads the entry now, or registers it for the next batch.
     async fn start(&self, entry: Entry<L>) {
         if !self.inner.loader.is_batching() {
             return self.inner.load(vec![entry]).await;
         }
-        self.start_all(vec![entry]).await;
-    }
-    /// Registers the entries for the next batch. The loader must be batching.
-    async fn start_all(&self, entries: Vec<Entry<L>>) {
-        if entries.is_empty() {
-            return;
-        }
         let is_first = {
             let mut waiting = lock(&self.inner.waiting);
             let is_first = waiting.is_empty();
-            waiting.extend(entries);
+            waiting.push(entry);
             is_first
         };
         if !is_first {

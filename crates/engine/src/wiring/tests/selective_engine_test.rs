@@ -18,7 +18,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::resolver_error::GraphQLError;
-use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
 use crate::wiring::engine_configuration::EngineConfiguration;
 
 const XY: &str = "extend type Query { foo: Foo } type Foo { x: Int, y: Int }";
@@ -154,35 +153,6 @@ async fn deep_selections() {
         engine.assert_data("{ foo { summary } foo { summary } }", json!({ "foo": { "summary": 42 } })).await;
         assert_eq!(1, calls.get());
     }
-}
-
-fn with_errors(data: EngineValue) -> EngineValue {
-    EngineValue::Opaque(Arc::new(DataFetcherResult { data, ..Default::default() }))
-}
-
-/// The results can have errors of their own, at the top and in the items of a list.
-#[tokio::test]
-async fn results_with_errors() {
-    let calls = Count::default();
-    let count = calls.clone();
-    let foo = Resolver::new(move |call| {
-        count.next();
-        let fields = pick(call.selections.as_ref().unwrap(), "Foo", json!({ "y": 2 }));
-        std::future::ready(Ok(with_errors(call.new_object("Foo", fields))))
-    });
-    let engine = module(XY).field("Query.foo", foo.selective()).field("Foo.x", times("Foo", "y", 3)).engine();
-    engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 6 } })).await;
-    assert_eq!(1, calls.get());
-
-    let foo = Resolver::new(|call| {
-        let fields = pick(call.selections.as_ref().unwrap(), "Foo", json!({ "x": 2 }));
-        std::future::ready(Ok(vec![with_errors(call.new_object("Foo", fields))]))
-    });
-    let engine = module("extend type Query { foo: [Foo] } type Foo { x: Int, y: Int }")
-        .field("Query.foo", foo.selective())
-        .field("Foo.y", times("Foo", "x", 5))
-        .engine();
-    engine.assert_data("{ foo { y } }", json!({ "foo": [{ "y": 10 }] })).await;
 }
 
 /// `Query.foo` gives `bar` with the selected ones of two fields. The checker of `visible` needs `missing`, which the

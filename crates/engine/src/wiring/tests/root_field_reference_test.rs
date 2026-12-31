@@ -14,7 +14,7 @@ use crate::api::caller::Caller;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use crate::runtime::object_data::lazy::as_object_data;
+use crate::runtime::execution::reference::as_object_data;
 
 /// Resolves to a reference to the root field.
 fn refer(type_name: &'static str, path: &'static str) -> Resolver {

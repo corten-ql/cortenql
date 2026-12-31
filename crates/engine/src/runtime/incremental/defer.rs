@@ -15,7 +15,7 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Node;
 
 use crate::api::result_path::ResultPath;
-use crate::runtime::execution::collect_fields::{CollectedFields, FieldDetails};
+use crate::runtime::execution::demand::{Occurrence, ResponseFields};
 
 /// An active `@defer` with the value of its label. Two directives are never equal, even if they
 /// are written the same way.
@@ -129,7 +129,7 @@ pub fn new_defer_map(new_usages: &[Arc<DeferUsage>], path: &ResultPath, current:
 
 /// The usages that a response key belongs to (6.4.5). It is empty if one of the fields is not
 /// deferred. A usage inside another one of the set is left out, as the outer one delivers the field.
-pub fn filtered_defer_usages(fields: &[FieldDetails]) -> DeferUsageSet {
+pub fn filtered_defer_usages(fields: &[Occurrence]) -> DeferUsageSet {
     let usages: Option<DeferUsageSet> = fields.iter().map(|field| field.defer_usage.clone()).collect();
     let usages = usages.unwrap_or_default();
     let is_outermost = |usage: &&Arc<DeferUsage>| !usage.ancestors().any(|ancestor| usages.contains(ancestor));
@@ -141,14 +141,14 @@ pub struct DeferredFields {
     /// The usages.
     pub usages: DeferUsageSet,
     /// The fields.
-    pub fields: CollectedFields,
+    pub fields: ResponseFields,
 }
 
 /// Which fields belong to the current group, and which to others (6.4.5).
 #[derive(Default)]
 pub struct ExecutionPlan {
     /// The fields of the current group.
-    pub fields: CollectedFields,
+    pub fields: ResponseFields,
     /// No two entries have the same usages.
     pub new_groups: Vec<DeferredFields>,
 }
@@ -157,7 +157,7 @@ impl ExecutionPlan {
     ///
     /// Fields that belong to exactly the parent's usages are in the current group. The others are grouped by their
     /// set of usages, in the order of their first field.
-    pub fn new(collected: &CollectedFields, parent_usages: &DeferUsageSet) -> Self {
+    pub fn new(collected: &ResponseFields, parent_usages: &DeferUsageSet) -> Self {
         let mut plan = Self::default();
         for (key, field) in collected {
             let usages = filtered_defer_usages(&field.occurrences);
@@ -166,7 +166,7 @@ impl ExecutionPlan {
             } else {
                 let known = plan.new_groups.iter().position(|group| group.usages == usages);
                 let index = known.unwrap_or_else(|| {
-                    plan.new_groups.push(DeferredFields { usages, fields: CollectedFields::default() });
+                    plan.new_groups.push(DeferredFields { usages, fields: ResponseFields::default() });
                     plan.new_groups.len() - 1
                 });
                 &mut plan.new_groups[index].fields

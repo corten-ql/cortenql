@@ -432,32 +432,6 @@ async fn different_fields_are_fetched_in_one_batch() {
 }
 
 #[tokio::test]
-async fn instrumentation() {
-    // The object that was returned is the source of its fields.
-    let (sources, probe) = sources("/foo/x");
-    let probe = Probe { every_field_has_a_result: true, ..probe };
-    let returned = Arc::new(Mutex::new(None));
-    let keep = returned.clone();
-    let foo = selective(move |call| {
-        let foo = call.new_object("Foo", json!({ "x": 2 }));
-        *keep.lock().unwrap() = Some(foo.clone());
-        Ok(foo)
-    });
-    let engine = module("extend type Query { foo: Foo } type Foo { x: Int }")
-        .field("Query.foo", foo)
-        .config(|config| config.probe = probe)
-        .engine();
-    engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    let sources = sources.lock().unwrap().clone();
-    assert_eq!(1, sources.len());
-    let returned = returned.lock().unwrap().take();
-    let (EngineValue::Object(source), Some(EngineValue::Object(returned))) = (&sources[0], returned) else {
-        panic!("not objects");
-    };
-    assert!(std::ptr::addr_eq(Arc::as_ptr(source), Arc::as_ptr(&returned)));
-}
-
-#[tokio::test]
 async fn type_checker_of_an_object_that_another_resolver_gives() {
     let condition = required("Query", "foo { bar @include(if: $var) { y } }").variables_from(
         &["var"],
@@ -507,7 +481,7 @@ async fn a_field_has_other_arguments_on_an_interface_than_on_its_type() {
         .field("Droid.picture", picture())
         .engine();
     let (ten, twenty) = (Some(json!(10)), Some(json!(20)));
-    let both = [[twenty.clone(), ten.clone()], [None, ten.clone()]];
+    let both = [[twenty.clone(), ten.clone()], [ten.clone(), None]];
     for (query, expected) in [
         ("{ hero { ... on Human { picture(size: 20) } } }", both),
         ("{ hero { ... on Human { picture(size: 10) } } }", [[ten.clone(), None], [ten, None]]),

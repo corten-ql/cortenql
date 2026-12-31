@@ -1,4 +1,4 @@
-//! Estimates how much memory a cached document or query plan takes.
+//! Estimates how much memory a cached document takes.
 //!
 //! The text of a request says little about that: `n n n` takes several hundred times the memory of its text, a comment
 //! about three times. A cache that only counts its entries can therefore be filled with gigabytes by a few megabytes
@@ -6,9 +6,6 @@
 //!
 //! The keys of these caches are hashes. moka keeps the keys of evicted entries for a while, without counting them, and
 //! the text of a request can be megabytes long.
-use apollo_compiler::ast::Selection;
-use cortenql_graphql::parsed_selections::FragmentDefinitions;
-use cortenql_graphql::query_size::Measure;
 use sha2::{Digest, Sha256};
 
 /// An entry of a cache with its weight.
@@ -33,21 +30,6 @@ pub(crate) fn text_key(texts: &[&str]) -> [u8; 32] {
 /// What the parsed and validated document of this text takes, in bytes.
 pub(crate) fn document_weight(text: &str) -> u32 {
     to_weight(3 * text.len() + 250 * tokens(text))
-}
-
-/// What the plan for these selections takes, in bytes, with what running it adds to it.
-///
-/// A plan remembers the fields of each object in the response. A fragment that is spread in several places can therefore
-/// count several times: ten fragments that each spread the next one twice stand for a thousand fields.
-pub(crate) fn plan_weight<'a>(
-    text: &str,
-    selections: impl IntoIterator<Item = &'a [Selection]>,
-    fragments: &'a FragmentDefinitions,
-) -> u32 {
-    let mut measure = Measure::new(fragments);
-    let fields = selections.into_iter().map(|selections| measure.selections(selections).fields);
-    let fields = fields.fold(0, usize::saturating_add);
-    to_weight((2 * text.len() + 500 * tokens(text)).saturating_add(fields.saturating_mul(1_300)))
 }
 
 /// Never zero, since an entry of a cache takes some memory of its own.

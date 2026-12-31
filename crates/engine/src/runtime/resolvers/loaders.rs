@@ -12,29 +12,25 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::error::Error;
-use futures_util::future::{join, ready, select, BoxFuture, FutureExt};
+use futures_util::future::{join, select, BoxFuture, FutureExt};
 
-use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
-use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector, SyncValueGetter};
+use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::variable_definitions::VariableFromArgumentDefinitions;
 use crate::api::variables_resolver::from_selection_set_variables;
-use crate::api::JsonMap;
 use crate::dataloader::loader::{BatchLoader, CallId, DataLoader, Loaded};
 use crate::runtime::execution::context::{BatchContexts, StandardExecutionContext};
-use crate::runtime::execution::field_helpers::internal_error;
-use crate::runtime::execution::object_engine_result::LazyResolutionResult;
+use crate::runtime::execution::demand::PlannedResolver;
+use crate::runtime::execution::internal_error;
+use crate::runtime::execution::requirement::{getter, Requirement, RequiringPlace};
 use crate::runtime::instrumentation::ResolverCall;
-use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
-use crate::runtime::resolvers::resolver_data_fetcher::RequiredData;
-use crate::runtime::value::Value;
 
 /// The execution context of one call.
 type Context = Arc<dyn EngineExecutionContext>;
@@ -58,7 +54,7 @@ fn batch_context<K: Clone + Eq + Hash>(
     for context in batch.values_mut() {
         if is_batching {
             let own = StandardExecutionContext::of(context)?;
-            if own.is_in_part() {
+            if own.require_place()?.operation.scope.of_request().is_some() {
                 *context = Arc::new(own.clone().outside_of_part());
             }
         }
@@ -81,7 +77,7 @@ fn batch_context<K: Clone + Eq + Hash>(
 
 /// The call whose resolver executes the selections that this context is in.
 fn caller(context: &Context) -> Option<CallId> {
-    StandardExecutionContext::of(context).ok()?.execution.as_ref()?.plan.for_call
+    StandardExecutionContext::of(context).ok()?.place.as_ref()?.operation.for_call
 }
 
 /// Calls `batch_resolve` of a field resolver for the selectors of one batch.
@@ -116,8 +112,7 @@ impl BatchLoader for FieldBatchLoader {
     /// How many operations the field is within. The batch waits for the required data of all its items. If a resolver
     /// needs an operation for that, and the operation needs this field too, both would wait for each other in one batch.
     fn group(&self, context: &Context) -> usize {
-        let context = StandardExecutionContext::of(context).ok();
-        context.and_then(|context| context.execution.as_ref()).map_or(0, |place| place.plan.operation_depth)
+        StandardExecutionContext::of(context).map_or(0, StandardExecutionContext::operation_depth)
     }
     /// Each item has a selector of its own, so nothing would be found.
     fn cache_key(&self, _: &Arc<FieldSelector>) -> Option<()> {
@@ -147,16 +142,6 @@ impl FieldDataLoader {
         result.unwrap_or_else(|| {
             Err(Error::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
         })
-    }
-    /// The same for several selectors from one place, with the results in their order.
-    pub async fn load_all(
-        &self,
-        selectors: Vec<Arc<FieldSelector>>,
-        context: &Context,
-    ) -> Vec<Result<EngineValue, Error>> {
-        let missing = || Error::message(format!("Received null FieldDataLoader value for field: {}", self.resolver_id));
-        let results = self.loader.load_all(selectors, context).await;
-        results.into_iter().map(|result| result?.unwrap_or_else(|| Err(missing()))).collect()
     }
 }
 
@@ -212,12 +197,6 @@ impl NodeDataLoader {
         let id = selector.id.clone();
         let result = self.loader.load(selector, context.clone()).await?;
         result.unwrap_or_else(|| Err(Error::message(format!("Received null NodeDataLoader value for node ID: {id}"))))
-    }
-    /// The same for several nodes, with the results in the order of the selectors.
-    pub async fn load_all(&self, selectors: Vec<NodeSelector>, context: &Context) -> Vec<Result<ObjectData, Error>> {
-        let results = self.loader.load_all(selectors, context).await;
-        let missing = || Error::message("Received null NodeDataLoader value");
-        results.into_iter().map(|result| result?.unwrap_or_else(|| Err(missing()))).collect()
     }
 }
 
@@ -284,112 +263,75 @@ fn with_argument_variables(
 }
 
 impl FieldResolverDispatcher {
-    /// Resolves the field for all `objects` of one place, with the same arguments. The results are in their order.
-    ///
-    /// For resolvers that take several objects in one call and require nothing of the query type. Does not call the
-    /// instrumentation.
-    pub async fn resolve_all(
-        &self,
-        arguments: &Arc<JsonMap>,
-        objects: Vec<Arc<dyn SyncEngineObjectData>>,
-        selections: Option<Arc<dyn EngineSelectionSet>>,
-        context: &Context,
-    ) -> Vec<Result<EngineValue, Error>> {
-        let context = match resolver_context(context, &self.attribution) {
-            Ok(context) => context,
-            Err(failure) => return objects.iter().map(|_| Err(failure.clone())).collect(),
-        };
-        let query_type = context.full_schema().schema().get_object("Query").cloned();
-        let no_query: SyncValueGetter = Arc::new(move || {
-            let message = "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue";
-            let query = query_type.clone().map(|ty| SyncProxyEngineObjectData::empty(ty, message));
-            let query = query.map(|query| Arc::new(query) as Arc<dyn SyncEngineObjectData>);
-            ready(query.ok_or_else(|| internal_error("There is no query type"))).boxed()
-        });
-        let selector = |object: Arc<dyn SyncEngineObjectData>| {
-            Arc::new(FieldSelector {
-                arguments: arguments.clone(),
-                selections: selections.clone(),
-                sync_object_value_getter: Arc::new(move || ready(Ok(object.clone())).boxed()),
-                sync_query_value_getter: no_query.clone(),
-            })
-        };
-        let selectors = objects.into_iter().map(selector).collect();
-        let loader = context.request.field_data_loader(&self.resolver);
-        loader.load_all(selectors, &(context.clone() as Context)).await
-    }
     /// Runs the resolver for one field of one object and returns its value.
     ///
-    /// `object_value` and `query_value` are what the resolver requires, and are only read if the resolver asks for
-    /// them. `selections` is what the operation selects on the field, or `None` if its type has no fields.
-    /// `Err` is the failure of the resolver or of the machinery around it.
-    pub fn resolve<'a>(
-        &'a self,
-        arguments: Arc<JsonMap>,
-        object_value: RequiredData,
-        query_value: RequiredData,
+    /// `selections` is what the operation selects on the field, or `None` if its type has no fields. What the resolver
+    /// requires is only read if the resolver asks for it. `Err` is the failure of the resolver or of the machinery
+    /// around it.
+    pub async fn resolve(
+        &self,
+        place: &Arc<RequiringPlace>,
+        required: &PlannedResolver,
         selections: Option<Arc<dyn EngineSelectionSet>>,
-        context: &'a Context,
-    ) -> BoxFuture<'a, Result<EngineValue, Error>> {
-        async move {
-            let context = resolver_context(context, &self.attribution)?;
-            let is_nested = context.execution.as_ref().is_some_and(|place| place.plan.operation_depth > 0);
-            let is_waiting = !matches!(object_value, RequiredData::Known(_));
-            if self.resolver.is_batching() && is_nested {
-                // A resolver or the root field behind a reference waits for this field. The data of another item can need
-                // what that gives, and must not hold up this item then. So each joins the batch once its own data is
-                // there. The resolver gets the failure when it reads the data.
-                let _ = join(object_value.read(), query_value.read()).await;
-            }
-            if self.resolver.is_batching() && self.object_selection_set.is_some() && is_waiting {
-                wait_for_object(&context, &object_value).await?;
-            }
-            let resolver = ResolverCall {
-                metadata: self.resolver.metadata(),
-                coordinate: context.current_resolver.as_deref().and_then(Caller::coordinate),
-                path: context.field_path.as_ref(),
-                operation_name: context.operation_name(),
-            };
-            let selector = FieldSelector {
-                arguments,
-                selections,
-                sync_object_value_getter: getter(object_value),
-                sync_query_value_getter: getter(query_value),
-            };
-            let load = async {
-                let loader = context.request.field_data_loader(&self.resolver);
-                loader.load(Arc::new(selector), &(context.clone() as Context)).await
-            };
-            context.request.instrumentation.around_resolver(resolver, load.boxed()).await
+    ) -> Result<EngineValue, Error> {
+        if self.resolver.is_batching() {
+            join_batch(place, required).await?;
         }
-        .boxed()
+        let context = Arc::new(place.context.clone().with_attribution(self.attribution.clone()));
+        let resolver = ResolverCall {
+            metadata: self.resolver.metadata(),
+            coordinate: required.caller.coordinate(),
+            path: context.field_path.as_ref(),
+            operation_name: context.operation_name(),
+        };
+        let selector = FieldSelector {
+            arguments: place.arguments.clone(),
+            selections,
+            sync_object_value_getter: getter(required.object.as_ref(), place, OBJECT_VALUE_MESSAGE),
+            sync_query_value_getter: getter(required.query.as_ref(), place, QUERY_VALUE_MESSAGE),
+        };
+        let load = async {
+            let loader = context.request.field_data_loader(&self.resolver);
+            loader.load(Arc::new(selector), &(context.clone() as Context)).await
+        };
+        context.request.instrumentation.around_resolver(resolver, load.boxed()).await
     }
 }
-/// Waits until the object of the field is there, if it comes from a reference, or until all that the resolver requires
-/// of it is. The `id` of a node is known before the node is loaded, and a resolver that only needs that should not wait.
+
+const OBJECT_VALUE_MESSAGE: &str =
+    "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue";
+const QUERY_VALUE_MESSAGE: &str = "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue";
+
+/// Waits until the field can be in a batch with others. The batch waits for the required data of all its items, so an item
+/// must not be in it if its data can need another item.
 ///
-/// The batch waits for the required data of all its items. If an item that still needs its object were in it, the batch
-/// would hang when that object needs another item of the same batch, for its access check for example.
-///
-/// Fails if there is no object. Nobody sees the field then, and reading the object would fail for the whole batch.
-async fn wait_for_object(context: &StandardExecutionContext, required: &RequiredData) -> Result<(), Error> {
-    let Some(parameters) = &context.execution else { return Ok(()) };
-    let object = &parameters.current_object_engine_result;
-    // The resolver gets the failure of what it requires when it reads that.
-    select(pin!(object.resolution().wait()), pin!(required.read())).await;
-    match object.resolution() {
-        Value::Failed(failure) => Err(failure),
-        Value::Ready(LazyResolutionResult::Null) => Err(Error::message("There is no object to resolve the field for")),
-        Value::Ready(LazyResolutionResult::Value) | Value::Pending(_) => Ok(()),
+/// The resolver gets a failure of what it requires when it reads that. This only fails if there is no object. Nobody
+/// sees the field then, and reading the object would fail for the whole batch.
+async fn join_batch(place: &Arc<RequiringPlace>, required: &PlannedResolver) -> Result<(), Error> {
+    let read = |required: Option<&Requirement>| {
+        let required = required.cloned();
+        async move {
+            if let Some(required) = required {
+                let _ = required.read(place, "").await;
+            }
+        }
+    };
+    if place.context.operation_depth() > 0 {
+        // A resolver or the root field behind a reference waits for this field. The data of another item can need what
+        // that gives, and must not hold up this item then.
+        join(read(required.object.as_ref()), read(required.query.as_ref())).await;
     }
-}
-/// The getter that a selector carries for what its resolver requires.
-fn getter(required: RequiredData) -> SyncValueGetter {
-    let required = Arc::new(required);
-    Arc::new(move || {
-        let required = required.clone();
-        async move { required.read().await }.boxed()
-    })
+    if required.object.is_none() {
+        return Ok(());
+    }
+    // The `id` of a node is known before the node is loaded, and a resolver that only needs that should not wait for the
+    // node. Any other needs the object, which can need another item of the batch, for its access check for example.
+    select(pin!(place.object.source()), pin!(read(required.object.as_ref()))).await;
+    match place.object.loaded_source() {
+        Some(Err(failure)) => Err(failure.clone()),
+        Some(Ok(EngineValue::Null)) => Err(Error::message("There is no object to resolve the field for")),
+        _ => Ok(()),
+    }
 }
 
 /// Runs the resolver of a node type through the loader of the request, and the instrumentation around it.
@@ -403,22 +345,6 @@ impl NodeResolverDispatcher {
     /// Wraps `resolver`.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
         Self { attribution: ExecutionAttribution::from_resolver(&resolver.metadata().name), resolver }
-    }
-    /// Resolves several nodes for one place, with the results in their order. Does not call the instrumentation.
-    pub async fn resolve_all(
-        &self,
-        ids: impl Iterator<Item = &str>,
-        selections: &Arc<dyn EngineSelectionSet>,
-        context: &Context,
-    ) -> Vec<Result<ObjectData, Error>> {
-        let selectors: Vec<_> =
-            ids.map(|id| NodeSelector { id: id.to_owned(), selections: selections.clone() }).collect();
-        let context = match resolver_context(context, &self.attribution) {
-            Ok(context) => context,
-            Err(failure) => return selectors.iter().map(|_| Err(failure.clone())).collect(),
-        };
-        let loader = context.request.node_data_loader(&self.resolver);
-        loader.load_all(selectors, &(context.clone() as Context)).await
     }
     /// Resolves the node with the global id `id`, with at least the fields in `selections`.
     pub fn resolve<'a>(

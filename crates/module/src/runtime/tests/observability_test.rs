@@ -60,7 +60,7 @@ fn node(type_name: &str, id: &str, selections: &str) -> String {
 }
 
 #[tokio::test]
-async fn equal_ids_with_different_selections_are_in_separate_calls() {
+async fn equal_ids_with_different_selections_are_one_item() {
     let calls = Log::default();
     let seen = calls.clone();
     let module = module().batch_node::<Human, _>(move |contexts| {
@@ -70,7 +70,7 @@ async fn equal_ids_with_different_selections_are_in_separate_calls() {
     let [a, b, again] = [("a", "name"), ("b", "name"), ("a", "homeworld")].map(|(id, it)| node("Human", id, it));
     let observed = observe(module, &format!("{{ a: {a} b: {b} again: {again} }}")).await;
     assert_eq!(["[Human] Some(false) unknown"; 3], observed.reports[..]);
-    assert_eq!(["ab", "a"], calls.take()[..]);
+    assert_eq!(["ab"], calls.take()[..]);
 }
 
 #[tokio::test]

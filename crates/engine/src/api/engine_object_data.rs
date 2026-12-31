@@ -13,7 +13,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-pub use crate::runtime::object_data::lazy::{NodeReference, RootFieldReference};
+pub use crate::runtime::execution::reference::{NodeReference, RootFieldReference};
 
 /// An object type of a schema. Cheap to clone.
 pub type GraphQLObjectType = Node<ObjectType>;

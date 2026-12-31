@@ -1,8 +1,8 @@
 //! Where the errors of an execution are collected.
 //!
-//! `field_completer` adds the errors of fields as it completes them, and `execute` reads them for the
-//! result. `ExecutionParameters` share one accumulator, except that a child plan and a deferred group each
-//! get their own.
+//! `complete` adds the errors of fields as it goes, and `execute` reads them for the
+//! result. Each part that `@defer` delivers later has one of its own.
+
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -16,10 +16,6 @@ pub struct ErrorAccumulator {
 }
 
 impl ErrorAccumulator {
-    /// Whether no error was added yet.
-    pub fn is_empty(&self) -> bool {
-        self.errors.lock().unwrap().is_empty()
-    }
     /// Adds the error, unless there is one with the same path already.
     pub fn add(&self, error: GraphQLError) {
         self.errors.lock().unwrap().entry(sort_key(&error)).or_insert(error);

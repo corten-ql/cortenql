@@ -15,8 +15,10 @@ type Told = Arc<Mutex<Vec<String>>>;
 fn text(selections: &Selections) -> String {
     let text = selections.print_as_field_set().unwrap();
     let words: Vec<_> = text.split_whitespace().collect();
-    let words = words.strip_prefix(&["...", "on", selections.type_name(), "{"]).unwrap();
-    words.strip_suffix(&["}"]).unwrap().join(" ")
+    match words.strip_prefix(&["...", "on", selections.type_name(), "{"]) {
+        Some(words) => words.strip_suffix(&["}"]).unwrap().join(" "),
+        None => words.join(" "),
+    }
 }
 
 /// A selective resolver that gives those of the fields that it is told about.
@@ -94,11 +96,9 @@ async fn resolvers_next_to_the_object_and_far_away() {
         json!({ "user": { "age": 36 }, "greeting": "Ada", "posts": [{ "isMine": "a@b" }, { "isMine": "a@b" }] });
     engine.assert_data("{ user { age } greeting posts { isMine } }", expected).await;
     assert_told(&told, &["age name email"]);
-    // An alias has a result of its own, which nobody else reads.
+    // An alias shares the value.
     engine.assert_data("{ mine: user { age } greeting }", json!({ "mine": { "age": 36 }, "greeting": "Ada" })).await;
-    let mut calls = std::mem::take(&mut *told.lock().unwrap());
-    calls.sort();
-    assert_eq!(vec!["age", "name"], calls);
+    assert_told(&told, &["age name"]);
 }
 
 #[tokio::test]
@@ -138,9 +138,9 @@ async fn arguments_that_depend_on_data_below_a_required_field() {
         .engine();
 
     engine.assert_data("{ user { intro } }", json!({ "user": { "intro": "3" } })).await;
-    assert_told(&told, &["intro team { size } language"]);
+    assert_told(&told, &["intro language team { size }"]);
     engine.assert_data("{ user { secret } }", json!({ "user": { "secret": "s" } })).await;
-    assert_told(&told, &["secret team { size } language"]);
+    assert_told(&told, &["secret language team { size }"]);
 }
 
 /// The type of the node is only known with the node, so each resolver gets the fields of its type.
@@ -294,11 +294,10 @@ async fn the_same_field_on_two_types_at_every_level() {
     with_a.assert_data(&query(2, "A"), json!({ "a": ada.clone() })).await;
     assert_told(&told, &["full next { next { name } name } name"]);
     with_a.assert_data(&query(20, "A"), json!({ "a": ada })).await;
-    // An object with `J` need not have `I`, so both are needed.
-    let (a, _) = giving_told("A", fields);
-    let result = engine(a).run(&query(20, "J")).await;
-    let message = "/a: The query is too large.";
-    assert_eq!(vec![message], errors(&result));
+    // `A` is the only type with `J`, so each level is written once.
+    let (a, told) = giving_told("A", fields);
+    engine(a).assert_data(&query(20, "J"), json!({ "a": { "full": "Ada", "next": null } })).await;
+    assert_eq!(1, told.lock().unwrap().len());
 }
 
 /// A type can have another default than its interface, and a variable from that argument decides what is required.
@@ -312,7 +311,7 @@ async fn defaults_of_arguments_that_depend_on_the_type() {
     let needed = required("Book", "amount tax @include(if: $t)").argument("t", "withTax");
     let engine = module(sdl).field("Query.item", item).field("Book.price", price.object(needed)).engine();
     engine.assert_data("{ item { price } }", json!({ "item": { "price": 107 } })).await;
-    assert_told(&told, &["price } ... on Book { amount tax"]);
+    assert_told(&told, &["... on Book { price amount tax }"]);
 
     // The same for what it needs of the query.
     let sdl = "extend type Query { item: Priced rates: Rates } type Rates { base: Int, tax: Int }
@@ -381,7 +380,8 @@ async fn an_alias_of_the_client_that_is_the_name_of_a_required_field() {
     assert_told(&told, &["name: email label name_2: name"]);
     // Here the client uses the new name too.
     engine.run("{ user { name: email name_2: email label } }").await;
-    assert_told(&told, &["name: email name_2: email label name_3: name"]);
+    // Two aliases of one field with the same arguments share a value.
+    assert_told(&told, &["name: email label name_2: name"]);
 }
 
 /// An object that the resolver gives itself has no resolver of its own, however deep it is.

@@ -1,34 +1,12 @@
-//! Not compiled yet: the drafts in this folder that are not listed here. They test the parts that
-//! are still drafts themselves.
-mod arbitrary_conformance_test;
-mod cell_test;
-mod collect_fields_test;
 mod constraints_test;
-mod cortenql_execution_strategy_test;
 mod create_selections_test;
-mod defer_usage_test;
-mod error_handler_test;
-mod execution_test;
-mod execution_test_helpers;
-mod field_completer_test;
-mod incremental_delivery_test;
 mod incremental_directive_validation_test;
-mod index_test;
 pub(crate) mod mock_registry;
-mod node_reference_test;
-mod object_engine_result_test;
 mod owned_selections_test;
 mod projected_engine_selection_set_test;
-mod query_plan_test;
 mod request_scope_test;
-mod resolve_all_test;
 mod selection_set_extensions_test;
 mod selection_set_test;
-mod sync_engine_object_data_factory_test;
-mod sync_proxy_engine_object_data_test;
-mod together_below_test;
-mod together_test;
-mod traversal_test;
 mod value_test;
 mod variable_inliner_test;
 mod work_graph_test;
@@ -36,19 +14,16 @@ mod work_graph_test;
 use std::any::Any;
 use std::fmt;
 
-use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
-use apollo_compiler::Name;
 use cortenql_errors::error::Error;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
-use serde_json::{json, Value as JsonValue};
+use serde_json::Value as JsonValue;
 
-use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::select::ParsedSelectionSet;
 
 /// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.
@@ -108,17 +83,4 @@ pub(crate) fn failure<E: Any>(result: Result<impl Sized, Error>) -> Error {
     let Err(error) = result else { panic!("did not fail") };
     assert!(error.is::<E>(), "{error:?}");
     error
-}
-
-fn name(name: &str) -> Name {
-    Name::new(name).unwrap()
-}
-fn key(field_name: &str) -> Key {
-    key_with(field_name, None, json!({}))
-}
-fn key_with(field_name: &str, alias: Option<&str>, arguments: JsonValue) -> Key {
-    Key::new(name(field_name), alias.map(name), map(arguments))
-}
-fn object_type(schema: &EngineSchema, type_name: &str) -> GraphQLObjectType {
-    schema.schema().get_object(type_name).unwrap().clone()
 }

@@ -2,14 +2,21 @@
 use std::sync::Arc;
 
 use apollo_compiler::schema::ExtendedType;
+use cortenql_errors::error::Error;
+use futures_util::future::BoxFuture;
 use serde_json::{json, Value as JsonValue};
 
-use super::execution_test_helpers::{Setup, TestNodeResolver, TestResolver};
 use super::{map, schema, select};
+use crate::api::coordinate::Coordinate;
+use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::api::resolver_metadata::ResolverType;
+use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
+use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
+use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::select::project_owned_selections;
 
 type Set = Arc<dyn EngineSelectionSet>;
@@ -46,16 +53,76 @@ fn describe(set: &dyn EngineSelectionSet) -> String {
     described.join(" ")
 }
 
+/// A resolver that is never called.
+struct Unused {
+    name: String,
+    metadata: ResolverMetadata,
+}
+impl FieldResolverExecutor for Unused {
+    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        None
+    }
+    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        None
+    }
+    fn is_selective(&self) -> bool {
+        false
+    }
+    fn metadata(&self) -> &ResolverMetadata {
+        &self.metadata
+    }
+    fn resolver_id(&self) -> &str {
+        &self.name
+    }
+    fn is_batching(&self) -> bool {
+        false
+    }
+    fn batch_resolve<'a>(
+        &'a self,
+        _: &'a [Arc<FieldSelector>],
+        _: &'a Arc<dyn EngineExecutionContext>,
+    ) -> BoxFuture<'a, Result<FieldResults, Error>> {
+        unreachable!()
+    }
+}
+impl NodeResolverExecutor for Unused {
+    fn type_name(&self) -> &str {
+        &self.name
+    }
+    fn metadata(&self) -> &ResolverMetadata {
+        &self.metadata
+    }
+    fn is_batching(&self) -> bool {
+        false
+    }
+    fn is_selective(&self) -> bool {
+        false
+    }
+    fn resolve<'a>(
+        &'a self,
+        _: &'a [NodeSelector],
+        _: &'a Arc<dyn EngineExecutionContext>,
+    ) -> BoxFuture<'a, Result<NodeResults, Error>> {
+        unreachable!()
+    }
+}
+
 /// A dot stands for a field with a resolver. Other names are those of types with one.
 fn registry(resolvers: &[&str]) -> DispatcherRegistry {
-    let mut setup = Setup::new("");
+    let mut registry = DispatcherRegistry::default();
     for name in resolvers {
-        setup = match name.contains('.') {
-            true => setup.resolver(name, TestResolver::batching(|_| unreachable!())),
-            false => setup.node_resolver(TestNodeResolver::batching(name, |_| unreachable!())),
-        };
+        let unused = Arc::new(Unused { name: name.to_string(), metadata: ResolverMetadata::for_mock(*name) });
+        match name.split_once('.') {
+            Some((type_name, field_name)) => {
+                let coordinate = Coordinate { type_name: type_name.into(), field_name: field_name.into() };
+                registry.field_resolvers.insert(coordinate, Arc::new(FieldResolverDispatcher::new(unused).unwrap()));
+            }
+            None => {
+                registry.node_resolvers.insert(name.to_string(), Arc::new(NodeResolverDispatcher::new(unused)));
+            }
+        }
     }
-    setup.registry
+    registry
 }
 
 struct Owned {

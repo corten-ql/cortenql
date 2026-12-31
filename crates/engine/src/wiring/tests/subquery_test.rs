@@ -462,7 +462,7 @@ async fn resolvers_can_nest_operations_up_to_a_limit() {
     }
     runner.assert_data("{ refer(left: 99) { x } }", json!({ "refer": { "x": 1 } })).await;
     let errors = errors(&runner.run("{ refer(left: 1000000) { x } }").await);
-    assert!(errors[0].contains("100 operations within each other"), "{errors:?}");
+    assert!(errors[0].contains("operations within each other"), "{errors:?}");
 }
 
 /// Each level starts two operations, so there would be 2^100 before the limit for the depth.

@@ -1,7 +1,7 @@
 //! Parts of an object that are completed on their own, because `@defer` delivers them later
 //! (section 6.5.2 of the incremental delivery proposal).
 //!
-//! `field_completer` completes the fields of the current delivery group and calls `execution_groups` for
+//! `complete` completes the fields of the current delivery group and calls `execution_groups` for
 //! the rest. That gives one `ExecutionGroupTask` per set of groups, which nobody runs yet. The tasks travel
 //! up with the completed values as `Work`, and `runtime::incremental::delivery` runs them after the first
 //! result. Running a task completes its fields into an `ExecutionGroupResult`, which can have more work.
@@ -15,10 +15,8 @@ use serde_json::Value as JsonValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::runtime::execution::collect_fields::CollectedFields;
-use crate::runtime::execution::field_completer::{complete_fields, is_reported, CompletedValue};
-use crate::runtime::execution::field_helpers::internal_error;
-use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
+use crate::runtime::execution::complete::{is_reported, CompletedValue, Completion, ObjectInResponse};
+use crate::runtime::execution::internal_error;
 use crate::runtime::incremental::defer::{DeferredFields, DeliveryGroups};
 use crate::runtime::value::Outcome;
 
@@ -83,30 +81,33 @@ impl ExecutionGroupResult {
     }
 }
 
-/// The tasks for the fields of the current object that are not in the current group, one per entry of
-/// `groups`. Fails if a `@defer` usage has no delivery group in the parameters.
-pub(crate) fn execution_groups(parameters: &Arc<ExecutionParameters>, groups: Vec<DeferredFields>) -> Outcome<Work> {
+/// The tasks for the fields of an object that are not in the current group, one per entry of `groups`. Fails if a `@defer`
+/// usage has no delivery group at the object.
+pub(crate) fn execution_groups(
+    completion: &Completion,
+    here: &ObjectInResponse,
+    groups: Vec<DeferredFields>,
+) -> Outcome<Work> {
     let tasks = groups.into_iter().map(|DeferredFields { usages, fields }| {
         let groups = usages.iter().map(|usage| {
-            let group = parameters.defer_map.get(usage).cloned();
+            let group = here.defer_map.get(usage).cloned();
             group.ok_or_else(|| internal_error(format!("Missing delivery group for defer usage {usage:?}")))
         });
         let groups = groups.collect::<Outcome<DeliveryGroups>>()?;
-        let parameters = Arc::new(ExecutionParameters { defer_usages: Arc::new(usages), ..(**parameters).clone() });
-        let path = parameters.step_info.path.clone();
-        let fields = Arc::new(fields);
-        Ok(ExecutionGroupTask::new(groups, path, move || complete(parameters.clone(), fields.clone())))
+        let here = ObjectInResponse { defer_usages: Arc::new(usages), ..here.clone() };
+        let path = here.path.clone();
+        let deferred = Arc::new((completion.clone(), here, fields));
+        Ok(ExecutionGroupTask::new(groups, path, move || {
+            let deferred = deferred.clone();
+            async move {
+                let (completion, here, fields) = &*deferred;
+                // Errors are delivered together with the data that they are about.
+                let completion = Completion { errors: Arc::default(), ..completion.clone() };
+                to_result(completion.complete_fields(here, fields).await, completion.errors.to_vec())
+            }
+        }))
     });
     tasks.collect()
-}
-
-/// Runs a task: completes `fields` on the object of the parameters, with errors of its own.
-async fn complete(parameters: Arc<ExecutionParameters>, fields: Arc<CollectedFields>) -> Outcome<ExecutionGroupResult> {
-    // Errors are delivered together with the data that they are about.
-    let plan = PlanParameters { error_accumulator: Arc::default(), ..PlanParameters::clone(&parameters.plan) };
-    let parameters = parameters.with_plan(plan);
-    let completed = complete_fields(&parameters, &fields).await;
-    to_result(completed, parameters.plan.error_accumulator.to_vec())
 }
 
 /// The result of a group whose fields completed to `completed`, with the errors that were collected.

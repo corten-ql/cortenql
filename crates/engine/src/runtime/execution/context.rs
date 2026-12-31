@@ -1,290 +1,49 @@
-//! The state of a request, and what module code can reach while the request executes.
+//! What module code can reach while the request executes.
 //!
-//! `RequestState` holds what every part of a request shares: the schemas, the registry of resolvers, the
-//! settings and the caches of data loaders. `ExecutionParameters` (see `parameters`) refer to it from every
-//! place of the execution. `StandardExecutionContext` is the `EngineExecutionContext` that resolvers get:
-//! the request state plus, once execution has started, the parameters of the place that it was made for.
-//! `RuntimeEngine` is the way back from such a context into the engine, for selections that a resolver
-//! executes itself.
+//! `StandardExecutionContext` is the `EngineExecutionContext` that resolvers and access checks get: the request, and
+//! the [`Place`] in it that the context was made for.
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
 
-use apollo_compiler::Name;
 use cortenql_errors::error::Error;
 use futures_util::future::{BoxFuture, FutureExt};
-use tokio::sync::Notify;
 
 use crate::api::batch_execution_context::BatchSelector;
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
-use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::api::error_reporter::ErrorReporter;
 use crate::api::errors::SubqueryExecutionError;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
-use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
+use crate::api::field_resolver_executor::FieldSelector;
 use crate::api::global_id_codec::GlobalIdCodec;
-use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
-use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
+use crate::api::node_resolver_executor::NodeSelector;
+use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::dataloader::loader::CallId;
-use crate::runtime::execution::object_engine_result::ObjectEngineResult;
-use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
-use crate::runtime::execution::subscription::SubscriptionStep;
-use crate::runtime::instrumentation::Instrumentation;
-use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeReference, RootFieldReference};
-use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
-use crate::runtime::resolvers::loaders::{FieldDataLoader, NodeDataLoader};
+use crate::runtime::execution::demand::{Asker, Origin};
+use crate::runtime::execution::nested;
+use crate::runtime::execution::operation::Operation;
+use crate::runtime::execution::reference::{NodeReference, RootFieldReference};
+use crate::runtime::execution::request::RequestState;
 use crate::runtime::select::project_owned_selections;
 
-/// What all parts of a request share. Call `release` at the end of the request.
-pub struct RequestState {
-    /// The schema with everything in it. Resolvers work on this one.
-    pub full_schema: FullSchema,
-    /// The schema that the client of this request sees.
-    pub scoped_schema: EngineSchema,
-    /// The schema that the operation is executed against, normally the full one.
-    pub active_schema: EngineSchema,
-    /// The value that the service attached to the request for resolvers, if any.
-    pub request_context: Option<RequestContext>,
-    /// The resolvers and checkers of fields and nodes.
-    pub dispatcher_registry: Arc<DispatcherRegistry>,
-    /// The hooks around the request and what it does.
-    pub instrumentation: Arc<dyn Instrumentation>,
-    /// Gets the reports about selected fields that a resolver did not return.
-    pub missing_field_reporter: Arc<dyn ErrorReporter>,
-    /// Whether a selected field that a resolver did not return is an error of the response. It is reported
-    /// either way.
-    pub missing_field_errors_enabled: bool,
-    /// Whether the response has the whole failure of a field, also what is not for clients. For development.
-    pub error_details_enabled: bool,
-    /// Whether the client accepts parts of the result later. `Constants::can_deliver_in_parts` tells if there can be any.
-    pub incremental_execution_enabled: bool,
-    /// What to do with the subscription field, if this executes a subscription.
-    pub subscription: Option<Arc<SubscriptionStep>>,
-    /// The engine that executes this request, for operations within the operation.
-    pub engine: Arc<dyn RuntimeEngine>,
-    /// How many bytes the arguments of the operation can take together, where a variable counts for each use.
-    pub max_argument_bytes: usize,
-    /// How long the operation can take, including its deferred parts.
-    pub timeout: Option<Duration>,
-    /// Encodes and decodes global IDs.
-    pub global_id_codec: Arc<dyn GlobalIdCodec>,
-    /// The data loaders and results of this request.
-    pub caches: RequestCaches,
-    /// What a test wants to see or change.
-    #[cfg(test)]
-    pub probe: crate::runtime::execution::probe::Probe,
-}
-
-/// What a request remembers: its data loaders and its results. The default is empty.
-#[derive(Default)]
-pub struct RequestCaches {
-    /// By the ID of the resolver.
-    field_loaders: Mutex<HashMap<String, Arc<FieldDataLoader>>>,
-    /// By the name of the node type.
-    node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
-    /// How many bytes of arguments were copied into the variables of required selections, see `VariableSource::resolve`.
-    pub copied_argument_bytes: AtomicUsize,
-    /// How many operations resolvers started deep within others, see `ExecutionParameters::for_operation`.
-    pub nested_operations: AtomicUsize,
-    /// See `RequestState::query_result_of_references`.
-    reference_results: Mutex<ReferenceResults>,
-    /// All objects that fields are fetched into.
-    results: Mutex<Vec<ObjectEngineResult>>,
-    /// All references that were resolved, until the request ends.
-    references: Mutex<Vec<LazyEngineObjectData>>,
-    /// What owns the references that are used now, see `LazyEngineObjectData::in_request`. Another one after a mutation.
-    reference_owner: Mutex<Arc<()>>,
-    /// The references that others own, by their address.
-    copied_references: Mutex<HashMap<usize, CopiedReference>>,
-    is_released: AtomicBool,
-    /// See `RequestState::note_failure`.
-    failure: Notify,
-    /// The node resolvers as callers, by the name of the type.
-    node_callers: Mutex<HashMap<Name, Arc<Caller>>>,
-}
-
-/// A reference that others own, with the copy that this request uses.
-struct CopiedReference {
-    /// Kept so that no other reference can get its address.
-    _original: LazyEngineObjectData,
-    copy: LazyEngineObjectData,
-}
-
-/// A root field that references in an operation lead to.
-#[derive(PartialEq, Eq, Hash)]
-struct ReferencedRootField {
-    /// The address of the query result of the operation.
-    operation: usize,
-    path: Vec<String>,
-}
-
-/// What references to root fields require of the query type, see `RequestState::query_result_of_references`.
-#[derive(Default)]
-struct ReferenceResults {
-    results: HashMap<ReferencedRootField, ObjectEngineResult>,
-    /// The address of the query result of the operation, by that of each result.
-    operations: HashMap<usize, usize>,
-}
-
-impl RequestState {
-    /// The loader that batches the calls of a field resolver in this request, created on first use. There is
-    /// one per resolver.
-    pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
-        let mut loaders = lock(&self.caches.field_loaders);
-        let loader = loaders.entry(resolver.resolver_id().to_owned());
-        loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone()))).clone()
-    }
-    /// The loader that batches the calls of a node resolver in this request, created on first use. There is
-    /// one per node type.
-    pub fn node_data_loader(&self, resolver: &Arc<dyn NodeResolverExecutor>) -> Arc<NodeDataLoader> {
-        let mut loaders = lock(&self.caches.node_loaders);
-        let loader = loaders.entry(resolver.type_name().to_owned());
-        loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone()))).clone()
-    }
-
-    /// The node resolver of a type as the caller of what it executes. `None` if the type has none.
-    pub fn node_caller(&self, type_name: &Name) -> Option<Arc<Caller>> {
-        let mut callers = lock(&self.caches.node_callers);
-        if let Some(caller) = callers.get(type_name) {
-            return Some(caller.clone());
-        }
-        let dispatcher = self.dispatcher_registry.node_resolvers.get(type_name.as_str())?;
-        let caller = Arc::new(dispatcher.resolver.metadata().caller(type_name, None));
-        callers.insert(type_name.clone(), caller.clone());
-        Some(caller)
-    }
-
-    /// Forgets what the data loaders and kept references have loaded, since a mutation may have changed it. Loads that are running go on,
-    /// and those who wait for them get their results.
-    pub fn forget_loaded(&self) {
-        lock(&self.caches.field_loaders).clear();
-        lock(&self.caches.node_loaders).clear();
-        *lock(&self.caches.reference_owner) = Arc::default();
-        lock(&self.caches.copied_references).clear();
-    }
-
-    /// Remembers a result so that `release` can clear it. Must be called for every object that fields are
-    /// fetched into.
-    ///
-    /// Also for one that is below another: if the request ends while its field is being resolved, nothing
-    /// refers to it from above, but it can refer to itself already.
-    pub fn add_result(&self, result: &ObjectEngineResult) {
-        lock(&self.caches.results).push(result.clone());
-    }
-    /// Where the root field at this path is resolved, with what it requires, if a reference in an operation with this
-    /// query result leads to it.
-    ///
-    /// Not into `parent`. What the operation has loaded there can lack fields that the root field needs, since the
-    /// operation does not know about it. And a batch can wait for the reference, while the root field waits for that
-    /// batch. The references to one root field share a result, so that a list of them does not load everything again.
-    /// So `parent` can also be a result from here.
-    pub fn query_result_of_references(&self, parent: &ObjectEngineResult, path: &[String]) -> ObjectEngineResult {
-        let ReferenceResults { results, operations } = &mut *lock(&self.caches.reference_results);
-        let operation = operations.get(&parent.address()).copied().unwrap_or_else(|| parent.address());
-        let new = || {
-            let result = ObjectEngineResult::new(parent.object_type().clone());
-            self.add_result(&result);
-            operations.insert(result.address(), operation);
-            result
-        };
-        results.entry(ReferencedRootField { operation, path: path.to_vec() }).or_insert_with(new).clone()
-    }
-    /// Remembers a reference so that `release` can clear it. Must be called for every one that is resolved.
-    ///
-    /// A reference that is resolved after the request ended is cleared right away.
-    pub fn add_reference(&self, reference: LazyEngineObjectData) {
-        lock(&self.caches.references).push(reference);
-        if self.is_released() {
-            self.clear_references();
-        }
-    }
-    /// See `LazyEngineObjectData::in_request`.
-    pub fn reference_owner(&self) -> Weak<()> {
-        Arc::downgrade(&lock(&self.caches.reference_owner))
-    }
-    /// The copy of the reference that this request uses. All places with the reference get the same one.
-    pub fn copy_of(&self, reference: LazyEngineObjectData) -> LazyEngineObjectData {
-        let mut copies = lock(&self.caches.copied_references);
-        let new = || CopiedReference { _original: reference.clone(), copy: reference.copy().in_request(self) };
-        copies.entry(reference.address()).or_insert_with(new).copy.clone()
-    }
-    /// Whether the request ended. What a reference is resolved to after that has to be cleared by the one who
-    /// stores it.
-    pub fn is_released(&self) -> bool {
-        self.caches.is_released.load(SeqCst)
-    }
-    fn clear_references(&self) {
-        let references = std::mem::take(&mut *lock(&self.caches.references));
-        references.iter().for_each(LazyEngineObjectData::clear);
-    }
-    /// Tells that something failed or turned out to be null, so that a part of the response may be null whatever the
-    /// fields below it are. The response is then completed without a wait for all fields.
-    pub fn note_failure(&self) {
-        self.caches.failure.notify_one();
-    }
-    /// Done when `note_failure` was called, also if that was before this.
-    pub async fn first_failure(&self) {
-        self.caches.failure.notified().await;
-    }
-    /// Clears the results and references and drops the data loaders. Must be called at the end of a request.
-    ///
-    /// Results can refer to the request: through a `@parent` field, or if a resolver returned something that
-    /// has its context. Without this, such a cycle would never be freed.
-    pub fn release(&self) {
-        let results = std::mem::take(&mut *lock(&self.caches.results));
-        results.iter().for_each(ObjectEngineResult::clear);
-        self.caches.is_released.store(true, SeqCst);
-        self.clear_references();
-        self.forget_loaded();
-        *lock(&self.caches.reference_results) = ReferenceResults::default();
-    }
-}
-
-/// Releases the request when dropped, so also if the request is cancelled.
-pub(crate) struct Release {
-    pub request: Arc<RequestState>,
-}
-impl Drop for Release {
-    fn drop(&mut self) {
-        self.request.release();
-    }
-}
-
-/// Locks even if another thread panicked while it held the lock.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// What the runtime needs from its engine, in addition to the public interface. Upstream:
-/// `SubqueryInstrumentationEngine` and `SelectionSetCompletionEngine`.
-pub trait RuntimeEngine: Send + Sync {
-    /// Executes selections on a root type for a resolver at `parameters`, and waits for all their fields.
-    fn resolve_selection_set<'a>(
-        &'a self,
-        parameters: &'a Arc<ExecutionParameters>,
-        selection_set: &'a Arc<dyn EngineSelectionSet>,
-        options: ResolveSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Error>>;
-
-    /// Resolves the object at a path of fields from the query type. Gives what its resolver returned, or
-    /// `None` for null. The selections are only passed to that resolver; they are not resolved.
-    fn resolve_root_field_reference<'a>(
-        &'a self,
-        parameters: &'a Arc<ExecutionParameters>,
-        root_field_path: &'a [String],
-        arguments: &'a JsonMap,
-        selection_set: &'a Arc<dyn EngineSelectionSet>,
-        options: ResolveRootFieldReferenceOptions,
-    ) -> BoxFuture<'a, Result<Option<Arc<dyn EngineObjectData>>, Error>>;
+/// The place in an operation that a context is for.
+#[derive(Clone)]
+pub struct Place {
+    /// The operation.
+    pub operation: Arc<Operation>,
+    /// Where the selection of the field comes from.
+    pub origin: Arc<Origin>,
+    /// The resolver that is responsible for the object that the field is on, or that asked for the field.
+    pub caller: Option<Arc<Caller>>,
+    /// Whether the field is one of a mutation or a subscription.
+    pub is_serial: bool,
 }
 
 /// The `EngineExecutionContext` of this engine.
@@ -297,7 +56,7 @@ pub struct StandardExecutionContext {
     pub request: Arc<RequestState>,
     /// The place of the execution that this context is for. `None` before execution starts; then the
     /// methods that execute selections fail.
-    pub execution: Option<Arc<ExecutionParameters>>,
+    pub place: Option<Place>,
     /// The resolver that uses this context. References that it creates remember it.
     pub current_resolver: Option<Arc<Caller>>,
     /// The field that this context is for, if any.
@@ -326,7 +85,7 @@ impl StandardExecutionContext {
     pub fn new(request: Arc<RequestState>) -> Self {
         Self {
             request,
-            execution: None,
+            place: None,
             current_resolver: None,
             field_path: None,
             batch: None,
@@ -334,9 +93,9 @@ impl StandardExecutionContext {
             field_scope: OnceLock::new(),
         }
     }
-    /// A context for the place of the execution that `parameters` describe.
-    pub fn for_execution(parameters: Arc<ExecutionParameters>) -> Self {
-        Self { execution: Some(parameters.clone()), ..Self::new(parameters.request.clone()) }
+    /// A context for a place of the execution.
+    pub fn at(place: Place) -> Self {
+        Self { place: Some(place.clone()), ..Self::new(place.operation.request.clone()) }
     }
     /// The implementation behind a context. Fails for a context that is not from this engine.
     pub fn of(context: &Arc<dyn EngineExecutionContext>) -> Result<&Self, Error> {
@@ -370,60 +129,40 @@ impl StandardExecutionContext {
     /// has no resolver or field path, and a default scope.
     #[must_use]
     pub fn for_batch(&self, contexts: BatchContexts) -> Self {
-        let batch = Self { execution: self.execution.clone(), ..Self::new(self.request.clone()) };
+        let batch = Self { place: self.place.clone(), ..Self::new(self.request.clone()) };
         Self { batch: Some(Arc::new(contexts)), ..batch.with_field_scope(FieldExecutionScope::default()) }
     }
 
-    /// Whether this is in a part of the request that can be cancelled alone.
-    pub(crate) fn is_in_part(&self) -> bool {
-        self.execution.as_ref().is_some_and(|execution| execution.constants.scope.of_request().is_some())
-    }
     /// The same context, but what it executes goes on if the part of the request that it is from is cancelled.
     #[must_use]
     pub fn outside_of_part(mut self) -> Self {
-        if let Some(scope) = self.execution.as_ref().and_then(|execution| execution.constants.scope.of_request()) {
-            self.execution = self.execution.map(|execution| execution.in_scope(scope));
+        if let Some(place) = &mut self.place {
+            place.operation = place.operation.outside_of_part();
         }
         self
     }
 
     /// The name of the operation of the client, if it has one. `None` before execution starts.
     pub fn operation_name(&self) -> Option<&str> {
-        self.execution.as_ref()?.constants.operation.operation_name.as_deref()
+        self.place.as_ref()?.operation.client_name.as_deref()
     }
-
-    /// The parameters of the execution. Fails with a `SubqueryExecutionError` before execution starts.
-    pub fn require_execution(&self) -> Result<&Arc<ExecutionParameters>, Error> {
-        self.execution.as_ref().ok_or_else(|| SubqueryExecutionError::invalid_execution_handle().into())
+    /// How many operations this is within.
+    pub fn operation_depth(&self) -> usize {
+        self.place.as_ref().map_or(0, |place| place.operation.depth)
     }
-    /// The same parameters for what the resolver itself executes, which is for its call.
-    fn own_execution(&self) -> Result<Arc<ExecutionParameters>, Error> {
-        let execution = self.require_execution()?;
-        let Some(call) = self.call.get() else { return Ok(execution.clone()) };
-        Ok(execution.with_plan(PlanParameters { for_call: Some(*call), ..PlanParameters::clone(&execution.plan) }))
+    /// Whether the client asks for the field of this context, and not a resolver or an access check.
+    pub fn is_from_client(&self) -> bool {
+        self.place.as_ref().is_some_and(|place| place.origin.asker == Asker::Client)
     }
-
-    /// Resolves the object at a path of fields from the query type, with the attribution of this context.
-    /// See `RuntimeEngine::resolve_root_field_reference`. Fails before execution starts.
-    pub async fn resolve_root_field_reference(
-        &self,
-        root_field_path: &[String],
-        arguments: &JsonMap,
-        selection_set: &Arc<dyn EngineSelectionSet>,
-        caller: Option<Arc<Caller>>,
-    ) -> Result<Option<Arc<dyn EngineObjectData>>, Error> {
-        let parameters = self.own_execution()?;
-        let attribution = self.field_scope().attribution.clone();
-        let options = ResolveRootFieldReferenceOptions { attribution, caller };
-        let engine = &self.request.engine;
-        counted(engine.resolve_root_field_reference(&parameters, root_field_path, arguments, selection_set, options))
-            .await
+    /// The place of the execution. Fails with a `SubqueryExecutionError` before execution starts.
+    pub fn require_place(&self) -> Result<&Place, Error> {
+        self.place.as_ref().ok_or_else(|| SubqueryExecutionError::invalid_execution_handle().into())
     }
 }
 
 /// Counts the operations within operations in the metric `cortenql.subquery.execution`, by whether they
 /// succeeded.
-async fn counted<T>(operation: BoxFuture<'_, Result<T, Error>>) -> Result<T, Error> {
+pub async fn counted<T>(operation: BoxFuture<'_, Result<T, Error>>) -> Result<T, Error> {
     let result = operation.await;
     metrics::counter!("cortenql.subquery.execution", "success" => result.is_ok().to_string()).increment(1);
     result
@@ -446,7 +185,15 @@ impl EngineExecutionContext for StandardExecutionContext {
         self.request.request_context.as_ref()
     }
     fn field_scope(&self) -> &FieldExecutionScope {
-        let scope = || self.execution.as_ref().map(|parameters| parameters.field_scope()).unwrap_or_default();
+        let scope = || {
+            let Some(place) = &self.place else { return FieldExecutionScope::default() };
+            FieldExecutionScope {
+                fragments: place.origin.fragments.clone(),
+                variables: place.origin.variables.clone().unwrap_or_default(),
+                attribution: place.origin.attribution.clone(),
+                caller: place.caller.clone(),
+            }
+        };
         self.field_scope.get_or_init(scope)
     }
 
@@ -456,9 +203,9 @@ impl EngineExecutionContext for StandardExecutionContext {
         options: ResolveSelectionSetOptions,
     ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Error>> {
         async move {
-            let parameters = self.own_execution()?;
+            self.require_place()?;
             let options = ResolveSelectionSetOptions { attribution: self.field_scope().attribution.clone(), ..options };
-            counted(self.request.engine.resolve_selection_set(&parameters, selection_set, options)).await
+            counted(nested::resolve_selections(self, selection_set, options).boxed()).await
         }
         .boxed()
     }
@@ -472,8 +219,7 @@ impl EngineExecutionContext for StandardExecutionContext {
     }
 
     fn create_node_reference(&self, id: &str, object_type: &GraphQLObjectType) -> Arc<NodeReference> {
-        let registry = self.request.dispatcher_registry.clone();
-        Arc::new(NodeReference::new(id, object_type.clone(), registry, self.current_resolver.clone()))
+        Arc::new(NodeReference::new(id, object_type.clone(), self.current_resolver.clone()))
     }
 
     fn create_root_field_reference(

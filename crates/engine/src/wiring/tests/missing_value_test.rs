@@ -36,21 +36,17 @@ fn with_and_without_errors(module: impl Fn() -> Module) -> [Runner; 2] {
     [false, true].map(|enabled| module().config(|config| config.missing_field_errors_enabled = enabled).engine())
 }
 
-/// Breaks the engine on purpose: the resolver is not told about the field that the check requires.
 #[tokio::test]
-async fn the_engine_forgets_to_ask_for_the_field() {
+async fn the_resolver_is_told_what_the_check_requires() {
     let query = "{ user { name secret } }";
-    for is_broken in [false, true] {
-        let forget = |config: &mut crate::wiring::engine_configuration::EngineConfiguration| {
-            config.probe.forgotten.extend(is_broken.then_some("isHidden"));
-        };
-        let message = if is_broken { MISSING } else { "it is hidden" };
-        let field = || module(SDL).field("Query.user", user()).checker("User.secret", unless_hidden()).config(forget);
+    {
+        let message = "it is hidden";
+        let field = || module(SDL).field("Query.user", user()).checker("User.secret", unless_hidden());
         for engine in with_and_without_errors(field) {
             let expected = json!({ "user": { "name": "Ada", "secret": null } });
             assert_fails(&engine, query, expected, "/user/secret", message).await;
         }
-        let object = || module(SDL).field("Query.user", user()).type_checker("User", unless_hidden()).config(forget);
+        let object = || module(SDL).field("Query.user", user()).type_checker("User", unless_hidden());
         for engine in with_and_without_errors(object) {
             assert_fails(&engine, query, json!({ "user": null }), "/user", message).await;
         }
@@ -152,7 +148,7 @@ fn can_see() -> Resolver {
         .object(required("User", "isHidden"))
 }
 
-/// Breaks the engine on purpose. The check only requires what another resolver has worked out, so it cannot notice.
+/// The check only requires what another resolver has worked out, so it cannot notice.
 #[tokio::test]
 async fn a_check_requires_the_answer_of_a_resolver_that_misses_the_field() {
     let sdl = format!("{SDL} extend type User {{ canSee: Boolean }}");
@@ -163,15 +159,10 @@ async fn a_check_requires_the_answer_of_a_resolver_that_misses_the_field() {
         });
         checker.requiring("user", required("User", "canSee"))
     };
-    for is_broken in [false, true] {
-        let module = || {
-            module(&sdl)
-                .field("Query.user", user())
-                .field("User.canSee", can_see())
-                .checker("User.secret", check())
-                .config(|config| config.probe.forgotten.extend(is_broken.then_some("isHidden")))
-        };
-        let message = if is_broken { MISSING } else { "it is hidden" };
+    {
+        let module =
+            || module(&sdl).field("Query.user", user()).field("User.canSee", can_see()).checker("User.secret", check());
+        let message = "it is hidden";
         for engine in with_and_without_errors(module) {
             let expected = json!({ "user": { "secret": null } });
             assert_fails(&engine, "{ user { secret } }", expected, "/user/secret", message).await;

@@ -1,5 +1,4 @@
-//! Fields that are only read from memory are written straight into the response (`plain_fields`). The response has to
-//! be the same as on the usual way, which a probe asks for.
+//! Fields that have no resolver.
 use std::time::Duration;
 
 use futures_util::future::FutureExt;
@@ -21,13 +20,8 @@ const SDL: &str = "extend type Query { threads: [Thread] page: Page }
     enum Kind { OPEN CLOSED }
     union Owner = Person | Page";
 
-/// Sends every field the usual way.
-fn usual_way() -> Probe {
-    Probe { every_field_has_a_result: true, ..Probe::default() }
-}
-
 /// An engine whose field `threads` gives these objects.
-fn engine(threads: Value, probe: Probe) -> Runner {
+fn engine(threads: Value) -> Runner {
     let schema = schema(SDL);
     let to_object = |fields: &Value| object(&schema, "Thread", fields.clone()).into();
     let threads: Vec<EngineValue> = threads.as_array().unwrap().iter().map(to_object).collect();
@@ -44,17 +38,13 @@ fn engine(threads: Value, probe: Probe) -> Runner {
         .checker("Thread.guarded", Checker::denying("denied"))
         .type_checker("Secret", Checker::denying("denied"))
         .node("Page", NodeResolver::new(load_page))
-        .config(|config| config.probe = probe)
         .any_query_size()
         .engine()
 }
 
-/// Runs the query on both ways, which must give the same, and returns the result.
+/// Runs the query and returns the result.
 async fn run(threads: Value, query: &str, variables: Value) -> ExecutionResult {
-    let (usual, plain) = (engine(threads.clone(), usual_way()), engine(threads, Probe::default()));
-    let (usual, plain) = (usual.run_with(query, variables.clone()).await, plain.run_with(query, variables).await);
-    assert_eq!(usual.to_specification(), plain.to_specification(), "for {query}");
-    plain
+    engine(threads).run_with(query, variables).await
 }
 
 /// A thread with a value for every field that has no resolver.
@@ -74,32 +64,6 @@ fn thread_with(changes: Value) -> Value {
     let mut thread = thread();
     thread.as_object_mut().unwrap().extend(map(changes));
     thread
-}
-
-#[tokio::test]
-async fn only_fields_with_something_to_do_take_the_usual_way() {
-    let steps = Steps::default();
-    let query = "{ threads { __typename id tags author { name } comments { body author { name } } page { id title author { name } }
-        secret { value } guarded owner { ... on Person { name } } } }";
-    let result = engine(json!([thread()]), steps.paths(Step::ExecuteField)).run(query).await;
-    assert_eq!(["/threads[0]/guarded", "/threads[0]/secret"], error_paths(&result)[..]);
-    let mut fields = steps.get();
-    fields.sort();
-    let below = ["guarded", "owner", "page", "page/id", "secret"];
-    let expected: Vec<_> = below.iter().map(|field| format!("/threads[0]/{field}")).collect();
-    assert_eq!(["/threads".to_owned()], fields[..1]);
-    assert_eq!(expected, fields[1..]);
-}
-
-#[tokio::test]
-async fn an_object_with_a_resolver_below_takes_the_usual_way_only_down_to_it() {
-    let steps = Steps::default();
-    let query = "{ threads { quote comments { body summary author { name } } } }";
-    engine(json!([thread()]), steps.paths(Step::ExecuteField)).run(query).await;
-    let fields = steps.get();
-    assert!(fields.contains(&"/threads[0]/comments[1]/summary".into()));
-    // The resolver requires the `body` and the author, and reads the results of the usual way.
-    assert!(!fields.contains(&"/threads[0]/quote".into()));
 }
 
 #[tokio::test]
@@ -181,12 +145,10 @@ async fn deep_queries_give_the_same_response() {
 #[tokio::test]
 async fn accepting_parts_changes_nothing_without_a_defer() {
     let query = "{ threads { quote author { name } comments { body } } }";
-    let steps = Steps::default();
-    let engine = engine(json!([thread()]), steps.paths(Step::ExecuteField));
+    let engine = engine(json!([thread()]));
     let EngineExecutionResult::Complete(result) = engine.run_incrementally(query, json!({})).await else {
         panic!("there is no `@defer`")
     };
-    assert_eq!(["/threads".to_owned()], steps.get()[..]);
     assert_eq!(engine.run(query).await.to_specification(), result.to_specification());
 
     let deferred = "{ threads { quote ... @defer { author { name } } } }";
@@ -201,7 +163,7 @@ async fn later_requests_get_the_same_response() {
         thread_with(json!({"owner": {"__typename": "Person", "name": "Ada"}})),
         thread_with(json!({"owner": {"__typename": "Page", "id": "1", "title": "Home"}})),
     ]);
-    let engine = engine(people, Probe::default());
+    let engine = engine(people);
     let fixed = "{ threads { quote owner { __typename ... on Person { name } ... on Page { title } } } }";
     let first = engine.run(fixed).await.to_specification();
     assert_eq!(json!({"__typename": "Page", "title": "Home"}), first["data"]["threads"][1]["owner"]);
@@ -236,7 +198,7 @@ async fn a_node_that_refers_to_itself_does_not_keep_the_response_waiting() {
 }
 
 /// An engine whose resolvers return lists, some with wrong items.
-fn engine_with_lists(probe: Probe) -> Runner {
+fn engine_with_lists() -> Runner {
     let schema = schema(
         "extend type Query { people: [Person] wrong: [Person] strict: [Person!] rows: [[Person!]] words: [String!]
             kinds: [Kind] notList: [Person] names: String }
@@ -263,17 +225,7 @@ fn engine_with_lists(probe: Probe) -> Runner {
         .field("Query.notList", Resolver::value(ada()))
         .field("Query.names", names.query(required("Query", "people { name }")))
         .field("Person.shout", shout.object(required("Person", "name")))
-        .config(|config| config.probe = probe)
         .engine()
-}
-
-#[tokio::test]
-async fn the_list_of_a_resolver_is_written_in_one_go() {
-    let steps = Steps::default();
-    let result = engine_with_lists(steps.paths(Step::CompleteObject)).run("{ people { name friends { name } } }").await;
-    let ada = json!({"name": "Ada", "friends": [{"name": "Bob"}]});
-    assert_eq!(json!({"people": [ada, null, ada]}), data(&result));
-    assert_eq!(1, steps.get().len(), "only the root is completed");
 }
 
 #[tokio::test]
@@ -295,9 +247,7 @@ async fn the_list_of_a_resolver_gives_the_same_response_as_on_the_usual_way() {
         ("{ notList { name } people { name } }", 1),
     ];
     for (query, count) in queries {
-        let (usual, plain) = (engine_with_lists(usual_way()), engine_with_lists(Probe::default()));
-        let (usual, plain) = (usual.run(query).await, plain.run(query).await);
-        assert_eq!(usual.to_specification(), plain.to_specification(), "for {query}");
+        let plain = engine_with_lists().run(query).await;
         assert_eq!(count, plain.errors.len(), "for {query}: {:?}", errors(&plain));
     }
 }

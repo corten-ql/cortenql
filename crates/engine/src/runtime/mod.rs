@@ -3,30 +3,24 @@
 //!
 //! A request passes through the submodules in this order:
 //!
-//! - `query_plan` turns the operation into a plan, with the required selections of resolvers as child plans.
-//! - `execution` walks the plan, completes values against the schema and collects errors.
-//! - `resolvers` calls the field and node resolvers of modules, in batches, and runs access checks.
-//! - `object_data` stores the results of one object, so that a field is resolved once.
+//! - `execution` finds out what is needed of each object, resolves it, completes values against the schema and collects
+//!   errors.
+//! - `resolvers` calls the field and node resolvers of modules, in batches.
 //! - `select` holds selection sets in the form that resolvers see.
 //! - `incremental` and `work_graph` deliver `@defer` groups after the initial result.
 //! - `instrumentation` has the hooks around operations, fields and resolvers.
 //! - `module_loading` checks resolvers and their required selections at startup.
 //!
 //! The small modules are shared by the others: `value` (a result that is ready, pending or failed),
-//! `cell` (write-once slots that can be awaited), `constraints` (`@skip`, `@include` and type conditions),
-//! `index` (a map that is cheap to merge) and `errors` (failures with a path, and their GraphQL errors).
+//! `constraints` (`@skip`, `@include` and type conditions) and `errors` (failures with a path, and their GraphQL errors).
 pub(crate) mod argument_size;
 pub(crate) mod cache_weight;
-pub(crate) mod cell;
 pub(crate) mod constraints;
 pub(crate) mod errors;
 pub(crate) mod execution;
 pub(crate) mod incremental;
-pub(crate) mod index;
 pub mod instrumentation;
 pub mod module_loading;
-pub(crate) mod object_data;
-pub mod query_plan;
 pub mod resolvers;
 pub mod select;
 pub(crate) mod value;

@@ -772,16 +772,17 @@ async fn selective_nodes_with_different_arguments() {
         each(selectors, resolve)
     });
     let derived = Resolver::new(|call| async move { call.object.json("hidden") });
-    let sdl = "extend type Query { item: Item items: [Item] }
+    let sdl = "extend type Query { item: Item other: Item items: [Item] }
         type Item implements Node { id: ID! hidden(a: Int!): Int derived(a: Int!): Int }";
     let runner = module(sdl)
         .field("Query.item", Resolver::new(|call| async move { Ok(call.node("Item", "same")) }))
+        .field("Query.other", Resolver::new(|call| async move { Ok(call.node("Item", "same")) }))
         .field("Query.items", Resolver::new(|call| async move { Ok(vec![call.node("Item", "same"); 2]) }))
         .field("Item.derived", derived.object(required("Item", "hidden(a: $a)").argument("a", "a")))
         .node("Item", item.selective())
         .engine();
     let query = "{ first: item { id ... @defer { derived(a: 1) } }
-        second: item { id ... @defer { derived(a: 2) } } }";
+        second: other { id ... @defer { derived(a: 2) } } }";
     let initial = json!({ "first": { "id": "same" }, "second": { "id": "same" } });
     let patches = [r#"/first {"derived":10}"#, r#"/second {"derived":20}"#];
     assert_parts(&runner, query, initial, &patches, &["/first", "/second"]).await;

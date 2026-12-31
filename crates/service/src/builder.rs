@@ -9,11 +9,11 @@ use cortenql_engine::api::errors::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIdCodec;
 use cortenql_engine::api::resolver_error_builder::ResolverErrorBuilder;
 use cortenql_engine::api::services::Services;
+use cortenql_engine::runtime::instrumentation::tagged_metric::MetricsRecorder;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::module_loading::default_id_validator::validate_default_ids;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
-use cortenql_engine::runtime::query_plan::cache::MetricsRecorder;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
@@ -195,13 +195,11 @@ impl CortenQLBuilder {
         self.engine_configuration.query_limits.allows_introspection = is_allowed;
         self
     }
-    /// Limits how much memory remembered queries take, in bytes. It is an estimate. By default it is 192 MiB.
+    /// Limits how much memory remembered queries take, in bytes. It is an estimate. By default it is 64 MiB.
     ///
-    /// A third is for parsed documents and the rest for query plans, for all schemas together. A query that does not fit
-    /// is parsed and planned again for each request.
+    /// It is for the parsed documents of all schemas together. A query that does not fit is parsed again for each request.
     pub fn with_query_cache_bytes(mut self, bytes: u64) -> Self {
-        self.engine_configuration.document_cache_bytes = bytes / 3;
-        self.engine_configuration.query_plan_cache_bytes = bytes - bytes / 3;
+        self.engine_configuration.document_cache_bytes = bytes;
         self
     }
     /// Told about failed resolvers.
@@ -214,7 +212,7 @@ impl CortenQLBuilder {
         self.engine_configuration.resolver_error_builder = builder;
         self
     }
-    /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
+    /// Where the engine records its metrics, such as how long requests take. By default there are none.
     ///
     /// This times each request, each operation and the resolver of each field. The first 500 names of operations have
     /// metrics of their own, and all others share the name `(other)`, because clients can invent names.

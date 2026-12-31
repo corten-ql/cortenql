@@ -80,24 +80,6 @@ async fn large_batches_are_split() {
 }
 
 #[tokio::test]
-async fn several_keys_are_loaded_at_once() {
-    let tens = Tens::default();
-    let loader = DataLoader::new(tens.clone());
-    let show = |results: Vec<Result<Option<i32>, Error>>| results.into_iter().map(Result::ok).collect::<Vec<_>>();
-    let results = run(async move {
-        // Others that load at the same time are in the same batch, and share the results.
-        let (first, other) = join(loader.load_all(vec![2, 0, 1, 2], &"@a"), loader.load(1, "@b")).await;
-        let second = loader.load_all(vec![3, 1], &"@c").await;
-        let failed = loader.load_all(vec![1, 4, -1], &"@d").await;
-        (show(first), other.unwrap(), show(second), show(failed), loader.load_all(vec![], &"").await.len())
-    })
-    .await;
-    let first = vec![Some(Some(20)), Some(None), Some(Some(10)), Some(Some(20))];
-    assert_eq!((first, Some(10), vec![Some(Some(30)), Some(Some(10))], vec![Some(Some(10)), None, None], 0), results);
-    assert_eq!(vec![vec!["2@a", "0@a", "1@a"], vec!["3@c"], vec!["4@d", "-1@d"]], tens.batches());
-}
-
-#[tokio::test]
 async fn failures_are_for_the_whole_batch_and_not_cached() {
     let tens = Tens::default();
     let loader = DataLoader::new(tens.clone());

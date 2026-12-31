@@ -57,9 +57,9 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 
 1. **Schema.** `CortenQL::execute` gives the request to the engine. There is one engine for all schemas, and it finds the client's schema by the `SchemaId` of the request.
 2. **Document.** The engine parses and validates the operation against the client's schema. Valid documents are cached by the schema and their text, up to an estimated number of bytes.
-3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached in the same way.
-4. **Execution.** `runtime::execution` walks the plan. Before the first selective resolver is called, `needed_fields` goes through the plan and all plans that it leads to, to tell the resolver everything that is needed of its object. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.
-5. **Resolvers.** `runtime::resolvers` calls the executors of modules. All of this runs in one Tokio task per request. Calls to the same resolver are collected until every part of the request waits, and then become one batch (`dataloader`). Node references are resolved by the node resolver of their type, again in batches. A list is answered in one step if nothing in it needs a result of its own: its nodes are loaded with one call, each batching resolver is called once for all objects, the same is done for the objects below them, and the JSON is made from all of that (`together`). If something is not as it should be, such as an object that fails, the list goes through the other steps one object at a time, with what was already loaded.
+3. **Demand.** What is wanted of an object is a `Demand` (`runtime::execution::demand`): at first the selections of the client on the root type. For the type of the object, it gives a plan: these fields, and what their resolvers and access checks require of the same object, until nothing new is required.
+4. **Execution.** `runtime::execution::object` starts the plan. Each field of an object has one cell for its value and its access check, so it is resolved once, however many resolvers and selections need it. A field with a resolver runs as a task and waits only for what it requires. All others are read together from what a resolver returned for the object. When a value is an object, the demand below the field starts on it right away. Before a selective resolver is called, `told` writes down everything that is needed of its object.
+5. **Resolvers.** `runtime::resolvers` calls the executors of modules. All of this runs in one Tokio task per request. Calls to the same resolver are collected until every part of the request waits, and then become one batch (`dataloader`). Node references are resolved by the node resolver of their type, again in batches.
 6. **Completion.** Values are checked against the schema, errors get their path and location, and nulls move up to the nearest nullable field.
 7. **Result.** Without `@defer` there is one result. With it, `runtime::incremental` delivers an initial result and then updates as deferred groups finish.
 
@@ -70,11 +70,9 @@ A subscription goes through this once to start: its resolver returns a stream of
 | Module | Concern |
 | --- | --- |
 | `api` | the traits and values that the service and the `runtime` of the module crate use |
-| `runtime::query_plan` | building and caching plans |
 | `runtime::select` | selection sets as resolvers see them |
-| `runtime::execution` | walking the plan, completing values, collecting errors |
-| `runtime::resolvers` | calling field and node resolvers, access checks |
-| `runtime::object_data` | results of one object, resolved lazily and once |
+| `runtime::execution` | finding what is needed of each object, resolving it once, access checks, completing values, collecting errors |
+| `runtime::resolvers` | calling field and node resolvers in batches |
 | `runtime::incremental` | `@defer`: groups, the order of updates, validation |
 | `runtime::instrumentation` | hooks around requests, operations and resolvers |
 | `runtime::module_loading` | checks at startup: missing resolvers, invalid required selections, variables |

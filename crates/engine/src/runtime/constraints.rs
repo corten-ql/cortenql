@@ -1,7 +1,7 @@
 //! Conditions under which a selection is executed. They tell early that a selection can be skipped.
 //!
 //! A [`Constraints`] value collects the `@skip` and `@include` directives and the type conditions on the way
-//! from the root of a selection set to a selection. Building plans (`query_plan`) and reading selection sets
+//! from the root of a selection set to a selection. Planning (`execution::demand`) and reading selection sets
 //! (`select`) attach one to each selection, and solve it with a [`Ctx`] once variables or parent types are known.
 use std::sync::Arc;
 
@@ -106,6 +106,7 @@ impl Constraints {
     ///
     /// Directives other than `@skip` and `@include` are ignored. Fails if a condition is neither a boolean
     /// nor a variable.
+    #[cfg(test)]
     pub fn new(directives: &[Node<Directive>], possible_types: Option<MaskedSet<Name>>) -> Result<Self, Error> {
         if possible_types.is_none() && !directives.iter().any(|directive| is_conditional_directive(directive)) {
             return Ok(Self::Unconstrained);

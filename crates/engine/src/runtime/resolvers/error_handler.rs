@@ -15,8 +15,9 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
-use crate::runtime::errors::{below_cancellations, error_of_resolver, message_for_client, FieldFetchingError};
-use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
+use crate::runtime::errors::{
+    below_cancellations, error_of_resolver, message_for_client, FailedField, FieldFetchingError,
+};
 use crate::runtime::value::Outcome;
 
 /// Reports every failure, and lets the error builder decide what the client sees.
@@ -33,25 +34,25 @@ impl Default for FieldErrorHandler {
     }
 }
 impl FieldErrorHandler {
-    /// The errors that the response gets for `exception` at the field of `environment`.
+    /// The errors that the response gets for `exception` at the field of `field`.
     ///
     /// The reporter and the error builder can panic without harm. If something else does, such as the message of an
     /// error of the application, the only error says that, without the message of the panic.
-    pub fn handle(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Vec<GraphQLError> {
-        let handled = guard_error_handling("The exception handler", || self.report_and_convert(exception, environment));
+    pub fn handle(&self, exception: &Error, field: &FailedField) -> Vec<GraphQLError> {
+        let handled = guard_error_handling("The exception handler", || self.report_and_convert(exception, field));
         handled.unwrap_or_else(|panic| {
-            let path = &environment.parameters.step_info.path;
-            vec![environment.error(format!("Exception while fetching data ({path}) : {panic}"))]
+            let path = field.path;
+            vec![field.error(format!("Exception while fetching data ({path}) : {panic}"))]
         })
     }
 
     /// Reports the failure and gives the errors for the client.
-    fn report_and_convert(&self, exception: &Error, environment: &DataFetchingEnvironment) -> Vec<GraphQLError> {
+    fn report_and_convert(&self, exception: &Error, field: &FailedField) -> Vec<GraphQLError> {
         // The outer exceptions say where the failure comes from, the innermost what it is.
-        let metadata = metadata(below_cancellations(exception), environment);
+        let metadata = metadata(below_cancellations(exception), field);
         let exception = error_of_resolver(exception);
-        let errors = self.errors(exception, environment, &metadata);
-        let message = error_message(environment, &metadata);
+        let errors = self.errors(exception, field, &metadata);
+        let message = error_message(field, &metadata);
         report(&*self.error_reporter, exception, &message, &metadata);
         errors
     }
@@ -63,33 +64,28 @@ impl FieldErrorHandler {
     /// 2. the error that a `FieldFetchingError` carries;
     /// 3. one error per field error of an `ErroneousFieldError`, if it has any;
     /// 4. one error with the message if it is for clients, and the metadata as extensions.
-    fn errors(
-        &self,
-        exception: &Error,
-        environment: &DataFetchingEnvironment,
-        metadata: &Metadata,
-    ) -> Vec<GraphQLError> {
+    fn errors(&self, exception: &Error, field: &FailedField, metadata: &Metadata) -> Vec<GraphQLError> {
         let build = || self.error_builder.to_graphql_errors(exception, metadata);
         let built = match guard_error_handling("The error builder", build) {
             Ok(built) => built,
-            Err(panic) => return vec![environment.error(panic.to_string())],
+            Err(panic) => return vec![field.error(panic.to_string())],
         };
         if let Some(errors) = built {
-            return errors.into_iter().map(|error| error_of_builder(error, environment)).collect();
+            return errors.into_iter().map(|error| error_of_builder(error, field)).collect();
         }
         if let Some(fetching) = exception.downcast_ref::<FieldFetchingError>() {
-            return vec![fetching.to_graphql_error(&environment.parameters)];
+            return vec![fetching.to_graphql_error(field)];
         }
         if let Some(erroneous) = exception.downcast_ref::<ErroneousFieldError>() {
             // Without an error, the client could not tell the failure from a null.
             if !erroneous.field_errors.is_empty() {
-                return erroneous.field_errors.iter().map(|error| error_of_field(error, environment)).collect();
+                return erroneous.field_errors.iter().map(|error| error_of_field(error, field)).collect();
             }
         }
-        let path = &environment.parameters.step_info.path;
+        let path = field.path;
         vec![GraphQLError {
             extensions: Some(metadata.to_extensions()),
-            ..environment.error(message_for_client(exception, path, &environment.parameters))
+            ..field.error(message_for_client(exception, path, field))
         }]
     }
 }
@@ -111,12 +107,9 @@ pub(crate) fn report(reporter: &dyn ErrorReporter, failure: &Error, message: &st
 }
 
 /// An error that the error builder of the application made, for the response.
-fn error_of_builder(
-    error: crate::api::resolver_error::GraphQLError,
-    environment: &DataFetchingEnvironment,
-) -> GraphQLError {
+fn error_of_builder(error: crate::api::resolver_error::GraphQLError, field: &FailedField) -> GraphQLError {
     GraphQLError {
-        path: Some(path_or_own(error.path, environment)),
+        path: Some(path_or_own(error.path, field)),
         locations: Some(error.locations.unwrap_or_default()),
         extensions: Some(error.extensions),
         ..GraphQLError::new(error.message)
@@ -124,18 +117,18 @@ fn error_of_builder(
 }
 
 /// One of the errors of an `ErroneousFieldError`, for the response.
-fn error_of_field(error: &cortenql_errors::types::FieldError, environment: &DataFetchingEnvironment) -> GraphQLError {
+fn error_of_field(error: &cortenql_errors::types::FieldError, field: &FailedField) -> GraphQLError {
     let path = error.path.as_ref().map(|path| path.iter().map(to_segment).collect());
     GraphQLError {
-        path: Some(path_or_own(path, environment)),
+        path: Some(path_or_own(path, field)),
         extensions: Some(error.extensions.clone()),
-        ..environment.error(&error.message)
+        ..field.error(&error.message)
     }
 }
 
 /// The path that an error has itself, or else the one of the field.
-fn path_or_own(path: Option<Vec<PathSegment>>, environment: &DataFetchingEnvironment) -> ResultPath {
-    let Some(segments) = path else { return environment.parameters.step_info.path.clone() };
+fn path_or_own(path: Option<Vec<PathSegment>>, field: &FailedField) -> ResultPath {
+    let Some(segments) = path else { return field.path.clone() };
     let mut path = ResultPath::root();
     for segment in segments {
         path = path.segment(segment);
@@ -155,7 +148,7 @@ fn to_segment(segment: &cortenql_errors::types::PathSegment) -> PathSegment {
 ///
 /// `is_framework_error` is `Some(true)` for a framework exception, `Some(false)` for a failure of a resolver or a
 /// module, and `None` if neither is known.
-fn metadata(exception: &Error, environment: &DataFetchingEnvironment) -> Metadata {
+fn metadata(exception: &Error, field: &FailedField) -> Metadata {
     let resolver_failure = exception.downcast_ref::<ResolverError>();
     let is_framework_error = if exception.is::<FrameworkError>() || exception.is::<InternalError>() {
         Some(true)
@@ -164,32 +157,31 @@ fn metadata(exception: &Error, environment: &DataFetchingEnvironment) -> Metadat
     } else {
         None
     };
-    let parameters = &environment.parameters;
-    let definition = &environment.definition;
+    let FailedField { request, definition, .. } = field;
     Metadata {
         field_name: Some(definition.name.to_string()),
-        parent_type: Some(environment.parameters.current_object_engine_result.object_type().name.to_string()),
-        operation_name: parameters.constants.operation.operation_name.clone(),
+        parent_type: Some(field.parent_type.to_owned()),
+        operation_name: field.operation_name.map(str::to_owned),
         is_framework_error,
         resolvers: resolver_failure.map(ResolverError::resolvers),
-        execution_path: Some(environment.parameters.step_info.path.to_vec()),
+        execution_path: Some(field.path.to_vec()),
         source_location: definition
             .location()
-            .and_then(|span| SourceLocation::from_span(span, &parameters.request.active_schema.schema().sources)),
-        request_context: parameters.request.request_context.clone(),
+            .and_then(|span| SourceLocation::from_span(span, &request.active_schema.schema().sources)),
+        request_context: request.request_context.clone(),
     }
 }
 
 /// The message for the reporter: operation, path, parent type, field type and the metadata.
-fn error_message(environment: &DataFetchingEnvironment, metadata: &Metadata) -> String {
+fn error_message(field: &FailedField, metadata: &Metadata) -> String {
     let operation = metadata.operation_name.as_deref().unwrap_or("null");
-    let field_type = &environment.definition.ty;
+    let field_type = &field.definition.ty;
     // Only the name of a type without lists and non-null.
     let field_type = match field_type {
         apollo_compiler::ast::Type::Named(name) => name.as_str(),
         _ => "null",
     };
-    let parent_type = &environment.parameters.current_object_engine_result.object_type().name;
-    let path = &environment.parameters.step_info.path;
+    let parent_type = field.parent_type;
+    let path = field.path;
     format!("Error fetching {operation}:{path} of type {parent_type}.{field_type}: {metadata}")
 }

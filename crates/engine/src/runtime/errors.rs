@@ -4,8 +4,9 @@
 //! location of the field. When the field is completed, the error becomes the `GraphQLError` of the response,
 //! with a classification that tells module failures from engine failures.
 use std::fmt;
-use std::sync::Arc;
 
+use apollo_compiler::ast::{FieldDefinition, Type};
+use apollo_compiler::Node;
 use cortenql_errors::error::{Error, Kind};
 use cortenql_errors::errors_for_clients;
 use cortenql_errors::types::{InternalError, ResolverError};
@@ -14,8 +15,33 @@ use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::result_path::ResultPath;
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::execution::step_info::ExecutionStepInfo;
+use crate::runtime::execution::request::RequestState;
+
+/// The field that has an error, for messages about it.
+pub struct FailedField<'a> {
+    /// The request.
+    pub request: &'a RequestState,
+    /// The name that the client gave its operation, if it did.
+    pub operation_name: Option<&'a str>,
+    /// The name of the object type that the field is on.
+    pub parent_type: &'a str,
+    /// The field in the schema.
+    pub definition: &'a Node<FieldDefinition>,
+    /// Where the field is in the response.
+    pub path: &'a ResultPath,
+    /// Where the field is in the document, if known.
+    pub location: Option<SourceLocation>,
+}
+impl FailedField<'_> {
+    /// An error with this message at the field.
+    pub fn error(&self, message: impl Into<String>) -> GraphQLError {
+        GraphQLError {
+            path: Some(self.path.clone()),
+            locations: Some(self.location.iter().cloned().collect()),
+            ..GraphQLError::new(message)
+        }
+    }
+}
 
 /// `$wrap` is the function of `Error` that holds it: `attributed` if it says whose failure it is, or `of_kind`.
 macro_rules! error_at_path {
@@ -33,12 +59,12 @@ macro_rules! error_at_path {
         impl $name {
             /// The error for the response: the message of the cause, with the path, the location and the
             /// classification of this kind of error.
-            pub fn to_graphql_error(&self, parameters: &ExecutionParameters) -> GraphQLError {
+            pub fn to_graphql_error(&self, field: &FailedField) -> GraphQLError {
                 GraphQLError {
                     path: Some(self.path.clone()),
                     locations: Some(self.location.iter().cloned().collect()),
                     error_type: ErrorClassification::of($classification),
-                    ..GraphQLError::new(message_for_client(&self.cause, &self.path, parameters))
+                    ..GraphQLError::new(message_for_client(&self.cause, &self.path, field))
                 }
             }
         }
@@ -93,13 +119,13 @@ impl FieldFetchingError {
 }
 /// What the client reads of a failure of the field at `path`. If that leaves something out, the log has it, and the
 /// response too if the service wants that.
-pub fn message_for_client(failure: &Error, path: &ResultPath, parameters: &ExecutionParameters) -> String {
-    let show_details = parameters.request.error_details_enabled;
+pub fn message_for_client(failure: &Error, path: &ResultPath, field: &FailedField) -> String {
+    let show_details = field.request.error_details_enabled;
     if let Some(internal) = failure.downcast_ref::<InternalError>().filter(|_| show_details) {
         return format!("{internal}: {}", internal.detail());
     }
     if failure.has_hidden_message() {
-        let operation = parameters.constants.operation.operation_name.as_deref().unwrap_or("without a name");
+        let operation = field.operation_name.unwrap_or("without a name");
         log::error!("The field {path} of the operation {operation} failed: {failure:?}");
         if show_details {
             return format!("{failure:?}");
@@ -136,15 +162,15 @@ pub struct FieldCompletionError {
     pub cause: Option<Error>,
 }
 impl FieldCompletionError {
-    /// Turns the cause into an error for the field of `parameters`.
+    /// Turns the cause into an error for this field.
     ///
     /// An `InternalEngineError` keeps its own path and location. A scalar that cannot be serialized gives
     /// a "Can't serialize value" error without locations. Everything else is reported as an internal engine
     /// failure there.
-    pub fn at(cause: Error, location: Option<SourceLocation>, parameters: &ExecutionParameters) -> Self {
-        let path = &parameters.step_info.path;
+    pub fn at(cause: Error, field: &FailedField) -> Self {
+        let path = field.path;
         let error = if let Some(internal) = cause.downcast_ref::<InternalEngineError>() {
-            internal.to_graphql_error(parameters)
+            internal.to_graphql_error(field)
         } else if let Some(coercing) = serialize_failure(&cause) {
             GraphQLError {
                 path: Some(path.clone()),
@@ -152,7 +178,8 @@ impl FieldCompletionError {
                 ..GraphQLError::new(format!("Can't serialize value ({path}) : {}", coercing.message))
             }
         } else {
-            InternalEngineError { path: path.clone(), location, cause: cause.clone() }.to_graphql_error(parameters)
+            let location = field.location.clone();
+            InternalEngineError { path: path.clone(), location, cause: cause.clone() }.to_graphql_error(field)
         };
         Self { errors: vec![error], cause: Some(cause) }
     }
@@ -176,14 +203,18 @@ impl From<FieldCompletionError> for Error {
 /// A field that cannot be null is null, so the object around it has to be null.
 #[derive(Debug, Clone)]
 pub struct NonNullableFieldWasNullError {
-    /// The field that is null: its path, its type and its parent.
-    pub step_info: Arc<ExecutionStepInfo>,
+    /// Where the null is in the response.
+    pub path: ResultPath,
+    /// The type of the value, if it could be null.
+    pub ty: Type,
+    /// The type around it: an object type, or a list if this is an item.
+    pub around: Type,
 }
 impl NonNullableFieldWasNullError {
     /// The error for the response, at the path of the field and without locations.
     pub fn to_graphql_error(&self) -> GraphQLError {
         GraphQLError {
-            path: Some(self.step_info.path.clone()),
+            path: Some(self.path.clone()),
             locations: None,
             error_type: ErrorClassification::NULL_VALUE_IN_NON_NULLABLE_FIELD,
             ..GraphQLError::new(self.to_string())
@@ -192,19 +223,34 @@ impl NonNullableFieldWasNullError {
 }
 impl fmt::Display for NonNullableFieldWasNullError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let ExecutionStepInfo { path, parent, .. } = &*self.step_info;
+        let Self { path, ty, around } = self;
         // The root path is empty in graphql-java's messages too.
         write!(
             f,
             "The field at path '{path}' was declared as a non null type, but the code involved in retrieving data has \
              wrongly returned a null value.  The graphql specification requires that the parent field be set to null, \
-             or if that is non nullable that it bubble up null to its parent and so on. The non-nullable type is '{}'",
-            self.step_info.ty.clone().nullable()
-        )?;
-        match parent {
-            Some(parent) => write!(f, " within parent type '{}'", parent.ty.clone().nullable()),
-            None => Ok(()),
-        }
+             or if that is non nullable that it bubble up null to its parent and so on. The non-nullable type is \
+             '{ty}' within parent type '{around}'"
+        )
     }
 }
 errors_for_clients!(NonNullableFieldWasNullError);
+
+/// A resolver returned an object without a field that was selected.
+#[derive(Debug)]
+pub struct ResolverOutputMissingFieldError {
+    /// The type of the object that the resolver returned.
+    pub object_type: String,
+    /// The selected field that the object did not have.
+    pub field_name: String,
+}
+impl ResolverOutputMissingFieldError {
+    /// The `code` extension of the error that the client sees.
+    pub const GRAPHQL_ERROR_CODE: &'static str = "CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD";
+}
+impl fmt::Display for ResolverOutputMissingFieldError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Resolver output did not contain requested field `{}.{}`", self.object_type, self.field_name)
+    }
+}
+errors_for_clients!(ResolverOutputMissingFieldError);

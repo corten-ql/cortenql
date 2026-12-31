@@ -17,7 +17,7 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::conditional_directive_variable_name;
-use crate::runtime::execution::field_helpers::internal_error;
+use crate::runtime::execution::internal_error;
 use crate::runtime::value::Outcome;
 
 /// Replaces the variables in the arguments and directives of a field with their values.

@@ -6,7 +6,7 @@
 //!
 //! [`chained::ChainedInstrumentation`] combines several, and `tagged_metric` is one that records timings.
 pub mod chained;
-pub(crate) mod tagged_metric;
+pub mod tagged_metric;
 
 use std::sync::Arc;
 

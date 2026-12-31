@@ -15,8 +15,9 @@ use apollo_compiler::{Name, Node, Schema};
 use serde_json::Value as JsonValue;
 
 use crate::api::engine_value::EngineValue;
-use crate::runtime::execution::field_helpers::internal_error;
-use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
+use crate::runtime::execution::demand::PlannedField;
+use crate::runtime::execution::internal_error;
+use crate::runtime::execution::object::Object;
 use crate::runtime::value::Outcome;
 
 /// A part of the schema, as the source of the fields of the introspection types.
@@ -39,24 +40,24 @@ enum Item {
 ///
 /// The answers are always about the schema of the client. `__type` is null for a name that it does not have. The fields of introspection types fail if their source is not
 /// a part of the schema that this function gave.
-pub fn fetch(environment: &DataFetchingEnvironment) -> Outcome<EngineValue> {
+pub fn fetch(object: &Object, field: &PlannedField) -> Outcome<EngineValue> {
     // Not the active schema: below the root, an operation that also asks for data can ask about the schema.
-    let schema = environment.parameters.request.scoped_schema.schema();
-    let name = environment.field.field_name().as_str();
+    let schema = object.operation().request.scoped_schema.schema();
+    let (name, arguments) = (field.key.name.as_str(), field.arguments()?);
     Ok(match name {
-        "__typename" => text(&environment.parameters.current_object_engine_result.object_type().name),
+        "__typename" => text(&object.object_type().name),
         "__schema" => item(Item::Schema),
         "__type" => {
-            let type_name = environment.arguments.get("name").and_then(JsonValue::as_str).unwrap_or_default();
+            let type_name = arguments.get("name").and_then(JsonValue::as_str).unwrap_or_default();
             schema.types.get(type_name).map_or(EngineValue::Null, |ty| named(ty.name()))
         }
         _ => {
-            let source = match &environment.parameters.source {
-                EngineValue::Opaque(source) => source.downcast_ref::<Item>(),
+            let source = match object.loaded_source() {
+                Some(Ok(EngineValue::Opaque(source))) => source.downcast_ref::<Item>(),
                 _ => None,
             };
             let source = source.ok_or_else(|| internal_error("Expected a part of the schema"))?;
-            let include_deprecated = environment.arguments.get("includeDeprecated");
+            let include_deprecated = arguments.get("includeDeprecated");
             source.read(name, schema, include_deprecated == Some(&JsonValue::Bool(true)))
         }
     })

@@ -5,10 +5,14 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use apollo_compiler::ast::VariableDefinition;
+use apollo_compiler::Schema;
 use cortenql_errors::error::Error;
+use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::ParsedSelections;
+use cortenql_graphql::variable_usages::collect_variable_definitions;
 
 use crate::api::errors::GraphQLBuildError;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -31,6 +35,8 @@ pub struct RequiredSelectionSet {
     pub for_checker: bool,
     /// What the query plans for these selections are attributed to.
     pub attribution: Option<ExecutionAttribution>,
+    /// See [`variable_definitions`](Self::variable_definitions).
+    variable_definitions: OnceLock<Result<Vec<VariableDefinition>, Error>>,
 }
 impl RequiredSelectionSet {
     /// With the default attribution. Fails if the selections use a variable that no resolver provides.
@@ -65,7 +71,17 @@ impl RequiredSelectionSet {
             variables_resolvers,
             for_checker,
             attribution: Some(ExecutionAttribution::default()),
+            variable_definitions: OnceLock::new(),
         }
+    }
+    /// The variables that the selections use, with the types that they have there. Found at the first call, for the
+    /// schema of the engine. Fails if a variable is used with types that do not fit.
+    pub(crate) fn variable_definitions(&self, schema: &Schema) -> Result<&[VariableDefinition], Error> {
+        let find = || {
+            let ParsedSelections { type_name, selections, fragments } = &self.selections;
+            collect_variable_definitions(AstNode::SelectionSet(selections), schema, type_name, fragments)
+        };
+        self.variable_definitions.get_or_init(find).as_deref().map_err(Clone::clone)
     }
     /// What the query plans for these selections are attributed to. `None` removes the attribution.
     pub fn with_attribution(mut self, attribution: Option<ExecutionAttribution>) -> Self {

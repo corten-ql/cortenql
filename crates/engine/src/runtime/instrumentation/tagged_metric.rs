@@ -3,17 +3,19 @@
 //! [`TaggedMetricInstrumentation`] measures each request, each operation and each resolver of a field, and records the
 //! duration as a histogram when it is over. What is cancelled is not recorded.
 use std::collections::HashSet;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use futures_util::future::FutureExt;
-use metrics::{Key, Label, Level, Metadata};
+use metrics::{Key, Label, Level, Metadata, Recorder};
 
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::ExecutionInput;
 use crate::runtime::instrumentation::{Call, ExecuteRequest, Instrumentation, OperationCall, ResolverCall};
-use crate::runtime::query_plan::cache::MetricsRecorder;
+
+/// Where the application keeps its metrics.
+pub type MetricsRecorder = Arc<dyn Recorder + Send + Sync>;
 
 /// The histogram of whole requests, from the text to the result.
 pub const EXECUTION_METER_NAME: &str = "cortenql.execution";
