@@ -18,7 +18,7 @@ use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
+use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::variables_resolver::{ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::argument_size::json_bytes;
@@ -257,13 +257,6 @@ impl ResolverSelections {
     }
 }
 
-/// The plan of a required selection set, from the index of the operation's plan. Fails if the index does
-/// not have it.
-pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionParameters) -> Outcome<Arc<QueryPlan>> {
-    let plan = parameters.plan.query_plan_index.get(&id).cloned();
-    plan.ok_or_else(|| internal_error(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")))
-}
-
 /// What the variables resolvers of one field, or of the check of one object, gave.
 ///
 /// The variables of a required selection set are needed to fetch it and again to read it. Each resolver runs once,
@@ -372,10 +365,10 @@ impl VariableSource {
         Ok(Arc::new(reader.read(result, selections.as_ref()).await?))
     }
 
-    /// The selections with the values of their variables, which are resolved first. Fails before execution
-    /// starts, or if the operation has no plan for them.
+    /// The selections with the values of their variables, which are resolved first. Fails if they
+    /// cannot be planned.
     pub async fn selections(&self, required: &RequiredSelectionSet) -> Outcome<Arc<dyn EngineSelectionSet>> {
-        let plan = find_required_plan(required.id, self.context.require_execution()?)?;
+        let plan = self.context.request.required_plan(required)?;
         let schema = self.context.full_schema();
         let with = |variables: &JsonMap| create_selections(schema, required.selections.clone(), variables.clone());
         if let Some(shared) = self.shared(&plan)? {

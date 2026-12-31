@@ -1,7 +1,7 @@
 // Ported from QueryPlanTest.kt, QueryPlanBuildFromSelectionsTest.kt, HasResolverTest.kt and
 // IsResolverSelectiveTest.kt. Most tests compare plans as text, see `describe`.
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use apollo_compiler::ast::{self, Definition, Document};
 use apollo_compiler::collections::{IndexMap, IndexSet};
@@ -18,7 +18,6 @@ use super::mock_registry::MockRegistry;
 use super::{failure, name, plain_schema, schema, select};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
-use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::selection_set_variable::SelectionSetVariable;
@@ -27,58 +26,57 @@ use crate::api::variables_resolver::{from_selection_set_variables, ResolveContex
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
 use crate::runtime::execution::find_operation;
-use crate::runtime::query_plan::builder::{build_operation_plan, build_top_level_required_plan, Parameters};
+use crate::runtime::query_plan::builder::{build_operation_plan, Parameters, RequiredPlans};
 use crate::runtime::query_plan::cache::{
     QueryPlanCache, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
     CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
 };
 use crate::runtime::query_plan::{
-    flatten_index, Field, FragmentSpread, InlineFragment, QueryPlan, QueryPlanIndex, Selection, SelectionSet,
-    SelectionVariableReference, VariableUse,
+    Field, FragmentSpread, InlineFragment, QueryPlan, Selection, SelectionSet, SelectionVariableReference, VariableUse,
 };
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::FieldResolverDispatcher;
 
 /// Such as `Query{x<Query.x:Query{y}> q{z}}`. The plans for a field's resolver and checker are in
-/// angle brackets. `needs[..]` has the plans for the variables, `is[..]` those for type checkers, and
-/// `^` stands for a plan that this one is in. Fields that are not always collected have a `?`.
-fn describe(plan: &Arc<QueryPlan>, schema: &EngineSchema) -> String {
-    Describe { schema, path: Vec::new() }.plan(plan, &QueryPlanIndex::default())
+/// angle brackets. `needs[..]` has the plans for the variables, and `^` stands for a plan that this one is in.
+/// Fields that are not always collected have a `?`.
+fn describe(plan: &QueryPlan, parameters: &Parameters) -> String {
+    Describe { parameters, required_plans: RequiredPlans::default(), path: Vec::new() }.plan(plan)
 }
 struct Describe<'a> {
-    schema: &'a EngineSchema,
+    parameters: &'a Parameters,
+    required_plans: RequiredPlans,
     path: Vec<RequiredSelectionSetId>,
 }
 impl Describe<'_> {
-    fn plan(&mut self, plan: &Arc<QueryPlan>, outer: &QueryPlanIndex) -> String {
-        let index = outer.merge(&plan.index());
+    fn plan(&mut self, plan: &QueryPlan) -> String {
         self.path.extend(plan.required_selection_set_id);
-        let mut text = format!("{}{{{}}}", plan.selection_set.parent_type, self.set(&plan.selection_set, &index));
-        if !plan.child_plan_ids.is_empty() {
-            let needs: Vec<_> = plan.child_plan_ids.iter().map(|id| self.by_id(*id, &index)).collect();
+        let mut text = format!("{}{{{}}}", plan.selection_set.parent_type, self.set(&plan.selection_set));
+        if !plan.required_by_variables.is_empty() {
+            let needs: Vec<_> = plan.required_by_variables.iter().map(|required| self.required(required)).collect();
             text += &format!("needs[{}]", needs.join(" "));
         }
         for (name, fragment) in plan.fragments.map.iter() {
-            text += &format!(" {name}:{}{{", fragment.selection_set.parent_type);
-            text += &format!("{}}}", self.set(&fragment.selection_set, &index));
+            let set = &fragment.selection_set;
+            text += &format!(" {name}:{}{{{}}}", set.parent_type, self.set(set));
         }
         if plan.required_selection_set_id.is_some() {
             self.path.pop();
         }
         text
     }
-    fn by_id(&mut self, id: RequiredSelectionSetId, index: &QueryPlanIndex) -> String {
-        let plan = index.get(&id).expect("the plan is in the index").clone();
-        if self.path.contains(&id) {
+    fn required(&mut self, required: &RequiredSelectionSet) -> String {
+        if self.path.contains(&required.id) {
             return "^".into();
         }
-        self.plan(&plan, index)
+        let plan = self.required_plans.get_or_build(self.parameters, required).unwrap();
+        self.plan(&plan)
     }
-    fn set(&mut self, set: &SelectionSet, index: &QueryPlanIndex) -> String {
-        let selections: Vec<_> = set.selections.iter().map(|selection| self.selection(selection, index)).collect();
+    fn set(&mut self, set: &SelectionSet) -> String {
+        let selections: Vec<_> = set.selections.iter().map(|selection| self.selection(selection)).collect();
         selections.join(" ")
     }
-    fn selection(&mut self, selection: &Selection, index: &QueryPlanIndex) -> String {
+    fn selection(&mut self, selection: &Selection) -> String {
         let ctx = crate::runtime::constraints::Ctx::default();
         let condition = match selection.constraints().solve(ctx) {
             crate::runtime::constraints::Resolution::Collect => "",
@@ -88,30 +86,16 @@ impl Describe<'_> {
             Selection::FragmentSpread(spread) => format!("...{}{condition}", spread.name),
             Selection::InlineFragment(fragment) => {
                 let set = &fragment.selection_set;
-                format!("on {}{condition}{{{}}}", set.parent_type, self.set(set, index))
+                format!("on {}{condition}{{{}}}", set.parent_type, self.set(set))
             }
             Selection::Field(field) => {
                 let mut text = format!("{}{condition}", field.result_key);
                 for child in field.child_plans.iter() {
                     let Coordinate { type_name, field_name } = &child.origin_coordinate;
-                    let plan = index.get(&child.required_selection_set_id).unwrap();
-                    assert_eq!(plan.selection_set.parent_type, child.parent_type);
-                    let plan = self.by_id(child.required_selection_set_id, index);
-                    text += &format!("<{type_name}.{field_name}:{plan}>");
-                }
-                let field_type = field.selection_set.as_ref().map(|set| &set.parent_type);
-                let types = field_type.map(|type_name| self.schema.rels().possible_object_types(type_name).unwrap());
-                let plans = types.into_iter().flat_map(|types| types.iter());
-                let plans: Vec<_> =
-                    plans.flat_map(|type_name| field.plans_for_type_checkers(type_name).unwrap()).collect();
-                if !plans.is_empty() {
-                    let index = index.merge(&flatten_index(&plans));
-                    let ids = plans.iter().map(|plan| plan.required_selection_set_id.unwrap());
-                    let plans: Vec<_> = ids.map(|id| self.by_id(id, &index)).collect();
-                    text += &format!("is[{}]", plans.join(" "));
+                    text += &format!("<{type_name}.{field_name}:{}>", self.required(&child.required));
                 }
                 if let Some(set) = &field.selection_set {
-                    text += &format!("{{{}}}", self.set(set, index));
+                    text += &format!("{{{}}}", self.set(set));
                 }
                 text
             }
@@ -139,14 +123,13 @@ impl Fixture {
         let (parameters, document) = (self.with(query), document(query));
         let operation = document.definitions.iter().find_map(Definition::as_operation_definition).unwrap();
         let attribution = Some(ExecutionAttribution::default());
-        build_operation_plan(&parameters, &document, operation, attribution, &Arc::default()).unwrap()
+        build_operation_plan(&parameters, &document, operation, attribution).unwrap()
     }
     /// The same with and without a cache.
     fn describe(&self, query: &str) -> String {
-        let schema = &self.parameters.schema;
-        let plan = describe(&self.plan(query), schema);
+        let plan = describe(&self.plan(query), &self.parameters);
         let cache = QueryPlanCache::default();
-        assert_eq!(plan, describe(&self.build(&cache, query), schema));
+        assert_eq!(plan, describe(&self.build(&cache, query), &self.parameters));
         plan
     }
 }
@@ -173,10 +156,10 @@ fn fields(set: &SelectionSet) -> Vec<&Arc<Field>> {
 fn field<'a>(set: &'a SelectionSet, key: &str) -> &'a Arc<Field> {
     fields(set).into_iter().find(|field| field.result_key == key).unwrap()
 }
-/// The first plan for the resolver or checker of this field.
-fn child(plan: &Arc<QueryPlan>, key: &str) -> Arc<QueryPlan> {
-    let id = field(&plan.selection_set, key).child_plans[0].required_selection_set_id;
-    plan.index().get(&id).unwrap().clone()
+/// The plan for what the first resolver or checker of this field requires.
+fn child(plans: &RequiredPlans, parameters: &Parameters, plan: &QueryPlan, key: &str) -> Arc<QueryPlan> {
+    let required = &field(&plan.selection_set, key).child_plans[0].required;
+    plans.get_or_build(parameters, required).unwrap()
 }
 fn reference(name_: &str, kind: VariableUse) -> SelectionVariableReference {
     SelectionVariableReference { name: name(name_), kind }
@@ -198,7 +181,6 @@ fn new_field(key: &str, selection_set: Option<Arc<SelectionSet>>) -> Selection {
         field: syntax.into(),
         selection_set,
         child_plans: Arc::default(),
-        type_checker_plans: None,
         resolved_by_coordinate: None,
         variable_references: Vec::new(),
     }))
@@ -373,7 +355,7 @@ fn operations_of_one_document() {
     for (name, expected) in [("A", "Query{a}"), ("B", "Query{b}")] {
         let operation = find_operation(&document, Some(name)).unwrap();
         let plan = cache.build(&parameters, &document, operation, None).unwrap();
-        assert_eq!(expected, describe(&plan, &fixture.parameters.schema));
+        assert_eq!(expected, describe(&plan, &fixture.parameters));
     }
 }
 
@@ -508,9 +490,9 @@ fn impossible_fragments_are_left_out() {
                type Bar implements Shared { x: Int, y: Int, z: Int }";
     let fixture = Fixture::new(sdl, registry);
     let required = fixture.parameters.registry.for_field("Foo", "x").remove(0);
-    let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
+    let plan = RequiredPlans::default().get_or_build(&fixture.parameters, &required).unwrap();
     assert_eq!(Some(required.id), plan.required_selection_set_id);
-    assert_eq!("Foo{on Shared{}}", describe(&plan, &fixture.parameters.schema));
+    assert_eq!("Foo{on Shared{}}", describe(&plan, &fixture.parameters));
 }
 
 struct CountingResolver {
@@ -561,36 +543,17 @@ fn plans_for_variables() {
         let registry = MockRegistry::default().field_checker("Query.x", selections, vec![resolver.clone()]);
         let fixture = Fixture::new(sdl, registry);
         let outer = fixture.plan("{ x }");
+        assert_eq!(0, resolver.reads.load(Ordering::Relaxed), "it is planned when it is needed");
+        let plan = child(&RequiredPlans::default(), &fixture.parameters, &outer, "x");
         assert_eq!(usize::from(is_needed), resolver.reads.load(Ordering::Relaxed), "{selections}");
-        let plan = child(&outer, "x");
         assert_eq!(if is_needed { vec!["v"] } else { vec![] }, variables(&plan), "{selections}");
         assert_eq!(usize::from(is_needed), plan.variables_resolvers.len());
-        assert!(outer.child_plan_ids.is_empty());
-        let description = describe(&plan, &fixture.parameters.schema);
+        assert!(outer.required_by_variables.is_empty());
+        let description = describe(&plan, &fixture.parameters);
         let needs = if is_needed { "needs[Query{z}]" } else { "" };
         assert!(description.starts_with(&format!("Query{{{expected}}}{needs}")), "{description}");
         assert_eq!(!is_needed, plan.fragments.map.is_empty() && !is_needed);
     }
-}
-
-#[test]
-fn plans_for_type_checkers() {
-    let sdl = "type Query { x: X, w: X } type X { y: Int, z: Int }";
-    let registry = MockRegistry::default().type_checker("X", "z", vec![]);
-    assert_eq!("Query{xis[X{z}]{y}}", describe_plan(sdl, registry, "{ x { y } }"));
-
-    let sdl = "type Query { n: Node } interface Node { id: Int, y: Int } type X implements Node { id: Int, y: Int }
-               type Y implements Node { id: Int, y: Int, z: Int }";
-    let registry = MockRegistry::default().type_checker("X", "id", vec![]).type_checker("Y", "z", vec![]);
-    let plan = Fixture::new(sdl, registry).plan("{ n { y } }");
-    let node = field(&plan.selection_set, "n");
-    for (type_name, key) in [("X", "id"), ("Y", "z")] {
-        let plans = node.plans_for_type_checkers(type_name).unwrap();
-        assert_eq!(1, plans.len());
-        assert_eq!(plans[0].selection_set.parent_type, type_name);
-        field(&plans[0].selection_set, key);
-    }
-    assert!(node.plans_for_type_checkers("Query").unwrap().is_empty());
 }
 
 #[test]
@@ -614,10 +577,6 @@ fn cycles() {
         .field_checker("Query.z", "x", vec![]);
     let z = "z<Query.z:Query{zz}><Query.z:Query{x<Query.x:^>}>";
     assert_eq!(format!("Query{{x<Query.x:Query{{y}}needs[Query{{{z}}}]>}}"), describe_plan(sdl, registry, "{ x }"));
-
-    let sdl = "type Query { x: X } type X { y: X, z: Int }";
-    let registry = MockRegistry::default().type_checker("X", "y { z }", vec![]);
-    assert_eq!("Query{xis[X{yis[^]{z}}]{z}}", describe_plan(sdl, registry, "{ x { z } }"));
 }
 
 #[test]
@@ -723,58 +682,15 @@ fn cached_subqueries() {
 }
 
 #[test]
-fn cached_required_plans() {
-    let required_x =
-        MockRegistry::default().field_checker("Query.x", "z", vec![]).field_checker("Query.y", "z", vec![]);
-    let fixture = Fixture::new("type Query { x: Int, y: Int, z: Int }", required_x);
-    let cache = QueryPlanCache::default();
-    let (one, two) = (fixture.build(&cache, "{ x y }"), fixture.build(&cache, "{ x z }"));
+fn required_plans_are_built_once() {
+    let checkers = MockRegistry::default().field_checker("Query.x", "z", vec![]).field_checker("Query.y", "z", vec![]);
+    let fixture = Fixture::new("type Query { x: Int, y: Int, z: Int }", checkers);
+    let plans = RequiredPlans::default();
+    let child = |plan, key| child(&plans, &fixture.parameters, plan, key);
+    let (one, two) = (fixture.plan("{ x y }"), fixture.plan("{ x z }"));
     assert!(Arc::ptr_eq(&child(&one, "x"), &child(&two, "x")));
     // Equal selections of two fields are still two sets.
     assert!(!Arc::ptr_eq(&child(&one, "x"), &child(&one, "y")));
-
-    let registry = MockRegistry::default().type_checker("X", "y { z }", vec![]);
-    let fixture = Fixture::new("type Query { x: X, w: X } type X { y: X, z: Int }", registry);
-    let plan = fixture.build(&cache, "{ x { z } w { z } }");
-    let type_plan = |set: &SelectionSet, key| field(set, key).plans_for_type_checkers("X").unwrap().remove(0);
-    let x = type_plan(&plan.selection_set, "x");
-    assert!(Arc::ptr_eq(&x, &type_plan(&plan.selection_set, "w")));
-    assert!(Arc::ptr_eq(&x, &type_plan(&x.selection_set, "y")));
-}
-
-/// `b` is built as a part of `a`, where it lacks the plan for `a`. On its own it must be complete.
-#[test]
-fn incomplete_plans_are_not_shared() {
-    let registry = MockRegistry::default().field_checker("Query.a", "b", vec![]).field_checker("Query.b", "a", vec![]);
-    let fixture = Fixture::new("type Query { a: Int, b: Int }", registry);
-    let cache = QueryPlanCache::default();
-    let schema = &fixture.parameters.schema;
-    let a = fixture.build(&cache, "{ a }");
-    let b = fixture.build(&cache, "{ b }");
-    assert_eq!("Query{a<Query.a:Query{b<Query.b:Query{a<Query.a:^>}>}>}", describe(&a, schema));
-    assert_eq!("Query{b<Query.b:Query{a<Query.a:Query{b<Query.b:^>}>}>}", describe(&b, schema));
-}
-
-/// Plans refer to each other and to the cache. None of that may keep them alive.
-#[test]
-fn plans_are_freed() {
-    let registry = || MockRegistry::default().type_checker("X", "y { z }", vec![]).field_checker("X.z", "z", vec![]);
-    let sdl = "type Query { x: X } type X { y: X, z: Int }";
-    // Without a cache, because it frees its entries with a delay.
-    let observe = || -> Vec<Weak<QueryPlan>> {
-        let fixture = Fixture::new(sdl, registry());
-        let plan = fixture.plan("{ x { z } }");
-        let checker = field(&plan.selection_set, "x").plans_for_type_checkers("X").unwrap().remove(0);
-        let nested = field(&checker.selection_set, "y").plans_for_type_checkers("X").unwrap().remove(0);
-        vec![Arc::downgrade(&plan), Arc::downgrade(&checker), Arc::downgrade(&nested)]
-    };
-    assert!(observe().iter().all(|plan| plan.upgrade().is_none()));
-    // A plan that outlives the set it was built in builds what it needs again.
-    let fixture = Fixture::new(sdl, registry());
-    let required = fixture.parameters.registry.for_type_checker("X").remove(0);
-    let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
-    let again = field(&plan.selection_set, "y").plans_for_type_checkers("X").unwrap();
-    assert_eq!(Some(required.id), again[0].required_selection_set_id);
 }
 
 #[test]
@@ -856,7 +772,7 @@ fn build_from_selections() {
         ),
     ] {
         let plan = build(type_name, selections, variables.clone()).unwrap();
-        assert_eq!(expected, describe(&plan, &schema));
+        assert_eq!(expected, describe(&plan, &parameters));
         assert!(Arc::ptr_eq(&plan, &build(type_name, selections, variables).unwrap()));
     }
     let mixed = build("Item", "id ... on User { name }", json!({})).unwrap();

@@ -8,11 +8,8 @@
 //!   `@include` conditions and the object types a selection applies to. Selections that can
 //!   never apply are left out when the plan is built;
 //! - the fragments that the plan spreads, each planned once ([`Fragments`]);
-//! - for every field, the plans of the required selection sets of its resolver and checkers
-//!   ([`FieldChildPlan`]), and a lookup for the checkers of the type of its value
-//!   ([`TypeCheckerPlans`]);
-//! - a [`QueryPlanIndex`] that finds all those child plans by the id of their required
-//!   selection set;
+//! - for every field, what its resolver and checkers require ([`FieldChildPlan`]). That is planned
+//!   when the field is executed, see `RequestState::required_plan`;
 //! - the variables that the selections use, and the resolvers that produce their values.
 //!
 //! Data flow: `builder` turns syntax into plans, `cache` keeps the plans
@@ -26,11 +23,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use self::builder::TypeCheckerPlans;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::required_selection_set::RequiredSelectionSetId;
+use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::VariablesResolver;
 use apollo_compiler::ast;
 use apollo_compiler::collections::{IndexMap, IndexSet};
@@ -40,15 +36,11 @@ use cortenql_graphql::parsed_selections::FragmentDefinitions;
 
 use crate::runtime::constraints::Constraints;
 use crate::runtime::execution::collect_fields::KnownFields;
-use crate::runtime::index::Index;
-
-/// Finds the plan that was built for a required selection set.
-pub type QueryPlanIndex = Index<RequiredSelectionSetId, Arc<QueryPlan>>;
 
 /// What to execute for one operation, fragment, subquery or required selection set.
 ///
-/// A plan is immutable and shared between requests. The plans it depends on are not stored in it
-/// directly: fields and fragments name them by id, and [`QueryPlan::index`] finds them.
+/// A plan is immutable and shared between requests. It says what else is required for it, but does not have the plans
+/// for that.
 #[derive(Clone)]
 pub struct QueryPlan {
     /// The selections at the root of the plan.
@@ -57,10 +49,8 @@ pub struct QueryPlan {
     pub fragments: Fragments,
     /// Produce the values of variables at execution time.
     pub variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
-    /// The required selection sets to resolve before any selection of this plan.
-    pub child_plan_ids: Vec<RequiredSelectionSetId>,
-    /// The plans below this one, but not this plan itself.
-    base_index: QueryPlanIndex,
+    /// What to resolve before any selection of this plan, for its variables.
+    pub required_by_variables: Vec<Arc<RequiredSelectionSet>>,
     /// Who this plan runs for, for observability. `None` for a client's operation unless the caller
     /// passed one.
     pub attribution: Option<ExecutionAttribution>,
@@ -81,27 +71,9 @@ pub struct QueryPlan {
     pub(crate) root_fields: Arc<KnownFields>,
 }
 
-impl QueryPlan {
-    /// Finds this plan and the plans below it.
-    ///
-    /// The plan itself is only in the index if it is for a required selection set.
-    pub fn index(self: &Arc<Self>) -> QueryPlanIndex {
-        match self.required_selection_set_id {
-            None => self.base_index.clone(),
-            // Not stored in the plan, because it would keep itself alive.
-            Some(id) => self.base_index.merge(&Index::single(id, self.clone())),
-        }
-    }
-}
-
 /// Whether none of these variables decides if something is selected.
 fn are_fixed(references: &[SelectionVariableReference]) -> bool {
     references.iter().all(|reference| reference.kind != VariableUse::ConditionalDirective)
-}
-
-/// One index with the plans of all these indexes.
-pub fn flatten_index<'a>(plans: impl IntoIterator<Item = &'a Arc<QueryPlan>>) -> QueryPlanIndex {
-    plans.into_iter().fold(Index::default(), |all, plan| all.merge(&plan.index()))
 }
 
 /// Tells where a variable is used, so that this is known at execution time without another look at
@@ -179,24 +151,12 @@ pub struct Field {
     /// The plans for what the resolver and the checkers of this field require, for each object type
     /// that the parent type can have.
     pub child_plans: Arc<[FieldChildPlan]>,
-    /// Builds the plans for the type checkers of the object that the field resolves to. `None` if the
-    /// value of the field cannot be an object.
-    pub type_checker_plans: Option<Arc<TypeCheckerPlans>>,
     /// The field whose resolver produced the object that this field is on, or this field if it has
     /// a resolver. Only for observability. Whether a field has a resolver depends on the concrete
     /// type, so that is looked up at execution time.
     pub resolved_by_coordinate: Option<Coordinate>,
     /// The variables in the arguments and directives of this field.
     pub variable_references: Vec<SelectionVariableReference>,
-}
-impl Field {
-    /// The plans of what the type checkers of `object_type` require, for a field that resolved to an
-    /// object of this type. Empty if it has no type checkers.
-    ///
-    /// Fails if a plan cannot be built.
-    pub fn plans_for_type_checkers(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Error> {
-        self.type_checker_plans.as_ref().map_or_else(|| Ok(Vec::new()), |plans| plans.plans_for(object_type))
-    }
 }
 /// Prints the field as it was written.
 impl fmt::Display for Field {
@@ -244,11 +204,9 @@ pub struct FragmentDefinition {
     pub definition: Node<ast::FragmentDefinition>,
     /// The required selection sets of the variables that the fragment uses. A plan that spreads the
     /// fragment adds them to its own.
-    pub child_plan_ids: Vec<RequiredSelectionSetId>,
+    pub required_by_variables: Vec<Arc<RequiredSelectionSet>>,
     /// The variables in the directives of the definition itself.
     pub variable_references: Vec<SelectionVariableReference>,
-    /// Finds the plans below this fragment. Those for the variables of a spread are not in here.
-    pub index: QueryPlanIndex,
 }
 
 /// The fragments of a plan. Cheap to clone.
@@ -439,13 +397,16 @@ impl ToAst<'_> {
     }
 }
 
-/// A plan that a field needs, because its resolver or checker requires selections.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a field needs, because its resolver or checker requires selections.
+#[derive(Clone)]
 pub struct FieldChildPlan {
-    /// Find the plan with this in the [`QueryPlanIndex`].
-    pub required_selection_set_id: RequiredSelectionSetId,
-    /// The type that the plan is on.
-    pub parent_type: Name,
+    /// What is required. `RequiredPlans` has the plan for it.
+    pub required: Arc<RequiredSelectionSet>,
     /// The field with the resolver or checker.
     pub origin_coordinate: Coordinate,
+}
+impl PartialEq for FieldChildPlan {
+    fn eq(&self, other: &Self) -> bool {
+        self.required.id == other.required.id && self.origin_coordinate == other.origin_coordinate
+    }
 }

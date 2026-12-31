@@ -25,7 +25,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::StandardExecutionContext;
-use crate::runtime::execution::field_helpers::{collect_context, engine_selection_set, find_required_plan};
+use crate::runtime::execution::field_helpers::{collect_context, engine_selection_set};
 use crate::runtime::execution::loaded_together::{Announced, LoadedTogether, What};
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -181,12 +181,12 @@ impl Resolver {
         let is_usual = !dispatcher.resolver.is_batching()
             || dispatcher.resolver.is_selective()
             || dispatcher.query_selection_set.is_some();
-        let required = dispatcher.object_selection_set.as_ref().map(|set| set.id);
-        let others = field.field().child_plans.iter().any(|child| Some(child.required_selection_set_id) != required);
+        let required = dispatcher.object_selection_set.as_ref();
+        let others = field.field().child_plans.iter().any(|child| Some(child.required.id) != required.map(|it| it.id));
         if is_usual || others {
             return None;
         }
-        let plan = required.map(|id| find_required_plan(id, parameters)).transpose().ok()?;
+        let plan = required.map(|required| parameters.request.required_plan(required)).transpose().ok()?;
         let needs_only_id = match &plan {
             None => true,
             Some(plan) => {

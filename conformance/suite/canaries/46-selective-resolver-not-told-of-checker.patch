@@ -2,9 +2,9 @@ A selective resolver is not told about the fields that access checks require.
 
 --- a/crates/engine/src/runtime/execution/needed_fields.rs
 +++ b/crates/engine/src/runtime/execution/needed_fields.rs
-@@ -614,7 +614,7 @@
+@@ -615,7 +615,7 @@
          for child in field.child_plans.iter() {
-             let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
+             let plan = self.root.request.required_plan(&child.required)?;
              // What a checker reads is not checked.
 -            if todo.plan.is_for_checker && plan.is_for_checker {
 +            if plan.is_for_checker {

@@ -22,11 +22,10 @@ use crate::runtime::execution::field_helpers::{internal_error, ResolvedVariables
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::{launch_query_plan, raw_result};
 use crate::runtime::execution::object_engine_result::{LazyResolutionResult, ObjectEngineResult, SlotValue};
-use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters};
 use crate::runtime::object_data::sync::Reader;
-use crate::runtime::query_plan::flatten_index;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::resolvers::dispatcher::CheckerDispatcher;
+use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, RequiredSelectionSetRegistry};
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
 
@@ -71,23 +70,17 @@ pub async fn type_check(
     let Some(checker) = parameters.request.dispatcher_registry.type_checkers.get(object_type.name.as_str()) else {
         return Ok(SlotValue::Null);
     };
-    let plans = environment.field.field().plans_for_type_checkers(&object_type.name)?;
-    let mut parameters = parameters.clone();
-    if !plans.is_empty() {
-        let query_plan_index = parameters.plan.query_plan_index.layer(&flatten_index(plans.iter()));
-        parameters =
-            parameters.with_plan(PlanParameters { query_plan_index, ..PlanParameters::clone(&parameters.plan) });
-    }
     // Not those of the field, which can have a list of objects.
     let resolved = Arc::default();
-    for plan in plans.iter() {
+    for required in parameters.request.dispatcher_registry.for_type_checker(&object_type.name) {
+        let plan = parameters.request.required_plan(&required)?;
         let target = ChildQueryPlanTarget::ResolvedFieldObjectResult {
             object_result: object.clone(),
             source: field_result.original_source.clone(),
         };
-        launch_query_plan(&parameters, plan, target, &resolved, &[])?;
+        launch_query_plan(parameters, &plan, target, &resolved, &[])?;
     }
-    let check = execute(&parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type);
+    let check = execute(parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type);
     match object.resolution().wait().await {
         Ok(LazyResolutionResult::Null) => Ok(SlotValue::Checker(CheckerResult::Success)),
         _ => check.wait().await,

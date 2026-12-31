@@ -22,7 +22,6 @@ pub(crate) mod constraints;
 pub(crate) mod errors;
 pub(crate) mod execution;
 pub(crate) mod incremental;
-pub(crate) mod index;
 pub mod instrumentation;
 pub mod module_loading;
 pub(crate) mod object_data;

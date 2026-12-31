@@ -182,6 +182,7 @@ impl Setup {
             engine: Arc::new(TestEngine),
             max_argument_bytes: usize::MAX,
             global_id_codec: Arc::new(DefaultGlobalIdCodec),
+            required_plans: Arc::default(),
             caches: Default::default(),
             probe: self.probe.clone(),
         })

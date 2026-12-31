@@ -229,7 +229,7 @@ fn merges_an_interface_with_its_implementation() {
 fn child_plans() {
     let origins = |collected: &Collected, key: &str| -> Vec<String> {
         let plans = collected.fields[key].field().child_plans.iter();
-        plans.map(|plan| format!("{}:{}", plan.origin_coordinate, plan.parent_type)).collect()
+        plans.map(|plan| format!("{}:{}", plan.origin_coordinate, plan.required.selections.type_name)).collect()
     };
 
     let sdl = "type Query { node: Node } interface Node { id: ID! }
