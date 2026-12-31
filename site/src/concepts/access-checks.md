@@ -14,35 +14,21 @@ Resolvers get it with `request_context`, by its type. For a single field, that i
 {{#include ../../snippets/src/access.rs:in_resolver}}
 ```
 
-## Checks of a module
+## Checks for fields
 
-A check in a resolver is only there if somebody wrote it into the resolver. An access check stands next to it, and the service finds it by itself, as it finds a resolver:
-
-```rust,ignore
-{{#include ../../snippets/src/access.rs:access_check}}
-```
-
-`FieldCheckContext<mutation::OrderBooks>` says which field it guards. `Ok(())` allows access, and an error denies it. The check can have [services](field-resolvers.md#what-resolvers-share) as parameters, as a resolver can. The field needs no resolver.
-
-A module can only guard the fields in its own schema files, and the compiler says so for any other. If a field has several checks, all of them must allow access.
-
-## Checks of the app
-
-The app can guard the fields of all its modules. Take the field `purchasePrice`:
+A check in a resolver is only there if somebody wrote it into the resolver. An access check stands next to it. Take the field `purchasePrice`:
 
 ```graphql
 {{#include ../../snippets/schemas/access.graphqls}}
 ```
 
-`AccessChecks` guards fields wherever they appear and whoever resolved them. It takes the marker of a field and a function that allows access with `Ok`, or denies it with the error that the client gets:
+A function with `#[access_check]` guards it, and the service finds the function by itself, as it finds a resolver:
 
 ```rust,ignore
-{{#include ../../snippets/src/access.rs:checks}}
+{{#include ../../snippets/src/access.rs:access_check}}
 ```
 
-A check on a field of an interface guards the field in every type that implements the interface. `with_checker_executor_factory` can be called several times. If the module has a check for the field as well, both must allow access.
-
-The same request, from a customer and from staff:
+`FieldCheckContext<book::PurchasePrice>` says which field it guards. `Ok(())` allows access, and an error denies it. The field needs no resolver. The same request, from a customer and from staff:
 
 ```graphql
 {{#include ../../snippets/requests/access.graphql}}
@@ -56,9 +42,15 @@ The same request, from a customer and from staff:
 {{#include ../../snippets/requests/access-staff.json}}
 ```
 
-A field that is denied to the client is also denied to a resolver that [requires](required-selections.md) it. A denied mutation does not run. The resolver of any other field can run, but the client does not get its value. If it fails, the client only gets the error of the check, and the failure goes to the [error reporter](instrumentation.md#get-every-failure).
+The check can look at the arguments of the field, and it can have [services](field-resolvers.md#what-resolvers-share) as parameters, as a resolver can:
 
-The [blog app](../examples/blog-app.md) guards mutations and emails like this.
+```rust,ignore
+{{#include ../../snippets/src/access.rs:arguments}}
+```
+
+A module can only guard the fields in its own schema files, and the compiler says so for any other. If a field has several checks, all of them must allow access. To guard a field in every type of an interface, write a check for each type. They can call the same function.
+
+A field that is denied to the client is also denied to a resolver that [requires](required-selections.md) it. A denied mutation does not run. The resolver of any other field can run, but the client does not get its value. If it fails, the client only gets the error of the check, and the failure goes to the [error reporter](instrumentation.md#get-every-failure).
 
 ## Checks for objects
 
