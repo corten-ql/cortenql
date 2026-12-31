@@ -528,9 +528,7 @@ impl<'a> Generator<'a> {
                 self.write_root_object_trait(path, field, &marker, &arguments_type);
             }
             if !is_foreign(field, &self.foreign) {
-                let is_mutation = self.mutation_types.contains(&object.name);
-                let body =
-                    format!("    type Arguments = {arguments_type};\n    const IS_MUTATION: bool = {is_mutation};");
+                let body = format!("    type Arguments = {arguments_type};");
                 self.write_impl("access_check::OwnField", &marker, &body);
             }
             if let Some(resolver) = ResolverConfig::of(&field.directives) {

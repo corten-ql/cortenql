@@ -68,7 +68,7 @@ A check with a `TypeCheckContext` guards every object of a type, wherever it app
 {{#include ../../snippets/src/access.rs:type_check}}
 ```
 
-The engine resolves these fields first, whether or not the client selects them, and their own checks do not apply. A `FieldCheckContext` can require fields of its object in the same way, except for a mutation.
+The engine resolves these fields first, whether or not the client selects them, and their own checks do not apply. A `FieldCheckContext` can require fields of its object in the same way, except for a mutation or a subscription: reading their object would run them.
 
 If a check cannot read a value that it requires, access is denied with an error. That is so if a resolver left the field out of its object, if the field failed, or if it is null and its type does not allow that. A null that a resolver has set is a value, and the check decides what it means.
 

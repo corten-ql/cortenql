@@ -155,7 +155,7 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// With `object = "..."`, the check requires fields of the object. The engine resolves them first, and their own checks
 /// do not apply. Read them with `ctx.object_value()`. If one of them failed, both of its getters fail in a check, so with
-/// `?` access is denied. The check of a mutation cannot require fields.
+/// `?` access is denied. The check of a mutation or a subscription cannot require fields, because it would run them.
 ///
 /// A module can only check what is in its own schema files. For anything else, and for rules of the whole app, the app
 /// has `AccessChecks`. If a field or a type has several checks, all of them must allow access.

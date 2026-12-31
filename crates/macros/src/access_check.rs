@@ -1,7 +1,7 @@
 //! The expansion of `#[access_check]` on an async function: the function as it is, and its registration, which is like
 //! that of a resolver.
 use proc_macro2::{Span, TokenStream as Tokens};
-use quote::{format_ident, quote, quote_spanned};
+use quote::{format_ident, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::{Error, Ident, Item, ItemFn, LitStr, Result, ReturnType, Token, Type};
 
@@ -48,25 +48,9 @@ fn write_access_check(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     let check = validate_function(function)?;
     let CheckArguments { object } = syn::parse2(arguments)?;
 
-    let is_for_field = check.register == FIELD_CHECK;
-    let object = match object {
-        Some(object) if is_for_field => {
-            let target = check.target;
-            // With the span of the text, so that the error for a mutation is there.
-            let is_possible = quote_spanned! {object.span()=>
-                const _: () = ::cortenql::module::api::access_check::can_require_fields::<#target>();
-            };
-            quote!({ #is_possible #object })
-        }
-        Some(object) => quote!(#object),
-        None => quote!(""),
-    };
+    let object = object.map_or_else(|| quote!(""), |object| quote!(#object));
     Ok(write_registered(function, &check, Some(object), &format_ident!("require_for_check")))
 }
-
-/// The methods of `Resolvers` that take the function.
-const FIELD_CHECK: &str = "__field_check";
-const TYPE_CHECK: &str = "__type_check";
 
 /// All that can be wrong with the function itself. No code is written here.
 fn validate_function(function: &ItemFn) -> Result<RegisteredFunction<'_>> {
@@ -97,12 +81,12 @@ fn validate_function(function: &ItemFn) -> Result<RegisteredFunction<'_>> {
     Ok(RegisteredFunction { name: &signature.ident, register, target, service_types: service_types.to_vec(), output })
 }
 
-/// The method that takes a function with this first parameter, and the field or the type that it checks.
+/// The method of `Resolvers` that takes a function with this first parameter, and the field or the type that it checks.
 fn what_is_checked(context: &Type) -> Option<(&'static str, &Type)> {
     let (context, target) = split_generic_type(context)?;
     match context.ident.to_string().as_str() {
-        "FieldCheckContext" => Some((FIELD_CHECK, target)),
-        "TypeCheckContext" => Some((TYPE_CHECK, target)),
+        "FieldCheckContext" => Some(("__field_check", target)),
+        "TypeCheckContext" => Some(("__type_check", target)),
         _ => None,
     }
 }
@@ -124,7 +108,7 @@ mod tests {
             ),
         );
         assert!(code.contains("__module . __field_check :: < diary :: Text , _ , _ >"), "{code}");
-        assert!(code.contains("can_require_fields :: < diary :: Text > () ; \"owner\""), "{code}");
+        assert!(code.contains("\"owner\""), "{code}");
         let code = expanded(
             quote!(),
             parse_quote!(
