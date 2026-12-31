@@ -1,7 +1,7 @@
 //! The expansion of `#[access_check]` on an async function: the function as it is, and its registration, which is like
 //! that of a resolver.
 use proc_macro2::{Span, TokenStream as Tokens};
-use quote::{format_ident, quote};
+use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::{Error, Ident, Item, ItemFn, LitStr, Result, ReturnType, Token, Type};
 
@@ -49,7 +49,7 @@ fn write_access_check(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     let CheckArguments { object } = syn::parse2(arguments)?;
 
     let object = object.map_or_else(|| quote!(""), |object| quote!(#object));
-    Ok(write_registered(function, &check, Some(object), &format_ident!("require_for_check")))
+    Ok(write_registered(function, &check, Some(object), true))
 }
 
 /// All that can be wrong with the function itself. No code is written here.
@@ -116,7 +116,7 @@ mod tests {
             ),
         );
         assert!(code.contains("__module . __type_check :: < Diary , _ , _ >"), "{code}");
-        assert!(code.contains("__services . require_for_check (\"owner\")"), "{code}");
+        assert!(code.contains("__services . require (\"The access check owner\")"), "{code}");
     }
     #[test]
     fn mistakes() {

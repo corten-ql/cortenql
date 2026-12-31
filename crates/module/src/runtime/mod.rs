@@ -29,7 +29,7 @@
 //!
 //! The private modules hold the adapters between the resolver traits of [`api`](crate::api) and the executors
 //! that the engine calls.
-pub use crate::{__cortenql_code_location, resolvers};
+pub use crate::{__cortenql_code_location, __cortenql_collected_place, resolvers};
 
 pub mod access_checks;
 mod field_executor;

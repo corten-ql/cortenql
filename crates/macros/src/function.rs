@@ -187,7 +187,7 @@ fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
 
     // Everything is allowed from here on: nothing below can fail.
     let requirements = arguments.write_requirements(resolver.target, requires);
-    Ok(write_registered(function, &resolver, requirements, &format_ident!("require")))
+    Ok(write_registered(function, &resolver, requirements, false))
 }
 
 /// A function that an attribute has checked, so it can be registered.
@@ -203,15 +203,14 @@ pub(crate) struct RegisteredFunction<'a> {
     pub output: &'a Type,
 }
 
-/// The function as it is, and its registration. `requirements` is what it needs before it is called, and `require` is
-/// the method of the injector that gives it a service.
+/// The function as it is, and its registration. `requirements` is what it needs before it is called.
 pub(crate) fn write_registered(
     item: &ItemFn,
     function: &RegisteredFunction,
     requirements: Option<Tokens>,
-    require: &Ident,
+    is_access_check: bool,
 ) -> Tokens {
-    let registration = write_registration(function, requirements, require);
+    let registration = write_registration(function, requirements, is_access_check);
     // The names with `__` cannot hide the function, or be hidden by a constant. A deprecated service is reported in the
     // function, and not again here.
     quote! {
@@ -221,6 +220,7 @@ pub(crate) fn write_registered(
             ::cortenql::module::runtime::registration::inventory::submit! {
                 ::cortenql::module::runtime::registration::Registration::new(
                     ::cortenql::module::runtime::__cortenql_code_location!(),
+                    #is_access_check,
                     #registration,
                 )
             }
@@ -229,7 +229,7 @@ pub(crate) fn write_registered(
 }
 
 /// The code that adds the function to the resolvers of its module when the service is built.
-fn write_registration(function: &RegisteredFunction, requirements: Option<Tokens>, require: &Ident) -> Tokens {
+fn write_registration(function: &RegisteredFunction, requirements: Option<Tokens>, is_access_check: bool) -> Tokens {
     let RegisteredFunction { name, register, target, service_types, output } = function;
     let mut services = vec![];
     for (position, ty) in service_types.iter().enumerate() {
@@ -248,10 +248,11 @@ fn write_registration(function: &RegisteredFunction, requirements: Option<Tokens
     let variables: Vec<_> = services.iter().map(|service| &service.variable).collect();
     let types = services.iter().map(|service| &service.ty);
     let arguments = services.iter().map(|service| &service.argument);
+    let wanted_by = format!("{} {text}", if is_access_check { "The access check" } else { "Resolver" });
     // The closure keeps the services. Each call gets its own `Arc` of them, because its future can outlive the closure.
     quote! {
         |__module, __services| {
-            #(let #variables: #types = __services.#require(#text)?;)*
+            #(let #variables: #types = __services.require(#wanted_by)?;)*
             ::core::result::Result::Ok(#add(#path, #requirements move |__context| {
                 #(let #variables = ::std::sync::Arc::clone(&#variables);)*
                 async move { #name(__context, #(#arguments),*).await }
@@ -277,8 +278,8 @@ mod tests {
         let api = quote!(::cortenql::module::api::resolver);
         let register = quote! {
             |__module, __services| {
-                let __service_0: ::std::sync::Arc<Books> = __services.require("books")?;
-                let __service_1: Arc<dyn Names> = __services.require("books")?;
+                let __service_0: ::std::sync::Arc<Books> = __services.require("Resolver books")?;
+                let __service_1: Arc<dyn Names> = __services.require("Resolver books")?;
                 ::core::result::Result::Ok(__module.__field::<query::Books, _, _>(
                     ::core::concat!(::core::module_path!(), "::", "books"),
                     {
