@@ -35,7 +35,7 @@ use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
 use crate::runtime::resolvers::error_handler::FieldErrorHandler;
 
 /// How many operations of resolvers can be within each other. One that has no end would take all memory.
-const MAX_OPERATION_DEPTH: usize = 100;
+pub const MAX_OPERATION_DEPTH: usize = 100;
 /// How many operations a request can have that are started within `FREE_OPERATION_DEPTH` others. If a resolver leads to
 /// itself through a list, each level has more of them, and there would be billions before the depth is reached.
 const MAX_NESTED_OPERATIONS: usize = 10_000;
@@ -507,7 +507,7 @@ fn selection_set(field: &CollectedField) -> Result<Arc<SelectionSet>, Error> {
 }
 
 /// The error for resolvers that start operations without an end.
-fn too_many_operations(maximum: usize) -> Error {
+pub fn too_many_operations(maximum: usize) -> Error {
     let message = format!(
         "Resolvers started more than {maximum} operations within each other. Probably a resolver leads to itself, \
          through `ctx.query`, `ctx.mutation` or a reference to a field"

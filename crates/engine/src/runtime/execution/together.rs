@@ -269,8 +269,7 @@ impl<'a> Objects<'a> {
         }
         let mut nodes = None;
         if selected.is_node {
-            let request = &place.request;
-            let references = objects.iter().map(|data| match LazyEngineObjectData::of(data)?.in_request(request) {
+            let references = objects.iter().map(|data| match LazyEngineObjectData::of(data)? {
                 LazyEngineObjectData::Node(node) => Some(node),
                 LazyEngineObjectData::RootField(_) => None,
             });

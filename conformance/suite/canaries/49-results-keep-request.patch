@@ -9,6 +9,6 @@ Results that refer to their request are not cleared at its end, so it is never f
 -        let results = std::mem::take(&mut *lock(&self.caches.results));
 -        results.iter().for_each(ObjectEngineResult::clear);
 +        lock(&self.caches.results).clear();
-         self.caches.is_released.store(true, SeqCst);
-         self.clear_references();
          self.forget_loaded();
+         *lock(&self.caches.reference_results) = ReferenceResults::default();
+     }

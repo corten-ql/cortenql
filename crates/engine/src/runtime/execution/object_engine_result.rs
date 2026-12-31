@@ -16,7 +16,7 @@ use serde_json::Value as JsonValue;
 use tokio::sync::SetOnce;
 
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
-use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
+use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::errors::FieldErrors;
 use crate::api::JsonMap;
@@ -25,6 +25,7 @@ pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_helpers::internal_error;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::loaded_together::LoadedTogether;
+use crate::runtime::object_data::lazy::LoadedObject;
 use crate::runtime::value::{Outcome, Value};
 
 /// Identifies a field of an object: its name, alias and coerced arguments, and whether the value is refused to the client.
@@ -141,7 +142,7 @@ struct Inner {
     /// The cells of the fields that were asked for so far.
     cells: Mutex<HashMap<Key, FieldCell>>,
     /// What a pending object was resolved to, see [`ObjectEngineResult::data`].
-    data: Mutex<Option<Arc<dyn EngineObjectData>>>,
+    data: Mutex<Option<LoadedObject>>,
     /// Set when a pending object is resolved; already set for other objects.
     lazy_resolution_state: SetOnce<Outcome<LazyResolutionResult>>,
     /// Set when all fields of the object are fetched.
@@ -199,9 +200,9 @@ impl ObjectEngineResult {
     /// The data that the fields of this object are read from, if it was resolved with
     /// [`resolve_to_data`](Self::resolve_to_data).
     ///
-    /// Several places of a query can have the same reference to a node, and each of them resolves it for its own
-    /// selections. This is the data for the selections at this place.
-    pub fn data(&self) -> Option<Arc<dyn EngineObjectData>> {
+    /// Several places of a query can have the same reference to a node, and each of them loads it for its own
+    /// selections. This is what it loaded for this place.
+    pub fn data(&self) -> Option<LoadedObject> {
         self.inner.data.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
     /// What was loaded for the list that this object is in or below, if that was tried in one step.
@@ -349,7 +350,7 @@ impl ObjectEngineResult {
 
     /// Resolves a pending object, and keeps the data that its fields are read from. Fails if this object is resolved
     /// to something else.
-    pub fn resolve_to_data(&self, data: Arc<dyn EngineObjectData>) -> Outcome<()> {
+    pub fn resolve_to_data(&self, data: LoadedObject) -> Outcome<()> {
         *self.inner.data.lock().unwrap_or_else(PoisonError::into_inner) = Some(data);
         self.resolve_to_value()
     }

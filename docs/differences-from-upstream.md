@@ -91,7 +91,7 @@ Builders of generated types collect the first error and report it from `build()`
 - Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.
 - A result that is still pending is a future, which makes progress while something waits for it. Upstream has a `Deferred` with callbacks. Work that has to go on by itself is a task of the `RequestScope`.
 - Every 16 levels of nested objects, fetching and completing go on in a task of their own, so that deep queries do not overflow the stack. On the JVM such a request fails with a `StackOverflowError`; here it would end the process.
-- A reference to a node or a root field that is read after its request ended fails as cancelled. Upstream still gives the data.
+- Only the `id` can be read from a reference to a node, and nothing from a reference to a root field. Other fields fail at once. In upstream they wait until the engine has loaded the object, which only happens after the resolver returned the reference.
 - A variable can be used for a typed argument and inside of a `JSON` literal in the same request, as in `track(id: $id, properties: {id: $id})`. In upstream's code the two types are combined, which fails, because `ID!` is not `JSON`.
 - A field can be selected through several interfaces that give it different interfaces or unions as its type. Upstream only combines a type with an object type that belongs to it, and throws an exception for any other pair.
 - A variable that is null counts as false in `@skip` and `@include`, as the specification says. Upstream gives no response at all for such a request, only an exception to the caller (finding 001).
