@@ -33,13 +33,11 @@ use crate::runtime::value::Value;
 /// The result of a check, or null if there is nothing to check.
 pub type CheckValue = Value<SlotValue>;
 
-/// Starts the check of the current field, with the arguments of the field.
+/// Starts the check of the field, with its arguments.
 ///
-/// Returns a ready null if the field has no checker. Fails if the parameters are not for a field of an object type.
-pub fn field_check(
-    parameters: &Arc<ExecutionParameters>,
-    environment: &Arc<DataFetchingEnvironment>,
-) -> Outcome<CheckValue> {
+/// Returns a ready null if the field has no checker.
+pub fn field_check(environment: &Arc<DataFetchingEnvironment>) -> Outcome<CheckValue> {
+    let parameters = &environment.parameters;
     let (type_name, field_name) = (&parameters.step_info.object_type()?.name, environment.field.field_name());
     let Some(checker) = parameters.request.dispatcher_registry.field_checkers.get(type_name, field_name) else {
         return Ok(Value::Ready(SlotValue::Null));

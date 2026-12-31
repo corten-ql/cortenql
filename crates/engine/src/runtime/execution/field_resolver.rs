@@ -338,11 +338,11 @@ fn resolve_field(
     let mut fetch = None;
     // Only the first one that wants the field gets to do this.
     let is_new = cell.claim(|| {
-        launch_field_child_plans(parameters, field, &environment, |plan| !(is_for_check && plan.is_for_checker))?;
+        launch_field_child_plans(&environment, |plan| !(is_for_check && plan.is_for_checker))?;
         if is_parent {
-            fetch_parent_field(parameters, field, &environment, &cell)?;
+            fetch_parent_field(&environment, &cell)?;
         } else {
-            fetch = fetch_field(parameters, &after, field, &environment, &cell);
+            fetch = fetch_field(&environment, &after, &cell);
         }
         Ok(())
     })?;
@@ -518,11 +518,10 @@ pub async fn resolve_shallow_field_result(
 /// current object and its query selections to the query result; other plans go where their parent type
 /// says. `collect_fields` has already left out the plans of other types and fields. `is_wanted` can leave out more.
 fn launch_field_child_plans(
-    parameters: &Arc<ExecutionParameters>,
-    field: &CollectedField,
     environment: &DataFetchingEnvironment,
     is_wanted: impl Fn(&QueryPlan) -> bool,
 ) -> Outcome<()> {
+    let DataFetchingEnvironment { parameters, field, .. } = environment;
     if field.field().child_plans.is_empty() {
         return Ok(());
     }
@@ -619,15 +618,13 @@ async fn run_query_plan(
 /// Gives the cell the access check, and the result if it is there at once. Otherwise returns the future for the value.
 /// A failure of the engine is in both.
 fn fetch_field(
-    parameters: &Arc<ExecutionParameters>,
-    after: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
+    after: &Arc<ExecutionParameters>,
     cell: &FieldCell,
 ) -> Option<Fetch> {
-    try_fetch_field(parameters, after, field, environment, cell).unwrap_or_else(|failure| {
-        let location = field_location(parameters, field);
-        let failure = InternalEngineError::wrap(failure, parameters.step_info.path.clone(), location);
+    try_fetch_field(environment, after, cell).unwrap_or_else(|failure| {
+        let path = environment.parameters.step_info.path.clone();
+        let failure = InternalEngineError::wrap(failure, path, environment.location());
         cell.set(RAW_VALUE_SLOT, Value::Failed(failure.clone()));
         cell.set(ACCESS_CHECK_SLOT, Value::Failed(failure));
         None
@@ -638,22 +635,19 @@ fn fetch_field(
 ///
 /// If the field is read for another check, that one does not look at the result. So this check, and what it requires,
 /// only start if somebody else asks for the field. Otherwise a check that reads its own type would never end.
-fn start_field_check(
-    parameters: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
-    environment: &Arc<DataFetchingEnvironment>,
-) -> Outcome<CheckValue> {
+fn start_field_check(environment: &Arc<DataFetchingEnvironment>) -> Outcome<CheckValue> {
+    let DataFetchingEnvironment { parameters, field, .. } = &**environment;
     let is_checked = {
         let object_type = &parameters.step_info.object_type()?.name;
         parameters.request.dispatcher_registry.field_checkers.get(object_type, field.field_name()).is_some()
     };
     if !is_checked || !parameters.plan.query_plan.is_for_checker {
-        return field_check(parameters, environment);
+        return field_check(environment);
     }
-    let (parameters, field, environment) = (parameters.clone(), field.clone(), environment.clone());
+    let environment = environment.clone();
     Ok(Value::pending(async move {
-        launch_field_child_plans(&parameters, &field, &environment, |plan| plan.is_for_checker)?;
-        field_check(&parameters, &environment)?.wait().await
+        launch_field_child_plans(&environment, |plan| plan.is_for_checker)?;
+        field_check(&environment)?.wait().await
     }))
 }
 
@@ -666,17 +660,16 @@ type Fetch = BoxFuture<'static, Outcome<EngineValue>>;
 /// mutations and subscriptions only run their data fetcher after the field check passed. `after` are the parameters
 /// for what happens once the data fetcher is done.
 fn try_fetch_field(
-    parameters: &Arc<ExecutionParameters>,
-    after: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
+    after: &Arc<ExecutionParameters>,
     cell: &FieldCell,
 ) -> Outcome<Option<Fetch>> {
-    let field_check = start_field_check(parameters, field, environment)?;
+    let DataFetchingEnvironment { parameters, field, .. } = &**environment;
+    let field_check = start_field_check(environment)?;
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let is_gated = is_mutation_or_subscription_field(parameters)?;
     let gate = is_gated.then(|| field_check.clone());
-    let fetched = fetch_value(parameters, environment, gate)?;
+    let fetched = fetch_value(environment, gate)?;
     let field_type = parameters.step_info.ty.clone().nullable();
     // An asynchronous data fetcher may be done already, so this polls it once.
     let started = match fetched {
@@ -707,28 +700,23 @@ pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters
 }
 
 /// Fetches the value of the field. With a gate, only if that check succeeds, and otherwise gives null.
-fn fetch_value(
-    parameters: &Arc<ExecutionParameters>,
-    environment: &Arc<DataFetchingEnvironment>,
-    gate: Option<CheckValue>,
-) -> Outcome<Value<EngineValue>> {
+fn fetch_value(environment: &Arc<DataFetchingEnvironment>, gate: Option<CheckValue>) -> Outcome<Value<EngineValue>> {
     #[cfg(test)]
-    parameters.request.probe.step(Step::FetchField, parameters)?;
-    let environment = environment.clone();
-    let fetch = move || {
+    environment.parameters.request.probe.step(Step::FetchField, &environment.parameters)?;
+    let fetch = |environment: &Arc<DataFetchingEnvironment>| {
         #[cfg(test)]
-        if let Some(fetcher) = environment.parameters.request.probe.fetcher(&environment) {
-            return fetcher(&environment).unwrap_or_else(Value::Failed);
+        if let Some(fetcher) = environment.parameters.request.probe.fetcher(environment) {
+            return fetcher(environment).unwrap_or_else(Value::Failed);
         }
-        start_fetch(&environment).unwrap_or_else(Value::Failed)
+        start_fetch(environment).unwrap_or_else(Value::Failed)
     };
-    let Some(check) = gate else { return Ok(fetch()) };
-    let subscription = parameters.request.subscription.clone();
+    let Some(check) = gate else { return Ok(fetch(environment)) };
+    let environment = environment.clone();
     Ok(Value::pending(async move {
         if check_failure(check.wait().await).is_none() {
-            return fetch().wait().await;
+            return fetch(&environment).wait().await;
         }
-        if let Some(step) = subscription {
+        if let Some(step) = &environment.parameters.request.subscription {
             step.refuse();
         }
         Ok(EngineValue::Null)
@@ -764,13 +752,9 @@ pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Error> {
 /// No data fetcher runs: the value refers to the parameters of that object. It is null at the root, and if that object
 /// has another type than the field.
 /// The access check of the field still runs.
-fn fetch_parent_field(
-    parameters: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
-    environment: &Arc<DataFetchingEnvironment>,
-    cell: &FieldCell,
-) -> Outcome<()> {
-    let check = start_field_check(parameters, field, environment)?;
+fn fetch_parent_field(environment: &Arc<DataFetchingEnvironment>, cell: &FieldCell) -> Outcome<()> {
+    let DataFetchingEnvironment { parameters, field, .. } = &**environment;
+    let check = start_field_check(environment)?;
     let field_type = parameters.step_info.ty.clone().nullable();
     let schema = parameters.request.active_schema.schema();
     let is_parent = |ancestor: &Arc<ExecutionParameters>| {
