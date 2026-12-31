@@ -1,5 +1,8 @@
 //! The expansion of `#[resolver]` on an async function: the function as it is, followed by an entry in the list of
 //! registrations, which looks up the services and adds a closure that calls the function with them.
+//!
+//! The second half is for any attribute that registers a function: how its parameters are read, and how the entry is
+//! written.
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{format_ident, quote, quote_spanned};
 use syn::ext::IdentExt;
@@ -13,7 +16,7 @@ use crate::types::{plain, refuse_cfg, refuse_generics, refuse_impl_trait};
 
 /// The name and the argument of a type with one type as its argument, such as `FieldContext` and `query::Books` for
 /// `FieldContext<query::Books>`. A path in front of the name is left out.
-fn split_generic_type(ty: &Type) -> Option<(&PathSegment, &Type)> {
+pub(crate) fn split_generic_type(ty: &Type) -> Option<(&PathSegment, &Type)> {
     let Type::Path(path) = plain(ty) else { return None };
     let segment = path.path.segments.last()?;
     let PathArguments::AngleBracketed(arguments) = &segment.arguments else { return None };
@@ -71,19 +74,8 @@ impl Service {
     }
 }
 
-/// A function that can be a resolver, since `validate_function` made it.
-struct ResolverFunction<'a> {
-    name: &'a Ident,
-    /// What it resolves, which its first parameter says.
-    kind: Kind<'a>,
-    /// The types of its other parameters.
-    service_types: Vec<&'a Type>,
-    /// What it returns.
-    output: &'a Type,
-}
-
 /// All that can be wrong with the function itself. No code is written here.
-fn validate_function(function: &ItemFn) -> Result<ResolverFunction<'_>> {
+fn validate_function(function: &ItemFn) -> Result<(RegisteredFunction<'_>, Requires)> {
     let signature = &function.sig;
     if signature.asyncness.is_none() {
         return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
@@ -103,14 +95,22 @@ fn validate_function(function: &ItemFn) -> Result<ResolverFunction<'_>> {
     let Some(kind) = Kind::of(context) else {
         return Err(Error::new_spanned(context, wrong_first_parameter));
     };
-    for ty in service_types {
-        check_service(ty)?;
-    }
+    check_services(service_types)?;
 
     let ReturnType::Type(_, output) = &signature.output else {
         return Err(Error::new_spanned(signature, "a resolver returns a result, such as `FieldResult<...>`"));
     };
-    Ok(ResolverFunction { name: &signature.ident, kind, service_types: service_types.to_vec(), output })
+    let Kind { register, target, requires } = kind;
+    let name = &signature.ident;
+    Ok((RegisteredFunction { name, register, target, service_types: service_types.to_vec(), output }, requires))
+}
+
+/// Fails if one of the parameters after the context cannot be given a service.
+pub(crate) fn check_services(types: &[&Type]) -> Result<()> {
+    for ty in types {
+        check_service(ty)?;
+    }
+    Ok(())
 }
 
 /// Fails if a parameter of this type cannot be given a service: it is neither an `Arc<T>` nor a `&T`.
@@ -120,7 +120,7 @@ fn check_service(ty: &Type) -> Result<()> {
     if is_arc(plain_type) {
         return Ok(());
     }
-    let not_shared = "a service is shared by all resolvers, so it is a `&T` or an `Arc<T>`";
+    let not_shared = "a service is shared by all calls, so it is a `&T` or an `Arc<T>`";
     let Type::Reference(reference) = plain_type else {
         return Err(Error::new_spanned(plain_type, not_shared));
     };
@@ -129,7 +129,7 @@ fn check_service(ty: &Type) -> Result<()> {
     }
     if let Some(lifetime) = &reference.lifetime {
         if lifetime.ident == "static" {
-            let message = "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
+            let message = "the function borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
             return Err(Error::new_spanned(lifetime, message));
         }
     }
@@ -145,7 +145,7 @@ fn is_arc(ty: &Type) -> bool {
 }
 
 /// The type of each parameter.
-fn parameter_types(signature: &Signature) -> Result<Vec<&Type>> {
+pub(crate) fn parameter_types(signature: &Signature) -> Result<Vec<&Type>> {
     let mut types = vec![];
     for parameter in &signature.inputs {
         match parameter {
@@ -154,7 +154,7 @@ fn parameter_types(signature: &Signature) -> Result<Vec<&Type>> {
                 types.push(&*parameter.ty);
             }
             FnArg::Receiver(_) => {
-                return Err(Error::new_spanned(parameter, "#[resolver] needs a function outside an impl"));
+                return Err(Error::new_spanned(parameter, "the function has to be outside an impl"));
             }
         }
     }
@@ -181,21 +181,41 @@ pub(crate) fn register_resolver(arguments: Tokens, item: Tokens) -> Tokens {
 }
 
 fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
-    let resolver = validate_function(function)?;
+    let (resolver, requires) = validate_function(function)?;
     let arguments = syn::parse2::<ResolverArguments>(arguments)?;
-    arguments.check_allowed(resolver.kind.requires)?;
+    arguments.check_allowed(requires)?;
 
     // Everything is allowed from here on: nothing below can fail.
-    let mut services = vec![];
-    for (position, ty) in resolver.service_types.iter().enumerate() {
-        services.push(Service::new(position, ty));
-    }
-    let requirements = arguments.write_requirements(resolver.kind.target, resolver.kind.requires);
-    let registration = write_registration(&resolver, &services, requirements);
+    let requirements = arguments.write_requirements(resolver.target, requires);
+    Ok(write_registered(function, &resolver, requirements, &format_ident!("require")))
+}
+
+/// A function that an attribute has checked, so it can be registered.
+pub(crate) struct RegisteredFunction<'a> {
+    pub name: &'a Ident,
+    /// The method of `Resolvers` that takes the function.
+    pub register: &'static str,
+    /// What it is for, from the type of its first parameter: the marker of a field, or a type.
+    pub target: &'a Type,
+    /// The types of its other parameters.
+    pub service_types: Vec<&'a Type>,
+    /// What it returns.
+    pub output: &'a Type,
+}
+
+/// The function as it is, and its registration. `requirements` is what it needs before it is called, and `require` is
+/// the method of the injector that gives it a service.
+pub(crate) fn write_registered(
+    item: &ItemFn,
+    function: &RegisteredFunction,
+    requirements: Option<Tokens>,
+    require: &Ident,
+) -> Tokens {
+    let registration = write_registration(function, requirements, require);
     // The names with `__` cannot hide the function, or be hidden by a constant. A deprecated service is reported in the
     // function, and not again here.
-    Ok(quote! {
-        #function
+    quote! {
+        #item
         #[allow(deprecated)]
         const _: () = {
             ::cortenql::module::runtime::registration::inventory::submit! {
@@ -205,18 +225,22 @@ fn write_resolver(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
                 )
             }
         };
-    })
+    }
 }
 
 /// The code that adds the function to the resolvers of its module when the service is built.
-fn write_registration(resolver: &ResolverFunction, services: &[Service], requirements: Option<Tokens>) -> Tokens {
-    let ResolverFunction { name, kind, output, .. } = resolver;
+fn write_registration(function: &RegisteredFunction, requirements: Option<Tokens>, require: &Ident) -> Tokens {
+    let RegisteredFunction { name, register, target, service_types, output } = function;
+    let mut services = vec![];
+    for (position, ty) in service_types.iter().enumerate() {
+        services.push(Service::new(position, ty));
+    }
     let text = name.unraw().to_string();
     let path = quote!(::core::concat!(::core::module_path!(), "::", #text));
     let requirements = requirements.map(|requirements| quote!(#requirements,));
     // At the result of the function, so that the compiler reports a wrong one there.
     let at_result = Span::call_site().located_at(output.span());
-    let (register, target) = (Ident::new(kind.register, at_result), kind.target);
+    let register = Ident::new(register, at_result);
     let add = quote_spanned!(at_result=> __module.#register::<#target, _, _>);
     if services.is_empty() {
         return quote!(|__module, _| ::core::result::Result::Ok(#add(#path, #requirements #name)));
@@ -227,7 +251,7 @@ fn write_registration(resolver: &ResolverFunction, services: &[Service], require
     // The closure keeps the services. Each call gets its own `Arc` of them, because its future can outlive the closure.
     quote! {
         |__module, __services| {
-            #(let #variables: #types = __services.require(#text)?;)*
+            #(let #variables: #types = __services.#require(#text)?;)*
             ::core::result::Result::Ok(#add(#path, #requirements move |__context| {
                 #(let #variables = ::std::sync::Arc::clone(&#variables);)*
                 async move { #name(__context, #(#arguments),*).await }

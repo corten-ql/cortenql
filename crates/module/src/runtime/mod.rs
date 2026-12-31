@@ -9,7 +9,9 @@
 //!   them as parameters.
 //! - [`provide`]: the `#[provide]` attribute, which makes a service that the module has itself.
 //! - [`fragment`]: the `#[fragment]` attribute, which makes the fragments in a constant known to the module.
-//! - [`access_checks::AccessChecks`]: who may use which field.
+//! - [`access_check`]: the `#[access_check]` attribute, which makes an async function decide who may use a field of the
+//!   module.
+//! - [`access_checks::AccessChecks`]: who may use which field, for rules of the whole app.
 //! - [`resolvers::load_modules`]: turns modules into what the builder of a service takes.
 //!
 //! ```no_run
@@ -31,12 +33,13 @@ pub use crate::{__cortenql_code_location, resolvers};
 
 pub mod access_checks;
 mod field_executor;
+mod module_access_check;
 mod node_executor;
 pub mod registration;
 pub mod resolvers;
 mod variables_provider_executor;
 
-pub use cortenql_macros::{fragment, provide, resolver};
+pub use cortenql_macros::{access_check, fragment, provide, resolver};
 
 #[cfg(test)]
 mod tests;

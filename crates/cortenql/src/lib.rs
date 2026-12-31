@@ -34,7 +34,8 @@
 //!   the request.
 //! - [`FieldError`] in an [`ErroneousFieldError`]: an error whose message and extensions reach the client as
 //!   they are.
-//! - [`AccessChecks`]: who may use which field.
+//! - [`access_check`]: the attribute that makes an async function decide who may use a field of the module.
+//! - [`AccessChecks`]: who may use which field, for rules of the whole app.
 //!
 //! [`prelude`] has what most services need. The modules below give access to everything else.
 
@@ -60,6 +61,8 @@ pub use cortenql_errors::types::{ErroneousFieldError, FieldError};
 pub use cortenql_macros::__module_types;
 pub use cortenql_macros::schema;
 pub use cortenql_module::api::{batching, Error, Result};
+/// Makes a function an access check that [`module!`] and [`resolvers!`] find.
+pub use cortenql_module::runtime::access_check;
 pub use cortenql_module::runtime::access_checks::AccessChecks;
 /// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
 pub use cortenql_module::runtime::fragment;
@@ -82,6 +85,7 @@ pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfi
 
 /// What most services and resolvers need: `use cortenql::prelude::*;`
 pub mod prelude {
+    pub use cortenql_module::api::access_check::FieldCheckContext;
     pub use cortenql_module::api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
     pub use cortenql_module::api::context::Context;
     pub use cortenql_module::api::global_id::GlobalId;
@@ -99,7 +103,7 @@ pub mod prelude {
     pub use cortenql_module::resolvers;
 
     pub use crate::{
-        compose, fragment, load_modules, provide, resolver, AccessChecks, CortenQL, CortenQLBuilder, Error,
-        ExecutionInput, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
+        access_check, compose, fragment, load_modules, provide, resolver, AccessChecks, CortenQL, CortenQLBuilder,
+        Error, ExecutionInput, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
     };
 }

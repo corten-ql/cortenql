@@ -10,4 +10,5 @@ extend type Query {
 
 extend type Mutation {
   closeShop: Boolean @resolver
+  orderBooks(count: Int!): Boolean @resolver
 }

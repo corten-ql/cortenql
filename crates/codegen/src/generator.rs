@@ -67,8 +67,8 @@ impl ApiPath {
 /// The schema must already have CortenQL's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
 /// them, and `check_schema` must have accepted it. So nothing here checks the schema again, and this cannot fail.
 ///
-/// `foreign` are the files of other modules. Their fields with backing data are left out, since only the module
-/// that declares such a field has its Rust type.
+/// `foreign` are the files of other modules, and CortenQL's own definitions. Their fields with backing data are left
+/// out, since only the module that declares such a field has its Rust type. A module cannot have access checks for them.
 pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath, foreign: HashSet<FileId>) -> String {
     let query = schema.schema_definition.query.as_ref().expect("a schema has a query type");
     let mut generator = Generator::new(schema, query, api.text(), foreign);
@@ -104,7 +104,7 @@ struct Generator<'a> {
     reserved_names: ReservedNames,
     /// The types whose fields run as mutations.
     mutation_types: HashSet<Name>,
-    /// The files of other modules.
+    /// The files that are not of this module.
     foreign: HashSet<FileId>,
     /// The path of the API crate. Only the generator writes it, so texts of the schema are never changed.
     api: &'static str,
@@ -526,6 +526,10 @@ impl<'a> Generator<'a> {
             if let Some(path) = &path {
                 self.write_root_object_trait(path, field, &marker, &arguments_type);
             }
+            if !is_foreign(field, &self.foreign) {
+                let body = format!("    type Arguments = {arguments_type};");
+                self.write_impl("access_check::OwnField", &marker, &body);
+            }
             if let Some(resolver) = ResolverConfig::of(&field.directives) {
                 self.write_resolver_traits(object, &marker, &arguments_type, resolver);
             }
@@ -780,8 +784,12 @@ fn reserve_field_module_names(
 
 /// Whether this module can use the field: it is not backing data of another module. `foreign` are the files of those.
 fn is_usable(field: &Node<FieldDefinition>, foreign: &HashSet<FileId>) -> bool {
-    let is_foreign = || field.location().is_some_and(|location| foreign.contains(&location.file_id()));
-    field.ty.inner_named_type() != "BackingData" || !is_foreign()
+    field.ty.inner_named_type() != "BackingData" || !is_foreign(field, foreign)
+}
+
+/// Whether the field is in one of the `foreign` files.
+fn is_foreign(field: &Node<FieldDefinition>, foreign: &HashSet<FileId>) -> bool {
+    field.location().is_some_and(|location| foreign.contains(&location.file_id()))
 }
 
 /// The path of a name in the standard library, such as `::std::vec::Vec` for `Vec`.

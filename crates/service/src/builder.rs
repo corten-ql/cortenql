@@ -298,10 +298,12 @@ impl CortenQLBuilder {
 
     /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.
     fn create_dispatcher_registry(&self, full_schema: &EngineSchema) -> Result<Arc<DispatcherRegistry>, Error> {
-        let factory = DispatcherRegistryFactory {
-            checker_factories: self.checker_factories.clone(),
-            allows_missing_resolvers: self.allows_missing_resolvers,
-        };
+        let mut checker_factories = self.checker_factories.clone();
+        for module in &self.modules {
+            checker_factories.extend(module.access_checks.iter().cloned());
+        }
+        let factory =
+            DispatcherRegistryFactory { checker_factories, allows_missing_resolvers: self.allows_missing_resolvers };
         let builtin = if self.has_builtin_resolvers { builtin_modules(full_schema) } else { Vec::new() };
         factory.create(full_schema, &self.modules, &builtin)
     }

@@ -8,7 +8,8 @@
 #   2. changes the second of two schema files without a clean build: a stale field marker must not compile,
 #      and after the fix the new field must be served
 #   3. checks the compiler's message for an empty schema folder, an unreadable file, SDL that is not valid, a marker
-#      of a field that does not exist, a resolver with the wrong result type, and an unknown property of #[resolver]
+#      of a field that does not exist, a resolver with the wrong result type, an unknown property of #[resolver], and
+#      an access check of a field of the app
 #   4. links two versions of one module, which must keep their own resolvers. One generates its types in a
 #      build script
 #
@@ -46,7 +47,7 @@ cp -r . "$work/app.orig"
 module=modules/greetings
 
 restore() {
-  rm -rf Cargo.toml src modules
+  rm -rf Cargo.toml src modules schema
   cp -r "$work/app.orig/"{Cargo.toml,src,modules} .
 }
 
@@ -164,6 +165,17 @@ must_fail "a resolver with the wrong result type" "i32" "String"
 restore
 sed -i '0,/#\[resolver\]/s//#[resolver(objct = "id")]/' $module/src/lib.rs
 must_fail "a property that #[resolver] does not have" "unknown property \`objct\`"
+
+restore
+mkdir schema
+printf 'extend type Query {\n  secret: String @resolver\n}\n' >schema/app.graphqls
+cat >>$module/src/lib.rs <<'RUST'
+#[access_check]
+async fn locked(_: FieldCheckContext<query::Secret>) -> Result<()> {
+    Ok(())
+}
+RUST
+must_fail "an access check of a field of the app" "this module cannot have an access check for the field \`Secret\`"
 
 echo "== two versions of one module"
 restore
