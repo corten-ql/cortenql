@@ -234,9 +234,7 @@ impl<'a> PlainObject<'a> {
         }
         let data = as_object_data(&parameters.source)?;
         let is_reference = LazyEngineObjectData::of(&data).is_some();
-        // Not what the reference has at the moment: another place of the query can resolve it again, and then a
-        // field that was left out as in memory would be missing when the response is made.
-        let data = if is_reference { parameters.current_object_engine_result.data()? } else { data };
+        let data = if is_reference { parameters.current_object_engine_result.data()?.data } else { data };
         data.as_sync()?;
         Some(Self { parameters, data, is_reference })
     }

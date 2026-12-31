@@ -8,8 +8,8 @@
 //! executes itself.
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use apollo_compiler::Name;
@@ -39,7 +39,7 @@ use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::Instrumentation;
-use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeReference, RootFieldReference};
+use crate::runtime::object_data::lazy::{NodeReference, RootFieldReference};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldDataLoader, NodeDataLoader};
 use crate::runtime::select::project_owned_selections;
@@ -99,24 +99,10 @@ pub struct RequestCaches {
     reference_results: Mutex<ReferenceResults>,
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
-    /// All references that were resolved, until the request ends.
-    references: Mutex<Vec<LazyEngineObjectData>>,
-    /// What owns the references that are used now, see `LazyEngineObjectData::in_request`. Another one after a mutation.
-    reference_owner: Mutex<Arc<()>>,
-    /// The references that others own, by their address.
-    copied_references: Mutex<HashMap<usize, CopiedReference>>,
-    is_released: AtomicBool,
     /// See `RequestState::note_failure`.
     failure: Notify,
     /// The node resolvers as callers, by the name of the type.
     node_callers: Mutex<HashMap<Name, Arc<Caller>>>,
-}
-
-/// A reference that others own, with the copy that this request uses.
-struct CopiedReference {
-    /// Kept so that no other reference can get its address.
-    _original: LazyEngineObjectData,
-    copy: LazyEngineObjectData,
 }
 
 /// A root field that references in an operation lead to.
@@ -163,13 +149,11 @@ impl RequestState {
         Some(caller)
     }
 
-    /// Forgets what the data loaders and kept references have loaded, since a mutation may have changed it. Loads that are running go on,
+    /// Forgets what the data loaders have loaded, since a mutation may have changed it. Loads that are running go on,
     /// and those who wait for them get their results.
     pub fn forget_loaded(&self) {
         lock(&self.caches.field_loaders).clear();
         lock(&self.caches.node_loaders).clear();
-        *lock(&self.caches.reference_owner) = Arc::default();
-        lock(&self.caches.copied_references).clear();
     }
 
     /// Remembers a result so that `release` can clear it. Must be called for every object that fields are
@@ -198,34 +182,6 @@ impl RequestState {
         };
         results.entry(ReferencedRootField { operation, path: path.to_vec() }).or_insert_with(new).clone()
     }
-    /// Remembers a reference so that `release` can clear it. Must be called for every one that is resolved.
-    ///
-    /// A reference that is resolved after the request ended is cleared right away.
-    pub fn add_reference(&self, reference: LazyEngineObjectData) {
-        lock(&self.caches.references).push(reference);
-        if self.is_released() {
-            self.clear_references();
-        }
-    }
-    /// See `LazyEngineObjectData::in_request`.
-    pub fn reference_owner(&self) -> Weak<()> {
-        Arc::downgrade(&lock(&self.caches.reference_owner))
-    }
-    /// The copy of the reference that this request uses. All places with the reference get the same one.
-    pub fn copy_of(&self, reference: LazyEngineObjectData) -> LazyEngineObjectData {
-        let mut copies = lock(&self.caches.copied_references);
-        let new = || CopiedReference { _original: reference.clone(), copy: reference.copy().in_request(self) };
-        copies.entry(reference.address()).or_insert_with(new).copy.clone()
-    }
-    /// Whether the request ended. What a reference is resolved to after that has to be cleared by the one who
-    /// stores it.
-    pub fn is_released(&self) -> bool {
-        self.caches.is_released.load(SeqCst)
-    }
-    fn clear_references(&self) {
-        let references = std::mem::take(&mut *lock(&self.caches.references));
-        references.iter().for_each(LazyEngineObjectData::clear);
-    }
     /// Tells that something failed or turned out to be null, so that a part of the response may be null whatever the
     /// fields below it are. The response is then completed without a wait for all fields.
     pub fn note_failure(&self) {
@@ -235,15 +191,13 @@ impl RequestState {
     pub async fn first_failure(&self) {
         self.caches.failure.notified().await;
     }
-    /// Clears the results and references and drops the data loaders. Must be called at the end of a request.
+    /// Clears the results and drops the data loaders. Must be called at the end of a request.
     ///
     /// Results can refer to the request: through a `@parent` field, or if a resolver returned something that
     /// has its context. Without this, such a cycle would never be freed.
     pub fn release(&self) {
         let results = std::mem::take(&mut *lock(&self.caches.results));
         results.iter().for_each(ObjectEngineResult::clear);
-        self.caches.is_released.store(true, SeqCst);
-        self.clear_references();
         self.forget_loaded();
         *lock(&self.caches.reference_results) = ReferenceResults::default();
     }

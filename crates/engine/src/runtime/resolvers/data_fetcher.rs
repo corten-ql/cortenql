@@ -172,7 +172,7 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
         None => false,
     };
     if is_reference {
-        data = object.data().unwrap_or(data);
+        data = object.data().map_or(data, |loaded| loaded.source_of(field_name));
     }
     if let Some(sync) = data.as_sync() {
         let value = sync.get_field(field_name, &environment.arguments, &environment.field.field().result_key);
@@ -180,15 +180,13 @@ fn read_from_parent(environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value
     }
     let environment = environment.clone();
     Ok(Value::pending(async move {
-        // Another place can have the same reference with other selections, so the reference may be ready before the
-        // object of this place is.
+        let field = &environment.field;
         if is_reference {
             if object.resolution().wait().await? == LazyResolutionResult::Null {
                 return Ok(EngineValue::Null);
             }
-            data = object.data().unwrap_or(data);
+            data = object.data().map_or(data, |loaded| loaded.source_of(field.field_name()));
         }
-        let field = &environment.field;
         let value = data.fetch_field(field.field_name(), &environment.arguments, &field.field().result_key).await;
         value_or_missing(&environment, value)
     }))

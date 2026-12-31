@@ -1,14 +1,13 @@
 //! Resolvers that get everything of one place at once.
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::error::{Kind, MessageError};
-use futures_util::future::FutureExt;
+use cortenql_errors::error::MessageError;
 use serde_json::json;
 
 use super::execution_test_helpers::{error, Setup, TestNodeResolver, TestResolver};
 use super::{failure, object_type, plain_schema};
 use crate::api::engine_execution_context::EngineExecutionContext;
-use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::dataloader::request_tasks::RequestTasks;
 use crate::runtime::execution::context::StandardExecutionContext;
@@ -77,9 +76,6 @@ async fn several_nodes_are_one_call() {
     failure::<MessageError>(second.clone());
     assert_eq!(Some(json!("c")), third.as_ref().unwrap().fetch("id").await.unwrap().to_json());
     assert_eq!(vec![vec!["a", "b", "c"]], *batches.lock().unwrap());
-    // Who reads a node gets what was loaded.
-    assert_eq!(["id"], users[0].fetch_selections().await.unwrap()[..]);
-    failure::<MessageError>(users[1].fetch_selections().await);
 }
 
 #[tokio::test]
@@ -90,18 +86,4 @@ async fn nodes_of_several_types_are_one_call_for_each() {
     let types = results.into_iter().map(|node| node.unwrap().object_type().name.to_string()).collect::<Vec<_>>();
     assert_eq!(["User", "Group", "User"], types[..]);
     assert_eq!(2, batches.lock().unwrap().len());
-}
-
-/// Nobody else finishes resolutions that were dropped.
-#[tokio::test]
-async fn readers_do_not_wait_for_dropped_resolutions() {
-    let (users, context, _) = nodes(&[("User", "a"), ("User", "c")]);
-    let selections = create_selections_from_text(context.full_schema(), "User", "id", Default::default()).unwrap();
-    let resolve = RequestTasks::default();
-    // The first poll only registers the batch.
-    assert!(resolve.run(NodeReference::resolve_all(&users, &selections, &context)).now_or_never().is_none());
-    for user in users {
-        let error = user.fetch_selections().now_or_never().expect("still waits").unwrap_err();
-        assert!(error.kind() == Kind::Cancelled, "{error:?}");
-    }
 }

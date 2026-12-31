@@ -1,33 +1,29 @@
 // Ported from NodeEngineObjectDataImplTest.kt
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use cortenql_errors::error::{Kind, MessageError};
-use cortenql_errors::unset_field::UnsetFieldError;
-use futures_util::future::{join, BoxFuture, FutureExt};
-use futures_util::poll;
+use crate::api::errors::SubqueryExecutionError;
+use cortenql_errors::error::MessageError;
+use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{error, Setup};
 use super::{failure, map};
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::EngineObjectData;
-use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::execution::context::StandardExecutionContext;
-use crate::runtime::object_data::lazy::NodeReference;
+use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeReference};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::NodeResolverDispatcher;
 use crate::runtime::select::create_selections_from_text;
 use crate::runtime::value::Outcome;
 
 type ObjectData = Arc<dyn EngineObjectData>;
-type Resolve = Box<dyn Fn(String) -> BoxFuture<'static, Outcome<ObjectData>> + Send + Sync>;
+type Resolve = Box<dyn Fn(&NodeSelector) -> Outcome<ObjectData> + Send + Sync>;
 
-/// Calls the closure with the first field that is selected.
 struct Resolver(ResolverMetadata, Resolve);
 impl NodeResolverExecutor for Resolver {
     fn type_name(&self) -> &str {
@@ -48,45 +44,37 @@ impl NodeResolverExecutor for Resolver {
         _: &'a Arc<dyn EngineExecutionContext>,
     ) -> BoxFuture<'a, Outcome<NodeResults>> {
         let [selector] = selectors else { panic!("not batching") };
-        assert_eq!("testID", selector.id);
-        let field = selector.selections.selections()[0].field_name.to_string();
-        async move { Ok(NodeResults::from_iter([(selector.clone(), (self.1)(field).await)])) }.boxed()
+        async move { Ok(NodeResults::from_iter([(selector.clone(), (self.1)(selector))])) }.boxed()
     }
 }
 
-struct Node {
-    data: Arc<NodeReference>,
+const SDL: &str = "type Query { empty: Int } type Test { id: ID! name: String age: Int }";
+
+/// References to nodes of one type.
+struct Nodes {
+    registry: Arc<DispatcherRegistry>,
     context: StandardExecutionContext,
 }
-const SDL: &str = "type Query { empty: Int } type Test { id: ID! name: String age: Int nickname: String }";
-
-impl Node {
-    fn new<F>(resolve: impl Fn(String) -> F + Send + Sync + 'static) -> Self
-    where
-        F: std::future::Future<Output = Outcome<ObjectData>> + Send + 'static,
-    {
-        let resolve: Resolve = Box::new(move |field| resolve(field).boxed());
-        let resolver = Resolver(ResolverMetadata::for_mock("test-node-resolver"), resolve);
+impl Nodes {
+    fn new(resolve: impl Fn(&NodeSelector) -> Outcome<ObjectData> + Send + Sync + 'static) -> Self {
+        let resolver = Resolver(ResolverMetadata::for_mock("test-node-resolver"), Box::new(resolve));
         let mut registry = DispatcherRegistry::default();
         registry.node_resolvers.insert("Test".into(), Arc::new(NodeResolverDispatcher::new(Arc::new(resolver))));
         Self::with(registry)
     }
     fn with(registry: DispatcherRegistry) -> Self {
         let context = StandardExecutionContext::new(Setup::new(SDL).request_state());
-        let object_type = context.full_schema().schema().get_object("Test").unwrap().clone();
-        Self { data: Arc::new(NodeReference::new("testID", object_type, Arc::new(registry), None)), context }
+        Self { registry: Arc::new(registry), context }
     }
-    fn selections(&self, field: &str) -> Arc<dyn EngineSelectionSet> {
-        create_selections_from_text(self.context.full_schema(), "Test", field, Default::default()).unwrap()
+    fn reference(&self, id: &str) -> Arc<NodeReference> {
+        let object_type = self.context.full_schema().schema().get_object("Test").unwrap().clone();
+        Arc::new(NodeReference::new(id, object_type, self.registry.clone(), None))
     }
-    async fn resolve(&self, field: &str) -> Outcome<ObjectData> {
-        self.data.resolve_data(&self.selections(field), &self.context).await
-    }
-    async fn read(&self, field: &str) -> Outcome<JsonValue> {
-        Ok(self.data.fetch(field).await?.to_json().unwrap())
-    }
-    async fn fields(&self) -> Vec<String> {
-        self.data.fetch_selections().await.unwrap()
+    async fn load(&self, node: &Arc<NodeReference>, field: &str) -> Outcome<ObjectData> {
+        let schema = self.context.full_schema();
+        let selections = create_selections_from_text(schema, "Test", field, Default::default()).unwrap();
+        let loaded = LazyEngineObjectData::Node(node.clone()).load(&selections, &self.context).await?;
+        Ok(loaded.expect("a node is not null").data)
     }
 }
 fn data(fields: JsonValue) -> ObjectData {
@@ -97,129 +85,65 @@ fn data(fields: JsonValue) -> ObjectData {
     }
     data.build()
 }
-/// The fields of the test node, each in an object of its own.
-async fn each_field(field: String) -> Outcome<ObjectData> {
-    Ok(match &*field {
-        "name" => data(json!({"name": "testName"})),
-        "age" => data(json!({"age": 42})),
-        "nickname" => data(json!({"nickname": null})),
-        other => return Err(error(&format!("{other} failed"))),
-    })
-}
 
+/// Several places can have the same reference, and each needs what it selects.
 #[tokio::test]
-async fn reads_what_was_resolved() {
-    let node = Node::new(each_field);
-    assert_eq!(json!("testID"), node.read("id").await.unwrap());
-    let mut reads = Box::pin(join(node.read("name"), node.read("age")));
-    assert!(poll!(&mut reads).is_pending());
-
-    let resolved = node.resolve("name").await.unwrap();
-    assert_eq!(Some(json!("testName")), resolved.fetch("name").await.unwrap().to_json());
-    let (name, age) = reads.await;
-    assert_eq!(json!("testName"), name.unwrap());
-    failure::<UnsetFieldError>(age);
-
-    // Later resolutions add fields, and one that fails takes none away.
-    node.resolve("age").await.unwrap();
-    failure::<MessageError>(node.resolve("id").await);
-    assert_eq!(json!(42), node.read("age").await.unwrap());
-    assert_eq!(json!("testName"), node.read("name").await.unwrap());
-    assert_eq!(["name", "age"], node.fields().await[..]);
-
-    // Null is not the same as unset.
-    node.resolve("nickname").await.unwrap();
-    assert_eq!(json!(null), node.read("nickname").await.unwrap());
-    assert!(node.fields().await.contains(&"nickname".into()));
-}
-
-#[tokio::test]
-async fn the_first_value_of_a_field_counts() {
-    let calls = AtomicUsize::new(0);
-    let node = Node::new(move |_| {
-        let name = ["first", "second"][calls.fetch_add(1, Ordering::SeqCst)];
-        async move { Ok(data(json!({ "name": name }))) }
+async fn each_load_gives_what_its_place_selects() {
+    let nodes = Nodes::new(|selector| match &*selector.selections.selections()[0].field_name {
+        "name" => Ok(data(json!({ "name": "Ada" }))),
+        "age" => Ok(data(json!({ "age": 42 }))),
+        other => Err(error(&format!("{other} failed"))),
     });
-    // The same selections would get the first result again.
-    for (selections, expected) in [("name", "first"), ("name age", "second")] {
-        let resolved = node.resolve(selections).await.unwrap();
-        assert_eq!(Some(json!(expected)), resolved.fetch("name").await.unwrap().to_json());
+    let node = nodes.reference("1");
+    failure::<MessageError>(nodes.load(&node, "id").await);
+    for (field, value) in [("name", json!("Ada")), ("age", json!(42))] {
+        let loaded = nodes.load(&node, field).await.unwrap();
+        assert_eq!([field], loaded.fetch_selections().await.unwrap()[..]);
+        assert_eq!(Some(value), loaded.fetch(field).await.unwrap().to_json());
     }
-    assert_eq!(json!("first"), node.read("name").await.unwrap());
-    assert_eq!(["name"], node.fields().await[..]);
+}
+
+/// The engine loads the node only after the resolver returned the reference, so a resolver must not wait for it.
+#[tokio::test]
+async fn only_the_id_can_be_read_from_a_reference() {
+    let nodes = Nodes::new(|_| Ok(data(json!({ "name": "Ada" }))));
+    let node = nodes.reference("1");
+    nodes.load(&node, "name").await.unwrap();
+    assert_eq!(Some(json!("1")), node.fetch("id").await.unwrap().to_json());
+    assert_eq!(["id"], node.fetch_selections().await.unwrap()[..]);
+    let error = node.fetch("name").now_or_never().expect("does not wait").unwrap_err();
+    assert_eq!("`name` cannot be read from a reference to Test, which is not loaded", error.to_string());
 }
 
 #[tokio::test]
-async fn a_success_counts_more_than_the_failure_of_the_first() {
-    // One after the other, and with the failure last.
-    let node = Node::new(each_field);
-    failure::<MessageError>(node.resolve("id").await);
-    failure::<MessageError>(node.read("age").await);
-    node.resolve("age").await.unwrap();
-    assert_eq!(json!(42), node.read("age").await.unwrap());
-    assert_eq!(["age"], node.fields().await[..]);
+async fn a_type_without_a_node_resolver() {
+    let nodes = Nodes::with(DispatcherRegistry::default());
+    let error = failure::<MessageError>(nodes.load(&nodes.reference("1"), "name").await);
+    assert_eq!("No node resolver found for type Test", error.to_string());
+}
 
-    let release = Arc::new(tokio::sync::Notify::new());
-    let released = release.clone();
-    let node = Node::new(move |field| {
-        let released = released.clone();
-        async move {
-            if field == "id" {
-                released.notified().await;
-            }
-            each_field(field).await
-        }
-    });
-    let mut first = Box::pin(node.resolve("id"));
-    assert!(poll!(&mut first).is_pending());
-    let mut read = Box::pin(node.read("age"));
-    assert!(poll!(&mut read).is_pending());
-    node.resolve("age").await.unwrap();
-    assert_eq!(json!(42), read.await.unwrap());
-    release.notify_one();
-    failure::<MessageError>(first.await);
-    assert_eq!(json!(42), node.read("age").await.unwrap());
+/// The resolver returns a reference to the node that `next` gives for an id.
+fn chain(next: fn(u32) -> u32) -> Arc<Nodes> {
+    let nodes: Arc<OnceLock<std::sync::Weak<Nodes>>> = Arc::default();
+    let own = nodes.clone();
+    let chain = Arc::new(Nodes::new(move |selector| {
+        let id = next(selector.id.parse().unwrap());
+        Ok(own.get().unwrap().upgrade().unwrap().reference(&id.to_string()))
+    }));
+    assert!(nodes.set(Arc::downgrade(&chain)).is_ok());
+    chain
 }
 
 #[tokio::test]
-async fn resolutions_that_can_not_succeed() {
-    let node = Node::with(DispatcherRegistry::default());
-    failure::<MessageError>(node.resolve("name").await);
-    failure::<MessageError>(node.read("name").await);
-
-    // The resolver gives a reference whose resolver gives the same reference.
-    let inner: Arc<std::sync::OnceLock<ObjectData>> = Arc::default();
-    let given = inner.clone();
-    let node = Node::new(move |_| {
-        let given = given.get().unwrap().clone();
-        async move { Ok(given) }
-    });
-    assert!(inner.set(node.data.clone()).is_ok());
-    let error = failure::<MessageError>(node.resolve("name").await);
-    let expected = "Node resolver for Test(testID) returned a cycle of lazy object references";
-    assert_eq!(expected, error.to_string());
+async fn references_that_lead_to_each_other() {
+    let nodes = chain(|id| id % 3 + 1);
+    let error = failure::<MessageError>(nodes.load(&nodes.reference("1"), "name").await);
+    assert_eq!("Node resolver for Test(1) returned a cycle of lazy object references", error.to_string());
 }
 
-/// Nobody else finishes a resolution that was dropped.
 #[tokio::test]
-async fn readers_do_not_wait_for_a_dropped_resolution() {
-    let node = Node::new(|_| std::future::pending());
-    assert!(node.resolve("name").now_or_never().is_none());
-    let error = node.read("name").now_or_never().expect("still waits").unwrap_err();
-    assert!(error.kind() == Kind::Cancelled, "{error:?}");
-}
-
-/// The data refers to the request, so nothing keeps it after the end.
-#[tokio::test]
-async fn reads_after_the_request_ended_are_cancelled() {
-    let node = Node::new(each_field);
-    node.resolve("name").await.unwrap();
-    node.context.request.release();
-    let error = node.read("name").await.unwrap_err();
-    assert!(error.kind() == Kind::Cancelled, "{error:?}");
-
-    // A resolution can also end after the request.
-    node.resolve("age").await.unwrap();
-    let error = node.read("age").await.unwrap_err();
-    assert!(error.kind() == Kind::Cancelled, "{error:?}");
+async fn references_that_never_end() {
+    let nodes = chain(|id| id + 1);
+    let error = failure::<SubqueryExecutionError>(nodes.load(&nodes.reference("1"), "name").await);
+    assert!(error.to_string().contains("100 operations within each other"), "{error}");
 }

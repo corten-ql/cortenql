@@ -49,7 +49,7 @@ use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::together::{FieldValues, Selected};
 use crate::runtime::incremental::defer::ExecutionPlan;
-use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
+use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData, LoadedObject};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::access_check_runner::{
     combine_with_type_check, field_check, start_check, type_check, CheckValue,
@@ -838,14 +838,7 @@ impl ResultBuilder {
     }
 
     /// Builds the result for a value of type `ty`. `is_item` tells whether the value is in a list.
-    fn build(&self, ty: &Type, mut fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
-        // From here on, everybody reads the reference that this request uses, and nobody has to look for it again.
-        if let Some(lazy) = as_object_data(&fetched.value).as_ref().and_then(LazyEngineObjectData::of) {
-            let used = lazy.clone().in_request(&self.parameters.request);
-            if used.address() != lazy.address() {
-                fetched.value = EngineValue::Object(used.data());
-            }
-        }
+    fn build(&self, ty: &Type, fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
         let engine_result = self.engine_result(ty, &fetched, is_item)?;
         Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched)))
     }
@@ -1048,7 +1041,7 @@ fn resolve_lazy_object(
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.constants.scope.clone().begin(async move {
         let data = match find_node(loaded.as_deref(), &lazy).await {
-            Some(data) => data.map(Some),
+            Some(data) => data.map(|data| Some(LoadedObject { data, node: None })),
             None => resolve_lazy_data(&parameters, &lazy).await,
         };
         if !matches!(pending.resolution(), Value::Pending(_)) {
@@ -1085,12 +1078,12 @@ async fn find_node(
 async fn resolve_lazy_data(
     parameters: &Arc<ExecutionParameters>,
     lazy: &LazyEngineObjectData,
-) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
+) -> Outcome<Option<LoadedObject>> {
     let context = StandardExecutionContext::for_execution(parameters.clone());
     let is_root_field = matches!(lazy, LazyEngineObjectData::RootField(_));
     let selections = engine_selection_set(parameters, &context, is_root_field)?;
     let selections = selections.ok_or_else(|| internal_error("Expected selections for an object"))?;
-    lazy.resolve_to_object(&selections, &context).await
+    lazy.load(&selections, &context).await
 }
 
 /// Fetches the fields of the objects in a list, or in lists in it.
