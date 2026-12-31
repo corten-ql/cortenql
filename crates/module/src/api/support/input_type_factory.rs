@@ -18,8 +18,10 @@ pub fn arguments_input_type(
     schema: &EngineSchema,
 ) -> Result<Node<InputObjectType>, Error> {
     let schema = schema.schema();
-    let ty = schema.types.get(type_name).ok_or_else(|| invalid(format!("Type {type_name} not in schema.")))?;
-    let object = ty.as_object().ok_or_else(|| invalid(format!("Type {type_name} is not an object type.")))?;
+    let type_definition =
+        schema.types.get(type_name).ok_or_else(|| invalid(format!("Type {type_name} not in schema.")))?;
+    let object =
+        type_definition.as_object().ok_or_else(|| invalid(format!("Type {type_name} is not an object type.")))?;
     let field = object.fields.get(field_name);
     let field = field.ok_or_else(|| invalid(format!("Field {type_name}.{field_name} not found.")))?;
     if field.arguments.is_empty() {
@@ -45,7 +47,7 @@ pub fn arguments_input_type(
 /// type or if it is not an input type.
 pub fn input_object_type(name: &str, schema: &EngineSchema) -> Result<Node<InputObjectType>, Error> {
     match schema.schema().types.get(name) {
-        Some(ExtendedType::InputObject(ty)) => Ok(ty.clone()),
+        Some(ExtendedType::InputObject(input_type)) => Ok(input_type.clone()),
         Some(_) => Err(invalid(format!("Type {name} is not an input type."))),
         None => Err(invalid(format!("Type {name} does not exist in schema."))),
     }

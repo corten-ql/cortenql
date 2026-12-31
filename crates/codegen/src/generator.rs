@@ -72,11 +72,11 @@ impl ApiPath {
 pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath, foreign: HashSet<FileId>) -> String {
     let query = schema.schema_definition.query.as_ref().expect("a schema has a query type");
     let mut generator = Generator::new(schema, query, api.text(), foreign);
-    for ty in generator.types.clone() {
-        match ty {
-            ExtendedType::Object(object) => generator.write_object(ty, object),
-            ExtendedType::Interface(interface) => generator.write_interface(ty, interface),
-            ExtendedType::Union(union) => generator.write_union(ty, union),
+    for type_definition in generator.types.clone() {
+        match type_definition {
+            ExtendedType::Object(object) => generator.write_object(type_definition, object),
+            ExtendedType::Interface(interface) => generator.write_interface(type_definition, interface),
+            ExtendedType::Union(union) => generator.write_union(type_definition, union),
             ExtendedType::Enum(definition) => generator.write_enum(definition),
             ExtendedType::InputObject(input) => generator.write_input_object(input),
             ExtendedType::Scalar(_) => {}
@@ -128,7 +128,7 @@ struct Accessor<'a> {
     function: String,
     /// The name of the getter that gives the failure of the field, if there was one. Empty for inputs.
     strict_function: String,
-    ty: &'a Type,
+    field_type: &'a Type,
     /// The type without lists and nulls.
     base: Base,
 }
@@ -153,10 +153,10 @@ macro_rules! emit {
 impl<'a> Generator<'a> {
     fn new(schema: &'a GraphQLSchema, query: &'a Name, api: &'static str, foreign: HashSet<FileId>) -> Self {
         let mut types = vec![];
-        for ty in schema.types.values() {
+        for type_definition in schema.types.values() {
             // Those that start with `__` describe the schema itself, and scalars become types that Rust has already.
-            if !ty.name().starts_with("__") && !ty.is_scalar() {
-                types.push(ty);
+            if !type_definition.name().starts_with("__") && !type_definition.is_scalar() {
+                types.push(type_definition);
             }
         }
 
@@ -166,10 +166,11 @@ impl<'a> Generator<'a> {
         for name in ["SDL", "cortenql", "std"] {
             reserved_names.reserve(name.into());
         }
-        let rust_names = reserved_names.reserve_all(types.iter().map(|ty| ty.name().as_str()), pascal_case);
+        let rust_names = reserved_names
+            .reserve_all(types.iter().map(|type_definition| type_definition.name().as_str()), pascal_case);
         let mut names = HashMap::new();
-        for (ty, rust_name) in types.iter().zip(rust_names) {
-            names.insert(ty.name().clone(), rust_name);
+        for (type_definition, rust_name) in types.iter().zip(rust_names) {
+            names.insert(type_definition.name().clone(), rust_name);
         }
         let argument_struct_names = reserve_argument_struct_names(schema, &names, &foreign, &mut reserved_names);
         let field_module_names =
@@ -220,27 +221,27 @@ impl<'a> Generator<'a> {
         }
     }
     /// The Rust type of a value.
-    fn type_text(&self, ty: &Type, base: &Base, place: Place) -> String {
-        let text = self.non_null_text(ty, base, place);
-        if ty.is_non_null() {
+    fn type_text(&self, field_type: &Type, base: &Base, place: Place) -> String {
+        let text = self.non_null_text(field_type, base, place);
+        if field_type.is_non_null() {
             text
         } else {
             format!("{}<{text}>", standard_path("Option"))
         }
     }
     /// The Rust type of a value that is not null: without the outer `Option`.
-    fn non_null_text(&self, ty: &Type, base: &Base, place: Place) -> String {
-        if ty.is_list() {
-            format!("{}<{}>", standard_path("Vec"), self.type_text(ty.item_type(), base, place))
+    fn non_null_text(&self, field_type: &Type, base: &Base, place: Place) -> String {
+        if field_type.is_list() {
+            format!("{}<{}>", standard_path("Vec"), self.type_text(field_type.item_type(), base, place))
         } else {
             self.base_text(base, place)
         }
     }
 
     /// The Rust type for a scalar, or the generated type with that name. Unknown scalars are JSON values.
-    fn scalar_or_generated(&self, ty: &Type) -> Base {
+    fn scalar_or_generated(&self, field_type: &Type) -> Base {
         let api = self.api;
-        let name = ty.inner_named_type();
+        let name = field_type.inner_named_type();
         if let Some(name) = self.names.get(name) {
             return Base::Generated(name.clone());
         }
@@ -312,7 +313,7 @@ impl<'a> Generator<'a> {
                 description: field.description.as_deref(),
                 function,
                 strict_function,
-                ty: &field.ty,
+                field_type: &field.ty,
                 base: self.output_base(parent, field),
             });
         }
@@ -336,7 +337,7 @@ impl<'a> Generator<'a> {
                 function,
                 // The values of an input cannot have failed.
                 strict_function: String::new(),
-                ty: &field.ty,
+                field_type: &field.ty,
                 base: self.input_base(field),
             });
         }
@@ -378,9 +379,9 @@ impl<'a> Generator<'a> {
     fn write_builder_setters(&mut self, builder: &str, accessors: &[Accessor]) {
         let api = self.api;
         emit!(self, "impl {builder} {{");
-        for Accessor { name, function, ty, base, .. } in accessors {
-            let ty = self.type_text(ty, base, Place::TopLevel);
-            let value = format!("impl {api}::output_value::IntoField<{ty}>");
+        for Accessor { name, function, field_type, base, .. } in accessors {
+            let rust_type = self.type_text(field_type, base, Place::TopLevel);
+            let value = format!("impl {api}::output_value::IntoField<{rust_type}>");
             emit!(self, "    /// Sets the field `{name}`.");
             emit!(self, "    pub fn {function}(mut self, value: {value}) -> Self {{");
             emit!(self, "        self.0.put(\"{name}\", value.into_field());\n        self\n    }}");
@@ -392,12 +393,13 @@ impl<'a> Generator<'a> {
     fn write_output_getters(&mut self, name: &str, base: &str, accessors: &[Accessor]) {
         let (api, none) = (self.api, standard_path("None"));
         emit!(self, "impl {name} {{");
-        for Accessor { name, description, function, strict_function, ty, base: base_type } in accessors {
+        for Accessor { name, description, function, strict_function, field_type, base: base_type } in accessors {
             self.write_docs("    ", *description, &format!("The field `{name}`."));
             emit!(self, "    ///\n    /// `None` if the value is null or the field failed.");
             emit!(self, "    /// Fails if the field is not there, as when it was not selected.");
-            let soft = format!("{}<{}>", standard_path("Option"), self.non_null_text(ty, base_type, Place::TopLevel));
-            let strict = self.type_text(ty, base_type, Place::TopLevel);
+            let soft =
+                format!("{}<{}>", standard_path("Option"), self.non_null_text(field_type, base_type, Place::TopLevel));
+            let strict = self.type_text(field_type, base_type, Place::TopLevel);
             emit!(self, "    pub fn {function}(&self) -> {api}::Result<{soft}> {{");
             emit!(self, "        {base}.read(\"{name}\", {none})\n    }}");
             emit!(self, "    /// Like [`{function}`](Self::{function}), but gives the failure if there was one.");
@@ -419,9 +421,9 @@ impl<'a> Generator<'a> {
         );
         let mut reserved_names = ReservedNames::default();
         let markers = reserved_names.reserve_all(accessors.iter().map(|accessor| accessor.name.as_str()), pascal_case);
-        for (Accessor { name, ty, base, .. }, marker) in accessors.iter().zip(&markers) {
+        for (Accessor { name, field_type, base, .. }, marker) in accessors.iter().zip(&markers) {
             emit!(self, "        /// The field `{name}` of [`{parent}`](super::{parent}).");
-            let value = if is_output { self.marker_value(ty, base) } else { String::new() };
+            let value = if is_output { self.marker_value(field_type, base) } else { String::new() };
             emit!(self, "        pub {marker}: super::{parent}, \"{name}\"{value};");
         }
         if is_output {
@@ -433,10 +435,12 @@ impl<'a> Generator<'a> {
     }
 
     /// What a marker says about the value of its field: the Rust type, and the type to select from if it has fields.
-    fn marker_value(&self, ty: &Type, base: &Base) -> String {
-        let value = self.type_text(ty, base, Place::FieldModule);
-        let has_fields = match self.schema.types.get(ty.inner_named_type()) {
-            Some(ty) => ty.is_object() || ty.is_interface() || ty.is_union(),
+    fn marker_value(&self, field_type: &Type, base: &Base) -> String {
+        let value = self.type_text(field_type, base, Place::FieldModule);
+        let has_fields = match self.schema.types.get(field_type.inner_named_type()) {
+            Some(type_definition) => {
+                type_definition.is_object() || type_definition.is_interface() || type_definition.is_union()
+            }
             None => false,
         };
         if !has_fields {
@@ -454,9 +458,9 @@ impl<'a> Generator<'a> {
     }
 
     /// An enum of the object types that implement the interface, with getters for the fields of the interface.
-    fn write_interface(&mut self, ty: &ExtendedType, interface: &InterfaceType) {
+    fn write_interface(&mut self, type_definition: &ExtendedType, interface: &InterfaceType) {
         let fields: Vec<_> = interface.fields.values().filter(|field| is_usable(field, &self.foreign)).collect();
-        let accessors = self.output_accessors(ty, fields.into_iter().map(|field| &***field));
+        let accessors = self.output_accessors(type_definition, fields.into_iter().map(|field| &***field));
 
         let mut members = vec![];
         for object in self.schema.types.values().filter_map(ExtendedType::as_object) {
@@ -464,29 +468,35 @@ impl<'a> Generator<'a> {
                 members.push(&object.name);
             }
         }
-        self.write_abstract_type(ty, "interface", &members, &accessors);
+        self.write_abstract_type(type_definition, "interface", &members, &accessors);
     }
 
     /// An enum of the object types in the union. A union has no fields of its own.
-    fn write_union(&mut self, ty: &ExtendedType, union: &UnionType) {
+    fn write_union(&mut self, type_definition: &ExtendedType, union: &UnionType) {
         let members: Vec<_> = union.members.iter().map(|member| &member.name).collect();
-        self.write_abstract_type(ty, "union", &members, &[]);
+        self.write_abstract_type(type_definition, "union", &members, &[]);
     }
 
     /// What interfaces and unions have in common. `kind` says in the documentation which of them it is.
-    fn write_abstract_type(&mut self, ty: &ExtendedType, kind: &str, members: &[&Name], accessors: &[Accessor]) {
+    fn write_abstract_type(
+        &mut self,
+        type_definition: &ExtendedType,
+        kind: &str,
+        members: &[&Name],
+        accessors: &[Accessor],
+    ) {
         let api = self.api;
-        let name = self.names[ty.name()].clone();
+        let name = self.names[type_definition.name()].clone();
         emit!(self, "\n{api}::graphql_abstract! {{");
         self.write_docs(
             "    ",
-            ty.description().map(|it| &**it),
-            &format!("The {kind} `{}` of the schema.", ty.name()),
+            type_definition.description().map(|it| &**it),
+            &format!("The {kind} `{}` of the schema.", type_definition.name()),
         );
         let members: Vec<_> = members.iter().map(|member| self.names[*member].as_str()).collect();
         let members = members.join(", ");
-        emit!(self, "    pub enum {name} = \"{}\" {{ {members} }}\n}}", ty.name());
-        if is_node(ty) {
+        emit!(self, "    pub enum {name} = \"{}\" {{ {members} }}\n}}", type_definition.name());
+        if is_node(type_definition) {
             self.write_impl("reflect::NodeOutput", &name, "");
         }
         if !accessors.is_empty() {
@@ -496,9 +506,9 @@ impl<'a> Generator<'a> {
     }
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
-    fn write_object(&mut self, ty: &ExtendedType, object: &Node<ObjectType>) {
+    fn write_object(&mut self, type_definition: &ExtendedType, object: &Node<ObjectType>) {
         let fields: Vec<_> = object.fields.values().filter(|field| is_usable(field, &self.foreign)).collect();
-        let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field));
+        let accessors = self.output_accessors(type_definition, fields.iter().map(|field| &****field));
 
         let api = self.api;
         let name = self.names[&object.name].clone();
@@ -508,7 +518,7 @@ impl<'a> Generator<'a> {
         emit!(self, "    pub struct {name} = \"{}\", {builder};\n}}", object.name);
         self.write_output_getters(&name, "self.0", &accessors);
         self.write_builder_setters(&builder, &accessors);
-        if is_node(ty) {
+        if is_node(type_definition) {
             self.write_node_traits(object, &name);
         }
         self.write_root_traits(object, &name);
@@ -574,7 +584,7 @@ impl<'a> Generator<'a> {
 
     /// The trait of a type with `@edge`, which names the type of its field `node`.
     fn write_edge_trait(&mut self, name: &str, node: &Accessor) {
-        let node = self.non_null_text(node.ty, &node.base, Place::TopLevel);
+        let node = self.non_null_text(node.field_type, &node.base, Place::TopLevel);
         self.write_impl("reflect::Edge", name, &format!("    type Node = {node};"));
     }
 
@@ -639,10 +649,10 @@ impl<'a> Generator<'a> {
     fn write_input_getters(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
         emit!(self, "impl {name} {{");
-        for Accessor { name, description, function, ty, base, .. } in accessors {
+        for Accessor { name, description, function, field_type, base, .. } in accessors {
             self.write_docs("    ", *description, &format!("The value of `{name}`."));
-            let ty = self.type_text(ty, base, Place::TopLevel);
-            emit!(self, "    pub fn {function}(&self) -> {api}::Result<{ty}> {{");
+            let rust_type = self.type_text(field_type, base, Place::TopLevel);
+            emit!(self, "    pub fn {function}(&self) -> {api}::Result<{rust_type}> {{");
             emit!(self, "        self.0.read(\"{name}\")\n    }}");
         }
         emit!(self, "}}");
@@ -779,9 +789,9 @@ fn reserve_field_module_names(
     reserved_names: &mut ReservedNames,
 ) -> HashMap<String, String> {
     let mut with_fields = vec![];
-    for ty in types {
-        if !ty.is_enum() {
-            with_fields.push(&names[ty.name()]);
+    for type_definition in types {
+        if !type_definition.is_enum() {
+            with_fields.push(&names[type_definition.name()]);
         }
     }
     with_fields.sort();

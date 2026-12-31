@@ -6,11 +6,11 @@ use syn::{Attribute, Error, GenericParam, Generics, Meta, Result, Token, Type};
 
 /// The type without parentheses, and without the invisible group that a type has if it is a `$name:ty` of a
 /// `macro_rules!`.
-pub(crate) fn plain(ty: &Type) -> &Type {
-    match ty {
+pub(crate) fn plain(rust_type: &Type) -> &Type {
+    match rust_type {
         Type::Group(group) => plain(&group.elem),
         Type::Paren(paren) => plain(&paren.elem),
-        ty => ty,
+        rust_type => rust_type,
     }
 }
 
@@ -50,11 +50,11 @@ fn is_cfg(attribute: &Attribute) -> bool {
 }
 
 /// Fails if the type has an `impl Trait`, which no other code can name. `instead` is what to write for it.
-pub(crate) fn refuse_impl_trait(ty: &Type, instead: &str) -> Result<()> {
-    if has_impl(ty.to_token_stream()) {
+pub(crate) fn refuse_impl_trait(rust_type: &Type, instead: &str) -> Result<()> {
+    if has_impl(rust_type.to_token_stream()) {
         let message =
             format!("a service is found by its type, so the type needs a name: write {instead} for `impl Trait`");
-        return Err(Error::new_spanned(ty, message));
+        return Err(Error::new_spanned(rust_type, message));
     }
     Ok(())
 }

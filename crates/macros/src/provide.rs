@@ -115,9 +115,9 @@ fn check_parameter(parameter: &FnArg) -> Result<()> {
     refuse_cfg(&parameter.attrs)
 }
 
-/// `Inner` if `ty` is written as `name<Inner>`, also with a path in front, such as `std::sync::Arc<Inner>`.
-fn type_inside<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
-    let Type::Path(path) = plain(ty) else { return None };
+/// `Inner` if `rust_type` is written as `name<Inner>`, also with a path in front, such as `std::sync::Arc<Inner>`.
+fn type_inside<'a>(rust_type: &'a Type, name: &str) -> Option<&'a Type> {
+    let Type::Path(path) = plain(rust_type) else { return None };
     let segment = path.path.segments.last()?;
     if segment.ident != name {
         return None;

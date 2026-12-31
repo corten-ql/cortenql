@@ -25,9 +25,9 @@ const SDL: &str = r#"
 
 #[track_caller]
 fn assert_input(type_name: &str, data: Value, problem: Option<&str>) {
-    let ty = input_object_type(type_name, &schema(SDL)).unwrap();
+    let input_type = input_object_type(type_name, &schema(SDL)).unwrap();
     let Value::Object(data) = data else { panic!("not an object") };
-    let error = validate_fields(&ty, &data).err();
+    let error = validate_fields(&input_type, &data).err();
     assert!(error.iter().all(|error| error.is::<MessageError>()));
     assert_eq!(problem, error.map(|error| error.to_string()).as_deref());
 }
@@ -68,7 +68,7 @@ fn arguments_become_an_input_type() {
 #[test]
 fn types_and_fields_that_do_not_fit() {
     let schema = schema(SDL);
-    let arguments = |ty, field| arguments_input_type("Arguments", ty, field, &schema).unwrap_err();
+    let arguments = |type_name, field| arguments_input_type("Arguments", type_name, field, &schema).unwrap_err();
     for (error, message) in [
         (arguments("Missing", "field"), "Type Missing not in schema."),
         (arguments("Payload", "value"), "Type Payload is not an object type."),

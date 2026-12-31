@@ -219,8 +219,10 @@ fn complete_variables(
         variable.ty.is_non_null() && variable.default_value.is_none() && !values.contains_key(&*variable.name)
     };
     if let Some(variable) = operation.variables.iter().find(|variable| is_missing(variable)) {
-        let VariableDefinition { name, ty, .. } = &**variable;
-        return Err(usage_error(format!("There is no value for ${name}, which the operation declares as {ty}")));
+        let VariableDefinition { name, ty: variable_type, .. } = &**variable;
+        return Err(usage_error(format!(
+            "There is no value for ${name}, which the operation declares as {variable_type}"
+        )));
     }
     let variables = operation.variables.iter().map(|variable| &**variable);
     coerce_variables(schema, operation.operation_type, variables, values)

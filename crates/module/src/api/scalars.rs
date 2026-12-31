@@ -41,9 +41,10 @@ trait Scalar: Sized {
 }
 
 /// Reads a scalar from its internal form. Fails with a `UsageError` if it has another form.
-fn parse<T: Scalar>(ty: &Type, value: &Value) -> Result<T, Error> {
-    T::parse(value)
-        .ok_or_else(|| usage_error(format!("Failed to parse value {value} for scalar type {}", ty.inner_named_type())))
+fn parse<T: Scalar>(graphql_type: &Type, value: &Value) -> Result<T, Error> {
+    T::parse(value).ok_or_else(|| {
+        usage_error(format!("Failed to parse value {value} for scalar type {}", graphql_type.inner_named_type()))
+    })
 }
 /// The internal form of a scalar. Fails with a `UsageError` if the value has none, such as NaN.
 fn format<T: Scalar>(value: T) -> Result<Value, Error> {
@@ -53,8 +54,8 @@ fn format<T: Scalar>(value: T) -> Result<Value, Error> {
 macro_rules! scalar_values {
     ($($type:ty),*) => {$(
         impl InputValue for $type {
-            fn from_json(_: &Context, ty: &Type, value: &Value) -> Result<Self, Error> {
-                parse(ty, value)
+            fn from_json(_: &Context, graphql_type: &Type, value: &Value) -> Result<Self, Error> {
+                parse(graphql_type, value)
             }
             /// The JSON of a scalar value of the engine. Fails if the value is not a scalar.
             fn to_json(self, _: &Context) -> Result<Value, Error> {
@@ -64,8 +65,8 @@ macro_rules! scalar_values {
         impl OutputValue for $type {
             type NonNull = Self;
 
-            fn from_engine(_: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
-                parse(ty, &scalar_type(ty.inner_named_type()).parse_value(&to_json(ty, value)?)?)
+            fn from_engine(_: &Context, graphql_type: &Type, value: &EngineValue) -> Result<Self, Error> {
+                parse(graphql_type, &scalar_type(graphql_type.inner_named_type()).parse_value(&to_json(graphql_type, value)?)?)
             }
             fn to_engine(self, _: &Context) -> Result<EngineValue, Error> {
                 format(self).map(EngineValue::from)
@@ -75,8 +76,9 @@ macro_rules! scalar_values {
 }
 scalar_values!(i8, i16, i32, i64, f64, bool, String, NaiveDate, DateTime<Utc>, OffsetTime, BigInteger, BigDecimal);
 
-fn to_json(ty: &Type, value: &EngineValue) -> Result<Value, Error> {
-    let error = || usage_error(format!("Failed to parse value {value:?} for scalar type {}", ty.inner_named_type()));
+fn to_json(graphql_type: &Type, value: &EngineValue) -> Result<Value, Error> {
+    let error =
+        || usage_error(format!("Failed to parse value {value:?} for scalar type {}", graphql_type.inner_named_type()));
     value.to_json().ok_or_else(error)
 }
 
@@ -224,8 +226,8 @@ impl InputValue for Value {
 impl OutputValue for Value {
     type NonNull = Self;
 
-    fn from_engine(_: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
-        to_json(ty, value)
+    fn from_engine(_: &Context, graphql_type: &Type, value: &EngineValue) -> Result<Self, Error> {
+        to_json(graphql_type, value)
     }
     fn to_engine(self, _: &Context) -> Result<EngineValue, Error> {
         Ok(if self.is_null() { EngineValue::Null } else { EngineValue::Scalar(self) })
@@ -233,8 +235,8 @@ impl OutputValue for Value {
 }
 
 impl<T: NodeOutput> InputValue for GlobalId<T> {
-    fn from_json(context: &Context, ty: &Type, value: &Value) -> Result<Self, Error> {
-        context.deserialize_global_id(&parse::<String>(ty, value)?)
+    fn from_json(context: &Context, graphql_type: &Type, value: &Value) -> Result<Self, Error> {
+        context.deserialize_global_id(&parse::<String>(graphql_type, value)?)
     }
     fn to_json(self, context: &Context) -> Result<Value, Error> {
         Ok(context.serialize_global_id(&self).into())
@@ -243,8 +245,8 @@ impl<T: NodeOutput> InputValue for GlobalId<T> {
 impl<T: NodeOutput> OutputValue for GlobalId<T> {
     type NonNull = Self;
 
-    fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Error> {
-        context.deserialize_global_id(&parse::<String>(ty, &to_json(ty, value)?)?)
+    fn from_engine(context: &Context, graphql_type: &Type, value: &EngineValue) -> Result<Self, Error> {
+        context.deserialize_global_id(&parse::<String>(graphql_type, &to_json(graphql_type, value)?)?)
     }
     fn to_engine(self, context: &Context) -> Result<EngineValue, Error> {
         self.to_json(context).map(EngineValue::from)

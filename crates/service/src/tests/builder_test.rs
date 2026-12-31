@@ -43,7 +43,7 @@ async fn resolvers_must_not_be_missing() {
 /// The codec of the service decides what an ID is, so this cannot be found when the schema is compiled.
 #[tokio::test]
 async fn default_values_that_are_no_global_ids_are_refused() {
-    let id = |ty: &str| DefaultGlobalIdCodec.serialize(ty, "1");
+    let id = |type_name: &str| DefaultGlobalIdCodec.serialize(type_name, "1");
     let start = |argument: String, field: String| async move {
         let sdl = format!(
             r#"type Film implements Node @resolver {{ id: ID! }}  type Person implements Node @resolver {{ id: ID! }}
@@ -53,7 +53,7 @@ async fn default_values_that_are_no_global_ids_are_refused() {
         let schema = SchemaConfiguration::from_sdl(&sdl);
         CortenQL::builder().with_schema_configuration(schema).with_missing_resolvers_allowed(true).build().await
     };
-    let id_of = |ty: &str, default: &str| format!(r#"= {default} @idOf(type: "{ty}")"#);
+    let id_of = |type_name: &str, default: &str| format!(r#"= {default} @idOf(type: "{type_name}")"#);
     let (film, person) = (format!("{:?}", id("Film")), format!("{:?}", id("Person")));
     for (argument, field, expected) in [
         (format!("id: ID {}", id_of("Film", r#""x""#)), String::new(), r#"value "x" of 'id' in 'Query.film' at "#),

@@ -8,14 +8,14 @@ use crate::api::input_value::InputValue;
 use crate::api::output_value::OutputValue;
 use crate::api::scalars::{BigDecimal, BigInteger, NaiveDate, OffsetTime};
 
-fn ty(name: &str) -> Type {
+fn graphql_type(name: &str) -> Type {
     Type::Named(Name::new(name).unwrap())
 }
 /// Reads a value both as input and as output.
 #[track_caller]
 fn read<T: InputValue + OutputValue + PartialEq + std::fmt::Debug>(name: &str, value: JsonValue) -> Option<T> {
-    let input = <T as InputValue>::read(&context(), &ty(name), &value).ok();
-    let output = <T as OutputValue>::read(&context(), &ty(name), &value.into()).ok();
+    let input = <T as InputValue>::read(&context(), &graphql_type(name), &value).ok();
+    let output = <T as OutputValue>::read(&context(), &graphql_type(name), &value.into()).ok();
     assert_eq!(input, output);
     input
 }
@@ -76,10 +76,12 @@ fn dates_and_times() {
 
 #[test]
 fn nulls_and_lists() {
-    let non_null = |name: &str| ty(name).non_null();
+    let non_null = |name: &str| graphql_type(name).non_null();
     let list = |item: Type| Type::List(Box::new(item));
-    let read = |ty: &Type, value: JsonValue| <Option<Vec<Option<i32>>> as InputValue>::read(&context(), ty, &value);
-    let nullable = list(ty("Int"));
+    let read = |graphql_type: &Type, value: JsonValue| {
+        <Option<Vec<Option<i32>>> as InputValue>::read(&context(), graphql_type, &value)
+    };
+    let nullable = list(graphql_type("Int"));
     assert_eq!(Some(vec![Some(1), None]), read(&nullable, json!([1, null])).unwrap());
     assert_eq!(None, read(&nullable, json!(null)).unwrap());
     let strict = list(non_null("Int")).non_null();

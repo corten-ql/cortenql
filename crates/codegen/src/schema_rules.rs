@@ -14,8 +14,8 @@ pub fn implements<'a>(interfaces: impl IntoIterator<Item = &'a ComponentName>, n
 }
 
 /// Whether this is `Node` or a type that implements it.
-pub fn is_node(ty: &ExtendedType) -> bool {
-    match ty {
+pub fn is_node(type_definition: &ExtendedType) -> bool {
+    match type_definition {
         ExtendedType::Object(object) => implements(&object.implements_interfaces, "Node"),
         ExtendedType::Interface(interface) => {
             interface.name == "Node" || implements(&interface.implements_interfaces, "Node")
@@ -65,8 +65,8 @@ pub fn global_id_target<'a>(parent: &'a ExtendedType, field: &'a FieldDefinition
 }
 /// The node type that `@idOf` names, or `None` without the directive.
 pub fn id_of(directives: &DirectiveList) -> Option<&str> {
-    let ty = id_of_directive(directives)?.specified_argument_by_name("type")?;
-    ty.as_str()
+    let type_name = id_of_directive(directives)?.specified_argument_by_name("type")?;
+    type_name.as_str()
 }
 
 /// The names of the fields that lead from the query type to this one, through types with
