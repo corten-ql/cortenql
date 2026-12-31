@@ -8,7 +8,7 @@ The next field of a mutation starts when the one before it is fetched, but not w
              drop(of_field);
 -            group.finish().wait().await?;
 +            drop(group);
-+            let key = result_key(&field_parameters, &field)?;
++            let key = result_key(&field_parameters, &field, field_parameters.step_info.arguments()?);
 +            let _ = parameters.current_object_engine_result.fetch(&key, RAW_VALUE_SLOT).await;
              if !fields.is_empty() && makes_object_null(&parameters, &field).await? {
                  skip_fields(&parameters, &object_type, &mut fields)?;

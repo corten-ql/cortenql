@@ -153,7 +153,7 @@ impl Attributions {
             self.required_by.lock().unwrap().entry(field()).or_default().push(attribution);
         }
         if step == Step::FetchField {
-            let environment = DataFetchingEnvironment::new(parameters).unwrap();
+            let environment = DataFetchingEnvironment::new(parameters, Arc::default()).unwrap();
             if let Some(metadata) = environment.resolver_metadata() {
                 self.resolved_by.lock().unwrap().insert(field(), metadata.name.clone());
             }

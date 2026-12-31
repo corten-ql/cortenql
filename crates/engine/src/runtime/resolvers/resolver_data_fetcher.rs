@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use crate::api::caller::Caller;
-use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
@@ -67,8 +66,7 @@ async fn resolve(
     };
     let selected = engine_selection_set(parameters, &context, false)?;
     let arguments = environment.arguments.clone();
-    let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
-    dispatcher.resolve(arguments, object_value, query_value, selected, &context).await
+    dispatcher.resolve(arguments, object_value, query_value, selected, context).await
 }
 
 /// The value, if the resolver was already called for all objects of a list, and this is one of them.

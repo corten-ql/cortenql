@@ -254,7 +254,6 @@ impl StandardEngine {
             query: input.operation_text.as_str().into(),
             document: operation.document.clone(),
             definition: operation.definition.clone(),
-            operation_name: input.operation_name.clone(),
             variables: operation.variables.clone(),
             root: EngineValue::Null,
             plan_cache: shared.query_plan_cache.clone(),
@@ -387,10 +386,13 @@ impl StandardEngine {
 
     /// The parameters for planning the selections of resolvers, against the full schema.
     fn plan_parameters(&self) -> Parameters {
-        let registry = self.shared.dispatcher_registry.clone();
+        let Shared { full_schema, dispatcher_registry, .. } = &*self.shared;
         Parameters {
-            dispatcher_registry: registry.clone(),
-            ..Parameters::new("", (*self.shared.full_schema).clone(), registry)
+            query: "".into(),
+            schema: (**full_schema).clone(),
+            client_schema: (**full_schema).clone(),
+            registry: dispatcher_registry.clone(),
+            dispatcher_registry: dispatcher_registry.clone(),
         }
     }
 
