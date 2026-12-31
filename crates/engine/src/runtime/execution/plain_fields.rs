@@ -296,7 +296,8 @@ pub(crate) fn required_fields(
     object_type: &GraphQLObjectType,
     plan: &QueryPlan,
 ) -> Result<Option<Arc<Collected>>, Error> {
-    let is_simple = plan.child_plan_ids.is_empty() && plan.variables_resolvers.is_empty() && plan.has_fixed_fields;
+    let is_simple =
+        plan.required_by_variables.is_empty() && plan.variables_resolvers.is_empty() && plan.has_fixed_fields;
     if !is_simple || every_field_has_a_result(parameters) {
         return Ok(None);
     }

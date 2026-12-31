@@ -9,7 +9,7 @@
 //! What depends on data is not known yet. If the type of an object is open, the fields for all its types are needed.
 //! A field with `@skip` or `@include` is needed if the value of the variable comes from another resolver. A field with
 //! such a variable in an argument has a resolver of its own, which gets the value.
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use apollo_compiler::ast;
@@ -23,7 +23,6 @@ use cortenql_graphql::validation::{TOO_DEEP, TOO_LARGE};
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::{argument_values, coerce_variable_values};
 
-use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{is_conditional_directive, Ctx};
 use crate::runtime::execution::field_helpers::ResolverSelections;
@@ -31,7 +30,8 @@ use crate::runtime::execution::parameters::{
     ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, PlanParameters,
 };
 use crate::runtime::execution::variable_inliner::VariableInliner;
-use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
+use crate::runtime::query_plan::{Field, QueryPlan, Selection, SelectionSet};
+use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
 use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
 
@@ -422,10 +422,6 @@ struct Builder<'a> {
     /// The root of the operation.
     root: &'a ExecutionParameters,
     needed: NeededFields,
-    /// Finds the required plans.
-    index: QueryPlanIndex,
-    /// The plans of access checks that are in the index. Adding one again would make the next lookup slow.
-    added: HashSet<RequiredSelectionSetId>,
     /// In order, so that the operation comes first on each object.
     todo: VecDeque<Todo>,
     /// The selection sets that were added to an object.
@@ -447,8 +443,6 @@ impl<'a> Builder<'a> {
         let mut builder = Self {
             root,
             needed,
-            index: plan.index(),
-            added: HashSet::new(),
             todo: VecDeque::new(),
             seen: HashMap::new(),
             no_variables: Arc::default(),
@@ -472,15 +466,18 @@ impl<'a> Builder<'a> {
 
     /// Adds a plan that is executed on this object, or on the query type, with those for its variables. `arguments`
     /// are those of the field that requires it, if they are known.
-    fn add_plan(&mut self, object: usize, plan: &Arc<QueryPlan>, arguments: Option<&JsonMap>) {
+    fn add_plan(&mut self, object: usize, plan: &Arc<QueryPlan>, arguments: Option<&JsonMap>) -> Outcome<()> {
         let mut plans = vec![plan.clone()];
         while let Some(plan) = plans.pop() {
             let is_on_query = self.root.is_query_type(&plan.selection_set.parent_type);
-            plans.extend(plan.child_plan_ids.iter().filter_map(|id| self.index.get(id)).cloned());
+            for required in &plan.required_by_variables {
+                plans.push(self.root.request.required_plan(required)?);
+            }
             let object = if is_on_query { self.needed.query } else { object };
             let (set, variables) = (plan.selection_set.clone(), self.variables(&plan, arguments));
             self.todo.push_back(Todo { object, set, plan, variables, is_through_parent: false });
         }
+        Ok(())
     }
     /// The variables of a plan, if they are known.
     fn variables(&self, plan: &QueryPlan, arguments: Option<&JsonMap>) -> Option<Arc<JsonMap>> {
@@ -552,7 +549,7 @@ impl<'a> Builder<'a> {
             Some(FieldWithValues { syntax, arguments }) => (syntax, Some(arguments)),
             None => (syntax, None),
         };
-        self.add_required_plans(todo, field, &arguments_by_type, arguments.as_ref());
+        self.add_required_plans(todo, field, &arguments_by_type, arguments.as_ref())?;
 
         if is_parent_field(definition) {
             let parent = self.needed.objects[todo.object].parent;
@@ -583,7 +580,7 @@ impl<'a> Builder<'a> {
         if todo.plan.is_for_checker {
             return Ok(());
         }
-        self.add_plans_of_type_checks(object, definition.ty.inner_named_type(), field)
+        self.add_plans_of_type_checks(object, definition.ty.inner_named_type())
     }
 
     /// The arguments of a field on each object type that `on` stands for. The types of an interface can have other
@@ -614,26 +611,25 @@ impl<'a> Builder<'a> {
         field: &Field,
         arguments_by_type: &[ArgumentsOnType],
         arguments: Option<&JsonMap>,
-    ) {
+    ) -> Outcome<()> {
         for child in field.child_plans.iter() {
-            let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
+            let plan = self.root.request.required_plan(&child.required)?;
             // What a checker reads is not checked.
             if todo.plan.is_for_checker && plan.is_for_checker {
                 continue;
             }
             let of_type = arguments_by_type.iter().find(|it| *it.object_type == *child.origin_coordinate.type_name);
-            self.add_plan(todo.object, &plan, of_type.map(|it| &it.arguments).or(arguments));
+            self.add_plan(todo.object, &plan, of_type.map(|it| &it.arguments).or(arguments))?;
         }
+        Ok(())
     }
 
     /// Adds what the access checks of all object types require that a field of type `field_type` can give.
-    fn add_plans_of_type_checks(&mut self, object: usize, field_type: &Name, field: &Field) -> Outcome<()> {
+    fn add_plans_of_type_checks(&mut self, object: usize, field_type: &Name) -> Outcome<()> {
         for object_type in self.root.request.active_schema.rels().possible_object_types(field_type)?.iter() {
-            for plan in field.plans_for_type_checkers(object_type)? {
-                if plan.required_selection_set_id.is_none_or(|id| self.added.insert(id)) {
-                    self.index.add(&plan.index());
-                }
-                self.add_plan(object, &plan, None);
+            for required in self.root.request.dispatcher_registry.for_type_checker(object_type) {
+                let plan = self.root.request.required_plan(&required)?;
+                self.add_plan(object, &plan, None)?;
             }
         }
         Ok(())

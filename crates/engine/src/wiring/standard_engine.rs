@@ -39,7 +39,7 @@ use crate::runtime::instrumentation::tagged_metric::TaggedMetricInstrumentation;
 use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
-use crate::runtime::query_plan::builder::Parameters;
+use crate::runtime::query_plan::builder::{Parameters, RequiredPlans};
 use crate::runtime::query_plan::cache::QueryPlanCache;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::error_handler::FieldErrorHandler;
@@ -73,6 +73,8 @@ struct Shared {
     full_schema: FullSchema,
     /// Builds query plans, and may cache them.
     query_plan_cache: Arc<QueryPlanCache>,
+    /// The plans for what resolvers and access checks require. Each is built once.
+    required_plans: Arc<RequiredPlans>,
     /// Turns the failure of a field into the errors of the response.
     error_handler: Arc<FieldErrorHandler>,
     /// The configured instrumentation, and in it the one for metrics if there is a meter registry.
@@ -131,6 +133,7 @@ impl StandardEngine {
                 full_schema: schemas.full_schema.clone(),
                 schemas,
                 query_plan_cache: Arc::new(plan_cache),
+                required_plans: Arc::default(),
             }),
         }
     }
@@ -284,6 +287,7 @@ impl StandardEngine {
             error_details_enabled: config.error_details_enabled,
             incremental_execution_enabled,
             subscription,
+            required_plans: self.shared.required_plans.clone(),
             engine: Arc::new(self.clone()),
             max_argument_bytes: config.query_limits.max_argument_bytes,
             timeout: config.request_timeout,

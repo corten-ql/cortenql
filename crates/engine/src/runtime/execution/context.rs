@@ -31,6 +31,7 @@ use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
 use crate::api::global_id_codec::GlobalIdCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
+use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
@@ -40,9 +41,12 @@ use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters}
 use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::object_data::lazy::{NodeReference, RootFieldReference};
+use crate::runtime::query_plan::builder::{Parameters, RequiredPlans};
+use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldDataLoader, NodeDataLoader};
 use crate::runtime::select::project_owned_selections;
+use crate::runtime::value::Outcome;
 
 /// What all parts of a request share. Call `release` at the end of the request.
 pub struct RequestState {
@@ -69,6 +73,8 @@ pub struct RequestState {
     pub incremental_execution_enabled: bool,
     /// What to do with the subscription field, if this executes a subscription.
     pub subscription: Option<Arc<SubscriptionStep>>,
+    /// The plans for what resolvers and access checks require.
+    pub required_plans: Arc<RequiredPlans>,
     /// The engine that executes this request, for operations within the operation.
     pub engine: Arc<dyn RuntimeEngine>,
     /// How many bytes the arguments of the operation can take together, where a variable counts for each use.
@@ -122,6 +128,15 @@ struct ReferenceResults {
 }
 
 impl RequestState {
+    /// The plan for what a resolver, an access check or a variable requires.
+    pub fn required_plan(&self, required: &RequiredSelectionSet) -> Outcome<Arc<QueryPlan>> {
+        let registry = self.dispatcher_registry.clone();
+        let parameters = Parameters {
+            dispatcher_registry: registry.clone(),
+            ..Parameters::new("", self.active_schema.clone(), registry)
+        };
+        self.required_plans.get_or_build(&parameters, required)
+    }
     /// The loader that batches the calls of a batching field resolver in this request, created on first use. There
     /// is one per resolver.
     pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {

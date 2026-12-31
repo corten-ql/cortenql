@@ -31,7 +31,7 @@ use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::{ExecutionStepInfo, SharedArguments};
 use crate::runtime::incremental::defer::{DeferMap, DeferUsageSet, GroupIds};
 use crate::runtime::object_data::lazy::as_node;
-use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
+use crate::runtime::query_plan::{QueryPlan, SelectionSet};
 use crate::runtime::resolvers::error_handler::FieldErrorHandler;
 
 /// How many operations of resolvers can be within each other. One that has no end would take all memory.
@@ -140,8 +140,6 @@ impl ParentFieldValue {
 pub struct PlanParameters {
     /// The plan that is executed.
     pub query_plan: Arc<QueryPlan>,
-    /// Finds the plans of required selection sets by id, for this plan and those it came from.
-    pub query_plan_index: QueryPlanIndex,
     /// Whether the client wrote what this plan selects. A resolver or an access check asks for the rest.
     pub is_from_client: bool,
     /// The variables of the plan. A child plan has its own.
@@ -452,7 +450,6 @@ impl ExecutionParameters {
         };
         let plan_parameters = PlanParameters {
             query_plan: plan.clone(),
-            query_plan_index: self.plan.query_plan_index.layer(&plan.index()),
             is_from_client: false,
             coerced_variables: variables,
             query_engine_result: query,

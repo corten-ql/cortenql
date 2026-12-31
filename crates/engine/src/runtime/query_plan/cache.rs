@@ -19,7 +19,7 @@ use metrics::{Key, Label, Level, Metadata, Recorder};
 use moka::notification::RemovalCause;
 use moka::sync::Cache;
 
-use super::builder::{build_operation_plan, build_selections_plan, Parameters, RequiredPlans};
+use super::builder::{build_operation_plan, build_selections_plan, Parameters};
 use super::QueryPlan;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
@@ -40,8 +40,6 @@ pub type MetricsRecorder = Arc<dyn Recorder + Send + Sync>;
 pub struct QueryPlanCache {
     /// The plans of documents and subqueries. The least used ones are evicted when it is full.
     cache: Cache<CacheKey, Weighed<Arc<QueryPlan>>>,
-    /// Unlike the cache this has no limit, since an engine has a fixed number of these.
-    required_plans: Arc<RequiredPlans>,
     /// Shared with the eviction listener of the cache.
     stats: Arc<QueryPlanCacheStats>,
 }
@@ -84,7 +82,7 @@ impl QueryPlanCache {
                 listener_stats.record_removal(cause, plan.weight)
             })
             .build();
-        Self { cache, required_plans: Arc::default(), stats }
+        Self { cache, stats }
     }
 
     /// The counts so far. Runs the pending housekeeping of the cache first, so that evictions that
@@ -132,7 +130,7 @@ impl QueryPlanCache {
         attribution: Option<ExecutionAttribution>,
     ) -> Result<Arc<QueryPlan>, Error> {
         let key = CacheKey::new("operation", operation.name.as_deref().unwrap_or(""), &parameters.query, parameters);
-        let build = || build_operation_plan(parameters, document, operation, attribution, &self.required_plans);
+        let build = || build_operation_plan(parameters, document, operation, attribution);
         let weigh = || {
             let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
             let selections = operations.map(|operation| &*operation.selection_set);
@@ -173,9 +171,8 @@ impl QueryPlanCache {
         // The attribution is not used to build the plan and not part of the key, so that callers can
         // share plans. Each caller gets its own.
         let weigh = || plan_weight(&text, [&*selections.selections], &selections.fragments);
-        let cached = self.get_or_build(key, weigh, || {
-            build_selections_plan(parameters, selections, attribution.clone(), &self.required_plans)
-        })?;
+        let cached =
+            self.get_or_build(key, weigh, || build_selections_plan(parameters, selections, attribution.clone()))?;
         if attribution == cached.attribution {
             return Ok(cached);
         }
